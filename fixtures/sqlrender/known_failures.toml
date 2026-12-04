@@ -2,9 +2,6 @@
 # Every reason is `upstream: ...`, `invalid input: ...` or `accepted difference: ...`.
 
 [translate]
-"test-translate-duckdb:1" = { reason = "todo" }
-"test-translate-duckdb:2" = { reason = "todo" }
-"test-translate-duckdb:3" = { reason = "todo" }
 "test-translate-duckdb:4" = { reason = "todo" }
 "test-translate-duckdb:5" = { reason = "todo" }
 "test-translate-duckdb:6" = { reason = "todo" }
@@ -36,9 +33,6 @@
 "test-translate-duckdb:40" = { reason = "todo" }
 "test-translate-duckdb:41" = { reason = "todo" }
 "test-translate-postgresql:1" = { reason = "todo" }
-"test-translate-postgresql:2" = { reason = "todo" }
-"test-translate-postgresql:3" = { reason = "todo" }
-"test-translate-postgresql:4" = { reason = "todo" }
 "test-translate-postgresql:5" = { reason = "todo" }
 "test-translate-postgresql:6" = { reason = "todo" }
 "test-translate-postgresql:7" = { reason = "todo" }

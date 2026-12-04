@@ -5,6 +5,7 @@
 //! hook description in [`super`]). Each module exports
 //! `rewrite(e, ctx) -> polyglot_sql::Result<Expression>`, applied with `transform_recursive`.
 
+mod concat;
 mod statements;
 mod temp_tables;
 
@@ -15,7 +16,7 @@ use crate::dialect::TargetDialect;
 pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
     match target {
         TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => {
-            &[statements::rewrite, temp_tables::rewrite]
+            &[statements::rewrite, temp_tables::rewrite, concat::rewrite]
         }
         _ => &[],
     }
