@@ -1,0 +1,5 @@
+concept_id,label,code,std,is_std
+1,RxNorm: Aspirin,C1,S,1
+2,RxNorm: Ibuprofen,C2,N,0
+3,SNOMED: Type 2 diabetes,C3,S,1
+4,SNOMED: Asthma,C4,N,0

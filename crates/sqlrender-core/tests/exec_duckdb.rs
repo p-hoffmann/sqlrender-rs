@@ -1,0 +1,113 @@
+mod common;
+use common::exec::{assert_result, load_script, prepare, Script};
+use duckdb::types::{TimeUnit, Value};
+use duckdb::Connection;
+use sqlrender_core::TargetDialect;
+
+fn cell(v: Value) -> Option<String> {
+    Some(match v {
+        Value::Null => return None,
+        Value::Boolean(b) => b.to_string(),
+        Value::TinyInt(n) => n.to_string(),
+        Value::SmallInt(n) => n.to_string(),
+        Value::Int(n) => n.to_string(),
+        Value::BigInt(n) => n.to_string(),
+        Value::HugeInt(n) => n.to_string(),
+        Value::UTinyInt(n) => n.to_string(),
+        Value::USmallInt(n) => n.to_string(),
+        Value::UInt(n) => n.to_string(),
+        Value::UBigInt(n) => n.to_string(),
+        Value::Float(n) => n.to_string(),
+        Value::Double(n) => n.to_string(),
+        Value::Decimal(d) => d.to_string(),
+        Value::Text(s) => s,
+        Value::Date32(days) => {
+            let (y, m, d) = civil_from_days(days as i64);
+            format!("{y:04}-{m:02}-{d:02}")
+        }
+        Value::Timestamp(unit, t) => {
+            let secs = match unit {
+                TimeUnit::Second => t,
+                TimeUnit::Millisecond => t / 1_000,
+                TimeUnit::Microsecond => t / 1_000_000,
+                TimeUnit::Nanosecond => t / 1_000_000_000,
+            };
+            let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+            let rem = secs.rem_euclid(86_400);
+            format!(
+                "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}",
+                rem / 3600,
+                rem % 3600 / 60,
+                rem % 60
+            )
+        }
+        other => panic!("unsupported DuckDB value {other:?}"),
+    })
+}
+
+/// Days since 1970-01-01 to (year, month, day) (Howard Hinnant's algorithm).
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+fn run(name: &str, target: TargetDialect, label: &str) {
+    let script: Script = load_script(name);
+    let stmts = prepare(&script, target, "main");
+    let conn = Connection::open_in_memory().unwrap();
+    let (last, init) = stmts.split_last().expect("no statements");
+    for s in init {
+        conn.execute_batch(s)
+            .unwrap_or_else(|e| panic!("{name} on {label}: {e}\nstatement: {s}"));
+    }
+    let mut stmt = conn
+        .prepare(last)
+        .unwrap_or_else(|e| panic!("{name} on {label}: {e}\nstatement: {last}"));
+    let mut rows = stmt
+        .query([])
+        .unwrap_or_else(|e| panic!("{name} on {label}: {e}\nstatement: {last}"));
+    let mut data: Vec<Vec<Option<String>>> = Vec::new();
+    let mut ncols = 0;
+    while let Some(row) = rows.next().unwrap() {
+        let stmt_ref = row.as_ref();
+        ncols = stmt_ref.column_count();
+        data.push(
+            (0..ncols)
+                .map(|i| cell(row.get::<_, Value>(i).unwrap()))
+                .collect(),
+        );
+    }
+    drop(rows);
+    let ncols = if ncols == 0 {
+        stmt.column_count()
+    } else {
+        ncols
+    };
+    let header: Vec<Option<String>> = (0..ncols)
+        .map(|i| Some(stmt.column_name(i).unwrap().to_string()))
+        .collect();
+    let mut actual = vec![header];
+    actual.extend(data);
+    assert_result(&script, label, actual);
+}
+
+macro_rules! exec_tests {
+    ($($name:ident),*) => {$(
+        mod $name {
+            use super::*;
+            #[test]
+            fn duckdb() { run(stringify!($name), TargetDialect::DuckDb, "duckdb"); }
+            #[test]
+            fn trexdb() { run(stringify!($name), TargetDialect::TrexDb, "trexdb"); }
+        }
+    )*};
+}
+
+exec_tests!(obs_periods, concept_labels, visit_windows, drug_totals);

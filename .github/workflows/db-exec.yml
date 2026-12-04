@@ -1,0 +1,44 @@
+name: db-exec
+on:
+  pull_request:
+
+env:
+  CARGO_BUILD_JOBS: 4
+
+# One job per dialect so M2/M3 can add `mssql` (mcr.microsoft.com/mssql/server) and
+# `oracle` (gvenzl/oracle-free) next to these.
+jobs:
+  duckdb:
+    # Embedded database: also exercises the trexdb target, which translates like duckdb.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p sqlrender-core --test exec_duckdb
+
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PG_URL: postgres://postgres:pg@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p sqlrender-core --test exec_postgres -- --include-ignored

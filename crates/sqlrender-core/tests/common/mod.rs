@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod exec;
+
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
