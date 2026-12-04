@@ -1,0 +1,75 @@
+{
+  "source_commit": "11cc6385ee657a9e73a59d8e9924169cd273573f",
+  "session_id": "m2a4zi7w",
+  "cases": [
+    {
+      "id": "test-splitSql:1",
+      "sql": "SELECT * INTO a FROM b; USE x; DROP TABLE c;",
+      "expected": [
+        "SELECT * INTO a FROM b",
+        "USE x",
+        "DROP TABLE c"
+      ]
+    },
+    {
+      "id": "test-splitSql:2",
+      "sql": "BEGIN\nSELECT * INTO a FROM b;\nEND;\nUSE x;",
+      "expected": [
+        "BEGIN\nSELECT * INTO a FROM b;\nEND;",
+        "USE x"
+      ]
+    },
+    {
+      "id": "test-splitSql:3",
+      "sql": "SELECT CASE WHEN x=1 THEN 0 ELSE 1 END AS x INTO a FROM b;\nUSE x;",
+      "expected": [
+        "SELECT CASE WHEN x=1 THEN 0 ELSE 1 END AS x INTO a FROM b",
+        "USE x"
+      ]
+    },
+    {
+      "id": "test-splitSql:4",
+      "sql": "insert into a (x) values ('end');\n insert into a (x) values ('begin');",
+      "expected": [
+        "insert into a (x) values ('end')",
+        "insert into a (x) values ('begin')"
+      ]
+    },
+    {
+      "id": "test-splitSql:5",
+      "sql": "SELECT CASE WHEN x=1 THEN 0 ELSE 1 END FROM a GROUP BY CASE WHEN x=1 THEN 0 ELSE 1 END;",
+      "expected": [
+        "SELECT CASE WHEN x=1 THEN 0 ELSE 1 END FROM a GROUP BY CASE WHEN x=1 THEN 0 ELSE 1 END"
+      ]
+    },
+    {
+      "id": "test-splitSql:6",
+      "sql": "INSERT INTO CDM_CPRD_TESTING_RAW.dbo.hes_linkage_coverage (data_source, start, [end]) VALUES ('hes', '1990-01-01', '2014-12-31');",
+      "expected": [
+        "INSERT INTO CDM_CPRD_TESTING_RAW.dbo.hes_linkage_coverage (data_source, start, [end]) VALUES ('hes', '1990-01-01', '2014-12-31')"
+      ]
+    },
+    {
+      "id": "test-splitSql:7",
+      "sql": "SELECT * FROM table;\n-- end",
+      "expected": [
+        "SELECT * FROM table"
+      ]
+    },
+    {
+      "id": "test-splitSql:8",
+      "sql": "--HINT DISTRIBUTE_ON_KEY(analysis_id)\nCREATE TABLE results.achilles_results_dist",
+      "expected": [
+        "--HINT DISTRIBUTE_ON_KEY(analysis_id)\nCREATE TABLE results.achilles_results_dist"
+      ]
+    },
+    {
+      "id": "test-splitSql:9",
+      "sql": "DROP TABLE blah;\n--HINT DISTRIBUTE_ON_KEY(analysis_id)\nCREATE TABLE results.achilles_results_dist;",
+      "expected": [
+        "DROP TABLE blah",
+        "--HINT DISTRIBUTE_ON_KEY(analysis_id)\nCREATE TABLE results.achilles_results_dist"
+      ]
+    }
+  ]
+}
