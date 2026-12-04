@@ -35,11 +35,11 @@ use polyglot_sql::Expression;
 
 /// The comment on a marker `Paren` around an ordered expression whose null ordering was
 /// written in the source. The marker never reaches the generator: [`unmark`] removes it.
-const NULLS_MARK: &str = "ohdsi:written-nulls";
+pub(super) const NULLS_MARK: &str = "ohdsi:written-nulls";
 
 /// The trailing comment on an identifier node that [`shield_quoted_at_columns`] made from a
 /// column; only such nodes become columns again in [`rewrite`], which removes the marker.
-const SHIELD_MARK: &str = "ohdsi:shielded-at";
+pub(super) const SHIELD_MARK: &str = "ohdsi:shielded-at";
 
 /// Source side: tags every `ORDER BY` item with a written null ordering.
 ///

@@ -21,12 +21,65 @@ pub(super) mod functions;
 pub(super) mod hints;
 pub(super) mod redshift;
 pub(super) mod set_ops;
+pub(super) mod snowflake;
 pub(super) mod spelling;
 pub(super) mod sqlite;
 pub(super) mod statements;
 pub(super) mod temp_tables;
 pub(super) mod tsql;
 pub(super) mod types;
+
+/// Every marker a pass puts into polyglot's tree (names, type tags, comments, table
+/// properties). None may reach the output; `tests/leak.rs` checks each through
+/// [`crate::__internal_markers`], and `every_marker_is_listed` keeps this list complete.
+pub(crate) const MARKERS: &[&str] = &[
+    concat::CONCAT_MARK,
+    spelling::NULLS_MARK,
+    spelling::SHIELD_MARK,
+    tsql::DEFAULT_DISTRIBUTION,
+    sqlite::FROM_SELECT_INTO,
+    redshift::TEMP_MARK,
+    redshift::XOR_MARK,
+    redshift::VERBATIM,
+    redshift::VERBATIM_CAST,
+    redshift::FROM_SELECT_INTO,
+    redshift::DEFAULT_DISTRIBUTION,
+    snowflake::FROM_SELECT_INTO,
+    snowflake::EXTRACT_MARK,
+];
+
+#[cfg(test)]
+mod marker_tests {
+    use super::MARKERS;
+
+    /// Every string literal in the transforms that starts like a marker (`"ohdsi:` or
+    /// `"ohdsi_`) is one of [`MARKERS`], so a new marker cannot escape the leak test.
+    #[test]
+    fn every_marker_is_listed() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ast/transforms");
+        let mut missing = Vec::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            // This file holds the list (and this test's own search strings).
+            if path.extension().is_none_or(|e| e != "rs") || path.ends_with("mod.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (i, _) in text.match_indices("\"ohdsi") {
+                let literal: String = text[i + 1..].chars().take_while(|c| *c != '"').collect();
+                let is_marker = literal.starts_with("ohdsi:") || literal.starts_with("ohdsi_");
+                if is_marker && !MARKERS.contains(&literal.as_str()) {
+                    missing.push(format!("{}: {literal}", path.display()));
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "markers missing from MARKERS: {missing:?}"
+        );
+        assert!(MARKERS.iter().all(|m| m.starts_with("ohdsi")));
+    }
+}
 
 #[cfg(test)]
 pub(crate) mod test_util {

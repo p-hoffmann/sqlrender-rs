@@ -36,7 +36,18 @@ pub(crate) fn rename(
     ident: &dyn Fn(&mut Identifier),
     stage: &dyn Fn(&mut String),
 ) -> polyglot_sql::Result<Expression> {
-    let name_ref = |t: &mut TableRef| ident(&mut t.name);
+    rename_tables(e, &|t: &mut TableRef| ident(&mut t.name), ident, stage)
+}
+
+/// Like [`rename`], with `table` applied to every whole table reference (name and
+/// qualifiers) and `ident` only to column qualifiers.
+pub(crate) fn rename_tables(
+    e: Expression,
+    table: &dyn Fn(&mut TableRef),
+    ident: &dyn Fn(&mut Identifier),
+    stage: &dyn Fn(&mut String),
+) -> polyglot_sql::Result<Expression> {
+    let name_ref = table;
     transform_all(e, &|n| match n {
         Expression::Table(mut t) => {
             name_ref(&mut t);

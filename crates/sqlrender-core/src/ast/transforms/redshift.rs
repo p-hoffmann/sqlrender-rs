@@ -75,26 +75,26 @@ use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, Expression};
 
 /// Stands in for a temp table's `#` while polyglot transforms the tree (see the module docs).
-const TEMP_MARK: &str = "ohdsi_temp__";
+pub(super) const TEMP_MARK: &str = "ohdsi_temp__";
 
 /// A call [`spelling`] prints as `a # b` (polyglot prints its XOR node as `^`).
-const XOR_MARK: &str = "ohdsi:xor";
+pub(super) const XOR_MARK: &str = "ohdsi:xor";
 
 /// Name prefix of a call [`spelling`] prints exactly as `NAME(arg, …)`: polyglot's Redshift
 /// generator respells `DATEADD`, `DATEDIFF` and `DATEPART` (upper-case date parts, `EXTRACT`).
-const VERBATIM: &str = "ohdsi:call:";
+pub(super) const VERBATIM: &str = "ohdsi:call:";
 
 /// Name prefix of a one-argument call [`spelling`] prints as `CAST(arg as TYPE)`, as
 /// SqlRender's Redshift patterns write their casts.
-const VERBATIM_CAST: &str = "ohdsi:cast:";
+pub(super) const VERBATIM_CAST: &str = "ohdsi:cast:";
 
 /// Table property marking a `CREATE TABLE` made from `SELECT … INTO` (rendered by
 /// [`statements`], which removes it).
-const FROM_SELECT_INTO: &str = "ohdsi:select-into";
+pub(super) const FROM_SELECT_INTO: &str = "ohdsi:select-into";
 
 /// Table property holding the distribution [`select_into`] infers from the select list. A
 /// hint wins; [`statements`] always removes it.
-const DEFAULT_DISTRIBUTION: &str = "ohdsi:default-distribution";
+pub(super) const DEFAULT_DISTRIBUTION: &str = "ohdsi:default-distribution";
 
 /// Columns SqlRender distributes a Redshift table on, in order of preference.
 const DISTRIBUTION_KEYS: [&str; 3] = ["person_id", "subject_id", "analysis_id"];

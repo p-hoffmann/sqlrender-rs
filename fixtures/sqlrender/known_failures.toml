@@ -165,6 +165,18 @@
 "test-translate-redshift:178" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "test-translate-redshift:182" = { reason = "accepted difference: line breaks; same statement" }
 
+# snowflake (Task 6).
+"test-translate-snowflake:1" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-snowflake:2" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-snowflake:3" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-snowflake:4" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-snowflake:5" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-snowflake:6" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-snowflake:11" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-snowflake:12" = { reason = "accepted difference: keyword case (`select`, `from`, `join`, `as`, `where`, `in` written upper case) and spacing; same statement" }
+"test-translate-snowflake:16" = { reason = "upstream: polyglot 0.14.4 parses a column constraint name (`CONSTRAINT a_c1_def DEFAULT …`) but keeps no field for it, so the name is dropped" }
+"test-translate-snowflake:25" = { reason = "accepted difference: line breaks and indentation only (SqlRender keeps the input's layout)" }
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -290,3 +302,12 @@
 "redshift:439" = { reason = "invalid input: `DATETIMEOFFSET(c1)` uses a type name as a function" }
 "redshift:454" = { reason = "accepted difference: keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
 "redshift:461" = { reason = "accepted difference: keyword case (`case`, `when`, `and`, `then`, `else`, `end` written upper case); same statement" }
+
+# snowflake (Task 6).
+"snowflake:1392" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+"snowflake:1397" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1398" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1399" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1400" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1401" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1408" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }

@@ -13,18 +13,33 @@ use std::sync::Once;
 /// Translates OHDSI SQL (T-SQL with `@params`) into `target`.
 ///
 /// Statements are split as SqlRender's `splitSql` does, translated one by one and joined with
-/// `;\n`; the result ends in `;` iff the last input statement did.
+/// `;\n`; the result ends in `;` iff the last input statement did. A statement the target
+/// drops entirely (empty translation) is left out, with its `;`.
 pub fn translate(
     sql: &str,
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
     let (out, terminated) = translate_statements(sql, target, opts)?;
-    let mut joined = out.join(";\n");
-    if terminated {
+    Ok(join(&out, terminated))
+}
+
+/// The translated statements joined with `;\n`, ending in `;` iff the input did. A statement
+/// the target drops (an empty translation, such as Snowflake's `UPDATE STATISTICS`) leaves no
+/// `;` behind: SqlRender's pattern consumes the statement with its terminator.
+fn join(out: &[String], terminated: bool) -> String {
+    let kept: Vec<&str> = out
+        .iter()
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut joined = kept.join(";\n");
+    // Every statement but the last ended in `;`; so did the last if `terminated`.
+    let last_dropped = out.last().is_some_and(String::is_empty);
+    if !kept.is_empty() && (terminated || last_dropped) {
         joined.push(';');
     }
-    Ok(joined)
+    joined
 }
 
 /// The translation of each statement of `sql` (split, hints, expansion, AST translation), and
@@ -107,11 +122,7 @@ pub(crate) fn translate_any_target(
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
     let (out, terminated) = statements_with(sql, &any_context(target, opts)?)?;
-    let mut joined = out.join(";\n");
-    if terminated {
-        joined.push(';');
-    }
-    Ok(joined)
+    Ok(join(&out, terminated))
 }
 
 fn translate_one(

@@ -6,7 +6,9 @@
 mod common;
 use common::fixtures_dir;
 use serde::Deserialize;
-use sqlrender_core::{supported_dialects, translate, TargetDialect, TranslateOptions};
+use sqlrender_core::{
+    __internal_markers, supported_dialects, translate, TargetDialect, TranslateOptions,
+};
 
 #[derive(Deserialize)]
 struct Case {
@@ -181,6 +183,26 @@ fn temp_name(code: &str) -> Option<String> {
     None
 }
 
+/// The first of the crate's internal markers (every one, whatever its prefix) in `out`.
+fn leaked_marker(out: &str) -> Option<&'static str> {
+    __internal_markers()
+        .iter()
+        .copied()
+        .find(|m| out.contains(m))
+}
+
+#[test]
+fn leak_check_covers_every_marker() {
+    let markers = __internal_markers();
+    assert!(markers.contains(&"ohdsi:concat"), "{markers:?}");
+    // Redshift's temp-table stand-in has no `ohdsi:` prefix.
+    assert_eq!(
+        leaked_marker("SELECT * FROM ohdsi_temp__t"),
+        Some("ohdsi_temp__")
+    );
+    assert_eq!(leaked_marker("SELECT * FROM t"), None);
+}
+
 #[test]
 fn code_only_drops_literals_and_comments() {
     assert_eq!(
@@ -202,9 +224,9 @@ fn no_marker_or_temp_name_leaks() {
             continue;
         };
         translated += 1;
-        if out.contains("ohdsi:") {
+        if let Some(m) = leaked_marker(&out) {
             leaks.push(format!(
-                "{}: marker in {out:?}\n  from {sql:?}",
+                "{}: marker {m} in {out:?}\n  from {sql:?}",
                 target.name()
             ));
         }
@@ -238,6 +260,14 @@ fn realistic_script_translates_on_every_target() {
         } else if keeps_hash_temp_tables(*t) {
             assert!(out.contains("ANALYZE #included_events"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Snowflake {
+            // Session-prefixed temp tables; SqlRender drops `UPDATE STATISTICS`.
+            assert!(out.contains("CREATE TEMP TABLE abcdefghcodesets"), "{out}");
+            assert!(
+                !out.contains("ANALYZE") && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else {
             assert!(out.contains("ANALYZE included_events"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");
@@ -263,7 +293,7 @@ fn quoted_at_columns_stay_columns() {
             let ctx = format!("{}: {sql} -> {out}", t.name());
             assert!(quoted(&out, "@x") && quoted(&out, "@y"), "{ctx}");
             assert!(!out.to_ascii_uppercase().contains("ABS"), "{ctx}");
-            assert!(!out.contains("ohdsi:"), "{ctx}");
+            assert_eq!(leaked_marker(&out), None, "{ctx}");
         }
     }
 }

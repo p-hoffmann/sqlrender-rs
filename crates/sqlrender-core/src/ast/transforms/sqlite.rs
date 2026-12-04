@@ -82,7 +82,7 @@ use polyglot_sql::{Dialect, Expression};
 
 /// Table property marking a `CREATE TABLE` made from `SELECT … INTO` (written in SqlRender's
 /// layout by [`statements`], which removes it).
-const FROM_SELECT_INTO: &str = "ohdsi:select-into";
+pub(super) const FROM_SELECT_INTO: &str = "ohdsi:select-into";
 
 /// SqlRender's alias for a `VALUES` derived table.
 const VALUES_TABLE: &str = "values_table";

@@ -4,8 +4,8 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    concat, containers, dates, functions, hints, redshift, set_ops, spelling, sqlite, statements,
-    temp_tables, tsql, types,
+    concat, containers, dates, functions, hints, redshift, set_ops, snowflake, spelling, sqlite,
+    statements, temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -213,12 +213,38 @@ static REDSHIFT: TargetProfile = TargetProfile {
     ],
 };
 
-static SNOWFLAKE: TargetProfile = bare(
-    DialectType::Snowflake,
-    "ohdsi-snowflake",
-    "snowflake",
-    TempStrategy::Native,
-);
+/// Snowflake: SqlRender's Snowflake rules (see `transforms::snowflake`) with the shared passes
+/// where they agree. Temp tables get the session prefix; CTEs stay after `INSERT INTO` (no
+/// `unhoist`).
+static SNOWFLAKE: TargetProfile = TargetProfile {
+    base: DialectType::Snowflake,
+    writer: "ohdsi-snowflake",
+    plain: "snowflake",
+    temp: TempStrategy::Native,
+    text: &[tsql::dbplyr_aliases],
+    source: &[
+        statements::check,
+        containers::hoist,
+        spelling::mark,
+        snowflake::select_into,
+        statements::rewrite,
+        snowflake::temp_tables,
+        types::rewrite,
+        concat::mark,
+        snowflake::rewrite,
+        set_ops::balance,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering, snowflake::pinned_casts],
+    target: &[
+        concat::rewrite,
+        spelling::rewrite,
+        spelling::unmark,
+        snowflake::spelling,
+        set_ops::flatten,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        snowflake::statements,
+    ],
+};
 
 static ORACLE: TargetProfile = bare(
     DialectType::Oracle,

@@ -6,8 +6,8 @@
 //! on the tree as parsed (see `profile::SQLSERVER`). SqlRender's rules for the family:
 //!
 //! **Text, before parsing** ([`dbplyr_aliases`]): dbplyr's `...1` column names, which do not
-//! parse, become `xxx1`; on SQL Server the dots of a qualified name in front of one become
-//! `x` as well (`cdm.dbo.t...1` → `cdmxdboxtxxx1`).
+//! parse, become `xxx1`; on SQL Server (and Snowflake) the dots of a qualified name in front of
+//! one become `x` as well (`cdm.dbo.t...1` → `cdmxdboxtxxx1`).
 //!
 //! **SQL Server and Synapse** ([`statements`]):
 //! - `DROP TABLE IF EXISTS t` → `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t`
@@ -63,7 +63,7 @@ use polyglot_sql::{Dialect, Expression};
 
 /// Table property holding the distribution [`distribute`] infers. A written or hinted
 /// `DISTRIBUTION` wins; [`statements`] always removes it.
-const DEFAULT_DISTRIBUTION: &str = "ohdsi:default-distribution";
+pub(super) const DEFAULT_DISTRIBUTION: &str = "ohdsi:default-distribution";
 
 /// Columns SqlRender hash-distributes a PDW table on, in order of preference.
 const DISTRIBUTION_KEYS: [&str; 3] = ["subject_id", "person_id", "analysis_id"];
@@ -100,7 +100,12 @@ pub(crate) fn dbplyr_aliases(stmt: &str, ctx: &TransformCtx) -> Option<String> {
     let mut out = bytes.to_vec();
     for (at, numbered) in hits {
         out[at..at + 3].copy_from_slice(b"xxx");
-        if numbered && ctx.target == TargetDialect::SqlServer {
+        if numbered
+            && matches!(
+                ctx.target,
+                TargetDialect::SqlServer | TargetDialect::Snowflake
+            )
+        {
             // `.@p2...@p3` twice: the first two dots of the run of non-blanks in front.
             let run_start = stmt[..at]
                 .rfind(|c: char| c.is_whitespace())
