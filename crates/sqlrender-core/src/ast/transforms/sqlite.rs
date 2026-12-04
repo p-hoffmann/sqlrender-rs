@@ -220,7 +220,7 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 unwrap_operand(&mut u.right);
                 Expression::Except(u)
             }
-            Expression::Select(s) => values_tables(*s),
+            Expression::Select(s) => values_tables(*s, ctx),
             Expression::CreateTable(mut c) => {
                 for col in &mut c.columns {
                     f.column_type(&mut col.data_type);
@@ -291,8 +291,10 @@ fn is_plain_select(e: &Expression) -> bool {
 }
 
 /// `(VALUES …) AS x(a, b)` in `s`'s `FROM` → `(SELECT NULL AS a, NULL AS b WHERE (0 = 1) UNION
-/// ALL VALUES …) AS values_table`, and `x.a` in `s` → `values_table.a`.
-fn values_tables(mut s: Select) -> Expression {
+/// ALL VALUES …) AS values_table`, and `x.a` in `s` → `values_table.a`. On Redshift, which has
+/// no `VALUES` table either, each row is a `SELECT` of its own: `… UNION ALL SELECT 'A', 1.0
+/// UNION ALL SELECT 'B', 2.0`.
+pub(super) fn values_tables(mut s: Select, ctx: &TransformCtx) -> Expression {
     let mut renamed = Vec::new();
     let items = s
         .from
@@ -324,25 +326,21 @@ fn values_tables(mut s: Select) -> Expression {
             )))),
         });
         let values = std::mem::replace(&mut sub.this, Expression::null());
-        sub.this = Expression::Union(Box::new(Union {
-            left: Expression::Select(Box::new(head)),
-            right: values,
-            all: true,
-            distinct: false,
-            with: None,
-            order_by: None,
-            limit: None,
-            offset: None,
-            distribute_by: None,
-            sort_by: None,
-            cluster_by: None,
-            by_name: false,
-            side: None,
-            kind: None,
-            corresponding: false,
-            strict: false,
-            on_columns: Vec::new(),
-        }));
+        let rows = match values {
+            Expression::Values(v) if ctx.target == TargetDialect::Redshift => v
+                .expressions
+                .into_iter()
+                .map(|row| {
+                    let mut one = Select::new();
+                    one.expressions = row.expressions;
+                    Expression::Select(Box::new(one))
+                })
+                .collect(),
+            other => vec![other],
+        };
+        sub.this = rows
+            .into_iter()
+            .fold(Expression::Select(Box::new(head)), union_all);
         if let Some(old) = sub.alias.replace(Identifier::new(VALUES_TABLE)) {
             renamed.push(old.name);
         }
@@ -364,6 +362,29 @@ fn values_tables(mut s: Select) -> Expression {
         other => Ok(other),
     })
     .unwrap_or(s)
+}
+
+/// `left UNION ALL right`.
+fn union_all(left: Expression, right: Expression) -> Expression {
+    Expression::Union(Box::new(Union {
+        left,
+        right,
+        all: true,
+        distinct: false,
+        with: None,
+        order_by: None,
+        limit: None,
+        offset: None,
+        distribute_by: None,
+        sort_by: None,
+        cluster_by: None,
+        by_name: false,
+        side: None,
+        kind: None,
+        corresponding: false,
+        strict: false,
+        on_columns: Vec::new(),
+    }))
 }
 
 /// The function rules, with the target's spelling.

@@ -65,6 +65,106 @@
 "test-translate-sqlite-extended:12" = { reason = "accepted difference: reserved word `table` quoted and spacing around `/` (`LOG(number) / LOG(base)`); same statement" }
 "test-translate-sqlite-extended:13" = { reason = "invalid input: CASE without END" }
 "test-translate-sqlite-extended:14" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
+
+# redshift (Task 5).
+"test-translate-redshift:2" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+"test-translate-redshift:3" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:4" = { reason = "accepted difference: reserved words `column`/`table` quoted, the optional `AS` written before a table alias; same statement" }
+"test-translate-redshift:5" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-redshift:6" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-redshift:11" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:12" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:13" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:80" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:81" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:82" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:83" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:85" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:86" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:87" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:88" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:89" = { reason = "invalid input: `FLOAT(@s)` has an unrendered parameter as its precision, not parseable SQL" }
+"test-translate-redshift:90" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:91" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:92" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:93" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:94" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:95" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:96" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`max`, `not`, `null` written upper case); same statement" }
+"test-translate-redshift:97" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`max`, `not`, `null` written upper case); same statement" }
+"test-translate-redshift:98" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:99" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:100" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:101" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:102" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:103" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:104" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:106" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:108" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:109" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:110" = { reason = "accepted difference: reserved words `column`/`table` quoted, keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:111" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:112" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:113" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:114" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:115" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:116" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:117" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:118" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:119" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:120" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:121" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:122" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:124" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:125" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`as` written upper case); same statement" }
+"test-translate-redshift:126" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`as` written upper case); same statement" }
+"test-translate-redshift:127" = { reason = "accepted difference: reserved word `table` quoted, the optional `AS` written before the column alias; same statement" }
+"test-translate-redshift:128" = { reason = "accepted difference: reserved word `table` quoted, the optional `AS` written before the column alias; same statement" }
+"test-translate-redshift:129" = { reason = "accepted difference: bracket-quoted `[name]` identifiers written with double quotes, keyword case (`bigint`, `date`, `int` written upper case); same statement" }
+"test-translate-redshift:130" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:131" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:132" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`case`, `when`, `and`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:134" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:136" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:138" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:139" = { reason = "accepted difference: keyword case (`int`, `not`, `null`, `varchar`, `max` written upper case); same statement" }
+"test-translate-redshift:140" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`int`, `not`, `null`, `varchar`, `max` written upper case); same statement" }
+"test-translate-redshift:141" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+"test-translate-redshift:142" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:143" = { reason = "accepted difference: keyword case (`select`, `from`, `where` written upper case); same statement" }
+"test-translate-redshift:144" = { reason = "accepted difference: keyword case (`select`, `from` written upper case), line breaks; same statement" }
+"test-translate-redshift:145" = { reason = "accepted difference: keyword case (`select`, `from` written upper case), line breaks; same statement" }
+"test-translate-redshift:150" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-redshift:151" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-redshift:152" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:153" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:154" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:155" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-redshift:156" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:157" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:158" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:159" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:160" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:161" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:162" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:163" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:164" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:165" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:166" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:167" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:168" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:169" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:170" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:171" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:172" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:173" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:174" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:175" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-redshift:176" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-redshift:177" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-redshift:178" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-redshift:182" = { reason = "accepted difference: line breaks; same statement" }
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -169,3 +269,24 @@
 "sqlite:886" = { reason = "accepted difference: keyword case (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`) and spacing around `*` (` * 12` vs `*12`); same statement" }
 "sqlite:921" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
 "sqlite extended:1218" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+
+# redshift (Task 5).
+"redshift:274" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"redshift:275" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"redshift:276" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"redshift:290" = { reason = "accepted difference: keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"redshift:382" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+"redshift:389" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"redshift:390" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"redshift:391" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"redshift:398" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+"redshift:401" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:404" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:407" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:416" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:419" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:422" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:430" = { reason = "invalid input: `SELECT DISTINCT TOP 1` has no select list" }
+"redshift:439" = { reason = "invalid input: `DATETIMEOFFSET(c1)` uses a type name as a function" }
+"redshift:454" = { reason = "accepted difference: keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"redshift:461" = { reason = "accepted difference: keyword case (`case`, `when`, `and`, `then`, `else`, `end` written upper case); same statement" }

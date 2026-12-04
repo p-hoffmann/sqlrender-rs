@@ -22,14 +22,23 @@
 //! `fixtures/exec/datediff_month_boundary.sql` (an ignored exec test that keeps the gap visible).
 //!
 //! Date parts outside the table (e.g. `week`) are left to polyglot.
+//!
+//! Redshift has `DATEADD`, `DATEDIFF` and `DATEPART` of its own; SqlRender only spells out
+//! T-SQL's date part abbreviations (`dd` → `day`, `m`/`mm` → `month`, `yy`/`yyyy` → `year`,
+//! `q`/`qq` → `quarter`, `wk`/`ww` → `week`, `hh` → `hour`, `mi`/`n` → `minute`, `ss` →
+//! `second`, `mcs` → `microsecond`; Redshift reads `m` as minutes) and casts `DATEADD`'s count
+//! to `int`: `DATEADD(day,CAST(n as int),d)`, `DATEDIFF(day,s,e)`, `DATEPART(day,d)`.
+//! `DATEDIFF_BIG`, which Redshift lacks, is `DATEDIFF`. `CONVERT(DATE, x)` is `CAST(x AS DATE)`;
+//! `CONVERT(VARCHAR, d, 112)` and `YEAR(d)` / `MONTH(d)` / `DAY(d)` are as on PostgreSQL.
 
 use super::build::{
     add, call_args, cast, date_part_word, div, extract, integer, mul, number, paren, string,
     string_value, sub, target_func, timestamp,
 };
+use super::redshift::{cast_as, verbatim};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
-use polyglot_sql::expressions::{DataType, DateTimeField, Interval, Literal, UnaryFunc};
+use polyglot_sql::expressions::{DataType, DateTimeField, Interval, Literal, UnaryFunc, Var};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
@@ -76,6 +85,8 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             t.date_add(args)
         } else if let Some(args) = call_args(&n, "DATEDIFF", 3) {
             t.date_diff(args)
+        } else if let Some(args) = call_args(&n, "DATEDIFF_BIG", 3).filter(|_| t.redshift()) {
+            t.date_diff(args)
         } else if let Some(args) =
             call_args(&n, "DATEPART", 2).or_else(|| call_args(&n, "DATE_PART", 2))
         {
@@ -110,8 +121,40 @@ impl Target {
         matches!(self.0, TargetDialect::DuckDb | TargetDialect::TrexDb)
     }
 
+    fn redshift(self) -> bool {
+        self.0 == TargetDialect::Redshift
+    }
+
     fn call(self, name: &str, args: Vec<Expression>) -> Expression {
         target_func(self.0, name, args)
+    }
+
+    /// Redshift: a date part argument with T-SQL's abbreviation spelled out (see the module
+    /// docs); `lower`: a word written otherwise in lower case.
+    fn redshift_part(self, e: &Expression, lower: bool) -> Expression {
+        let word = date_part_word(e);
+        let full = match word.as_deref() {
+            Some("dd") => Some("day"),
+            Some("m" | "mm") => Some("month"),
+            Some("yyyy" | "yy") => Some("year"),
+            Some("qq" | "q") => Some("quarter"),
+            Some("wk" | "ww") => Some("week"),
+            Some("hh") => Some("hour"),
+            Some("mi" | "n") => Some("minute"),
+            Some("ss") => Some("second"),
+            Some("mcs") => Some("microsecond"),
+            _ => None,
+        };
+        let var = |w: &str| {
+            Expression::Var(Box::new(Var {
+                this: w.to_string(),
+            }))
+        };
+        match (full, word) {
+            (Some(full), _) => var(full),
+            (None, Some(w)) if lower => var(&w),
+            _ => e.clone(),
+        }
     }
 
     /// `YEAR(d)` and friends: `EXTRACT` on PostgreSQL (which has no `YEAR`), the same call
@@ -133,6 +176,10 @@ impl Target {
     /// `DATEPART(year|month|day, d)` (polyglot's parser spells it `DATE_PART`): on DuckDB the same `YEAR(CAST(d AS DATE))` as `YEAR(d)`.
     /// Other targets and parts are left to polyglot.
     fn date_part_call(self, args: &[Expression]) -> Option<Expression> {
+        if self.redshift() {
+            let part = self.redshift_part(&args[0], true);
+            return Some(verbatim("DATEPART", vec![part, args[1].clone()]));
+        }
         if !self.duck() {
             return None;
         }
@@ -148,6 +195,11 @@ impl Target {
 
     /// `DATEADD(part, n, d)`.
     fn date_add(self, args: &[Expression]) -> Option<Expression> {
+        if self.redshift() {
+            let part = self.redshift_part(&args[0], false);
+            let n = cast_as(args[1].clone(), "int");
+            return Some(verbatim("DATEADD", vec![part, n, args[2].clone()]));
+        }
         let part = Part::parse(&args[0])?;
         let (n, d) = (args[1].clone(), args[2].clone());
         let delta = if self.duck() {
@@ -172,6 +224,13 @@ impl Target {
 
     /// `DATEDIFF(part, start, end)`.
     fn date_diff(self, args: &[Expression]) -> Option<Expression> {
+        if self.redshift() {
+            let part = self.redshift_part(&args[0], false);
+            return Some(verbatim(
+                "DATEDIFF",
+                vec![part, args[1].clone(), args[2].clone()],
+            ));
+        }
         let part = Part::parse(&args[0])?;
         let (start, end) = (args[1].clone(), args[2].clone());
         let as_date = |e: Expression| self.date_cast(e);
@@ -234,6 +293,8 @@ impl Target {
         let x = args[1].clone();
         Some(if self.duck() {
             self.date_cast(x)
+        } else if self.redshift() {
+            cast_as(x, "DATE")
         } else {
             self.call("TO_DATE", vec![x, string("yyyymmdd")])
         })

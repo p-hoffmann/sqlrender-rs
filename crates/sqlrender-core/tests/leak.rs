@@ -150,11 +150,16 @@ fn code_only(sql: &str) -> String {
 }
 
 /// The T-SQL family keeps `#name` temp tables.
-fn keeps_hash_temp_tables(t: TargetDialect) -> bool {
+fn is_tsql(t: TargetDialect) -> bool {
     matches!(
         t,
         TargetDialect::SqlServer | TargetDialect::Pdw | TargetDialect::Synapse
     )
+}
+
+/// The T-SQL family and Redshift (whose own temp tables are `#name`) keep `#name` temp tables.
+fn keeps_hash_temp_tables(t: TargetDialect) -> bool {
+    is_tsql(t) || t == TargetDialect::Redshift
 }
 
 /// A `#name` temp table reference in code (not in a literal or comment).
@@ -227,9 +232,12 @@ fn realistic_script_translates_on_every_target() {
     let opts = TranslateOptions::new().with_session_id("abcdefgh");
     for t in supported_dialects() {
         let out = translate(SCRIPT, *t, &opts).unwrap_or_else(|e| panic!("{}: {e}", t.name()));
-        if keeps_hash_temp_tables(*t) {
+        if is_tsql(*t) {
             // T-SQL stays T-SQL.
             assert!(out.contains("UPDATE STATISTICS #included_events"), "{out}");
+        } else if keeps_hash_temp_tables(*t) {
+            assert!(out.contains("ANALYZE #included_events"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else {
             assert!(out.contains("ANALYZE included_events"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");

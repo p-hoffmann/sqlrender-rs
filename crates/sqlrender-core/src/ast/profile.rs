@@ -4,7 +4,7 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    concat, containers, dates, functions, hints, set_ops, spelling, sqlite, statements,
+    concat, containers, dates, functions, hints, redshift, set_ops, spelling, sqlite, statements,
     temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
@@ -178,12 +178,40 @@ static SQLITE: TargetProfile = TargetProfile {
     ],
 };
 
-static REDSHIFT: TargetProfile = bare(
-    DialectType::Redshift,
-    "ohdsi-redshift",
-    "redshift",
-    TempStrategy::Native,
-);
+/// Redshift: the PostgreSQL passes where SqlRender's rules agree, with Redshift's own rules
+/// (see `transforms::redshift`); shared passes branch on `ctx.target` where it spells a rule
+/// differently. Temp tables keep their `#`; CTEs stay after `INSERT INTO` (no `unhoist`).
+static REDSHIFT: TargetProfile = TargetProfile {
+    base: DialectType::Redshift,
+    writer: "ohdsi-redshift",
+    plain: "redshift",
+    temp: TempStrategy::Native,
+    text: &[tsql::dbplyr_aliases],
+    source: &[
+        statements::check,
+        containers::hoist,
+        spelling::mark,
+        redshift::select_into,
+        statements::rewrite,
+        hints::place,
+        redshift::hide_temp_tables,
+        concat::mark,
+        dates::rewrite,
+        functions::rewrite,
+        redshift::rewrite,
+        set_ops::balance,
+    ],
+    pre_target: M1_PRE_TARGET,
+    target: &[
+        concat::rewrite,
+        spelling::rewrite,
+        spelling::unmark,
+        redshift::spelling,
+        set_ops::flatten,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        redshift::statements,
+    ],
+};
 
 static SNOWFLAKE: TargetProfile = bare(
     DialectType::Snowflake,

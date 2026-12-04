@@ -10,7 +10,8 @@
 //! `ROUND_ROBIN`, PDW's spelling), which each target's own pass renders. A distribution
 //! written in the statement wins over a hint.
 //!
-//! `SORT_ON_KEY(...)` and other hint words are not distributions; they are ignored here.
+//! On Redshift, `SORT_ON_KEY([type]:keys)` is recorded as well, as a `SORTKEY` table property
+//! holding Redshift's `[type] SORTKEY(keys)`; other targets ignore it, as SqlRender does.
 
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
@@ -19,6 +20,9 @@ use polyglot_sql::Expression;
 
 /// The table property [`place`] sets.
 pub(crate) const DISTRIBUTION: &str = "DISTRIBUTION";
+
+/// The table property [`place`] sets for a sort key (Redshift only).
+pub(crate) const SORT_KEY: &str = "SORTKEY";
 
 /// A distribution asked for by a hint.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +55,33 @@ pub(crate) fn distribution(hints: &[String]) -> Option<Distribution> {
             "DISTRIBUTE_ON_RANDOM" => Some(Distribution::Random),
             "DISTRIBUTE_ON_KEY" => key(&rest[at + word.len()..]),
             _ => None,
+        });
+        found
+    })
+}
+
+/// The sort key the hint lines ask for, as Redshift writes it: `SORT_ON_KEY(type:keys)` →
+/// `type SORTKEY(keys)` (`type` is `COMPOUND`, `INTERLEAVED` or empty; then the line starts
+/// with a space, as in SqlRender).
+pub(crate) fn sort_key(hints: &[String]) -> Option<String> {
+    hints.iter().find_map(|h| {
+        let rest = h.trim().get(6..)?;
+        let upper = rest.to_ascii_uppercase();
+        // A local: the iterator borrows `upper`, which must outlive it.
+        let found = words(&upper).find_map(|(at, word)| {
+            if word != "SORT_ON_KEY" {
+                return None;
+            }
+            let after = rest[at + word.len()..].trim_start().strip_prefix('(')?;
+            let inner = &after[..after.find(')')?];
+            let (kind, keys) = inner.split_once(':')?;
+            let (kind, keys) = (kind.trim(), keys.trim());
+            let valid = !keys.is_empty()
+                && kind.chars().all(|c| c.is_ascii_alphabetic())
+                && keys
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '@' | '"' | ',' | ' '));
+            valid.then(|| format!("{kind} SORTKEY({keys})"))
         });
         found
     })
@@ -89,7 +120,7 @@ pub(crate) fn written(ct: &CreateTable) -> Option<&str> {
 /// Targets whose profile renders the `DISTRIBUTION` property [`place`] sets. On any other
 /// target the hint only stays in the output as a comment, as in SqlRender.
 fn distributes(t: TargetDialect) -> bool {
-    matches!(t, TargetDialect::Pdw)
+    matches!(t, TargetDialect::Pdw | TargetDialect::Redshift)
 }
 
 /// Records the hinted distribution on the statement's `CREATE TABLE` (with a column list or
@@ -98,15 +129,22 @@ pub(crate) fn place(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<E
     if !distributes(ctx.target) {
         return Ok(e);
     }
-    let Some(d) = distribution(&ctx.hints) else {
+    let d = distribution(&ctx.hints);
+    let sort = sort_key(&ctx.hints).filter(|_| ctx.target == TargetDialect::Redshift);
+    if d.is_none() && sort.is_none() {
         return Ok(e);
-    };
+    }
     Ok(match e {
         Expression::CreateTable(mut ct)
             if (!ct.columns.is_empty() || ct.as_select.is_some()) && written(&ct).is_none() =>
         {
-            ct.with_properties
-                .push((DISTRIBUTION.to_string(), d.property()));
+            if let Some(d) = d {
+                ct.with_properties
+                    .push((DISTRIBUTION.to_string(), d.property()));
+            }
+            if let Some(sort) = sort {
+                ct.with_properties.push((SORT_KEY.to_string(), sort));
+            }
             Expression::CreateTable(ct)
         }
         other => other,

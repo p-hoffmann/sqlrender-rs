@@ -114,6 +114,9 @@ pub(crate) struct TransformCtx {
     pub statement: String,
     /// The statement's `--HINT` lines (see [`crate::hints`]); polyglot never sees them.
     pub hints: Vec<String>,
+    /// Whether the statement ends in `;` in the input. SqlRender's statement patterns end in
+    /// `;`, so some of its rules (Redshift's table distribution) apply only to such statements.
+    pub terminated: bool,
 }
 
 /// One OHDSI rewrite over a whole statement tree.
@@ -457,6 +460,7 @@ mod tests {
             target: TargetDialect::DuckDb,
             statement: String::new(),
             hints: Vec::new(),
+            terminated: false,
         }
     }
 

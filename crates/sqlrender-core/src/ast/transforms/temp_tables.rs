@@ -25,70 +25,82 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
         }
         other => Ok(other),
     })?;
+    rename(e, &strip, &strip_stage)
+}
+
+/// Applies `ident` to every table name and column qualifier in `e`, and `stage` to the text of
+/// every parameter-led name (`@schema.#t`, see [`strip_stage`]). Only identifiers are
+/// touched; string literals are not.
+pub(crate) fn rename(
+    e: Expression,
+    ident: &dyn Fn(&mut Identifier),
+    stage: &dyn Fn(&mut String),
+) -> polyglot_sql::Result<Expression> {
+    let name_ref = |t: &mut TableRef| ident(&mut t.name);
     transform_all(e, &|n| match n {
         Expression::Table(mut t) => {
-            strip_ref(&mut t);
+            name_ref(&mut t);
             Ok(Expression::Table(t))
         }
         Expression::Column(mut c) => {
             if let Some(t) = c.table.as_mut() {
-                strip(t);
+                ident(t);
             }
             Ok(Expression::Column(c))
         }
         Expression::CreateTable(mut c) => {
-            strip_ref(&mut c.name);
+            name_ref(&mut c.name);
             Ok(Expression::CreateTable(c))
         }
         Expression::CreateIndex(mut c) => {
-            strip_ref(&mut c.table);
+            name_ref(&mut c.table);
             Ok(Expression::CreateIndex(c))
         }
         Expression::DropIndex(mut d) => {
-            strip_ref(&mut d.name);
+            name_ref(&mut d.name);
             if let Some(t) = d.table.as_mut() {
-                strip_ref(t);
+                name_ref(t);
             }
             Ok(Expression::DropIndex(d))
         }
         Expression::DropTable(mut d) => {
-            d.names.iter_mut().for_each(strip_ref);
+            d.names.iter_mut().for_each(&name_ref);
             Ok(Expression::DropTable(d))
         }
         Expression::AlterTable(mut a) => {
-            strip_ref(&mut a.name);
+            name_ref(&mut a.name);
             Ok(Expression::AlterTable(a))
         }
         // polyglot does not descend into `ANALYZE`.
         Expression::Analyze(mut a) => {
             match a.this.as_deref_mut() {
-                Some(Expression::Table(t)) => strip_ref(t),
-                Some(Expression::StageReference(r)) => strip_stage(&mut r.name),
+                Some(Expression::Table(t)) => name_ref(t),
+                Some(Expression::StageReference(r)) => stage(&mut r.name),
                 _ => {}
             }
             Ok(Expression::Analyze(a))
         }
         Expression::StageReference(mut r) => {
-            strip_stage(&mut r.name);
+            stage(&mut r.name);
             Ok(Expression::StageReference(r))
         }
         Expression::Truncate(mut t) => {
-            strip_ref(&mut t.table);
+            name_ref(&mut t.table);
             Ok(Expression::Truncate(t))
         }
         Expression::Insert(mut i) => {
-            strip_ref(&mut i.table);
+            name_ref(&mut i.table);
             Ok(Expression::Insert(i))
         }
         Expression::Update(mut u) => {
-            strip_ref(&mut u.table);
-            u.extra_tables.iter_mut().for_each(strip_ref);
+            name_ref(&mut u.table);
+            u.extra_tables.iter_mut().for_each(&name_ref);
             Ok(Expression::Update(u))
         }
         Expression::Delete(mut d) => {
-            strip_ref(&mut d.table);
-            d.using.iter_mut().for_each(strip_ref);
-            d.tables.iter_mut().for_each(strip_ref);
+            name_ref(&mut d.table);
+            d.using.iter_mut().for_each(&name_ref);
+            d.tables.iter_mut().for_each(&name_ref);
             Ok(Expression::Delete(d))
         }
         other => Ok(other),
@@ -115,10 +127,6 @@ fn strip_stage(name: &mut String) {
             name.push_str(&table);
         }
     }
-}
-
-fn strip_ref(t: &mut TableRef) {
-    strip(&mut t.name);
 }
 
 #[cfg(test)]

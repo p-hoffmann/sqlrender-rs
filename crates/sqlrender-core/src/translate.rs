@@ -41,8 +41,8 @@ pub(crate) fn translate_statements(
 fn statements_with(sql: &str, ctx: &TransformCtx) -> Result<(Vec<String>, bool), TranslateError> {
     let parts = split_sql_terminated(sql);
     let mut out = Vec::with_capacity(parts.len());
-    for (i, (stmt, _)) in parts.iter().enumerate() {
-        out.push(translate_one(stmt, ctx, i + 1)?);
+    for (i, (stmt, terminated)) in parts.iter().enumerate() {
+        out.push(translate_one(stmt, *terminated, ctx, i + 1)?);
     }
     let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
     Ok((out, terminated))
@@ -62,7 +62,7 @@ pub fn translate_single_statement(
         )));
     }
     match parts.first() {
-        Some((stmt, _)) => translate_one(stmt, &ctx, 1),
+        Some((stmt, terminated)) => translate_one(stmt, *terminated, &ctx, 1),
         None => Ok(String::new()),
     }
 }
@@ -94,6 +94,7 @@ fn any_context(
         target,
         statement: String::new(),
         hints: Vec::new(),
+        terminated: false,
     })
 }
 
@@ -113,13 +114,19 @@ pub(crate) fn translate_any_target(
     Ok(joined)
 }
 
-fn translate_one(stmt: &str, ctx: &TransformCtx, n: usize) -> Result<String, TranslateError> {
+fn translate_one(
+    stmt: &str,
+    terminated: bool,
+    ctx: &TransformCtx,
+    n: usize,
+) -> Result<String, TranslateError> {
     let (hint_lines, body) = hints::extract_hints(stmt);
     let translated = if body.trim().is_empty() {
         String::new()
     } else {
         let ctx = TransformCtx {
             hints: hint_lines.clone(),
+            terminated,
             ..ctx.clone()
         };
         guarded(|| ast::translate_statement(&body, &ctx, n))??

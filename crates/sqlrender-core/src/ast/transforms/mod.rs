@@ -19,6 +19,7 @@ pub(super) mod dates;
 pub(crate) mod expand;
 pub(super) mod functions;
 pub(super) mod hints;
+pub(super) mod redshift;
 pub(super) mod set_ops;
 pub(super) mod spelling;
 pub(super) mod sqlite;

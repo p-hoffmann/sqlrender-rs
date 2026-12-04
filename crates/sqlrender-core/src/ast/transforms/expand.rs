@@ -5,8 +5,8 @@
 //! (parts are not expanded again), and the parts are joined with the expansion's separator,
 //! as SqlRender's replacement does.
 //!
-//! - DuckDB and SQLite: `ALTER TABLE t ADD a INT, b INT` → `ALTER TABLE t ADD a INT; ALTER TABLE
-//!   t ADD b INT` (both allow one change per `ALTER TABLE`).
+//! - DuckDB, SQLite and Redshift: `ALTER TABLE t ADD a INT, b INT` → `ALTER TABLE t ADD a INT;
+//!   ALTER TABLE t ADD b INT` (all three allow one added column per `ALTER TABLE`).
 //! - DuckDB, PostgreSQL and SQLite (only these): `[WITH …] SELECT … INTO #t FROM …` (also with the `INTO` in the
 //!   first branch of a `UNION`) is followed by `UPDATE STATISTICS #t`, which becomes
 //!   `ANALYZE t`: SqlRender analyzes every temp table it creates from a query
@@ -47,7 +47,7 @@ pub(crate) fn expand(stmt: &str, ctx: &TransformCtx) -> Option<Expansion> {
     analyze_temp_table(stmt, ctx.target)
 }
 
-/// DuckDB and SQLite: one `ALTER TABLE … ADD` per added column.
+/// DuckDB, SQLite and Redshift: one `ALTER TABLE … ADD` per added column.
 fn alter_table_adds(stmt: &str, target: TargetDialect) -> Option<Expansion> {
     if !matches!(
         target,
@@ -55,6 +55,7 @@ fn alter_table_adds(stmt: &str, target: TargetDialect) -> Option<Expansion> {
             | TargetDialect::TrexDb
             | TargetDialect::Sqlite
             | TargetDialect::SqliteExtended
+            | TargetDialect::Redshift
     ) {
         return None;
     }
