@@ -200,6 +200,55 @@ pub(crate) fn translate_statement_with(
     })
 }
 
+/// General sqlglot-style transpile between two polyglot dialect names (plus `"ohdsi"` as a
+/// read dialect). See [`crate::transpile`] for the contract.
+pub(crate) fn transpile_general(
+    sql: &str,
+    read: &str,
+    write: &str,
+) -> Result<Vec<String>, TranslateError> {
+    use polyglot_sql::Dialect;
+    let is_ohdsi = read.eq_ignore_ascii_case(ohdsi_dialect::NAME);
+    for name in [read, write] {
+        if name.eq_ignore_ascii_case(ohdsi_dialect::NAME) && name != read {
+            return Err(TranslateError::UnknownDialect(name.to_string()));
+        }
+        if !name.eq_ignore_ascii_case(ohdsi_dialect::NAME) && Dialect::get_by_name(name).is_none() {
+            return Err(TranslateError::UnknownDialect(name.to_string()));
+        }
+    }
+    let engine = |e: polyglot_sql::Error| {
+        if is_parse_error(&e) {
+            TranslateError::Parse {
+                statement: 1,
+                message: e.to_string(),
+            }
+        } else {
+            TranslateError::Engine(e.to_string())
+        }
+    };
+    ohdsi_dialect::ensure_registered().map_err(engine)?;
+    if !is_ohdsi {
+        return polyglot_sql::transpile_by_name(sql, read, write).map_err(engine);
+    }
+    // read == "ohdsi": run the OHDSI pipeline for the SqlRender target `write` names.
+    let target = TargetDialect::from_name(write)?;
+    if !crate::supported_dialects().contains(&target) {
+        return Err(TranslateError::UnsupportedDialect(
+            target.name().to_string(),
+        ));
+    }
+    let ctx = TransformCtx {
+        session_id: crate::global_session_id().to_string(),
+        temp_prefix: String::new(),
+        target,
+        statement: sql.to_string(),
+    };
+    let _active = ActiveGuard::set(&ctx, pipeline(target));
+    polyglot_sql::transpile_by_name(sql, ohdsi_dialect::NAME, polyglot_target(target, true))
+        .map_err(engine)
+}
+
 fn transpile(stmt: &str, target: &str) -> polyglot_sql::Result<String> {
     ohdsi_dialect::ensure_registered()?;
     let out = polyglot_sql::transpile_by_name(stmt, ohdsi_dialect::NAME, target)?;
