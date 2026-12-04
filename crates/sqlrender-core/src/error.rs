@@ -15,3 +15,10 @@ pub enum TranslateError {
     #[error("engine error: {0}")]
     Engine(String),
 }
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum RenderError {
+    /// Mirrors the `RuntimeException` SqlRender throws for malformed conditions.
+    #[error("{0}")]
+    Syntax(String),
+}

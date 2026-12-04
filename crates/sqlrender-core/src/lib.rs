@@ -2,6 +2,9 @@
 
 pub mod dialect;
 pub mod error;
+pub mod render;
+pub mod split;
+pub(crate) mod tokenize;
 
 pub use dialect::{supported_dialects, TargetDialect};
-pub use error::TranslateError;
+pub use error::{RenderError, TranslateError};
