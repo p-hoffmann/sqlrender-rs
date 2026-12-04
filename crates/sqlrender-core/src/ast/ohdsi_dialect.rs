@@ -1,0 +1,140 @@
+//! The `"ohdsi"` read dialect (T-SQL plus the source-side hook) and the `"ohdsi-duckdb"` /
+//! `"ohdsi-postgresql"` write dialects (the built-in ones plus the target-side hook).
+//!
+//! ## Read dialect
+//!
+//! A custom dialect's `preprocess_fn` replaces the base dialect's preprocessing and its
+//! `transform_fn` replaces the base per-node transform. polyglot runs both only in the
+//! source-side step of `transpile` (`preprocess` then a recursive `transform`), before its
+//! cross-dialect normalisation and the target dialect's own transform. So:
+//!
+//! - `preprocess_fn` = OHDSI pipeline, then `Dialect::get(TSQL).transform` (T-SQL's full
+//!   built-in preprocess + per-node transform);
+//! - `transform_fn` = identity, so T-SQL's per-node transform is not applied twice.
+//!
+//! One fixed step sits between the two: [`protect_params`] turns unrendered SqlRender
+//! parameters (`@name`, parsed as a column) into `@`-style parameters, so targets that give
+//! `@` another meaning (DuckDB's `@x` is `ABS(x)`) still emit `@name`.
+//!
+//! For SQL without `@name` columns and with an empty pipeline this is exactly the built-in
+//! tsql source step, which the `empty_pipeline_matches_polyglot_transpile` test pins.
+//!
+//! ## Write dialects
+//!
+//! polyglot runs the *target* dialect's `preprocess` + per-node transform after its
+//! cross-dialect normalisation, then generates. A write dialect based on DuckDB/PostgreSQL
+//! with `preprocess_fn` = OHDSI pre-target pipeline, built-in target transform, then the OHDSI
+//! target pipeline, and
+//! `transform_fn` = identity therefore sees exactly the tree the generator will print. Its
+//! generator settings differ from the built-in ones only where SqlRender's spelling is
+//! equally valid on the target (see [`writer_settings`]).
+
+use super::Side;
+use polyglot_sql::expressions::{Parameter, ParameterStyle};
+use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
+use polyglot_sql::traversal::transform_all;
+use polyglot_sql::{CustomDialectBuilder, Dialect, DialectType, Expression};
+use std::sync::OnceLock;
+
+pub(super) const NAME: &str = "ohdsi";
+pub(super) const DUCKDB_WRITER: &str = "ohdsi-duckdb";
+pub(super) const POSTGRESQL_WRITER: &str = "ohdsi-postgresql";
+
+/// Whether `name` is one of the dialects this module registers with polyglot.
+pub(super) fn is_internal(name: &str) -> bool {
+    [NAME, DUCKDB_WRITER, POSTGRESQL_WRITER]
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
+}
+
+/// Registers the OHDSI dialects once per process. A failed registration (e.g. a name is
+/// already taken in this process) is reported on every call instead of panicking.
+pub(super) fn ensure_registered() -> polyglot_sql::Result<()> {
+    static REGISTERED: OnceLock<Result<(), String>> = OnceLock::new();
+    REGISTERED
+        .get_or_init(|| {
+            register_reader()?;
+            register_writer(DUCKDB_WRITER, DialectType::DuckDB)?;
+            register_writer(POSTGRESQL_WRITER, DialectType::PostgreSQL)
+        })
+        .clone()
+        .map_err(polyglot_sql::Error::Internal)
+}
+
+fn register_reader() -> Result<(), String> {
+    CustomDialectBuilder::new(NAME)
+        .based_on(DialectType::TSQL)
+        .preprocess_fn(|expr| {
+            let expr = super::run_active(Side::Source, expr)?;
+            let expr = protect_params(expr)?;
+            Dialect::get(DialectType::TSQL).transform(expr)
+        })
+        .transform_fn(Ok)
+        .register()
+        .map_err(|e| e.to_string())
+}
+
+fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
+    CustomDialectBuilder::new(name)
+        .based_on(base)
+        .preprocess_fn(move |expr| {
+            let expr = super::run_active(Side::PreTarget, expr)?;
+            let expr = Dialect::get(base).transform(expr)?;
+            super::run_active(Side::Target, expr)
+        })
+        .transform_fn(Ok)
+        .generator_config_modifier(move |c| writer_settings(c, base))
+        .register()
+        .map_err(|e| e.to_string())
+}
+
+/// Generator settings of the OHDSI write dialects. SqlRender rewrites text, so whatever it
+/// does not replace keeps its spelling; each change here is equally valid on the target.
+fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
+    // Function names keep the case they were written (or emitted by a transform) in.
+    c.normalize_functions = NormalizeFunctions::None;
+    if base == DialectType::DuckDB {
+        // `ALTER TABLE t ADD a INT`: DuckDB's COLUMN keyword is optional.
+        c.alter_table_include_column_keyword = false;
+    }
+}
+
+/// Unquoted `@name` columns (unrendered SqlRender parameters) become `@`-style parameters.
+/// A quoted identifier (`[@x]`, `"@x"`) is a name, not a parameter.
+fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
+    transform_all(expr, &|e| match e {
+        Expression::Column(c)
+            if c.table.is_none() && !c.name.quoted && c.name.name.starts_with('@') =>
+        {
+            Ok(Expression::Parameter(Box::new(Parameter {
+                name: Some(c.name.name[1..].to_string()),
+                index: None,
+                style: ParameterStyle::At,
+                quoted: false,
+                string_quoted: false,
+                expression: None,
+            })))
+        }
+        other => Ok(other),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ast::transforms::test_util::{duck, pg};
+
+    #[test]
+    fn unquoted_at_names_are_parameters() {
+        assert_eq!(duck("SELECT @x FROM t"), "SELECT @x FROM t");
+        assert_eq!(pg("SELECT @x FROM t"), "SELECT @x FROM t");
+    }
+
+    #[test]
+    fn quoted_at_names_stay_identifiers() {
+        assert_eq!(
+            duck("SELECT [@x], \"@y\" FROM t"),
+            "SELECT \"@x\", \"@y\" FROM t"
+        );
+        assert_eq!(pg("SELECT [@x] FROM t"), "SELECT \"@x\" FROM t");
+    }
+}

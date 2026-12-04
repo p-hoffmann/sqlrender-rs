@@ -1,0 +1,89 @@
+name: sqlglot-compat
+# The replay against the pinned fixture runs in ci.yml's `cargo test --workspace` on every PR.
+# This workflow re-records sqlglot's test pairs from its latest tag every week and reports
+# pairs that passed against the pinned fixture but fail against the latest tag.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_BUILD_JOBS: 4
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Baseline on the pinned fixture
+        env:
+          SQLGLOT_RESULTS: ${{ runner.temp }}/base.json
+        run: cargo test -p sqlrender-core --test sqlglot_compat
+      - name: Re-record against the latest sqlglot tag
+        run: python3 -I tools/record_sqlglot_vectors.py --ref latest --out "$RUNNER_TEMP/latest_vectors.json"
+      - name: Replay in report mode
+        env:
+          SQLGLOT_VECTORS: ${{ runner.temp }}/latest_vectors.json
+          SQLGLOT_REPORT_ONLY: "1"
+          SQLGLOT_RESULTS: ${{ runner.temp }}/latest.json
+          SQLGLOT_SUMMARY: ${{ runner.temp }}/latest-summary.md
+        run: |
+          cargo test -p sqlrender-core --test sqlglot_compat -- --nocapture
+          { echo "## sqlglot compatibility (latest tag, report only)"; echo; cat "$SQLGLOT_SUMMARY"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Report previously passing pairs that now fail
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: "sqlglot compat: previously passing pairs regressed"
+        run: |
+          # Untrusted text (sqlglot's SQL, expected output and ids) only ever goes into
+          # $RUNNER_TEMP/body.md, inside fenced code blocks (no markdown, links or @mentions),
+          # and reaches gh through --body-file, never through the command line.
+          python3 -I - <<'PY'
+          import json, os, re
+          t = os.environ["RUNNER_TEMP"]
+          base = {c["key"] for c in json.load(open(f"{t}/base.json")) if c["ok"]}
+          new = {c["key"]: c for c in json.load(open(f"{t}/latest.json"))}
+          bad = sorted(k for k in base if k in new and not new[k]["ok"])
+          if not bad:
+              raise SystemExit(0)
+
+          def fenced(text):
+              # A fence longer than any backtick run in the text cannot be closed by it.
+              longest = max((len(m) for m in re.findall(r"`+", text)), default=0)
+              fence = "`" * max(3, longest + 1)
+              return f"{fence}text\n{text}\n{fence}\n"
+
+          LIMIT = 60_000
+          body = (
+              f"{len(bad)} pairs that passed against the pinned sqlglot fixture now fail "
+              "against the latest sqlglot tag:\n\n"
+          )
+          for n, k in enumerate(bad):
+              dst, sql, expected = k.split("\x1f")
+              entry = fenced(
+                  f"id: {new[k]['id']}\ntsql -> {dst}\nsql: {sql}\nexpected: {expected}"
+              ) + "\n"
+              more = len(bad) - n
+              if len(body) + len(entry) > LIMIT - 100:
+                  body += f"...and {more} more (see the workflow run).\n"
+                  break
+              body += entry
+          open(f"{t}/body.md", "w").write(body)
+          PY
+          if [ -s "$RUNNER_TEMP/body.md" ]; then
+            # One open issue at a time: comment on it if it exists.
+            existing=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+              --jq "map(select(.title == env.TITLE)) | .[0].number // empty")
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --body-file "$RUNNER_TEMP/body.md"
+            else
+              gh issue create --title "$TITLE" --body-file "$RUNNER_TEMP/body.md"
+            fi
+          fi

@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/sqlrender-core", "crates/sqlrender-cli"]
+
+# TODO: add a [patch.crates-io] override for the polyglot-sql fork once it exists.
+# [patch.crates-io]
+
+# Never use polyglot's own `release` profile (whole-program LTO, opt-level z): it gets OOM-killed.
+[profile.release]
+lto = "thin"
+opt-level = 2
+panic = "unwind"
+
+[profile.dev]
+opt-level = 0
+debug = 0

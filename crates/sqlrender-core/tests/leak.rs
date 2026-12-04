@@ -1,0 +1,221 @@
+//! Corpus leak test: OHDSI transforms use markers inside polyglot's tree (see the "polyglot
+//! contract" section of `ast/mod.rs`). None may reach the output, and no T-SQL temp table
+//! name (`#name`) may survive translation to a target with real temp tables.
+
+mod common;
+use common::fixtures_dir;
+use serde::Deserialize;
+use sqlrender_core::{supported_dialects, translate, TargetDialect, TranslateOptions};
+
+#[derive(Deserialize)]
+struct Case {
+    sql: String,
+    dialect: String,
+}
+
+/// A realistic multi-statement OHDSI script: temp tables, CTEs, window functions, string
+/// concatenation, date arithmetic, nested subqueries, `@params` and hints.
+const SCRIPT: &str = r#"
+IF OBJECT_ID('tempdb..#codesets', 'U') IS NOT NULL DROP TABLE #codesets;
+CREATE TABLE #codesets (codeset_id INT NOT NULL, concept_id BIGINT NOT NULL);
+INSERT INTO #codesets (codeset_id, concept_id)
+SELECT 1 AS codeset_id, c.concept_id FROM @vocabulary_database_schema.concept c
+WHERE c.concept_id IN (201826, 4193704) AND c.invalid_reason IS NULL;
+
+--HINT DISTRIBUTE_ON_KEY(person_id)
+WITH primary_events AS (
+  SELECT co.person_id, co.condition_start_date AS start_date,
+         ROW_NUMBER() OVER (PARTITION BY co.person_id ORDER BY co.condition_start_date) AS ordinal
+  FROM @cdm_database_schema.condition_occurrence co
+  JOIN #codesets cs ON cs.concept_id = co.condition_concept_id AND cs.codeset_id = 1
+)
+SELECT pe.person_id, pe.start_date,
+       DATEADD(day, 365, pe.start_date) AS end_date,
+       'cohort_' + CAST(@target_cohort_id AS VARCHAR) + '_' + CAST(pe.person_id AS VARCHAR) AS label
+INTO #included_events
+FROM primary_events pe
+WHERE pe.ordinal = 1
+  AND EXISTS (SELECT 1 FROM @cdm_database_schema.observation_period op
+              WHERE op.person_id = pe.person_id
+                AND DATEDIFF(day, op.observation_period_start_date, pe.start_date) >= 365);
+
+SELECT a.person_id, a.start_date INTO #first_union FROM #included_events a
+UNION ALL SELECT b.person_id, b.start_date FROM #included_events b;
+
+CREATE CLUSTERED INDEX idx_included ON #included_events (person_id);
+UPDATE STATISTICS #included_events;
+
+WITH ranked AS (SELECT person_id, COUNT_BIG(*) AS n FROM #included_events GROUP BY person_id)
+INSERT INTO @results_schema.cohort_summary (cohort_definition_id, person_count)
+SELECT @target_cohort_id, COUNT_BIG(*) FROM ranked WHERE n > 0;
+
+DELETE FROM @results_schema.cohort WHERE cohort_definition_id = @target_cohort_id;
+INSERT INTO @results_schema.cohort (cohort_definition_id, subject_id, cohort_start_date, cohort_end_date)
+SELECT @target_cohort_id, person_id, start_date,
+       CASE WHEN end_date > GETDATE() THEN CAST(GETDATE() AS DATE) ELSE end_date END
+FROM (SELECT person_id, start_date, end_date,
+             MAX(end_date) OVER (PARTITION BY person_id ORDER BY start_date
+                                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS max_end
+      FROM #included_events) t
+WHERE ISNULL(max_end, end_date) >= start_date;
+
+SELECT STRING_AGG(ISNULL(label, 'x') + 'y', ',') AS labels FROM #included_events;
+TRUNCATE TABLE #included_events;
+DROP TABLE #included_events;
+DROP TABLE #codesets;
+"#;
+
+/// The probes from the final review (CTEs under INSERT, aggregate arguments).
+const PROBES: &[&str] = &[
+    "WITH c AS (SELECT 'a'+b x, DATEADD(day,1,d) y, IIF(a>1,1,0) w, GETDATE() g FROM #t) \
+     INSERT INTO @s.r SELECT * FROM c",
+    "WITH cte AS (SELECT COUNT_BIG(*) AS n FROM #cohort_rows GROUP BY person_id) \
+     INSERT INTO @results_schema.summary SELECT SUM(n) FROM cte",
+    "SELECT STRING_AGG(ISNULL(a,'x') + 'y', ',') FROM #t",
+    "SELECT a INTO #x FROM #t UNION SELECT b FROM #u",
+    "SELECT * FROM @schema.#t",
+];
+
+fn corpus() -> Vec<(String, TargetDialect)> {
+    let fx = common::load::<Case>("sqlrender/translate.json");
+    let mut out = Vec::new();
+    for c in fx.cases {
+        if let Ok(t) = TargetDialect::from_name(&c.dialect) {
+            if supported_dialects().contains(&t) {
+                out.push((c.sql, t));
+            }
+        }
+    }
+    let exec_dir = fixtures_dir().join("exec");
+    let mut scripts: Vec<String> = Vec::new();
+    for entry in std::fs::read_dir(&exec_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "sql") {
+            scripts.push(std::fs::read_to_string(path).unwrap());
+        }
+    }
+    assert!(!scripts.is_empty(), "no exec scripts in {exec_dir:?}");
+    scripts.push(SCRIPT.to_string());
+    scripts.extend(PROBES.iter().map(|p| p.to_string()));
+    for sql in scripts {
+        for t in supported_dialects() {
+            out.push((sql.clone(), *t));
+        }
+    }
+    out
+}
+
+/// `sql` without string literals and comments.
+fn code_only(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut chars = sql.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                // Skip to the closing quote; `''` is an escaped quote inside the literal.
+                while let Some(d) = chars.next() {
+                    if d == '\'' {
+                        if chars.peek() == Some(&'\'') {
+                            chars.next();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                out.push_str("''");
+            }
+            '-' if chars.peek() == Some(&'-') => {
+                for d in chars.by_ref() {
+                    if d == '\n' {
+                        out.push('\n');
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut prev = ' ';
+                for d in chars.by_ref() {
+                    if prev == '*' && d == '/' {
+                        break;
+                    }
+                    prev = d;
+                }
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A `#name` temp table reference in code (not in a literal or comment).
+fn temp_name(code: &str) -> Option<String> {
+    let mut chars = code.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        if c == '#'
+            && chars
+                .peek()
+                .is_some_and(|(_, n)| n.is_alphanumeric() || *n == '_')
+        {
+            let rest: String = code[i..]
+                .chars()
+                .take_while(|ch| *ch == '#' || ch.is_alphanumeric() || *ch == '_')
+                .collect();
+            return Some(rest);
+        }
+    }
+    None
+}
+
+#[test]
+fn code_only_drops_literals_and_comments() {
+    assert_eq!(
+        code_only("SELECT '#a''#b', x -- #c\n/* #d */ FROM t"),
+        "SELECT '', x \n FROM t"
+    );
+    assert_eq!(temp_name("SELECT '' FROM t"), None);
+    assert_eq!(temp_name("SELECT a FROM #t1 x"), Some("#t1".into()));
+}
+
+#[test]
+fn no_marker_or_temp_name_leaks() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    let corpus = corpus();
+    let mut translated = 0;
+    let mut leaks = Vec::new();
+    for (sql, target) in &corpus {
+        let Ok(out) = translate(sql, *target, &opts) else {
+            continue;
+        };
+        translated += 1;
+        if out.contains("ohdsi:") {
+            leaks.push(format!(
+                "{}: marker in {out:?}\n  from {sql:?}",
+                target.name()
+            ));
+        }
+        if let Some(name) = temp_name(&code_only(&out)) {
+            leaks.push(format!(
+                "{}: temp name {name} in {out:?}\n  from {sql:?}",
+                target.name()
+            ));
+        }
+    }
+    assert!(leaks.is_empty(), "{}", leaks.join("\n"));
+    // The corpus must mostly translate, or this test checks little.
+    assert!(
+        translated * 10 >= corpus.len() * 8,
+        "only {translated} of {} corpus entries translated",
+        corpus.len()
+    );
+}
+
+#[test]
+fn realistic_script_translates_on_every_target() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    for t in supported_dialects() {
+        let out = translate(SCRIPT, *t, &opts).unwrap_or_else(|e| panic!("{}: {e}", t.name()));
+        assert!(out.contains("ANALYZE included_events"), "{out}");
+        assert!(!out.contains("COUNT_BIG"), "{out}");
+    }
+}
