@@ -1,0 +1,9 @@
+[package]
+name = "sqlrender-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+polyglot-sql = { version = "=0.14.4", default-features = false, features = ["transpile", "stacker", "dialect-tsql", "dialect-postgresql", "dialect-duckdb", "dialect-oracle", "dialect-bigquery", "dialect-spark", "dialect-databricks", "dialect-sqlite", "dialect-redshift", "dialect-hive", "dialect-snowflake", "dialect-fabric"] }
+thiserror = "2"
