@@ -2,7 +2,10 @@
 //!
 //! *Source* transforms run on the parsed T-SQL AST before polyglot's own tsql → target
 //! rewrites; *target* transforms run on polyglot's result right before generation (see the
-//! hook description in [`super`]).
+//! hook description in [`super`]). Each module exports
+//! `rewrite(e, ctx) -> polyglot_sql::Result<Expression>`, applied with `transform_recursive`.
+
+mod statements;
 
 use super::Transform;
 use crate::dialect::TargetDialect;
@@ -10,7 +13,9 @@ use crate::dialect::TargetDialect;
 /// Source-side transforms for `target`, in application order.
 pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
     match target {
-        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[],
+        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => {
+            &[statements::rewrite]
+        }
         _ => &[],
     }
 }
@@ -20,5 +25,26 @@ pub(crate) fn target_for(target: TargetDialect) -> &'static [Transform] {
     match target {
         TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[],
         _ => &[],
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod test_util {
+    use crate::{translate, TargetDialect, TranslateOptions};
+
+    pub(crate) fn tr(sql: &str, target: TargetDialect) -> String {
+        let opts = TranslateOptions {
+            temp_emulation_schema: None,
+            session_id: Some("abcdefgh".into()),
+        };
+        translate(sql, target, &opts).unwrap_or_else(|e| panic!("{sql}: {e}"))
+    }
+
+    pub(crate) fn duck(sql: &str) -> String {
+        tr(sql, TargetDialect::DuckDb)
+    }
+
+    pub(crate) fn pg(sql: &str) -> String {
+        tr(sql, TargetDialect::PostgreSql)
     }
 }

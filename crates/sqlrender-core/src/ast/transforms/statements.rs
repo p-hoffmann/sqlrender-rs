@@ -1,0 +1,184 @@
+//! Statement-level rewrites (source side).
+//!
+//! - `UPDATE STATISTICS s.t` → `ANALYZE s.t`
+//! - `DROP INDEX [IF EXISTS] i ON s.t` → `DROP INDEX [IF EXISTS] s.i` (the index lives in the
+//!   table's schema on DuckDB/PostgreSQL)
+//! - `PRIMARY KEY NONCLUSTERED` / `UNIQUE CLUSTERED` constraints → no clustering modifier
+//!
+//! `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t` → `DROP TABLE IF EXISTS t` is polyglot's
+//! own tsql rewrite. `IF OBJECT_ID(...) IS NULL CREATE TABLE ...` does not parse in polyglot
+//! 0.14.4 (upstream track).
+
+use crate::ast::TransformCtx;
+use polyglot_sql::dialects::transform_recursive;
+use polyglot_sql::expressions::{
+    AlterTableAction, Analyze, Command, ConstraintModifiers, DropIndex, TableConstraint,
+};
+use polyglot_sql::Expression;
+
+pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    transform_recursive(e, &|n| match n {
+        Expression::Command(c) => Ok(update_statistics(*c)),
+        Expression::DropIndex(d) => Ok(Expression::DropIndex(Box::new(drop_index(*d)))),
+        Expression::AlterTable(mut a) => {
+            for action in &mut a.actions {
+                if let AlterTableAction::AddConstraint(c) = action {
+                    unclustered(c);
+                }
+            }
+            Ok(Expression::AlterTable(a))
+        }
+        Expression::CreateTable(mut c) => {
+            c.constraints.iter_mut().for_each(unclustered);
+            Ok(Expression::CreateTable(c))
+        }
+        other => Ok(other),
+    })
+}
+
+/// polyglot's T-SQL parser keeps `UPDATE STATISTICS <rest>` as an unparsed command whose
+/// text is the token sequence joined by spaces. When `<rest>` is exactly one table name it
+/// becomes `ANALYZE <table>`; anything else (index lists, `WITH` options) stays a command.
+fn update_statistics(c: Command) -> Expression {
+    let mut words = c.this.split_whitespace();
+    let is_update_statistics = words
+        .next()
+        .is_some_and(|w| w.eq_ignore_ascii_case("UPDATE"))
+        && words
+            .next()
+            .is_some_and(|w| w.eq_ignore_ascii_case("STATISTICS"));
+    let rest = words.collect::<Vec<_>>().join(" ");
+    match is_update_statistics.then(|| single_table(&rest)).flatten() {
+        Some(table) => Expression::Analyze(Box::new(Analyze {
+            kind: None,
+            this: Some(Box::new(table)),
+            options: Vec::new(),
+            mode: None,
+            partition: None,
+            expression: None,
+            properties: Vec::new(),
+            columns: Vec::new(),
+            tables: Vec::new(),
+        })),
+        None => Expression::Command(Box::new(c)),
+    }
+}
+
+/// `text` parsed as the T-SQL table reference in `SELECT * FROM <text>`, if it is exactly one
+/// table without alias, join or any other clause.
+fn single_table(text: &str) -> Option<Expression> {
+    if text.is_empty() {
+        return None;
+    }
+    let mut parsed = polyglot_sql::parse_by_name(&format!("SELECT * FROM {text}"), "tsql").ok()?;
+    if parsed.len() != 1 {
+        return None;
+    }
+    let Expression::Select(select) = parsed.remove(0) else {
+        return None;
+    };
+    let mut from = select.from?;
+    let plain = select.joins.is_empty()
+        && select.where_clause.is_none()
+        && select.group_by.is_none()
+        && select.order_by.is_none()
+        && from.expressions.len() == 1;
+    match from.expressions.pop() {
+        Some(Expression::Table(t)) if plain && t.alias.is_none() => Some(Expression::Table(t)),
+        _ => None,
+    }
+}
+
+/// `DROP INDEX i ON s.t` → `DROP INDEX s.i`; `DROP INDEX i ON t` → `DROP INDEX i`.
+fn drop_index(mut d: DropIndex) -> DropIndex {
+    if let Some(table) = d.table.take() {
+        if d.name.schema.is_none() {
+            d.name.schema = table.schema;
+            d.name.catalog = table.catalog;
+        }
+    }
+    d
+}
+
+/// Drops T-SQL's `CLUSTERED` / `NONCLUSTERED` modifier from a table constraint.
+fn unclustered(c: &mut TableConstraint) {
+    if let Some(m) = modifiers(c) {
+        m.clustered = None;
+    }
+}
+
+fn modifiers(c: &mut TableConstraint) -> Option<&mut ConstraintModifiers> {
+    match c {
+        TableConstraint::PrimaryKey { modifiers, .. }
+        | TableConstraint::Unique { modifiers, .. }
+        | TableConstraint::ForeignKey { modifiers, .. }
+        | TableConstraint::Check { modifiers, .. } => Some(modifiers),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ast::transforms::test_util::{duck, pg};
+
+    #[test]
+    fn update_statistics_becomes_analyze() {
+        assert_eq!(duck("UPDATE STATISTICS s.t"), "ANALYZE s.t");
+        assert_eq!(
+            pg("UPDATE STATISTICS results_schema.heracles_results;"),
+            "ANALYZE results_schema.heracles_results;"
+        );
+    }
+
+    #[test]
+    fn update_statistics_with_options_is_left_alone() {
+        assert!(duck("UPDATE STATISTICS s.t WITH FULLSCAN").starts_with("UPDATE STATISTICS"));
+    }
+
+    #[test]
+    fn if_object_id_not_null_drop_becomes_drop_if_exists() {
+        assert_eq!(
+            duck("IF OBJECT_ID('t','U') IS NOT NULL DROP TABLE t"),
+            "DROP TABLE IF EXISTS t"
+        );
+        assert_eq!(
+            pg("IF OBJECT_ID('t','U') IS NOT NULL DROP TABLE t"),
+            "DROP TABLE IF EXISTS t"
+        );
+    }
+
+    /// Needs the polyglot fork: polyglot 0.14.4 cannot parse `IF ... IS NULL CREATE TABLE`.
+    #[test]
+    #[ignore = "upstream: pending fork - tsql parser IF OBJECT_ID IS NULL CREATE"]
+    fn if_object_id_null_create_becomes_create_if_not_exists() {
+        assert_eq!(
+            duck("IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (a INT)"),
+            "CREATE TABLE IF NOT EXISTS t (a INT)"
+        );
+    }
+
+    #[test]
+    fn drop_index_on_table_drops_the_on_clause() {
+        assert_eq!(
+            duck("DROP INDEX IF EXISTS idx_1 ON my_schema.my_table"),
+            "DROP INDEX IF EXISTS my_schema.idx_1"
+        );
+        assert_eq!(duck("DROP INDEX idx_1 ON my_table"), "DROP INDEX idx_1");
+        assert_eq!(
+            pg("DROP INDEX idx_1 ON my_schema.my_table"),
+            "DROP INDEX my_schema.idx_1"
+        );
+    }
+
+    #[test]
+    fn nonclustered_primary_key_loses_modifier() {
+        assert_eq!(
+            pg("ALTER TABLE cdm.m ADD CONSTRAINT xpk PRIMARY KEY NONCLUSTERED (id)"),
+            "ALTER TABLE cdm.m ADD CONSTRAINT xpk PRIMARY KEY (id)"
+        );
+        assert_eq!(
+            duck("CREATE TABLE t (id INT, CONSTRAINT xpk PRIMARY KEY NONCLUSTERED (id))"),
+            "CREATE TABLE t (id INT, CONSTRAINT xpk PRIMARY KEY (id))"
+        );
+    }
+}

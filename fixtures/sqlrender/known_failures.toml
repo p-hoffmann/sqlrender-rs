@@ -18,7 +18,6 @@
 "test-translate-duckdb:17" = { reason = "todo" }
 "test-translate-duckdb:18" = { reason = "todo" }
 "test-translate-duckdb:19" = { reason = "todo" }
-"test-translate-duckdb:20" = { reason = "todo" }
 "test-translate-duckdb:22" = { reason = "todo" }
 "test-translate-duckdb:24" = { reason = "todo" }
 "test-translate-duckdb:25" = { reason = "todo" }
@@ -36,11 +35,6 @@
 "test-translate-duckdb:38" = { reason = "todo" }
 "test-translate-duckdb:40" = { reason = "todo" }
 "test-translate-duckdb:41" = { reason = "todo" }
-"test-translate-duckdb:42" = { reason = "todo" }
-"test-translate-duckdb:43" = { reason = "todo" }
-"test-translate-duckdb:44" = { reason = "todo" }
-"test-translate-duckdb:45" = { reason = "todo" }
-"test-translate-duckdb:46" = { reason = "todo" }
 "test-translate-postgresql:1" = { reason = "todo" }
 "test-translate-postgresql:2" = { reason = "todo" }
 "test-translate-postgresql:3" = { reason = "todo" }
@@ -50,11 +44,6 @@
 "test-translate-postgresql:7" = { reason = "todo" }
 "test-translate-postgresql:8" = { reason = "todo" }
 "test-translate-postgresql:9" = { reason = "todo" }
-"test-translate-postgresql:10" = { reason = "todo" }
-"test-translate-postgresql:11" = { reason = "todo" }
-"test-translate-postgresql:12" = { reason = "todo" }
-"test-translate-postgresql:13" = { reason = "todo" }
-"test-translate-postgresql:14" = { reason = "todo" }
 "test-translate-postgresql:16" = { reason = "todo" }
 "test-translate-postgresql:17" = { reason = "todo" }
 "test-translate-postgresql:18" = { reason = "todo" }
@@ -70,11 +59,9 @@
 "test-translate-postgresql:30" = { reason = "todo" }
 "test-translate-postgresql:31" = { reason = "todo" }
 "test-translate-postgresql:32" = { reason = "todo" }
-"test-translate-postgresql:33" = { reason = "todo" }
 "test-translate-postgresql:36" = { reason = "todo" }
 "test-translate-postgresql:37" = { reason = "todo" }
 "test-translate-postgresql:38" = { reason = "todo" }
-"test-translate-postgresql:42" = { reason = "todo" }
 "test-translate-postgresql:43" = { reason = "todo" }
 "test-translate-trexdb:1" = { reason = "todo" }
 "test-translate-trexdb:2" = { reason = "todo" }
