@@ -6,6 +6,7 @@
 //! `rewrite(e, ctx) -> polyglot_sql::Result<Expression>`, applied with `transform_recursive`.
 
 mod statements;
+mod temp_tables;
 
 use super::Transform;
 use crate::dialect::TargetDialect;
@@ -14,7 +15,7 @@ use crate::dialect::TargetDialect;
 pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
     match target {
         TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => {
-            &[statements::rewrite]
+            &[statements::rewrite, temp_tables::rewrite]
         }
         _ => &[],
     }

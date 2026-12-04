@@ -1,0 +1,139 @@
+//! T-SQL temp tables (source side). DuckDB and PostgreSQL have real temp tables, so SqlRender
+//! just drops the `#`: `#name` → `name`, with `CREATE TABLE #t` / `SELECT ... INTO #t`
+//! becoming temporary. Only identifiers are touched; string literals such as `'#x'` are not.
+
+use crate::ast::TransformCtx;
+use polyglot_sql::dialects::transform_recursive;
+use polyglot_sql::expressions::{Identifier, TableRef};
+use polyglot_sql::Expression;
+
+pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    // Children are rewritten before their parents, so mark temp targets in a first pass,
+    // while the `#` is still there.
+    let e = transform_recursive(e, &|n| match n {
+        Expression::CreateTable(mut c) => {
+            c.temporary |= is_temp(&c.name.name);
+            Ok(Expression::CreateTable(c))
+        }
+        Expression::Select(mut s) => {
+            if let Some(into) = s.into.as_mut() {
+                if matches!(&into.this, Expression::Table(t) if is_temp(&t.name)) {
+                    into.temporary = true;
+                }
+            }
+            Ok(Expression::Select(s))
+        }
+        other => Ok(other),
+    })?;
+    transform_recursive(e, &|n| match n {
+        Expression::Table(mut t) => {
+            strip_ref(&mut t);
+            Ok(Expression::Table(t))
+        }
+        Expression::Column(mut c) => {
+            if let Some(t) = c.table.as_mut() {
+                strip(t);
+            }
+            Ok(Expression::Column(c))
+        }
+        Expression::CreateTable(mut c) => {
+            strip_ref(&mut c.name);
+            Ok(Expression::CreateTable(c))
+        }
+        Expression::CreateIndex(mut c) => {
+            strip_ref(&mut c.table);
+            Ok(Expression::CreateIndex(c))
+        }
+        Expression::DropIndex(mut d) => {
+            strip_ref(&mut d.name);
+            if let Some(t) = d.table.as_mut() {
+                strip_ref(t);
+            }
+            Ok(Expression::DropIndex(d))
+        }
+        Expression::DropTable(mut d) => {
+            d.names.iter_mut().for_each(strip_ref);
+            Ok(Expression::DropTable(d))
+        }
+        Expression::AlterTable(mut a) => {
+            strip_ref(&mut a.name);
+            Ok(Expression::AlterTable(a))
+        }
+        Expression::Truncate(mut t) => {
+            strip_ref(&mut t.table);
+            Ok(Expression::Truncate(t))
+        }
+        Expression::Insert(mut i) => {
+            strip_ref(&mut i.table);
+            Ok(Expression::Insert(i))
+        }
+        Expression::Update(mut u) => {
+            strip_ref(&mut u.table);
+            u.extra_tables.iter_mut().for_each(strip_ref);
+            Ok(Expression::Update(u))
+        }
+        Expression::Delete(mut d) => {
+            strip_ref(&mut d.table);
+            d.using.iter_mut().for_each(strip_ref);
+            d.tables.iter_mut().for_each(strip_ref);
+            Ok(Expression::Delete(d))
+        }
+        other => Ok(other),
+    })
+}
+
+fn is_temp(name: &Identifier) -> bool {
+    !name.quoted && name.name.starts_with('#')
+}
+
+fn strip(name: &mut Identifier) {
+    if is_temp(name) {
+        name.name = name.name.trim_start_matches('#').to_string();
+    }
+}
+
+fn strip_ref(t: &mut TableRef) {
+    strip(&mut t.name);
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ast::transforms::test_util::{duck, pg};
+
+    #[test]
+    fn temp_table_loses_hash() {
+        assert_eq!(duck("SELECT * FROM #my_temp;"), "SELECT * FROM my_temp;");
+        assert_eq!(duck("SELECT #t.a FROM #t"), "SELECT t.a FROM t");
+        assert_eq!(pg("TRUNCATE TABLE #t"), "TRUNCATE TABLE t");
+        assert_eq!(duck("CREATE INDEX i ON #t (a)"), "CREATE INDEX i ON t(a)");
+    }
+
+    #[test]
+    fn temp_rewrite_skips_string_literals() {
+        assert_eq!(duck("SELECT '#x' FROM #t"), "SELECT '#x' FROM t");
+    }
+
+    #[test]
+    fn drop_index_on_temp_table() {
+        assert_eq!(
+            duck("DROP INDEX IF EXISTS idx_1 ON #my_temp"),
+            "DROP INDEX IF EXISTS idx_1"
+        );
+    }
+
+    #[test]
+    fn temp_targets_stay_temporary() {
+        assert_eq!(
+            duck("CREATE TABLE #t (a INT)"),
+            "CREATE TEMPORARY TABLE t (a INT)"
+        );
+        assert_eq!(
+            duck("SELECT a INTO #t FROM b"),
+            "CREATE TEMPORARY TABLE t AS SELECT a FROM b"
+        );
+        assert_eq!(
+            pg("SELECT a INTO #t FROM b"),
+            "SELECT a INTO TEMPORARY t FROM b"
+        );
+    }
+}
