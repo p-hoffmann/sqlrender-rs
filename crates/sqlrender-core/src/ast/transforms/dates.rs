@@ -76,6 +76,10 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             t.date_add(args)
         } else if let Some(args) = call_args(&n, "DATEDIFF", 3) {
             t.date_diff(args)
+        } else if let Some(args) =
+            call_args(&n, "DATEPART", 2).or_else(|| call_args(&n, "DATE_PART", 2))
+        {
+            t.date_part_call(args)
         } else if let Some(args) = call_args(&n, "CONVERT", 3) {
             t.convert_style(args)
         } else if let Some(args) = call_args(&n, "CONVERT", 2) {
@@ -123,6 +127,22 @@ impl Target {
             node(Box::new(u))
         } else {
             extract(field, u.this)
+        }
+    }
+
+    /// `DATEPART(year|month|day, d)` (polyglot's parser spells it `DATE_PART`): on DuckDB the same `YEAR(CAST(d AS DATE))` as `YEAR(d)`.
+    /// Other targets and parts are left to polyglot.
+    fn date_part_call(self, args: &[Expression]) -> Option<Expression> {
+        if !self.duck() {
+            return None;
+        }
+        let d = self.date_cast(args[1].clone());
+        let u = |d| Box::new(UnaryFunc::new(d));
+        match Part::parse(&args[0])? {
+            Part::Year => Some(Expression::Year(u(d))),
+            Part::Month => Some(Expression::Month(u(d))),
+            Part::Day => Some(Expression::Day(u(d))),
+            _ => None,
         }
     }
 
@@ -368,6 +388,14 @@ mod tests {
     #[test]
     fn convert_date_postgresql() {
         assert_eq!(pg("CONVERT(DATE, a)"), "TO_DATE(a, 'yyyymmdd')");
+    }
+
+    #[test]
+    fn datepart_duckdb() {
+        assert_eq!(
+            duck("SELECT DATEPART(YEAR, d), DATEPART(month, d), DATEPART(DAY, d) FROM t"),
+            "SELECT YEAR(CAST(d AS DATE)), MONTH(CAST(d AS DATE)), DAY(CAST(d AS DATE)) FROM t"
+        );
     }
 
     #[test]

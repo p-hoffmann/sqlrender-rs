@@ -42,6 +42,14 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     transform_all(e, &|n| {
         Ok(match n {
             Expression::IfFunc(f) => case(f.condition, f.true_value, f.false_value),
+            // SqlRender casts the value to NUMERIC so ROUND rounds decimals, not floats.
+            Expression::Function(mut f)
+                if f.name.eq_ignore_ascii_case("ROUND") && f.args.len() == 2 =>
+            {
+                let a = f.args.remove(0);
+                f.args.insert(0, cast(a, named_type("NUMERIC")));
+                Expression::Function(f)
+            }
             Expression::Ceil(c) if c.decimals.is_none() && c.to.is_none() => {
                 call("CEILING", vec![c.this])
             }
@@ -168,6 +176,18 @@ fn case(when: Expression, then: Expression, else_: Option<Expression>) -> Expres
 #[cfg(test)]
 mod tests {
     use crate::ast::transforms::test_util::{duck, pg};
+
+    #[test]
+    fn round_casts_to_numeric() {
+        assert_eq!(
+            duck("SELECT ROUND(a, 2)"),
+            "SELECT ROUND(CAST(a AS NUMERIC), 2)"
+        );
+        assert_eq!(
+            pg("SELECT ROUND(a, 2)"),
+            "SELECT ROUND(CAST(a AS NUMERIC), 2)"
+        );
+    }
 
     #[test]
     fn getdate_is_current_date() {
