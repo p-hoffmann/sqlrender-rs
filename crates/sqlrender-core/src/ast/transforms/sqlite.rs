@@ -1,8 +1,14 @@
 //! SQLite and SQLite extended (one profile, told apart by `ctx.target`).
 //!
-//! **Dates.** SQLite has no date type. SqlRender, and DatabaseConnector which loads data for it,
-//! store a date as the number of seconds since 1970-01-01 (`REAL`), and every date rule below
-//! reads and writes that representation through SQLite's `'unixepoch'` modifier:
+//! Both targets are what DatabaseConnector connects to through RSQLite, which loads SQLite's
+//! extension functions (`LOG` as the natural log, `VARIANCE`, `STDEV`, …) on every connection.
+//! `sqlite extended` differs in its data, not its functions: RSQLite's `extended_types`, which
+//! stores a date as days since 1970-01-01.
+//!
+//! **Dates (`sqlite` only).** SQLite has no date type. For `sqlite`, DatabaseConnector stores a
+//! date as the number of seconds since 1970-01-01 (`REAL`) and converts it back on reading, and
+//! every SqlRender date rule below reads and writes that representation through SQLite's
+//! `'unixepoch'` modifier:
 //!
 //! | T-SQL | SQLite |
 //! |---|---|
@@ -18,32 +24,31 @@
 //! | `GETDATE()` | `STRFTIME('%s','now')` |
 //! | `CONVERT(VARCHAR, d, 112)` | `CAST(STRFTIME('%Y%m%d', d) AS REAL)` |
 //! | `DATETIME`, `DATETIME2` | `REAL` |
-//! | a `'YYYY-MM-DD'` string in `INSERT … VALUES` | `CAST(STRFTIME('%s', '…') AS REAL)` |
 //!
 //! A `'YYYYMMDD'` string literal where SqlRender's rules would read it with `'unixepoch'` is
 //! converted first (`JULIANDAY('20000101', 'unixepoch')` → the `CAST … AS DATE` form;
 //! `STRFTIME('%Y', '20000101', 'unixepoch')` → `CAST(SUBSTR('20000101', 1, 4) AS REAL)`, also
 //! `%m`, `%d`), as SqlRender does.
 //!
-//! The last row of the table is not SqlRender's: T-SQL converts a date string inserted into a
-//! `DATE` column, SQLite keeps the text, and every rule above reads text as `NULL`. Only an
-//! exact, valid `YYYY-MM-DD` (optionally ` hh:mm:ss`) literal that is a whole value of a
-//! `VALUES` row is converted.
+//! As in SqlRender, a date written as a string literal (`INSERT … VALUES ('2020-01-01')`) is
+//! left as text, which the rules above read as `NULL`: dates are expected to be loaded as
+//! seconds, as DatabaseConnector does.
+//!
+//! SqlRender has no date rules for `sqlite extended`, and seconds since 1970 are not how its
+//! dates are stored, so there T-SQL date syntax (`DATEADD`, `DATEDIFF`, `YEAR`, `CAST(… AS
+//! DATE)`, `DATETIME` columns, …) is left as written and fails when run rather than giving
+//! wrong results.
 //!
 //! **Functions.** `ISNULL` → `COALESCE`, `IIF` → `CASE`, `ROUND(a, b)` → `ROUND(CAST(a AS
 //! REAL), b)`, `NEWID()` → `RANDOM()`, `CEILING` → `CEIL`, `VAR` → `VARIANCE`, `STDEV` stays,
 //! `SQUARE(a)` → `((a) * (a))`, `CONCAT(a, b, …)` → `a || b || …`, `LOG(a, b)` →
-//! `(LOG(a)/LOG(b))`, `ISNUMERIC(a)` → SqlRender's `TRIM(…, '0.')` comparison; polyglot turns
+//! `(LOG(a)/LOG(b))`, `LOG(a)` stays (natural log in T-SQL and RSQLite), `ISNUMERIC(a)` → SqlRender's `TRIM(…, '0.')` comparison; polyglot turns
 //! `TRY_CAST` into `CAST` and `STRING_AGG` into `GROUP_CONCAT`.
 //!
-//! **sqlite vs sqlite extended.** `sqlite extended` is SQLite with the extension functions
-//! loaded (`LOG` is the natural log, `VARIANCE`, …), so SqlRender leaves out two emulations
-//! there:
+//! **sqlite vs sqlite extended.** Besides the date rules, SqlRender's rules for the two differ
+//! in two places, followed here:
 //! - `RAND()` is `RANDOM()` scaled to [0, 1] on `sqlite`, plain `RANDOM()` on `sqlite extended`;
 //! - `LEFT` / `RIGHT` cast their string to `TEXT` on `sqlite` only.
-//!
-//! A one-argument `LOG(a)` (T-SQL's natural log) is `LN(a)` on `sqlite`, whose built-in `LOG`
-//! is base 10, and stays `LOG(a)` on `sqlite extended`.
 //!
 //! **Tables.** A temp table `#t` is `temp.t` where it is used and `CREATE TEMP TABLE t` where
 //! it is created; `#t.c` is `t.c`. `[WITH …] SELECT … INTO t …` is `CREATE [TEMP] TABLE t AS
@@ -164,19 +169,20 @@ pub(crate) fn temp_tables(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::R
 /// The SQLite rules on the T-SQL tree (see the module docs).
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let f = Fns(ctx);
+    let dates = f.dates();
     transform_all(e, &|n| {
         Ok(match n {
             Expression::Function(func) => f.function(*func),
-            Expression::Year(u) => f.date_part("%Y", u.this),
-            Expression::Month(u) => f.date_part("%m", u.this),
-            Expression::Day(u) => f.date_part("%d", u.this),
-            Expression::Cast(c) if c.to == DataType::Date => f.date_from_text(c.this),
+            Expression::Year(u) if dates => f.date_part("%Y", u.this),
+            Expression::Month(u) if dates => f.date_part("%m", u.this),
+            Expression::Day(u) if dates => f.date_part("%d", u.this),
+            Expression::Cast(c) if dates && c.to == DataType::Date => f.date_from_text(c.this),
             Expression::Cast(mut c) => {
-                datetime_as_real(&mut c.to);
+                f.column_type(&mut c.to);
                 Expression::Cast(c)
             }
             Expression::TryCast(mut c) => {
-                datetime_as_real(&mut c.to);
+                f.column_type(&mut c.to);
                 Expression::TryCast(c)
             }
             Expression::IfFunc(i) => case(i.condition, i.true_value, i.false_value),
@@ -192,11 +198,12 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             Expression::Ceil(c) if c.decimals.is_none() && c.to.is_none() => {
                 f.call("CEIL", vec![c.this])
             }
-            // T-SQL's one-argument `LOG` is the natural log.
-            Expression::Ln(l) => f.ln(l.this),
+            // T-SQL's one-argument `LOG` is the natural log, as is the `LOG` of the extension
+            // functions RSQLite loads on both targets: left as written, as SqlRender does.
+            Expression::Ln(l) => f.call("LOG", vec![l.this]),
             Expression::Log(l) => match l.base {
                 Some(base) => paren(div(f.call("LOG", vec![l.this]), f.call("LOG", vec![base]))),
-                None => f.ln(l.this),
+                None => f.call("LOG", vec![l.this]),
             },
             Expression::Union(mut u) => {
                 unwrap_operand(&mut u.left);
@@ -214,27 +221,16 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 Expression::Except(u)
             }
             Expression::Select(s) => values_tables(*s),
-            Expression::Insert(mut i) => {
-                if let Some(Expression::Values(v)) = i.query.as_mut() {
-                    for row in &mut v.expressions {
-                        row.expressions.iter_mut().for_each(|x| f.iso_date_value(x));
-                    }
-                }
-                for row in &mut i.values {
-                    row.iter_mut().for_each(|x| f.iso_date_value(x));
-                }
-                Expression::Insert(i)
-            }
             Expression::CreateTable(mut c) => {
                 for col in &mut c.columns {
-                    datetime_as_real(&mut col.data_type);
+                    f.column_type(&mut col.data_type);
                 }
                 Expression::CreateTable(c)
             }
             Expression::AlterTable(mut a) => {
                 for action in &mut a.actions {
                     if let AlterTableAction::AddColumn { column, .. } = action {
-                        datetime_as_real(&mut column.data_type);
+                        f.column_type(&mut column.data_type);
                     }
                 }
                 Expression::AlterTable(a)
@@ -244,19 +240,21 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     })
 }
 
-/// `DATETIME` / `DATETIME2` → `REAL` (seconds since 1970, see the module docs); `[N]VARCHAR(MAX)`
-/// (polyglot's `Text`, which its T-SQL normalisation turns back into `VARCHAR(MAX)`) → `TEXT`
-/// also in a `TRY_CAST`, which `types::rewrite` does not see.
-fn datetime_as_real(t: &mut DataType) {
+/// `DATETIME` / `DATETIME2` → `REAL` (seconds since 1970, see the module docs; `sqlite` only);
+/// `[N]VARCHAR(MAX)` (polyglot's `Text`, which its T-SQL normalisation turns back into
+/// `VARCHAR(MAX)`) → `TEXT` also in a `TRY_CAST`, which `types::rewrite` does not see.
+fn datetime_as_real(t: &mut DataType, dates: bool) {
     match t {
         DataType::Custom { name }
-            if name.eq_ignore_ascii_case("DATETIME") || name.eq_ignore_ascii_case("DATETIME2") =>
+            if dates
+                && (name.eq_ignore_ascii_case("DATETIME")
+                    || name.eq_ignore_ascii_case("DATETIME2")) =>
         {
             *t = real()
         }
         DataType::Timestamp {
             timezone: false, ..
-        } => *t = real(),
+        } if dates => *t = real(),
         t if super::types::is_varchar_max(t) => *t = named_type("TEXT"),
         _ => {}
     }
@@ -373,6 +371,17 @@ fn values_tables(mut s: Select) -> Expression {
 struct Fns<'a>(&'a TransformCtx);
 
 impl Fns<'_> {
+    /// Whether the date rules apply: on `sqlite` only. SqlRender has none for `sqlite extended`,
+    /// whose dates (RSQLite's extended types) are not seconds since 1970; T-SQL date syntax is
+    /// left as written there and fails loudly.
+    fn dates(self) -> bool {
+        !extended(self.0)
+    }
+
+    fn column_type(self, t: &mut DataType) {
+        datetime_as_real(t, self.dates());
+    }
+
     fn call(self, name: &str, args: Vec<Expression>) -> Expression {
         target_func(self.0.target, name, args)
     }
@@ -381,23 +390,30 @@ impl Fns<'_> {
         let name = f.name.to_ascii_uppercase();
         let a = std::mem::take(&mut f.args);
         let out = match (name.as_str(), a.len()) {
-            ("DATEADD", 3) => self.date_add(&a),
-            ("DATEDIFF", 3) => self.date_diff(&a),
-            ("DATEPART" | "DATE_PART", 2) => match date_part_word(&a[0]).as_deref() {
+            ("DATEADD", 3) if self.dates() => self.date_add(&a),
+            ("DATEDIFF", 3) if self.dates() => self.date_diff(&a),
+            ("DATEPART" | "DATE_PART", 2) if self.dates() => match date_part_word(&a[0]).as_deref()
+            {
                 Some("year" | "yyyy" | "yy") => Some(self.date_part("%Y", a[1].clone())),
                 Some("month" | "mm" | "m") => Some(self.date_part("%m", a[1].clone())),
                 Some("day" | "dd" | "d") => Some(self.date_part("%d", a[1].clone())),
                 _ => None,
             },
-            ("CONVERT", 2) if matches!(a[0], Expression::DataType(DataType::Date)) => {
+            ("CONVERT", 2)
+                if self.dates() && matches!(a[0], Expression::DataType(DataType::Date)) =>
+            {
                 Some(self.date_from_text(a[1].clone()))
             }
-            ("CONVERT", 3) if is_varchar(&a[0]) && is_number(&a[2], "112") => Some(cast(
-                self.call("STRFTIME", vec![string("%Y%m%d"), a[1].clone()]),
-                real(),
-            )),
-            ("GETDATE", 0) => Some(self.call("STRFTIME", vec![string("%s"), string("now")])),
-            ("EOMONTH", 1) => Some(self.call(
+            ("CONVERT", 3) if self.dates() && is_varchar(&a[0]) && is_number(&a[2], "112") => {
+                Some(cast(
+                    self.call("STRFTIME", vec![string("%Y%m%d"), a[1].clone()]),
+                    real(),
+                ))
+            }
+            ("GETDATE", 0) if self.dates() => {
+                Some(self.call("STRFTIME", vec![string("%s"), string("now")]))
+            }
+            ("EOMONTH", 1) if self.dates() => Some(self.call(
                 "STRFTIME",
                 vec![
                     string("%s"),
@@ -413,13 +429,18 @@ impl Fns<'_> {
                     ),
                 ],
             )),
-            ("DATEFROMPARTS", 3) | ("DATETIMEFROMPARTS", 7) => Some(self.date_of_parts(&a)),
+            ("DATEFROMPARTS", 3) | ("DATETIMEFROMPARTS", 7) if self.dates() => {
+                Some(self.date_of_parts(&a))
+            }
             // SqlRender's fix-ups of its own date rules for a string literal (module docs).
-            ("JULIANDAY", 2) if is_unixepoch(&a[1]) && string_value(&a[0]).is_some() => {
+            ("JULIANDAY", 2)
+                if self.dates() && is_unixepoch(&a[1]) && string_value(&a[0]).is_some() =>
+            {
                 Some(self.julianday(a[0].clone()))
             }
             ("STRFTIME", 3)
-                if is_unixepoch(&a[2])
+                if self.dates()
+                    && is_unixepoch(&a[2])
                     && string_value(&a[1]).is_some()
                     && matches!(string_value(&a[0]), Some("%Y" | "%m" | "%d")) =>
             {
@@ -452,6 +473,12 @@ impl Fns<'_> {
         match (name.as_str(), f.args.len()) {
             // Pinned: polyglot spells them `STDDEV` and `LOG(10, …)`.
             ("STDEV" | "LOG10", 1) => pin_to_target(&mut f, self.0.target),
+            // `sqlite extended`: T-SQL date functions as written (polyglot would respell some).
+            (
+                "DATEADD" | "DATEDIFF" | "DATEPART" | "DATEFROMPARTS" | "DATETIMEFROMPARTS"
+                | "EOMONTH" | "GETDATE",
+                _,
+            ) if !self.dates() => pin_to_target(&mut f, self.0.target),
             ("ROUND", 2) => {
                 if let Some(ty) = round_cast_type(self.0.target) {
                     let x = f.args.remove(0);
@@ -461,12 +488,6 @@ impl Fns<'_> {
             _ => {}
         }
         Expression::Function(Box::new(f))
-    }
-
-    /// `LN` on SQLite, whose `LOG` is base 10; `LOG` with the extension functions.
-    fn ln(self, x: Expression) -> Expression {
-        let name = if extended(self.0) { "LOG" } else { "LN" };
-        self.call(name, vec![x])
     }
 
     /// `CAST(x AS TEXT)` on `sqlite`; `x` on `sqlite extended` (SqlRender's `LEFT` / `RIGHT`).
@@ -626,42 +647,6 @@ impl Fns<'_> {
             text = concatenation(text, padded(&a[i + 1], *width));
         }
         self.call("STRFTIME", vec![string("%s"), text])
-    }
-
-    /// A `'YYYY-MM-DD[ hh:mm:ss]'` value of an inserted row as seconds since 1970.
-    fn iso_date_value(self, value: &mut Expression) {
-        if string_value(value).is_some_and(is_iso_date) {
-            let text = std::mem::replace(value, Expression::null());
-            *value = cast(self.call("STRFTIME", vec![string("%s"), text]), real());
-        }
-    }
-}
-
-/// `YYYY-MM-DD` or `YYYY-MM-DD hh:mm:ss`, with a valid month, day, hour, minute and second.
-fn is_iso_date(s: &str) -> bool {
-    let b = s.as_bytes();
-    let num = |r: std::ops::Range<usize>| {
-        b.get(r)
-            .filter(|d| d.iter().all(u8::is_ascii_digit))
-            .map(|d| d.iter().fold(0u32, |n, c| n * 10 + u32::from(c - b'0')))
-    };
-    let date = b.len() >= 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && num(0..4).is_some()
-        && num(5..7).is_some_and(|m| (1..=12).contains(&m))
-        && num(8..10).is_some_and(|d| (1..=31).contains(&d));
-    match b.len() {
-        10 => date,
-        19 => {
-            date && b[10] == b' '
-                && b[13] == b':'
-                && b[16] == b':'
-                && num(11..13).is_some_and(|h| h < 24)
-                && num(14..16).is_some_and(|m| m < 60)
-                && num(17..19).is_some_and(|s| s < 60)
-        }
-        _ => false,
     }
 }
 
@@ -1044,27 +1029,37 @@ mod tests {
             lite("CREATE TABLE t (d DATETIME, e DATETIME2, f DATE)"),
             "CREATE TABLE t (d REAL, e REAL, f DATE)"
         );
-        // Both targets: the extension functions have no date functions.
+        // As in SqlRender, a date string is not converted.
         assert_eq!(
-            ext("SELECT DATEDIFF(day, s, e)"),
-            lite("SELECT DATEDIFF(day, s, e)")
+            lite("INSERT INTO t (a, d) VALUES (1, '2020-01-31')"),
+            "INSERT INTO t (a, d) VALUES (1, '2020-01-31')"
         );
     }
 
     #[test]
-    fn inserted_iso_dates_become_seconds() {
+    fn extended_has_no_date_rules() {
+        for (sql, want) in [
+            ("SELECT DATEADD(day, 30, d)", "SELECT DATEADD(day, 30, d)"),
+            ("SELECT DATEDIFF(day, s, e)", "SELECT DATEDIFF(day, s, e)"),
+            ("SELECT YEAR(d)", "SELECT YEAR(d)"),
+            (
+                "SELECT DATEFROMPARTS(y, m, d)",
+                "SELECT DATEFROMPARTS(y, m, d)",
+            ),
+            ("SELECT EOMONTH(d)", "SELECT EOMONTH(d)"),
+            ("SELECT GETDATE()", "SELECT GETDATE()"),
+            ("SELECT CAST(x AS DATE)", "SELECT CAST(x AS DATE)"),
+        ] {
+            assert_eq!(ext(sql), want, "{sql}");
+        }
         assert_eq!(
-            lite("INSERT INTO t (a, d, x) VALUES (1, '2020-01-31', '2020-13-01'), (2, NULL, 'b')"),
-            "INSERT INTO t (a, d, x) VALUES (1, CAST(STRFTIME('%s', '2020-01-31') AS REAL), \
-             '2020-13-01'), (2, NULL, 'b')"
+            ext("CREATE TABLE t (d DATETIME, f DATE)"),
+            "CREATE TABLE t (d DATETIME, f DATE)"
         );
         assert_eq!(
-            lite("INSERT INTO t VALUES ('2020-01-31 12:00:00', '20200131')"),
-            "INSERT INTO t VALUES (CAST(STRFTIME('%s', '2020-01-31 12:00:00') AS REAL), \
-             '20200131')"
+            ext("INSERT INTO t VALUES ('2020-01-31')"),
+            "INSERT INTO t VALUES ('2020-01-31')"
         );
-        // Not in other places.
-        assert_eq!(lite("SELECT '2020-01-31' AS d"), "SELECT '2020-01-31' AS d");
     }
 
     #[test]
@@ -1073,7 +1068,7 @@ mod tests {
         assert_eq!(
             lite(sql),
             "SELECT ((RANDOM() + 9223372036854775808) / 18446744073709551615), \
-             SUBSTR(CAST(a AS TEXT), 1, 2), SUBSTR(CAST(a AS TEXT), -2), LN(a)"
+             SUBSTR(CAST(a AS TEXT), 1, 2), SUBSTR(CAST(a AS TEXT), -2), LOG(a)"
         );
         assert_eq!(
             ext(sql),

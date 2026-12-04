@@ -1,31 +1,67 @@
 //! Runs the `fixtures/exec` scripts, translated for `sqlite` and `sqlite extended`, on an
 //! in-memory SQLite database (bundled with `rusqlite`, so no server is needed).
 //!
-//! SQLite has no date type: the translation stores a date as seconds since 1970 (SqlRender's
-//! and DatabaseConnector's representation), so a numeric cell in a column whose expected cells
-//! are dates is read back as that date, as DatabaseConnector does for its date columns.
+//! Both targets are what DatabaseConnector reaches through RSQLite, which loads SQLite's
+//! extension functions (`LOG` as the natural log, `VARIANCE`, …) on every connection. Both runs
+//! register the functions SqlRender's sqlite rules call that this SQLite build lacks; the list
+//! is derived from the recorded SqlRender translations (`fixtures/sqlrender/patterns.json`, the
+//! `sqlite` and `sqlite extended` rows of SqlRender's `replacementPatterns.csv`), never written
+//! by hand.
 //!
-//! `sqlite extended` is SQLite with the extension functions DatabaseConnector users load. Its
-//! run registers exactly the functions SqlRender's `sqlite extended` rules call that this
-//! SQLite build lacks; the list is derived from the recorded SqlRender translations of those
-//! rules (`fixtures/sqlrender/patterns.json`, one case per `sqlite extended` row of SqlRender's
-//! `replacementPatterns.csv`), never written by hand. The plain `sqlite` run registers nothing.
+//! **Dates on `sqlite`.** SQLite has no date type. DatabaseConnector stores a date as seconds
+//! since 1970 when it loads data for `sqlite`, and SqlRender's date rules read that
+//! representation. The scripts insert date literals, which SQLite keeps as text, so the harness
+//! stores them as DatabaseConnector would: after each `INSERT`, a text value in a column
+//! declared `DATE` becomes its seconds since 1970 (a seeding step of the test, not a
+//! translation rule). Result columns holding dates are declared per script
+//! ([`date_columns`]); a cell there must be a whole number of seconds and is compared as the
+//! date it encodes. Any other value (text, a fraction of a second) is shown marked and fails the
+//! comparison.
+//!
+//! **Dates on `sqlite extended`.** SqlRender has no date rules for it (RSQLite's extended types
+//! store a date as days), so date syntax is left as T-SQL and the scripts that need it are
+//! ignored there. The other scripts run on both targets.
 
 mod common;
-use common::exec::{assert_result, load_script, prepare, Script};
+use common::exec::{assert_result, load_script, normalise_cell, prepare};
 use rusqlite::functions::{Aggregate, Context, FunctionFlags};
-use rusqlite::types::ValueRef;
+use rusqlite::types::Value;
 use rusqlite::Connection;
 use sqlrender_core::TargetDialect;
 use std::collections::BTreeSet;
 
-fn cell(v: ValueRef<'_>) -> Option<String> {
+const NO_DATE_RULES: &str = "SqlRender emits no date rules for sqlite extended (parity)";
+
+/// The result columns of each script that hold dates.
+fn date_columns(script: &str) -> &'static [&'static str] {
+    match script {
+        "visit_windows" => &["first_window_end", "last_month_end"],
+        _ => &[],
+    }
+}
+
+fn cell(v: &Value) -> Option<String> {
     Some(match v {
-        ValueRef::Null => return None,
-        ValueRef::Integer(n) => n.to_string(),
-        ValueRef::Real(x) => x.to_string(),
-        ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
-        ValueRef::Blob(b) => panic!("unexpected BLOB cell {b:?}"),
+        Value::Null => return None,
+        Value::Integer(n) => n.to_string(),
+        Value::Real(x) => x.to_string(),
+        Value::Text(t) => t.clone(),
+        Value::Blob(b) => panic!("unexpected BLOB cell {b:?}"),
+    })
+}
+
+/// A cell of a date column: a whole number of seconds since 1970 as `YYYY-MM-DD[ hh:mm:ss]`.
+/// Any other value is returned marked, so that it cannot equal an expected date.
+fn date_cell(v: &Value) -> Option<String> {
+    let secs = match v {
+        Value::Null => return None,
+        Value::Integer(n) => Some(*n),
+        Value::Real(x) if x.fract() == 0.0 && x.abs() < 1e15 => Some(*x as i64),
+        _ => None,
+    };
+    Some(match secs {
+        Some(s) => date_from_unix(s),
+        None => format!("<not seconds since 1970: {v:?}>"),
     })
 }
 
@@ -42,19 +78,8 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-fn is_date(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 10
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b.iter()
-            .enumerate()
-            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
-}
-
 /// Seconds since 1970 as `YYYY-MM-DD[ hh:mm:ss]` (the time only when it is not midnight).
-fn date_from_unix(secs: f64) -> String {
-    let secs = secs.round() as i64;
+fn date_from_unix(secs: i64) -> String {
     let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
     let rem = secs.rem_euclid(86_400);
     if rem == 0 {
@@ -69,34 +94,63 @@ fn date_from_unix(secs: f64) -> String {
     }
 }
 
-/// The dates in `rows` (no header): a numeric cell where every expected cell of its column is a
-/// date.
-fn read_dates(script: &Script, rows: &mut [Vec<Option<String>>]) {
-    let ncols = script.expected.first().map_or(0, Vec::len);
-    for col in 0..ncols {
-        let cells = script.expected[1..].iter().map(|r| r[col].as_str());
-        let mut cells = cells.filter(|c| *c != common::exec::NULL_MARKER).peekable();
-        if cells.peek().is_none() || !cells.all(is_date) {
-            continue;
-        }
-        for row in rows.iter_mut() {
-            if let Some(v) = row.get_mut(col).and_then(Option::as_mut) {
-                if let Ok(secs) = v.parse::<f64>() {
-                    *v = date_from_unix(secs);
-                }
+/// DatabaseConnector's `sqlite` storage of dates: every text value in a `DATE` column of a
+/// table as seconds since 1970.
+fn store_dates_as_seconds(conn: &Connection) {
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    for table in tables {
+        let columns: Vec<(String, String)> = conn
+            .prepare(&format!("PRAGMA table_info(\"{table}\")"))
+            .unwrap()
+            .query_map([], |r| Ok((r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        for (column, ty) in columns {
+            if !ty.eq_ignore_ascii_case("DATE") {
+                continue;
             }
+            let text = format!("typeof(\"{column}\") = 'text'");
+            let bad: i64 = conn
+                .query_row(
+                    &format!(
+                        "SELECT COUNT(*) FROM \"{table}\" WHERE {text} \
+                         AND STRFTIME('%s', \"{column}\") IS NULL"
+                    ),
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(bad, 0, "{table}.{column}: a text value that is not a date");
+            conn.execute(
+                &format!(
+                    "UPDATE \"{table}\" SET \"{column}\" = \
+                     CAST(STRFTIME('%s', \"{column}\") AS REAL) WHERE {text}"
+                ),
+                [],
+            )
+            .unwrap();
         }
     }
 }
 
 // ---------------------------------------------------------------------------------------------
-// The extension functions of `sqlite extended`
+// RSQLite's extension functions
 
 /// Implementations of the extension functions (as SQLite's `extension-functions.c`, which
-/// RSQLite bundles, defines them) that the derived list may name.
+/// RSQLite loads, defines them) that the derived list may name.
 fn register(conn: &Connection, name: &str) {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     match name {
+        "CEIL" => conn.create_scalar_function("CEIL", 1, flags, |ctx: &Context<'_>| {
+            Ok(ctx.get::<Option<f64>>(0)?.map(f64::ceil))
+        }),
         // The natural logarithm.
         "LOG" => conn.create_scalar_function("LOG", 1, flags, |ctx: &Context<'_>| {
             Ok(ctx.get::<Option<f64>>(0)?.map(f64::ln))
@@ -104,8 +158,8 @@ fn register(conn: &Connection, name: &str) {
         // The sample variance.
         "VARIANCE" => conn.create_aggregate_function("VARIANCE", 1, flags, Variance),
         other => panic!(
-            "the sqlite extended rules call {other}, which this SQLite build lacks and the test \
-             cannot provide; add an implementation"
+            "the sqlite rules call {other}, which this SQLite build lacks and the test cannot \
+             provide; add an implementation"
         ),
     }
     .unwrap_or_else(|e| panic!("register {name}: {e}"));
@@ -140,7 +194,7 @@ impl Aggregate<(u64, f64, f64), Option<f64>> for Variance {
     }
 }
 
-/// Function names called in SqlRender's `sqlite extended` translations
+/// Function names called in SqlRender's `sqlite` and `sqlite extended` translations
 /// (`fixtures/sqlrender/patterns.json`) that a plain connection does not know.
 fn extension_functions() -> BTreeSet<String> {
     #[derive(serde::Deserialize)]
@@ -150,7 +204,8 @@ fn extension_functions() -> BTreeSet<String> {
     }
     let fx = common::load::<Case>("sqlrender/patterns.json");
     let mut names = BTreeSet::new();
-    for c in fx.cases.iter().filter(|c| c.dialect == "sqlite extended") {
+    let sqlite = |d: &str| d == "sqlite" || d == "sqlite extended";
+    for c in fx.cases.iter().filter(|c| sqlite(&c.dialect)) {
         let Some(sql) = &c.expected else { continue };
         let b = sql.as_bytes();
         let mut i = 0;
@@ -186,10 +241,7 @@ fn extension_functions() -> BTreeSet<String> {
             i += 1;
         }
     }
-    assert!(
-        !names.is_empty(),
-        "no sqlite extended cases in patterns.json"
-    );
+    assert!(!names.is_empty(), "no sqlite cases in patterns.json");
     let plain = Connection::open_in_memory().unwrap();
     names
         .into_iter()
@@ -206,7 +258,61 @@ fn extension_functions() -> BTreeSet<String> {
 fn extension_function_list_is_derived() {
     let names: Vec<String> = extension_functions().into_iter().collect();
     // Pinned so that a change to the recorded rules shows up here.
-    assert_eq!(names, ["LOG", "VARIANCE"]);
+    assert_eq!(names, ["CEIL", "LOG", "VARIANCE"]);
+}
+
+#[test]
+fn extension_functions_behave_as_rsqlites() {
+    let conn = Connection::open_in_memory().unwrap();
+    for f in extension_functions() {
+        register(&conn, &f);
+    }
+    let (ceil, ln, var): (f64, f64, f64) = conn
+        .query_row(
+            "SELECT CEIL(1.2), LOG(2.718281828459045), VARIANCE(x) \
+             FROM (SELECT 1.0 AS x UNION ALL SELECT 2.0 UNION ALL SELECT 3.0)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(ceil, 2.0);
+    assert!((ln - 1.0).abs() < 1e-12, "LOG is the natural log: {ln}");
+    assert_eq!(var, 1.0);
+}
+
+/// A wrong result that the earlier heuristic (convert numeric cells of columns whose expected
+/// cells look like dates, leave the rest to the shared normalisation) accepted: a date column
+/// returned as text, or a fraction of a second off (it rounded).
+#[test]
+fn date_columns_accept_only_whole_seconds() {
+    let expected = "2020-02-14";
+    // Before: a text cell went through the shared normalisation unchanged and matched.
+    assert_eq!(normalise_cell(Some(expected)), expected);
+    assert_eq!(normalise_cell(Some("2020-02-14 00:00:00")), expected);
+    // Now: rejected.
+    for wrong in [
+        Value::Text(expected.to_string()),
+        Value::Text(format!("{expected} 00:00:00")),
+        Value::Real(1_581_638_400.4),
+    ] {
+        let got = date_cell(&wrong).unwrap();
+        assert_ne!(normalise_cell(Some(&got)), expected, "{wrong:?}");
+    }
+    assert_eq!(date_cell(&Value::Real(1_581_638_400.0)).unwrap(), expected);
+    assert_eq!(date_cell(&Value::Integer(1_581_638_400)).unwrap(), expected);
+}
+
+/// The ignored `sqlite extended` date scripts would fail as SqlRender's output does: the T-SQL
+/// date syntax is left as written.
+#[test]
+fn extended_leaves_date_syntax_as_written() {
+    for name in ["obs_periods", "visit_windows", "drug_totals"] {
+        let sql = prepare(&load_script(name), TargetDialect::SqliteExtended, "main").join(";\n");
+        assert!(
+            sql.contains("DATEDIFF(") || sql.contains("DATEADD("),
+            "{name}: {NO_DATE_RULES}, so its date functions stay T-SQL:\n{sql}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -216,38 +322,56 @@ fn run(name: &str, target: TargetDialect) {
     let script = load_script(name);
     let stmts = prepare(&script, target, "main");
     let conn = Connection::open_in_memory().unwrap();
-    if target == TargetDialect::SqliteExtended {
-        for f in extension_functions() {
-            register(&conn, &f);
-        }
+    for f in extension_functions() {
+        register(&conn, &f);
     }
     let (last, init) = stmts.split_last().expect("no statements");
     for s in init {
         conn.execute_batch(s)
             .unwrap_or_else(|e| panic!("{name} on {label}: {e}\nstatement: {s}"));
+        let insert = s.trim_start().to_ascii_uppercase().starts_with("INSERT");
+        if target == TargetDialect::Sqlite && insert {
+            store_dates_as_seconds(&conn);
+        }
     }
     let mut stmt = conn
         .prepare(last)
         .unwrap_or_else(|e| panic!("{name} on {label}: {e}\nstatement: {last}"));
-    let header: Vec<Option<String>> = stmt
+    let header: Vec<String> = stmt
         .column_names()
         .into_iter()
-        .map(|c| Some(c.to_string()))
+        .map(str::to_string)
         .collect();
-    let ncols = header.len();
+    let dates = date_columns(name);
+    for d in dates {
+        assert!(
+            header.iter().any(|h| h.eq_ignore_ascii_case(d)),
+            "{name}: no result column {d}"
+        );
+    }
+    let is_date: Vec<bool> = header
+        .iter()
+        .map(|h| dates.iter().any(|d| h.eq_ignore_ascii_case(d)))
+        .collect();
     let mut rows = stmt
         .query([])
         .unwrap_or_else(|e| panic!("{name} on {label}: {e}\nstatement: {last}"));
-    let mut data: Vec<Vec<Option<String>>> = Vec::new();
+    let mut actual = vec![header.iter().cloned().map(Some).collect::<Vec<_>>()];
     while let Some(row) = rows.next().unwrap() {
-        data.push((0..ncols).map(|i| cell(row.get_ref(i).unwrap())).collect());
+        let values = (0..header.len()).map(|i| {
+            let v: Value = row.get(i).unwrap();
+            if is_date[i] {
+                date_cell(&v)
+            } else {
+                cell(&v)
+            }
+        });
+        actual.push(values.collect());
     }
-    read_dates(&script, &mut data);
-    let mut actual = vec![header];
-    actual.extend(data);
     assert_result(&script, label, actual);
 }
 
+/// Scripts without date functions: both targets.
 macro_rules! exec_tests {
     ($($name:ident),*) => {$(
         mod $name {
@@ -260,7 +384,22 @@ macro_rules! exec_tests {
     )*};
 }
 
-exec_tests!(obs_periods, concept_labels, visit_windows, drug_totals);
+/// Scripts with date functions: `sqlite` only (see [`NO_DATE_RULES`]).
+macro_rules! exec_date_tests {
+    ($($name:ident),*) => {$(
+        mod $name {
+            use super::*;
+            #[test]
+            fn sqlite() { run(stringify!($name), TargetDialect::Sqlite); }
+            #[test]
+            #[ignore = "SqlRender emits no date rules for sqlite extended (parity)"]
+            fn sqlite_extended() { run(stringify!($name), TargetDialect::SqliteExtended); }
+        }
+    )*};
+}
+
+exec_tests!(concept_labels);
+exec_date_tests!(obs_periods, visit_windows, drug_totals);
 
 mod datediff_month_boundary {
     use super::*;
@@ -270,7 +409,7 @@ mod datediff_month_boundary {
         run("datediff_month_boundary", TargetDialect::Sqlite);
     }
     #[test]
-    #[ignore = "DATEDIFF(month): elapsed (SqlRender parity) vs SQL Server boundary counting"]
+    #[ignore = "SqlRender emits no date rules for sqlite extended (parity)"]
     fn sqlite_extended() {
         run("datediff_month_boundary", TargetDialect::SqliteExtended);
     }

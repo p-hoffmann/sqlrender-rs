@@ -50,19 +50,19 @@
 # sqlite, sqlite extended (Task 4).
 "test-translate-sqlite:10" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
 "test-translate-sqlite:11" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
-"test-translate-sqlite:12" = { reason = "accepted difference: reserved words `column`/`table` quoted and `AS tmp` written; same statement" }
+"test-translate-sqlite:12" = { reason = "accepted difference: reserved words `column`/`table` quoted, `AS tmp` written, and spacing around `+` (`RANDOM() + 9223372036854775808`); same statement" }
 "test-translate-sqlite:16" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
-"test-translate-sqlite:19" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
+"test-translate-sqlite:19" = { reason = "accepted difference: reserved word `table` quoted and spacing around `/` (`LOG(number) / LOG(base)`); same statement" }
 "test-translate-sqlite:20" = { reason = "invalid input: CASE without END" }
 "test-translate-sqlite:21" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
-"test-translate-sqlite:30" = { reason = "accepted difference: keyword case only (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`)" }
-"test-translate-sqlite:31" = { reason = "accepted difference: keyword case only (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`)" }
+"test-translate-sqlite:30" = { reason = "accepted difference: keyword case (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`) and spacing around `*` (` * 12` vs `*12`); same statement" }
+"test-translate-sqlite:31" = { reason = "accepted difference: keyword case (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`) and spacing around `*` (` * 12` vs `*12`); same statement" }
 "test-translate-sqlite:37" = { reason = "accepted difference: reserved word `table` quoted and `a > b` spacing" }
 "test-translate-sqlite:42" = { reason = "accepted difference: whitespace only (SqlRender keeps the input's line breaks and indentation)" }
 "test-translate-sqlite-extended:6" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
 "test-translate-sqlite-extended:7" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
 "test-translate-sqlite-extended:8" = { reason = "accepted difference: reserved words `column`/`table` quoted and `AS tmp` written; same statement" }
-"test-translate-sqlite-extended:12" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
+"test-translate-sqlite-extended:12" = { reason = "accepted difference: reserved word `table` quoted and spacing around `/` (`LOG(number) / LOG(base)`); same statement" }
 "test-translate-sqlite-extended:13" = { reason = "invalid input: CASE without END" }
 "test-translate-sqlite-extended:14" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
 [patterns]
@@ -166,6 +166,6 @@
 "sql server:1427" = { reason = "invalid input: `SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1` is not a select list" }
 
 # sqlite, sqlite extended (Task 4).
-"sqlite:886" = { reason = "accepted difference: keyword case only (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`)" }
+"sqlite:886" = { reason = "accepted difference: keyword case (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`) and spacing around `*` (` * 12` vs `*12`); same statement" }
 "sqlite:921" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
 "sqlite extended:1218" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
