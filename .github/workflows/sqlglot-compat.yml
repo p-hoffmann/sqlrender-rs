@@ -1,0 +1,76 @@
+name: sqlglot-compat
+on:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_BUILD_JOBS: 4
+
+jobs:
+  pr:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Replay sqlglot's tsql test pairs
+        env:
+          SQLGLOT_SUMMARY: ${{ runner.temp }}/sqlglot-summary.md
+        run: |
+          cargo test -p sqlrender-core --test sqlglot_compat -- --nocapture
+          { echo "## sqlglot compatibility (pinned fixture)"; echo; cat "$SQLGLOT_SUMMARY"; } >> "$GITHUB_STEP_SUMMARY"
+
+  latest:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Baseline on the pinned fixture
+        env:
+          SQLGLOT_RESULTS: ${{ runner.temp }}/base.json
+        run: cargo test -p sqlrender-core --test sqlglot_compat
+      - name: Re-record against the latest sqlglot tag
+        run: python3 -I tools/record_sqlglot_vectors.py --ref latest --out "$RUNNER_TEMP/latest_vectors.json"
+      - name: Replay in report mode
+        env:
+          SQLGLOT_VECTORS: ${{ runner.temp }}/latest_vectors.json
+          SQLGLOT_REPORT_ONLY: "1"
+          SQLGLOT_RESULTS: ${{ runner.temp }}/latest.json
+          SQLGLOT_SUMMARY: ${{ runner.temp }}/latest-summary.md
+        run: |
+          cargo test -p sqlrender-core --test sqlglot_compat -- --nocapture
+          { echo "## sqlglot compatibility (latest tag, report only)"; echo; cat "$SQLGLOT_SUMMARY"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Open an issue if previously passing pairs now fail
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -I - <<'PY' > "$RUNNER_TEMP/regressions.md"
+          import json, os
+          t = os.environ["RUNNER_TEMP"]
+          base = {c["key"] for c in json.load(open(f"{t}/base.json")) if c["ok"]}
+          new = {c["key"]: c for c in json.load(open(f"{t}/latest.json"))}
+          bad = sorted(k for k in base if k in new and not new[k]["ok"])
+          for k in bad:
+              dst, sql, expected = k.split("\x1f")
+              print(f"- `{new[k]['id']}` (tsql -> {dst}): `{sql}` expected `{expected}`")
+          PY
+          if [ -s "$RUNNER_TEMP/regressions.md" ]; then
+            {
+              echo "Pairs that passed against the pinned sqlglot fixture now fail against the latest sqlglot tag:"
+              echo
+              cat "$RUNNER_TEMP/regressions.md"
+            } > "$RUNNER_TEMP/body.md"
+            gh issue create --title "sqlglot compat: previously passing pairs regressed" --body-file "$RUNNER_TEMP/body.md"
+          fi

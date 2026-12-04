@@ -1,0 +1,566 @@
+[sqlglot."test_postgres:1"]
+reason = "polyglot divergence at seed (v30.27.0): got `DAY(x), MONTH(x), YEAR(x` want `EXTRACT(DAY FROM CAST(x AS DATE)), `"
+
+[sqlglot."test_postgres:2"]
+reason = "polyglot divergence at seed (v30.27.0): got `1 QUARTER` want `3 MONTH`"
+
+[sqlglot."test_redshift:1"]
+reason = 'polyglot divergence at seed (v30.27.0): got `TEST (cola` want `"TEST" ("cola"`'
+
+[sqlglot."test_snowflake:1"]
+reason = "polyglot divergence at seed (v30.27.0): got `STUFF` want `INSERT`"
+
+[sqlglot."test_sqlite:1"]
+reason = "polyglot divergence at seed (v30.27.0): got `DATEDIFF_BIG(NANOSECOND, b, a` want `CAST((JULIANDAY(a) - JULIANDAY(b)) `"
+
+[sqlglot."test_sqlite:2"]
+reason = "polyglot divergence at seed (v30.27.0): got `` want ` NOT NULL`"
+
+[sqlglot."test_tsql:1"]
+reason = "polyglot divergence at seed (v30.27.0): got `CAST('2017/08/25' AS DATETIME2)` want `'2017/08/25'`"
+
+[sqlglot."test_tsql:1036"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:1037"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:1038"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:1059"]
+reason = "polyglot divergence at seed (v30.27.0): got `DATETIME2` want `ROWVERSION`"
+
+[sqlglot."test_tsql:1079"]
+reason = "polyglot divergence at seed (v30.27.0): got `a = 1 OR a IS NULL` want `NOT a = 0`"
+
+[sqlglot."test_tsql:1097"]
+reason = "polyglot divergence at seed (v30.27.0): got `DOUBLE` want `FLOAT`"
+
+[sqlglot."test_tsql:1100"]
+reason = "polyglot divergence at seed (v30.27.0): got `DOUBLE` want `FLOAT`"
+
+[sqlglot."test_tsql:185"]
+reason = "polyglot divergence at seed (v30.27.0): got `0, '2021-01-01'` want `CAST('1900-01-01' AS DATETIME2), CA`"
+
+[sqlglot."test_tsql:186"]
+reason = "polyglot divergence at seed (v30.27.0): got `0, '2021-01-01'` want `CAST('1900-01-01' AS TIMESTAMP), CA`"
+
+[sqlglot."test_tsql:187"]
+reason = "polyglot divergence at seed (v30.27.0): got `0` want `'1900-01-01'`"
+
+[sqlglot."test_tsql:188"]
+reason = "polyglot divergence at seed (v30.27.0): got `1, '2021-01-01'` want `CAST('1900-01-02' AS DATETIME2), CA`"
+
+[sqlglot."test_tsql:189"]
+reason = "polyglot divergence at seed (v30.27.0): got `1, '2021-01-01'` want `CAST('1900-01-02' AS TIMESTAMP), CA`"
+
+[sqlglot."test_tsql:190"]
+reason = "polyglot divergence at seed (v30.27.0): got `1` want `'1900-01-02'`"
+
+[sqlglot."test_tsql:191"]
+reason = "polyglot divergence at seed (v30.27.0): got `'2020-01-01', '2021-01-01'` want `CAST('2020-01-01' AS DATETIME2), CA`"
+
+[sqlglot."test_tsql:192"]
+reason = "polyglot divergence at seed (v30.27.0): got `'2020-01-01', '2021-01-01'` want `CAST('2020-01-01' AS TIMESTAMP), CA`"
+
+[sqlglot."test_tsql:194"]
+reason = "polyglot divergence at seed (v30.27.0): got `M, 'start', 'end'` want `ONTH, CAST('start' AS TIMESTAMP), C`"
+
+[sqlglot."test_tsql:196"]
+reason = "polyglot divergence at seed (v30.27.0): got `M, 'start', 'end'` want `ONTH, CAST('start' AS DATETIME2), C`"
+
+[sqlglot."test_tsql:197"]
+reason = "polyglot divergence at seed (v30.27.0): got `'start', 'end'` want `CAST('start' AS TIMESTAMP), CAST('e`"
+
+[sqlglot."test_tsql:198"]
+reason = "polyglot divergence at seed (v30.27.0): got `'start', 'end'` want `CAST('start' AS TIMESTAMP), CAST('e`"
+
+[sqlglot."test_tsql:200"]
+reason = "polyglot divergence at seed (v30.27.0): got `'start', 'end'` want `CAST('start' AS DATETIME2), CAST('e`"
+
+[sqlglot."test_tsql:203"]
+reason = "polyglot divergence at seed (v30.27.0): got `-3, GETDATE()), CAST('08:00:00' AS ` want `CAST('1899-12-29' AS DATETIME2), CA`"
+
+[sqlglot."test_tsql:204"]
+reason = "polyglot divergence at seed (v30.27.0): got `quarter, 0, '2021-01-01'` want `QUARTER, CAST('1900-01-01' AS DATET`"
+
+[sqlglot."test_tsql:205"]
+reason = "polyglot divergence at seed (v30.27.0): got `_BIG(quarter, 0, '2021-01-01'` want `(QUARTER, CAST('1900-01-01' AS TIME`"
+
+[sqlglot."test_tsql:206"]
+reason = "polyglot divergence at seed (v30.27.0): got `DIFF_BIG(quarter, 0, '2021-01-01'` want `_DIFF('QUARTER', CAST('1900-01-01' `"
+
+[sqlglot."test_tsql:207"]
+reason = "polyglot divergence at seed (v30.27.0): got `day, 1, '2021-01-01'` want `DAY, CAST('1900-01-02' AS DATETIME2`"
+
+[sqlglot."test_tsql:208"]
+reason = "polyglot divergence at seed (v30.27.0): got `_BIG(day, 1, '2021-01-01'` want `(DAY, CAST('1900-01-02' AS TIMESTAM`"
+
+[sqlglot."test_tsql:209"]
+reason = "polyglot divergence at seed (v30.27.0): got `DIFF_BIG(day, 1, '2021-01-01'` want `_DIFF('DAY', CAST('1900-01-02' AS T`"
+
+[sqlglot."test_tsql:210"]
+reason = "polyglot divergence at seed (v30.27.0): got `year, '2020-01-01', '2021-01-01'` want `YEAR, CAST('2020-01-01' AS DATETIME`"
+
+[sqlglot."test_tsql:211"]
+reason = "polyglot divergence at seed (v30.27.0): got `_BIG(year, '2020-01-01', '2021-01-0` want `(YEAR, CAST('2020-01-01' AS TIMESTA`"
+
+[sqlglot."test_tsql:213"]
+reason = "polyglot divergence at seed (v30.27.0): got `_BIG(mm, 'start', 'end'` want `(MONTH, CAST('start' AS TIMESTAMP),`"
+
+[sqlglot."test_tsql:215"]
+reason = "polyglot divergence at seed (v30.27.0): got `mm, 'start', 'end'` want `MONTH, CAST('start' AS DATETIME2), `"
+
+[sqlglot."test_tsql:216"]
+reason = "polyglot divergence at seed (v30.27.0): got `_BIG(quarter, 'start', 'end'` want `(QUARTER, CAST('start' AS TIMESTAMP`"
+
+[sqlglot."test_tsql:217"]
+reason = "polyglot divergence at seed (v30.27.0): got `_BIG(quarter, 'start', 'end'` want `(QUARTER, CAST('start' AS TIMESTAMP`"
+
+[sqlglot."test_tsql:219"]
+reason = "polyglot divergence at seed (v30.27.0): got `quarter, 'start', 'end'` want `QUARTER, CAST('start' AS DATETIME2)`"
+
+[sqlglot."test_tsql:222"]
+reason = "polyglot divergence at seed (v30.27.0): got `-3, GETDATE()), CAST('08:00:00' AS ` want `CAST('1899-12-29' AS DATETIME2), CA`"
+
+[sqlglot."test_tsql:403"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:404"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:405"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:406"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:407"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:408"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:416"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:417"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:418"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:419"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:420"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:421"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:429"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:430"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:431"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:432"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:433"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:434"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:507"]
+reason = "polyglot divergence at seed (v30.27.0): error: engine error: Unsupported: SQL Serv"
+
+[sqlglot."test_tsql:578"]
+reason = "polyglot divergence at seed (v30.27.0): got `<xml_plan>` want `N'<xml_plan>'`"
+
+[sqlglot."test_tsql:580"]
+reason = "polyglot divergence at seed (v30.27.0): got `<xml_plan>` want `N'<xml_plan>'`"
+
+[sqlglot."test_tsql:611"]
+reason = "polyglot divergence at seed (v30.27.0): got `<xml_plan>` want `N'<xml_plan>'`"
+
+[sqlglot."test_tsql:613"]
+reason = "polyglot divergence at seed (v30.27.0): got `<xml_plan>` want `N'<xml_plan>'`"
+
+[sqlglot."test_tsql:614"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:615"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:616"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:617"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:618"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:619"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:620"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:621"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:622"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:623"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:624"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:625"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:626"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:627"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:628"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:629"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:630"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:631"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:632"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:633"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:634"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:635"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:636"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:637"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:638"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:639"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:640"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:641"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:642"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:643"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:644"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:645"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:646"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:648"]
+reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3', 0` want `SPLIT_PART('1.2.3', '.', 4`"
+
+[sqlglot."test_tsql:649"]
+reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3', 0` want `SPLIT_PART('1.2.3', '.', 4`"
+
+[sqlglot."test_tsql:651"]
+reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3', 1` want `SPLIT_PART('1.2.3', '.', 3`"
+
+[sqlglot."test_tsql:652"]
+reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3', 1` want `SPLIT_PART('1.2.3', '.', 3`"
+
+[sqlglot."test_tsql:654"]
+reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3` want `SPLIT_PART('1.2.3', '.`"
+
+[sqlglot."test_tsql:655"]
+reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3` want `SPLIT_PART('1.2.3', '.`"
+
+[sqlglot."test_tsql:657"]
+reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3', 3` want `SPLIT_PART('1.2.3', '.', 1`"
+
+[sqlglot."test_tsql:658"]
+reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3', 3` want `SPLIT_PART('1.2.3', '.', 1`"
+
+[sqlglot."test_tsql:667"]
+reason = "polyglot divergence at seed (v30.27.0): 2 statements, want 1"
+
+[sqlglot."test_tsql:669"]
+reason = "polyglot divergence at seed (v30.27.0): 2 statements, want 1"
+
+[sqlglot."test_tsql:686"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:687"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:688"]
+reason = "polyglot divergence at seed (v30.27.0): got `CAST(LOGIN AS ERICKURJAN)` want `LOGIN::EricKurjan`"
+
+[sqlglot."test_tsql:689"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:690"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:702"]
+reason = "polyglot divergence at seed (v30.27.0): got `ROWS ` want ``"
+
+[sqlglot."test_tsql:706"]
+reason = "polyglot divergence at seed (v30.27.0): got `ROWS ` want ``"
+
+[sqlglot."test_tsql:710"]
+reason = "polyglot divergence at seed (v30.27.0): got `ROWS ` want ``"
+
+[sqlglot."test_tsql:714"]
+reason = "polyglot divergence at seed (v30.27.0): got `ROWS ` want ``"
+
+[sqlglot."test_tsql:726"]
+reason = "polyglot divergence at seed (v30.27.0): got `SELECT * FROM (SELECT x AS x FROM (` want `(SELECT x FROM (VALUES (1), (2)) AS`"
+
+[sqlglot."test_tsql:727"]
+reason = "polyglot divergence at seed (v30.27.0): got `SELECT * FROM (SELECT 1 AS x UNION ` want `(SELECT 1 AS x UNION ALL SELECT 2 A`"
+
+[sqlglot."test_tsql:755"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x` want `RDER BY x OPTION(RECOMPILE)`"
+
+[sqlglot."test_tsql:756"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x` want `ORDER BY x FOR JSON PATH`"
+
+[sqlglot."test_tsql:757"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x` want `ORDER BY x FOR XML PATH`"
+
+[sqlglot."test_tsql:758"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x FOR JSON PATH OPTION(REC`"
+
+[sqlglot."test_tsql:759"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x FOR XML PATH OPTION(RECO`"
+
+[sqlglot."test_tsql:760"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x OFFSET ` want `RDER BY x OFFSET 0 ROWS OPTION(RECO`"
+
+[sqlglot."test_tsql:761"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x OFFSET 0 R` want `ORDER BY x OFFSET 0 ROWS FOR JSON P`"
+
+[sqlglot."test_tsql:762"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x OFFSET 0 RO` want `ORDER BY x OFFSET 0 ROWS FOR XML PA`"
+
+[sqlglot."test_tsql:763"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x OFFSET 0 ROWS FOR JSON P`"
+
+[sqlglot."test_tsql:764"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FOR XML PA`"
+
+[sqlglot."test_tsql:765"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x OFFSET ` want `RDER BY x OFFSET 0 ROWS FETCH NEXT `"
+
+[sqlglot."test_tsql:766"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x OFFSET 0 R` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:767"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x OFFSET 0 RO` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:768"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:769"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:770"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x` want `RDER BY x OPTION(RECOMPILE)`"
+
+[sqlglot."test_tsql:771"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x` want `ORDER BY x FOR JSON PATH`"
+
+[sqlglot."test_tsql:772"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x` want `ORDER BY x FOR XML PATH`"
+
+[sqlglot."test_tsql:773"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x FOR JSON PATH OPTION(REC`"
+
+[sqlglot."test_tsql:774"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x FOR XML PATH OPTION(RECO`"
+
+[sqlglot."test_tsql:775"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x OFFSET ` want `RDER BY x OFFSET 0 ROWS OPTION(RECO`"
+
+[sqlglot."test_tsql:776"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x OFFSET 0 R` want `ORDER BY x OFFSET 0 ROWS FOR JSON P`"
+
+[sqlglot."test_tsql:777"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x OFFSET 0 RO` want `ORDER BY x OFFSET 0 ROWS FOR XML PA`"
+
+[sqlglot."test_tsql:778"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x OFFSET 0 ROWS FOR JSON P`"
+
+[sqlglot."test_tsql:779"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FOR XML PA`"
+
+[sqlglot."test_tsql:780"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x OFFSET ` want `RDER BY x OFFSET 0 ROWS FETCH NEXT `"
+
+[sqlglot."test_tsql:781"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x OFFSET 0 R` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:782"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x OFFSET 0 RO` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:783"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:784"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:785"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x` want `RDER BY x OPTION(RECOMPILE)`"
+
+[sqlglot."test_tsql:786"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x` want `ORDER BY x FOR JSON PATH`"
+
+[sqlglot."test_tsql:787"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x` want `ORDER BY x FOR XML PATH`"
+
+[sqlglot."test_tsql:788"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x FOR JSON PATH OPTION(REC`"
+
+[sqlglot."test_tsql:789"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x FOR XML PATH OPTION(RECO`"
+
+[sqlglot."test_tsql:790"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x OFFSET ` want `RDER BY x OFFSET 0 ROWS OPTION(RECO`"
+
+[sqlglot."test_tsql:791"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x OFFSET 0 R` want `ORDER BY x OFFSET 0 ROWS FOR JSON P`"
+
+[sqlglot."test_tsql:792"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x OFFSET 0 RO` want `ORDER BY x OFFSET 0 ROWS FOR XML PA`"
+
+[sqlglot."test_tsql:793"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x OFFSET 0 ROWS FOR JSON P`"
+
+[sqlglot."test_tsql:794"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FOR XML PA`"
+
+[sqlglot."test_tsql:795"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x OFFSET ` want `RDER BY x OFFSET 0 ROWS FETCH NEXT `"
+
+[sqlglot."test_tsql:796"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x OFFSET 0 R` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:797"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x OFFSET 0 RO` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:798"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:799"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:800"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x` want `RDER BY x OPTION(RECOMPILE)`"
+
+[sqlglot."test_tsql:801"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x` want `ORDER BY x FOR JSON PATH`"
+
+[sqlglot."test_tsql:802"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x` want `ORDER BY x FOR XML PATH`"
+
+[sqlglot."test_tsql:803"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x FOR JSON PATH OPTION(REC`"
+
+[sqlglot."test_tsql:804"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x FOR XML PATH OPTION(RECO`"
+
+[sqlglot."test_tsql:805"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x OFFSET ` want `RDER BY x OFFSET 0 ROWS OPTION(RECO`"
+
+[sqlglot."test_tsql:806"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x OFFSET 0 R` want `ORDER BY x OFFSET 0 ROWS FOR JSON P`"
+
+[sqlglot."test_tsql:807"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x OFFSET 0 RO` want `ORDER BY x OFFSET 0 ROWS FOR XML PA`"
+
+[sqlglot."test_tsql:808"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x OFFSET 0 ROWS FOR JSON P`"
+
+[sqlglot."test_tsql:809"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FOR XML PA`"
+
+[sqlglot."test_tsql:810"]
+reason = "polyglot divergence at seed (v30.27.0): got `PTION(RECOMPILE) ORDER BY x OFFSET ` want `RDER BY x OFFSET 0 ROWS FETCH NEXT `"
+
+[sqlglot."test_tsql:811"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH ORDER BY x OFFSET 0 R` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:812"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH ORDER BY x OFFSET 0 RO` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:813"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECOMPILE) ORD` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:814"]
+reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
+
+[sqlglot."test_tsql:84"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:85"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:86"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:877"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:878"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:89"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+
+[sqlglot."test_tsql:906"]
+reason = "polyglot divergence at seed (v30.27.0): got `` want ` ORDER BY a DESC`"
+
+[sqlglot."test_tsql:91"]
+reason = "polyglot divergence at seed (v30.27.0): got ` WITH ` want ``"
+
+[sqlglot."test_tsql:93"]
+reason = "polyglot divergence at seed (v30.27.0): got ` WITH ` want ``"
+
+[sqlglot."test_tsql:94"]
+reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
