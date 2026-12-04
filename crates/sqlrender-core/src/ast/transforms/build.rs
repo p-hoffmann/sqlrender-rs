@@ -6,12 +6,6 @@ use polyglot_sql::expressions::{
 };
 use polyglot_sql::{DialectType, Expression};
 
-/// A call `name(args)`; the name is printed exactly as given. polyglot may still rewrite it
-/// (e.g. tsql `TO_DAYS` is MySQL's day number); use [`target_func`] for target functions.
-pub(super) fn func(name: &str, args: Vec<Expression>) -> Expression {
-    Expression::Function(Box::new(Function::new(name, args)))
-}
-
 /// A call `name(args)` that is already written for `target`'s SQL.
 ///
 /// It carries `source_dialect = target`. polyglot's transform passes skip calls with
@@ -31,7 +25,11 @@ fn polyglot_dialect(target: TargetDialect) -> DialectType {
     }
 }
 
+/// `CAST(this AS to)`. A [`named_type`] is pinned: the cast also records it as its
+/// `inferred_type` (metadata polyglot's passes leave alone), and the target-side
+/// [`super::spelling`] pass restores it if polyglot respelled the type in between.
 pub(super) fn cast(this: Expression, to: DataType) -> Expression {
+    let pinned = matches!(to, DataType::Custom { .. }).then(|| to.clone());
     Expression::Cast(Box::new(Cast {
         this,
         to,
@@ -39,7 +37,7 @@ pub(super) fn cast(this: Expression, to: DataType) -> Expression {
         double_colon_syntax: false,
         format: None,
         default: None,
-        inferred_type: None,
+        inferred_type: pinned,
     }))
 }
 
@@ -89,8 +87,8 @@ pub(super) fn string_value(e: &Expression) -> Option<&str> {
     }
 }
 
-/// A type printed exactly as `name` (polyglot prints its own `Int` as `INT`, `Float` as
-/// `DOUBLE PRECISION` on PostgreSQL, ...).
+/// A type printed exactly as `name` (polyglot prints its own `Int` as `INT`, and its tsql →
+/// PostgreSQL pass turns `REAL` into `DOUBLE PRECISION` and `NUMERIC` into `DECIMAL`).
 pub(super) fn named_type(name: &str) -> DataType {
     DataType::Custom {
         name: name.to_string(),

@@ -8,6 +8,8 @@
 mod build;
 mod concat;
 mod dates;
+mod functions;
+mod spelling;
 mod statements;
 mod temp_tables;
 
@@ -22,6 +24,7 @@ pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
             temp_tables::rewrite,
             concat::rewrite,
             dates::rewrite,
+            functions::rewrite,
         ],
         _ => &[],
     }
@@ -30,7 +33,9 @@ pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
 /// Target-side transforms for `target`, in application order.
 pub(crate) fn target_for(target: TargetDialect) -> &'static [Transform] {
     match target {
-        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[],
+        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => {
+            &[spelling::rewrite]
+        }
         _ => &[],
     }
 }
