@@ -39,24 +39,38 @@ impl Distribution {
     }
 }
 
-/// The distribution the hint lines ask for, if any (the first one written).
+/// The distribution the hint lines ask for, if any (the first one written). Spaces are
+/// allowed around the key, as SqlRender's `DISTRIBUTE_ON_KEY(@key)` pattern allows them.
 pub(crate) fn distribution(hints: &[String]) -> Option<Distribution> {
     hints.iter().find_map(|h| {
         // `--HINT` itself is 6 bytes (case-insensitive, see `crate::hints`).
         let rest = h.trim().get(6..)?;
-        rest.split_whitespace().find_map(parse_word)
+        // ASCII upper-casing keeps byte offsets, so they index `rest` as well.
+        let upper = rest.to_ascii_uppercase();
+        let found = words(&upper).find_map(|(at, word)| match word {
+            "DISTRIBUTE_ON_RANDOM" => Some(Distribution::Random),
+            "DISTRIBUTE_ON_KEY" => key(&rest[at + word.len()..]),
+            _ => None,
+        });
+        found
     })
 }
 
-fn parse_word(word: &str) -> Option<Distribution> {
-    if word.eq_ignore_ascii_case("DISTRIBUTE_ON_RANDOM") {
-        return Some(Distribution::Random);
-    }
-    let head = word.get(..18)?;
-    if !head.eq_ignore_ascii_case("DISTRIBUTE_ON_KEY(") {
-        return None;
-    }
-    let key = word[18..].strip_suffix(')')?.trim();
+/// The words (runs of letters, digits and `_`) of `s` with their byte offsets.
+fn words(s: &str) -> impl Iterator<Item = (usize, &str)> {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    s.char_indices()
+        .filter(move |&(i, c)| is_word(c) && !s[..i].ends_with(is_word))
+        .map(move |(i, _)| {
+            let len = s[i..].find(|c: char| !is_word(c)).unwrap_or(s.len() - i);
+            (i, &s[i..i + len])
+        })
+}
+
+/// `( key )` right after `DISTRIBUTE_ON_KEY`.
+fn key(after: &str) -> Option<Distribution> {
+    let inner = after.trim_start().strip_prefix('(')?;
+    let key = inner[..inner.find(')')?].trim();
     let valid = !key.is_empty()
         && key
             .chars()
@@ -119,6 +133,16 @@ mod tests {
         assert_eq!(h("--HINT SORT_ON_KEY(start_date)"), None);
         assert_eq!(h("--HINT DISTRIBUTE_ON_KEY()"), None);
         assert_eq!(h("--HINT DISTRIBUTE_ON_KEY(a; DROP)"), None);
+        // Spaces around the key, as SqlRender's `@key` matches them.
+        assert_eq!(
+            h("--HINT DISTRIBUTE_ON_KEY( person_id )"),
+            Some(Distribution::Key("person_id".into()))
+        );
+        assert_eq!(
+            h("--HINT DISTRIBUTE_ON_KEY (row_id) SORT_ON_KEY(d)"),
+            Some(Distribution::Key("row_id".into()))
+        );
+        assert_eq!(h("--HINT MY_DISTRIBUTE_ON_RANDOM"), None);
     }
 
     #[test]
@@ -137,6 +161,14 @@ mod tests {
             ),
             "--HINT DISTRIBUTE_ON_RANDOM\nIF XACT_STATE() = 1 COMMIT; CREATE TABLE t \
              (person_id INT)\nWITH (DISTRIBUTION = ROUND_ROBIN);"
+        );
+        assert_eq!(
+            tr(
+                "--HINT DISTRIBUTE_ON_KEY( person_id )\nSELECT a, b INTO t FROM p",
+                TargetDialect::Pdw
+            ),
+            "--HINT DISTRIBUTE_ON_KEY( person_id )\nIF XACT_STATE() = 1 COMMIT; CREATE TABLE t \
+             WITH (DISTRIBUTION = HASH(person_id))\nAS\nSELECT\na, b\nFROM\np"
         );
         // SqlRender has no hint rules (and no CTAS rewrite) for synapse: the statement and
         // its hint pass through, as real SqlRender translates it.

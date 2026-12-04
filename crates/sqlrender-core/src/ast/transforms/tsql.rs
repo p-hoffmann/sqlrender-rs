@@ -559,16 +559,20 @@ fn select_layout(query: &Expression, d: &Dialect) -> polyglot_sql::Result<String
 // `IF <condition> <statement>`
 
 /// Words that start the statement of an `IF` (at parenthesis depth 0).
-const STATEMENT_WORDS: [&str; 16] = [
+const STATEMENT_WORDS: [&str; 20] = [
     "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH", "CREATE", "DROP", "ALTER", "TRUNCATE",
-    "IF", "COMMIT", "ROLLBACK", "PRINT", "SET", "BEGIN",
+    "IF", "COMMIT", "ROLLBACK", "PRINT", "SET", "BEGIN", "EXEC", "EXECUTE", "DECLARE", "RETURN",
 ];
 
-/// T-SQL family: `IF <condition> <statement>`, which polyglot 0.14.4 parses only for
-/// `IF OBJECT_ID(…) IS NOT NULL DROP TABLE …`. The condition is T-SQL already and stays as
-/// written (it must parse as an expression); the statement is translated by `translate`, and
-/// on PDW the `IF XACT_STATE() = 1 COMMIT;` it may get moves in front of the `IF`, as
-/// SqlRender does. `None`: not such a statement (or one polyglot parses), translate as usual.
+/// T-SQL family: `IF <condition> <statement>`. The condition is T-SQL already and stays as
+/// written (it must parse as an expression; parentheses stay); the statement is translated by
+/// `translate`, so it gets every rule a top-level statement gets, and on PDW the
+/// `IF XACT_STATE() = 1 COMMIT;` it may get moves in front of the `IF`, as SqlRender does.
+///
+/// polyglot 0.14.4 parses `IF OBJECT_ID(…) IS NOT NULL DROP TABLE …` as a `DROP TABLE` (see
+/// [`statements`]); that one is translated as usual. Any other `IF` polyglot parses is an
+/// opaque node the passes cannot see into, whose generator also drops the condition's
+/// parentheses, so it is split here as well. `None`: translate as usual.
 pub(crate) fn conditional<E>(
     stmt: &str,
     ctx: &TransformCtx,
@@ -583,7 +587,10 @@ pub(crate) fn conditional<E>(
     let head = stmt.trim_start();
     if !head.get(..2).is_some_and(|w| w.eq_ignore_ascii_case("IF"))
         || head[2..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
-        || crate::ast::parse(stmt, "tsql").is_ok()
+        || matches!(
+            crate::ast::parse(stmt, "tsql").as_deref(),
+            Ok([Expression::DropTable(_)])
+        )
     {
         return None;
     }
@@ -958,6 +965,42 @@ mod tests {
             pdw("IF OBJECT_ID('test.testing', 'U') IS NULL create table test.testing (id int);"),
             "IF XACT_STATE() = 1 COMMIT; IF OBJECT_ID('test.testing', 'U') IS NULL \
              CREATE TABLE test.testing (id INT)\nWITH (DISTRIBUTION = REPLICATE);"
+        );
+        // A parenthesised condition (which polyglot parses, as an opaque node) keeps its
+        // parentheses, and the statement gets every rule a top-level one gets.
+        for t in [SqlServer, Synapse, Pdw] {
+            assert_eq!(
+                tr("IF (SELECT COUNT(*) FROM t) > 0 SELECT a FROM b", t),
+                "IF (SELECT COUNT(*) FROM t) > 0 SELECT a FROM b"
+            );
+            // The body is a statement (polyglot spells EXEC out as EXECUTE).
+            assert_eq!(tr("IF 1 = 1 EXEC foo", t), "IF 1 = 1 EXECUTE foo");
+        }
+        assert_eq!(
+            pdw("IF (1 = 1) SELECT a INTO #t FROM b"),
+            "IF XACT_STATE() = 1 COMMIT; IF (1 = 1) CREATE TABLE #t \
+             WITH (LOCATION = USER_DB, DISTRIBUTION = REPLICATE) AS\nSELECT\na\nFROM\nb"
+        );
+        assert_eq!(
+            pdw("IF (1 = 1) CREATE TABLE t (a VARCHAR(MAX))"),
+            "IF XACT_STATE() = 1 COMMIT; IF (1 = 1) CREATE TABLE t (a VARCHAR(1000))\n\
+             WITH (DISTRIBUTION = REPLICATE)"
+        );
+        assert_eq!(
+            syn("IF (1 = 1) CREATE TABLE t (a VARCHAR(MAX))"),
+            "IF (1 = 1) CREATE TABLE t (a VARCHAR(8000))"
+        );
+        assert_eq!(
+            syn("IF (1 = 1) SELECT IIF(a > 1, 1, 0) FROM t"),
+            "IF (1 = 1) SELECT CASE WHEN a > 1 THEN 1 ELSE 0 END FROM t"
+        );
+        assert_eq!(
+            ss("IF (1 = 1) SELECT a INTO #t FROM b"),
+            "IF (1 = 1) SELECT a INTO #t FROM b"
+        );
+        assert_eq!(
+            ss("IF (1 = 1) DROP TABLE IF EXISTS t"),
+            "IF (1 = 1) IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t"
         );
         // Only the T-SQL family passes an IF through.
         let r = crate::translate(

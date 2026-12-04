@@ -2,12 +2,14 @@
 //!
 //! # Coverage
 //!
-//! The supported targets ([`supported_dialects`]: DuckDB, TrexDB, PostgreSQL, SQL Server,
-//! Synapse) are validated against SqlRender's test suite fixtures, and DuckDB and PostgreSQL
-//! also by executing translated SQL. They are not yet validated against SqlRender's full rule
-//! set (its `replacementPatterns.csv`). SQL that relies on a SqlRender pattern no test covers may
-//! translate differently, or return an error. A corpus derived from every pattern is planned
-//! for the next milestone.
+//! The supported targets ([`supported_dialects`]: DuckDB, TrexDB, PostgreSQL, SQL Server, PDW,
+//! Synapse) are validated against SqlRender's test suite fixtures and against a pattern corpus
+//! (`fixtures/sqlrender/patterns.json`, recorded from SqlRender's `replacementPatterns.csv` by
+//! running SqlRender itself), and DuckDB and PostgreSQL also by executing translated SQL. Each
+//! supported target must translate all but a small, listed share of both. The corpus samples
+//! SqlRender's rules, one instantiation per pattern, rather than covering every input a pattern
+//! matches, so SQL that relies on a pattern in a shape the corpus does not record may translate
+//! differently, or return an error.
 
 pub(crate) mod ast;
 pub mod dialect;

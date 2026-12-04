@@ -38,6 +38,9 @@ stmtStart <- "^\\s*(SELECT|WITH|CREATE|INSERT|DROP|ALTER|IF|DELETE|UPDATE|TRUNCA
 instantiate <- function(p) {
   p <- gsub("\\\\n", "\n", p)
   if (grepl("<[A-Za-z_]+>", p) || grepl("HINT", p)) return(list(drop = "internal marker or hint"))
+  # fix-up rows that only match SqlRender's own intermediate text (the PDW commit guard it
+  # inserts before DDL); their instantiation is not input anyone writes
+  if (grepl("XACT_STATE()", p, fixed = TRUE)) return(list(drop = "internal fix-up"))
   if (grepl("--|/\\*", p)) return(list(drop = "comment"))
   # a quoted slot in a date cast is a yyyymmdd string, not an arbitrary string
   if (grepl("as date", p, ignore.case = TRUE)) p <- gsub("'@[A-Za-z_][A-Za-z0-9_]*'", "'20200101'", p)

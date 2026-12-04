@@ -3306,60 +3306,6 @@
       "expected_error": null
     },
     {
-      "id": "pdw:508",
-      "source_pattern": "IF OBJECT_ID(@a) IS NOT NULL IF XACT_STATE() = 1 COMMIT;",
-      "sql": "IF OBJECT_ID(c1) IS NOT NULL IF XACT_STATE() = 1 COMMIT;",
-      "dialect": "pdw",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "IF XACT_STATE() = 1 COMMIT; IF OBJECT_ID(c1) IS NOT NULL",
-      "expected_error": null
-    },
-    {
-      "id": "sql server:508",
-      "source_pattern": "IF OBJECT_ID(@a) IS NOT NULL IF XACT_STATE() = 1 COMMIT;",
-      "sql": "IF OBJECT_ID(c1) IS NOT NULL IF XACT_STATE() = 1 COMMIT;",
-      "dialect": "sql server",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "IF OBJECT_ID(c1) IS NOT NULL IF XACT_STATE() = 1 COMMIT;",
-      "expected_error": null
-    },
-    {
-      "id": "synapse:508",
-      "source_pattern": "IF OBJECT_ID(@a) IS NOT NULL IF XACT_STATE() = 1 COMMIT;",
-      "sql": "IF OBJECT_ID(c1) IS NOT NULL IF XACT_STATE() = 1 COMMIT;",
-      "dialect": "synapse",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "IF OBJECT_ID(c1) IS NOT NULL IF XACT_STATE() = 1 COMMIT;",
-      "expected_error": null
-    },
-    {
-      "id": "pdw:509",
-      "source_pattern": "IF OBJECT_ID(@a) IS NULL IF XACT_STATE() = 1 COMMIT;",
-      "sql": "IF OBJECT_ID(c1) IS NULL IF XACT_STATE() = 1 COMMIT;",
-      "dialect": "pdw",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "IF XACT_STATE() = 1 COMMIT; IF OBJECT_ID(c1) IS NULL",
-      "expected_error": null
-    },
-    {
-      "id": "sql server:509",
-      "source_pattern": "IF OBJECT_ID(@a) IS NULL IF XACT_STATE() = 1 COMMIT;",
-      "sql": "IF OBJECT_ID(c1) IS NULL IF XACT_STATE() = 1 COMMIT;",
-      "dialect": "sql server",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "IF OBJECT_ID(c1) IS NULL IF XACT_STATE() = 1 COMMIT;",
-      "expected_error": null
-    },
-    {
-      "id": "synapse:509",
-      "source_pattern": "IF OBJECT_ID(@a) IS NULL IF XACT_STATE() = 1 COMMIT;",
-      "sql": "IF OBJECT_ID(c1) IS NULL IF XACT_STATE() = 1 COMMIT;",
-      "dialect": "synapse",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "IF OBJECT_ID(c1) IS NULL IF XACT_STATE() = 1 COMMIT;",
-      "expected_error": null
-    },
-    {
       "id": "sql server:510",
       "source_pattern": "CONSTRAINT @a DEFAULT GETDATE()",
       "sql": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",

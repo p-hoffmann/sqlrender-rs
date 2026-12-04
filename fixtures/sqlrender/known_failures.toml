@@ -31,8 +31,7 @@
 "test-translate-postgresql:43" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER a TYPE t`; PostgreSQL accepts both with the same meaning" }
 
 
-# sql server, pdw, synapse (Task 3). pdw is not in SUPPORTED yet (its [patterns] gate is 2/31 upstream), so
-# its entries are not checked until it is; they record its current state.
+# sql server, pdw, synapse (Task 3).
 "test-translate-pdw:3" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
 "test-translate-pdw:4" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
 "test-translate-pdw:5" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
@@ -101,8 +100,7 @@
 "trexdb:1607" = { reason = "upstream: SqlRender rebuilds the table to drop a constraint on DuckDB; we pass `DROP CONSTRAINT` through unchanged (unsupported by DuckDB)" }
 "trexdb:1609" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; DuckDB accepts both with the same meaning" }
 
-# sql server, pdw, synapse (Task 3). pdw is not in SUPPORTED yet (its [patterns] gate is 2/31 upstream), so
-# its entries are not checked until it is; they record its current state.
+# sql server, pdw, synapse (Task 3).
 "sql server:480" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
 "sql server:481" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
 "sql server:482" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
@@ -148,5 +146,3 @@
 "synapse:1426" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "sql server:510" = { reason = "invalid input: `SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1` is not a select list" }
 "sql server:1427" = { reason = "invalid input: `SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1` is not a select list" }
-"pdw:508" = { reason = "upstream: the input is SqlRender's own intermediate text (its PDW `DROP TABLE` rule's output without the `DROP TABLE`); its fix-up rule moves the user's nested `IF XACT_STATE() = 1 COMMIT` out of the IF and leaves a dangling `IF OBJECT_ID(c1) IS NOT NULL` (invalid SQL); we keep the nested IF as written" }
-"pdw:509" = { reason = "upstream: the input is SqlRender's own intermediate text (its PDW `DROP TABLE` rule's output without the `DROP TABLE`); its fix-up rule moves the user's nested `IF XACT_STATE() = 1 COMMIT` out of the IF and leaves a dangling `IF OBJECT_ID(c1) IS NULL` (invalid SQL); we keep the nested IF as written" }
