@@ -186,7 +186,7 @@ pub(crate) fn translate_statement_with(
     let first = match transpile(stmt, target) {
         Ok(sql) => return Ok(sql),
         Err(e) if is_parse_error(&e) => e,
-        Err(e) => return Err(TranslateError::Engine(e.to_string())),
+        Err(e) => return Err(engine_error(&e)),
     };
     // Not a statement: retry as an expression fragment such as `ISNULL(a, 0)`.
     let wrapped = format!("SELECT {stmt}");
@@ -227,7 +227,7 @@ pub(crate) fn transpile_general(
                 message: e.to_string(),
             }
         } else {
-            TranslateError::Engine(e.to_string())
+            engine_error(&e)
         }
     };
     ohdsi_dialect::ensure_registered().map_err(engine)?;
@@ -248,23 +248,73 @@ pub(crate) fn transpile_general(
         statement: sql.to_string(),
     };
     let _active = ActiveGuard::set(&ctx, pipeline(target));
-    polyglot_sql::transpile_by_name(sql, ohdsi_dialect::NAME, polyglot_target(target, true))
-        .map_err(engine)
+    transpile_ohdsi(sql, polyglot_target(target, true)).map_err(engine)
 }
 
 fn transpile(stmt: &str, target: &str) -> polyglot_sql::Result<String> {
-    ohdsi_dialect::ensure_registered()?;
-    let out = polyglot_sql::transpile_by_name(stmt, ohdsi_dialect::NAME, target)?;
+    let out = transpile_ohdsi(stmt, target)?;
     Ok(out.join(";\n"))
 }
 
-fn is_parse_error(e: &polyglot_sql::Error) -> bool {
-    matches!(
-        e,
-        polyglot_sql::Error::Tokenize { .. }
-            | polyglot_sql::Error::Parse { .. }
-            | polyglot_sql::Error::Syntax { .. }
+/// The AST depth limit for OHDSI SQL. polyglot's default (512) stops a left-deep chain of
+/// 513 `UNION`s, which generated OHDSI SQL (one branch per concept set or analysis)
+/// reaches; polyglot itself allows 4096 for ClickHouse. Its traversals and the parser are
+/// stack-safe at that depth (`stacker` feature).
+const MAX_AST_DEPTH: usize = 4096;
+
+/// polyglot's complexity guard with [`MAX_AST_DEPTH`].
+fn complexity_guard() -> polyglot_sql::ComplexityGuardOptions {
+    polyglot_sql::ComplexityGuardOptions {
+        max_ast_depth: Some(MAX_AST_DEPTH),
+        ..Default::default()
+    }
+}
+
+/// `polyglot_sql::transpile_by_name(sql, "ohdsi", target)` under [`complexity_guard`].
+fn transpile_ohdsi(sql: &str, target: &str) -> polyglot_sql::Result<Vec<String>> {
+    ohdsi_dialect::ensure_registered()?;
+    let opts = polyglot_sql::TranspileOptions::default().with_complexity_guard(complexity_guard());
+    polyglot_sql::transpile_with_by_name(sql, ohdsi_dialect::NAME, target, &opts)
+}
+
+/// `polyglot_sql::parse_by_name(sql, dialect)` under [`complexity_guard`].
+pub(crate) fn parse(sql: &str, dialect: &str) -> polyglot_sql::Result<Vec<Expression>> {
+    ohdsi_dialect::ensure_registered()?;
+    let d = polyglot_sql::Dialect::get_by_name(dialect).ok_or_else(|| {
+        polyglot_sql::Error::Internal(format!("dialect {dialect} is not registered"))
+    })?;
+    d.parse_with_options(
+        sql,
+        &polyglot_sql::ParseOptions {
+            complexity_guard: Some(complexity_guard()),
+        },
     )
+}
+
+/// A syntax error in the input. polyglot reports its complexity limits (`E_GUARD_…`) as
+/// parse errors too; those are not syntax errors (see [`to_error`]).
+fn is_parse_error(e: &polyglot_sql::Error) -> bool {
+    match e {
+        polyglot_sql::Error::Parse { message, .. } => !is_guard_error(message),
+        polyglot_sql::Error::Tokenize { .. } | polyglot_sql::Error::Syntax { .. } => true,
+        _ => false,
+    }
+}
+
+fn is_guard_error(message: &str) -> bool {
+    message.starts_with("E_GUARD_")
+}
+
+/// A non-syntax polyglot error as [`TranslateError::Engine`]; a complexity limit says so.
+fn engine_error(e: &polyglot_sql::Error) -> TranslateError {
+    match e {
+        polyglot_sql::Error::Parse { message, .. } if is_guard_error(message) => {
+            TranslateError::Engine(format!(
+                "statement exceeds the SQL engine's complexity limits: {message}"
+            ))
+        }
+        other => TranslateError::Engine(other.to_string()),
+    }
 }
 
 /// Whether `wrapped` (`SELECT <stmt>`) reads as a single expression fragment: one projection
@@ -272,7 +322,7 @@ fn is_parse_error(e: &polyglot_sql::Error) -> bool {
 /// retry would turn broken statements into confident garbage (`SELEC a FROM t` read as
 /// `SELECT SELEC AS a FROM t`).
 fn is_fragment(wrapped: &str) -> bool {
-    let Ok(mut parsed) = polyglot_sql::parse_by_name(wrapped, ohdsi_dialect::NAME) else {
+    let Ok(mut parsed) = parse(wrapped, ohdsi_dialect::NAME) else {
         return false;
     };
     let (1, Some(Expression::Select(s))) = (parsed.len(), parsed.pop()) else {

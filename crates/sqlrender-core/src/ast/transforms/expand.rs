@@ -25,7 +25,7 @@ pub(crate) fn expand(stmt: &str, ctx: &TransformCtx) -> Option<Vec<String>> {
     if !head.eq_ignore_ascii_case("ALTER") {
         return None;
     }
-    let mut parsed = polyglot_sql::parse_by_name(stmt, "tsql").ok()?;
+    let mut parsed = crate::ast::parse(stmt, "tsql").ok()?;
     if parsed.len() != 1 {
         return None;
     }

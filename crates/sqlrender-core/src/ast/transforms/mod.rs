@@ -17,6 +17,7 @@ mod containers;
 mod dates;
 pub(crate) mod expand;
 mod functions;
+mod set_ops;
 mod spelling;
 mod statements;
 mod temp_tables;
@@ -38,6 +39,7 @@ pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
             concat::mark,
             dates::rewrite,
             functions::rewrite,
+            set_ops::balance,
         ],
         _ => &[],
     }
@@ -61,6 +63,7 @@ pub(crate) fn target_for(target: TargetDialect) -> &'static [Transform] {
             concat::rewrite,
             spelling::rewrite,
             spelling::unmark,
+            set_ops::flatten,
         ],
         _ => &[],
     }

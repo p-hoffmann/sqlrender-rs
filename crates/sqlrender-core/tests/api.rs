@@ -229,3 +229,27 @@ fn keeps_params_in_expressions_for_all_targets() {
         }
     }
 }
+
+#[test]
+fn long_union_chain_translates() {
+    let sql = (0..600)
+        .map(|i| format!("SELECT {i} AS n FROM #t"))
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    for target in [TargetDialect::DuckDb, TargetDialect::PostgreSql] {
+        let out = translate(&sql, target, &TranslateOptions::default())
+            .unwrap_or_else(|e| panic!("{}: {e}", target.name()));
+        assert_eq!(out.matches("UNION ALL").count(), 599);
+        assert!(!out.contains('#'));
+    }
+}
+
+#[test]
+fn guard_limit_is_engine_error() {
+    // Far past any limit: nesting deeper than the parser's depth guard.
+    let sql = format!("SELECT {}1{}", "(".repeat(5000), ")".repeat(5000));
+    match duck(&sql) {
+        Err(TranslateError::Engine(m)) => assert!(m.contains("E_GUARD_"), "{m}"),
+        other => panic!("expected Engine error, got {other:?}"),
+    }
+}
