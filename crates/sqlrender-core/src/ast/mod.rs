@@ -18,6 +18,10 @@
 //!    write dialects also adjust a few generator settings to SqlRender's spelling, e.g.
 //!    function names keep the case they are written in.
 //!
+//! Before either, a statement the target needs as several statements (DuckDB's one change per
+//! `ALTER TABLE`) is expanded on its parse tree and each part translated on its own (see
+//! [`transforms::expand`]).
+//!
 //! The per-call [`TransformCtx`] and [`Pipeline`] reach both hooks through a thread-local set
 //! for the duration of the call.
 
@@ -153,6 +157,15 @@ pub(crate) fn translate_statement_with(
     pipeline: Pipeline,
     statement: usize,
 ) -> Result<String, TranslateError> {
+    if pipeline.ohdsi_writer {
+        if let Some(parts) = transforms::expand::expand(stmt, ctx) {
+            let out = parts
+                .iter()
+                .map(|p| translate_statement_with(p, ctx, pipeline, statement))
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(out.join(transforms::expand::PART_SEPARATOR));
+        }
+    }
     let _active = ActiveGuard::set(ctx, pipeline);
     let target = polyglot_target(ctx.target, pipeline.ohdsi_writer);
     let first = match transpile(stmt, target) {

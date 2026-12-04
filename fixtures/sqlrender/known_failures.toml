@@ -14,7 +14,6 @@
 "test-translate-duckdb:28" = { reason = "todo" }
 "test-translate-duckdb:29" = { reason = "todo" }
 "test-translate-duckdb:35" = { reason = "todo" }
-"test-translate-duckdb:40" = { reason = "todo" }
 "test-translate-duckdb:41" = { reason = "todo" }
 "test-translate-postgresql:6" = { reason = "todo" }
 "test-translate-postgresql:16" = { reason = "todo" }

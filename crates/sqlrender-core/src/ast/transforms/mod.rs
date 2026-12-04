@@ -8,6 +8,7 @@
 mod build;
 mod concat;
 mod dates;
+pub(crate) mod expand;
 mod functions;
 mod spelling;
 mod statements;
