@@ -1,0 +1,74 @@
+//! Translation options and SqlRender-compatible session IDs.
+
+use crate::error::TranslateError;
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const SESSION_ID_LENGTH: usize = 8;
+const ID_CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TranslateOptions {
+    /// Schema for emulated temp tables. `None` means the current schema.
+    pub temp_emulation_schema: Option<String>,
+    /// Session ID for unique temp table names. `None` uses [`global_session_id`].
+    pub session_id: Option<String>,
+}
+
+/// A random session ID: 8 characters, a letter from `a-z` first, then `a-z0-9`.
+pub fn generate_session_id() -> String {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+    if let Ok(d) = SystemTime::now().duration_since(UNIX_EPOCH) {
+        hasher.write_u128(d.as_nanos());
+    }
+    let mut bits = hasher.finish();
+    let mut id = String::with_capacity(SESSION_ID_LENGTH);
+    id.push(ID_CHARS[(bits % 26) as usize] as char);
+    bits /= 26;
+    for _ in 1..SESSION_ID_LENGTH {
+        id.push(ID_CHARS[(bits % ID_CHARS.len() as u64) as usize] as char);
+        bits /= ID_CHARS.len() as u64;
+    }
+    id
+}
+
+/// The process-wide session ID, generated once on first use (SqlRender's `globalSessionId`).
+pub fn global_session_id() -> &'static str {
+    static ID: OnceLock<String> = OnceLock::new();
+    ID.get_or_init(generate_session_id)
+}
+
+/// Validates a session ID with SqlRender's error texts.
+pub(crate) fn validate_session_id(id: &str) -> Result<(), TranslateError> {
+    let len = id.chars().count();
+    if len != SESSION_ID_LENGTH {
+        return Err(TranslateError::InvalidSessionId(format!(
+            "Session ID has length {len}, should be {SESSION_ID_LENGTH}"
+        )));
+    }
+    let mut chars = id.chars();
+    if !chars.next().is_some_and(|c| c.is_ascii_lowercase()) {
+        return Err(TranslateError::InvalidSessionId(
+            "Session ID does not start with a letter".into(),
+        ));
+    }
+    if !chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {
+        return Err(TranslateError::InvalidSessionId(
+            "Illegal character in session ID".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// `tempEmulationSchema + "."` when a schema is given, otherwise `""`.
+pub(crate) fn temp_prefix(opts: &TranslateOptions) -> String {
+    match &opts.temp_emulation_schema {
+        Some(s) => format!("{s}."),
+        None => String::new(),
+    }
+}

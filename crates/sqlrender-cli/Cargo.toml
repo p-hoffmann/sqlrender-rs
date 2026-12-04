@@ -1,0 +1,16 @@
+[package]
+name = "sqlrender-cli"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "sqlrender"
+path = "src/main.rs"
+
+[dependencies]
+sqlrender-core = { path = "../sqlrender-core" }
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+assert_cmd = "2"

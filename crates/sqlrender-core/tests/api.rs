@@ -1,0 +1,200 @@
+use sqlrender_core::{
+    guarded, translate, translate_single_statement, TargetDialect, TranslateError, TranslateOptions,
+};
+
+fn duck(sql: &str) -> Result<String, TranslateError> {
+    translate(sql, TargetDialect::DuckDb, &TranslateOptions::default())
+}
+
+#[test]
+fn keeps_unrendered_params() {
+    let out = duck("DELETE FROM @target.cohort WHERE id IN (@ids)").unwrap();
+    assert!(out.contains("@target.cohort"), "{out}");
+    assert!(out.contains("(@ids)"), "{out}");
+}
+
+#[test]
+fn hint_survives_translation() {
+    let out = duck("--HINT DISTRIBUTE_ON_KEY(person_id)\nSELECT a FROM b").unwrap();
+    assert!(
+        out.starts_with("--HINT DISTRIBUTE_ON_KEY(person_id)\n"),
+        "{out}"
+    );
+    assert!(out.contains("SELECT a FROM b"), "{out}");
+    assert_eq!(out.matches("HINT").count(), 1, "{out}");
+}
+
+#[test]
+fn translates_expression_fragment() {
+    let out = duck("ISNULL(a, 0)").unwrap();
+    assert!(!out.to_ascii_uppercase().contains("SELECT"), "{out}");
+    assert!(out.to_ascii_uppercase().contains("COALESCE"), "{out}");
+}
+
+#[test]
+fn broken_sql_is_parse_error() {
+    let err = duck("SELECT FROM WHERE (").unwrap_err();
+    assert!(
+        matches!(err, TranslateError::Parse { statement: 1, .. }),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn parse_error_reports_statement_number() {
+    let err = duck("SELECT 1; SELECT FROM WHERE (;").unwrap_err();
+    assert!(
+        matches!(err, TranslateError::Parse { statement: 2, .. }),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn engine_panic_is_error() {
+    let res = guarded(|| -> () { panic!("boom") });
+    match res {
+        Err(TranslateError::Engine(msg)) => assert!(msg.contains("boom"), "{msg}"),
+        other => panic!("expected Engine error, got {other:?}"),
+    }
+}
+
+#[test]
+fn guarded_passes_value_through() {
+    assert_eq!(guarded(|| 42).unwrap(), 42);
+}
+
+#[test]
+fn unsupported_dialect_errors() {
+    let err = translate(
+        "SELECT 1",
+        TargetDialect::Oracle,
+        &TranslateOptions::default(),
+    )
+    .unwrap_err();
+    assert_eq!(err, TranslateError::UnsupportedDialect("oracle".into()));
+}
+
+#[test]
+fn translate_single_statement_rejects_two() {
+    let err = translate_single_statement(
+        "SELECT 1; SELECT 2;",
+        TargetDialect::DuckDb,
+        &TranslateOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, TranslateError::MultipleStatements(_)),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn translate_single_statement_strips_terminator() {
+    let out = translate_single_statement(
+        "SELECT TOP 1 a FROM t;",
+        TargetDialect::DuckDb,
+        &TranslateOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(out, "SELECT a FROM t LIMIT 1");
+}
+
+#[test]
+fn invalid_session_id_errors() {
+    let opts = TranslateOptions {
+        session_id: Some("1abcdefg".into()),
+        ..Default::default()
+    };
+    let err = translate("SELECT 1", TargetDialect::DuckDb, &opts).unwrap_err();
+    assert_eq!(
+        err,
+        TranslateError::InvalidSessionId("Session ID does not start with a letter".into())
+    );
+}
+
+#[test]
+fn session_id_validation_texts() {
+    let check = |id: &str| {
+        let opts = TranslateOptions {
+            session_id: Some(id.into()),
+            ..Default::default()
+        };
+        translate("SELECT 1", TargetDialect::DuckDb, &opts)
+    };
+    assert_eq!(
+        check("abc").unwrap_err(),
+        TranslateError::InvalidSessionId("Session ID has length 3, should be 8".into())
+    );
+    assert_eq!(
+        check("abcdef-g").unwrap_err(),
+        TranslateError::InvalidSessionId("Illegal character in session ID".into())
+    );
+    assert!(check("abcdefg1").is_ok());
+}
+
+#[test]
+fn generated_session_ids_are_valid() {
+    for id in [
+        sqlrender_core::generate_session_id(),
+        sqlrender_core::global_session_id().to_string(),
+    ] {
+        assert_eq!(id.len(), 8, "{id}");
+        assert!(id.as_bytes()[0].is_ascii_lowercase(), "{id}");
+        assert!(
+            id.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        sqlrender_core::global_session_id(),
+        sqlrender_core::global_session_id()
+    );
+}
+
+#[test]
+fn joins_statements_and_keeps_trailing_terminator() {
+    assert_eq!(
+        duck("SELECT TOP 1 a FROM t; SELECT 2;").unwrap(),
+        "SELECT a FROM t LIMIT 1;\nSELECT 2;"
+    );
+    assert_eq!(
+        duck("SELECT TOP 1 a FROM t; SELECT 2").unwrap(),
+        "SELECT a FROM t LIMIT 1;\nSELECT 2"
+    );
+}
+
+/// With an empty pipeline the OHDSI read dialect must behave exactly like polyglot's own
+/// tsql → target transpile: our hook adds nothing and removes none of polyglot's rewrites.
+#[test]
+fn empty_pipeline_matches_polyglot_transpile() {
+    for sql in [
+        "SELECT TOP 1 a FROM t",
+        "SELECT ISNULL(a, 0) FROM t",
+        "SELECT DATEADD(day, 1, a) FROM t",
+    ] {
+        for (target, name) in [
+            (TargetDialect::DuckDb, "duckdb"),
+            (TargetDialect::PostgreSql, "postgresql"),
+        ] {
+            let ours = sqlrender_core::__translate_statement_empty_pipeline(sql, target).unwrap();
+            let theirs = polyglot_sql::transpile_by_name(sql, "tsql", name).unwrap();
+            assert_eq!(vec![ours], theirs, "{sql} -> {name}");
+        }
+    }
+}
+
+#[test]
+fn keeps_params_in_expressions_for_all_targets() {
+    for target in sqlrender_core::supported_dialects() {
+        let out = translate(
+            "SELECT @a FROM @s.t WHERE x = @b AND y IN (@ids, 2)",
+            *target,
+            &TranslateOptions::default(),
+        )
+        .unwrap();
+        for p in ["@a", "@s.t", "= @b", "(@ids, 2)"] {
+            assert!(out.contains(p), "{}: {out}", target.name());
+        }
+    }
+}

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sqlrender-core"]
+members = ["crates/sqlrender-core", "crates/sqlrender-cli"]
 
 # TODO: add a [patch.crates-io] override for the polyglot-sql fork once it exists.
 # [patch.crates-io]
