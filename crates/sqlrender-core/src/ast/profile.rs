@@ -4,8 +4,8 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    concat, containers, dates, functions, hints, redshift, set_ops, snowflake, spelling, sqlite,
-    statements, temp_tables, tsql, types,
+    concat, containers, dates, functions, hints, oracle, redshift, set_ops, snowflake, spelling,
+    sqlite, statements, temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -29,10 +29,7 @@ pub(crate) struct TargetProfile {
     pub writer: &'static str,
     /// polyglot's built-in write dialect, for a transpile without the OHDSI hooks.
     pub plain: &'static str,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "read once temp_tables implements Emulated")
-    )]
+    /// How `#temp` tables are written (read by `temp_tables::rewrite`).
     pub temp: TempStrategy,
     /// Run on the statement text before parsing, in order.
     pub text: &'static [TextTransform],
@@ -74,25 +71,6 @@ const M1_TARGET: &[Transform] = &[
     // Last: may turn the statement into a `Command`, which no later pass can see into.
     statements::cluster,
 ];
-
-/// A profile with no OHDSI transforms yet.
-const fn bare(
-    base: DialectType,
-    writer: &'static str,
-    plain: &'static str,
-    temp: TempStrategy,
-) -> TargetProfile {
-    TargetProfile {
-        base,
-        writer,
-        plain,
-        temp,
-        text: &[],
-        source: &[],
-        pre_target: &[],
-        target: &[],
-    }
-}
 
 /// duckdb and trexdb.
 static DUCKDB: TargetProfile = TargetProfile {
@@ -246,12 +224,37 @@ static SNOWFLAKE: TargetProfile = TargetProfile {
     ],
 };
 
-static ORACLE: TargetProfile = bare(
-    DialectType::Oracle,
-    "ohdsi-oracle",
-    "oracle",
-    TempStrategy::Emulated,
-);
+/// Oracle: SqlRender's Oracle rules (see `transforms::oracle`) with the shared passes where
+/// they agree. Temp tables are emulated (`<schema>.<session id>name`, see
+/// `transforms::temp_tables`); CTEs stay after `INSERT INTO` (no `unhoist`).
+static ORACLE: TargetProfile = TargetProfile {
+    base: DialectType::Oracle,
+    writer: "ohdsi-oracle",
+    plain: "oracle",
+    temp: TempStrategy::Emulated,
+    text: &[tsql::dbplyr_aliases],
+    source: &[
+        statements::check,
+        containers::hoist,
+        spelling::mark,
+        oracle::select_into,
+        statements::rewrite,
+        temp_tables::rewrite,
+        concat::mark,
+        oracle::rewrite,
+        set_ops::balance,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering],
+    target: &[
+        concat::rewrite,
+        spelling::rewrite,
+        spelling::unmark,
+        oracle::spelling,
+        set_ops::flatten,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        oracle::statements,
+    ],
+};
 
 /// Every profile once, e.g. to register each write dialect.
 pub(crate) static PROFILES: [&TargetProfile; 7] = [

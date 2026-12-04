@@ -4,8 +4,12 @@
 //! - `DROP INDEX [IF EXISTS] i ON s.t` → `DROP INDEX [IF EXISTS] s.i` (the index lives in the
 //!   table's schema on DuckDB/PostgreSQL)
 //! - `PRIMARY KEY NONCLUSTERED` / `UNIQUE CLUSTERED` constraints → no clustering modifier
-//! - `USE s` → `SET search_path TO s` (Snowflake keeps `USE s`)
-//! - Snowflake: `UPDATE STATISTICS t` → nothing (an empty statement, see `translate`)
+//! - `USE s` → `SET search_path TO s` (Snowflake keeps `USE s`; Oracle: `ALTER SESSION SET
+//!   current_schema = s`)
+//! - Snowflake: `UPDATE STATISTICS t` → nothing (an empty statement, see `translate`); Oracle:
+//!   a comment saying `ANALYZE` should not be used
+//! - Oracle: `DROP INDEX [IF EXISTS] i ON t` → `DROP INDEX [IF EXISTS] i` (SqlRender drops the
+//!   table and its schema)
 //! - `[WITH …] SELECT … INTO t FROM …` → `CREATE TABLE t AS [WITH …] SELECT … FROM …` (keeps
 //!   `t`'s schema, which polyglot's own DuckDB rewrite drops; `#t` becomes a temp table).
 //!   With the `INTO` in the first branch of a set operation (`SELECT a INTO t FROM x UNION
@@ -87,6 +91,7 @@ pub(crate) fn check(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let snowflake = ctx.target == TargetDialect::Snowflake;
+    let oracle = ctx.target == TargetDialect::Oracle;
     let e = into_as_create_table(e);
     transform_all(e, &|n| match n {
         // Snowflake gathers statistics itself: SqlRender drops the statement.
@@ -95,9 +100,25 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 this: String::new(),
             })))
         }
+        // Oracle: SqlRender writes a comment instead.
+        Expression::Command(c) if is_update_statistics(&c) && oracle => {
+            Ok(Expression::Command(Box::new(Command {
+                this: super::oracle::NO_STATISTICS.to_string(),
+            })))
+        }
         Expression::Command(c) if is_update_statistics(&c) => update_statistics(&ctx.statement),
         // Snowflake has `USE <schema>` of its own.
+        Expression::Use(u) if u.kind.is_none() && oracle => {
+            Ok(Expression::Command(Box::new(Command {
+                this: format!("ALTER SESSION SET current_schema = {}", identifier(&u.this)),
+            })))
+        }
         Expression::Use(u) if u.kind.is_none() && !snowflake => Ok(set_search_path(&u.this)),
+        // Oracle: SqlRender drops the table (`DROP INDEX @index_name ON @table;`).
+        Expression::DropIndex(mut d) if oracle => {
+            d.table = None;
+            Ok(Expression::DropIndex(d))
+        }
         Expression::DropIndex(d) => Ok(Expression::DropIndex(Box::new(drop_index(*d)))),
         Expression::AlterTable(mut a) => {
             for action in &mut a.actions {
@@ -222,14 +243,18 @@ fn create_table_as((name, temporary): (TableRef, bool), query: Expression) -> Ex
 /// `SET search_path TO <schema>`. polyglot's `SET` statement node prints `name = value`,
 /// so this is emitted as a command; the only variable part is the schema identifier.
 fn set_search_path(schema: &Identifier) -> Expression {
-    let name = if schema.quoted {
-        format!("\"{}\"", schema.name.replace('"', "\"\""))
-    } else {
-        schema.name.clone()
-    };
     Expression::Command(Box::new(Command {
-        this: format!("SET search_path TO {name}"),
+        this: format!("SET search_path TO {}", identifier(schema)),
     }))
+}
+
+/// `name` as written, double-quoted if it was quoted.
+fn identifier(name: &Identifier) -> String {
+    if name.quoted {
+        format!("\"{}\"", name.name.replace('"', "\"\""))
+    } else {
+        name.name.clone()
+    }
 }
 
 /// polyglot's T-SQL parser keeps `UPDATE STATISTICS <rest>` as an unparsed command.

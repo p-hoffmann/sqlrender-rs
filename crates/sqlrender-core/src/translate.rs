@@ -90,7 +90,12 @@ pub fn translate_single_statement(
     match parts.first() {
         // A dropped statement is empty here: there is no `;` to leave out.
         Some((stmt, terminated)) => {
-            Ok(translate_one(stmt, *terminated, &ctx, 1)?.unwrap_or_default())
+            let mut out = translate_one(stmt, *terminated, &ctx, 1)?.unwrap_or_default();
+            // SqlRender's `splitSql` keeps the `;` after a PL/SQL block's `END`.
+            if target == TargetDialect::Oracle && crate::ast::ends_in_plsql_block(&out) {
+                out.push(';');
+            }
+            Ok(out)
         }
         None => Ok(String::new()),
     }
@@ -124,6 +129,7 @@ fn any_context(
         statement: String::new(),
         hints: Vec::new(),
         terminated: false,
+        fragment: false,
     })
 }
 

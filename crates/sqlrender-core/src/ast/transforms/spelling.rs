@@ -218,6 +218,7 @@ mod tests {
             statement: String::new(),
             hints: Vec::new(),
             terminated: false,
+            fragment: false,
         }
     }
 

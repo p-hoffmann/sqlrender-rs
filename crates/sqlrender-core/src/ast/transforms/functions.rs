@@ -215,6 +215,7 @@ mod tests {
             statement: String::new(),
             hints: Vec::new(),
             terminated: false,
+            fragment: false,
         };
         let mut parsed = crate::ast::parse("SELECT ROUND(a, 2)", "tsql").unwrap();
         let Expression::Select(s) = super::rewrite(parsed.remove(0), &ctx).unwrap() else {

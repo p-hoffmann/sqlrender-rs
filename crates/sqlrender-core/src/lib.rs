@@ -3,10 +3,11 @@
 //! # Coverage
 //!
 //! The supported targets ([`supported_dialects`]: DuckDB, TrexDB, PostgreSQL, SQL Server, PDW,
-//! Synapse, SQLite, SQLite extended, Redshift, Snowflake) are validated against SqlRender's test
-//! suite fixtures and against a pattern corpus (`fixtures/sqlrender/patterns.json`, recorded from
-//! SqlRender's `replacementPatterns.csv` by running SqlRender itself), and DuckDB, PostgreSQL,
-//! SQLite and SQL Server also by executing translated SQL. Each supported target must translate
+//! Synapse, SQLite, SQLite extended, Redshift, Snowflake, Oracle) are validated against
+//! SqlRender's test suite fixtures and against a pattern corpus
+//! (`fixtures/sqlrender/patterns.json`, recorded from SqlRender's `replacementPatterns.csv` by
+//! running SqlRender itself), and DuckDB, PostgreSQL, SQLite, SQL Server and Oracle also by
+//! executing translated SQL. Each supported target must translate
 //! all but a small, listed share of both. The corpus samples SqlRender's rules, one
 //! instantiation per pattern, rather than covering every input a pattern matches, so SQL that
 //! relies on a pattern in a shape the corpus does not record may translate differently, or

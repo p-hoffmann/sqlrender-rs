@@ -19,6 +19,7 @@ pub(super) mod dates;
 pub(crate) mod expand;
 pub(super) mod functions;
 pub(super) mod hints;
+pub(super) mod oracle;
 pub(super) mod redshift;
 pub(super) mod set_ops;
 pub(super) mod snowflake;
@@ -46,6 +47,8 @@ pub(crate) const MARKERS: &[&str] = &[
     redshift::DEFAULT_DISTRIBUTION,
     snowflake::FROM_SELECT_INTO,
     snowflake::EXTRACT_MARK,
+    oracle::FROM_SELECT_INTO,
+    temp_tables::EMULATED_TEMP,
 ];
 
 #[cfg(test)]

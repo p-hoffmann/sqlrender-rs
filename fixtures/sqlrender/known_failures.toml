@@ -177,6 +177,26 @@
 "test-translate-snowflake:16" = { reason = "upstream: polyglot 0.14.4 parses a column constraint name (`CONSTRAINT a_c1_def DEFAULT …`) but keeps no field for it, so the name is dropped" }
 "test-translate-snowflake:25" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing (`(  VALUES` becomes `(VALUES`); SqlRender keeps the input's layout" }
 
+# oracle (Task 7).
+"test-translate-oracle:20" = { reason = "accepted difference: keyword case only (`distinct`, `cast`, `as`, `varchar` written upper case)" }
+"test-translate-oracle:22" = { reason = "accepted difference: keyword case (`varchar`, `as` written upper case) and spacing around `,` and `||`; same statement" }
+"test-translate-oracle:24" = { reason = "invalid input: `UNION 2` has no query after `UNION`" }
+"test-translate-oracle:31" = { reason = "upstream: SqlRender's own output for three rows has a stray `)` line between the INTO clauses (invalid SQL); we write one INTO clause per row" }
+"test-translate-oracle:34" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
+"test-translate-oracle:35" = { reason = "accepted difference: whitespace only (the line break before `(` inside the EXECUTE IMMEDIATE text is a space)" }
+"test-translate-oracle:39" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-oracle:40" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-oracle:52" = { reason = "accepted difference: the optional `AS` before the column alias `id` is not written, and `b=2` is spaced `b = 2`; same statement" }
+"test-translate-oracle:53" = { reason = "invalid input: CASE without END" }
+"test-translate-oracle:56" = { reason = "invalid input: CASE without WHEN (`CASE COUNT(*) = 1 THEN`)" }
+"test-translate-oracle:57" = { reason = "invalid input: CASE without WHEN (`CASE COUNT(*) = 1 THEN`)" }
+"test-translate-oracle:62" = { reason = "accepted difference: whitespace only (line breaks before `)` and spacing after `,`); SqlRender keeps the input's layout" }
+"test-translate-oracle:66" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-oracle:68" = { reason = "accepted difference: whitespace only (SqlRender's statement keeps a trailing space)" }
+"test-translate-oracle:69" = { reason = "upstream: polyglot 0.14.4 does not parse a T-SQL `BEGIN … END` block (it keeps it as an unparsed command, which the translator rejects)" }
+"test-translate-oracle:78" = { reason = "accepted difference: spacing only (`a > b` vs `a>b`)" }
+"test-translate-oracle:79" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing; SqlRender keeps the input's layout" }
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -311,3 +331,23 @@
 "snowflake:1400" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "snowflake:1401" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "snowflake:1408" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+
+# oracle (Task 7).
+"oracle:78" = { reason = "invalid input: `WHERE c2` has a column, not a condition (polyglot writes Oracle's `c2 <> 0` for it)" }
+"oracle:80" = { reason = "invalid input: `UNION` with no query after it" }
+"oracle:83" = { reason = "invalid input: `UNION` with no query after it" }
+"oracle:94" = { reason = "invalid input: CASE without WHEN/THEN (`CASE c2 COUNT(c3) c4 END`)" }
+"oracle:95" = { reason = "invalid input: CASE without WHEN/THEN (`CASE c2 COUNT(c3) c4 END`)" }
+"oracle:106" = { reason = "invalid input: `CREATE CLUSTERED INDEX` without an index name, table or columns" }
+"oracle:121" = { reason = "invalid input: `CREATE TABLE #c1` without a column list" }
+"oracle:143" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"oracle:145" = { reason = "invalid input: `WHERE` without a condition, and `(c2)` is not a query" }
+"oracle:146" = { reason = "invalid input: `ORDER BY` without an ordering, and `(c2)` is not a query" }
+"oracle:147" = { reason = "invalid input: `FETCH FIRST` without a row count, and `(c2)` is not a query" }
+"oracle:149" = { reason = "invalid input: `(c2)` is not a query (T-SQL has no parenthesised table name in FROM)" }
+"oracle:150" = { reason = "invalid input: `WHERE` without a condition" }
+"oracle:151" = { reason = "invalid input: `ORDER BY` without an ordering" }
+"oracle:152" = { reason = "invalid input: `FETCH FIRST` without a row count" }
+"oracle:155" = { reason = "invalid input: `WHERE` without a condition" }
+"oracle:156" = { reason = "invalid input: `ORDER BY` without an ordering" }
+"oracle:157" = { reason = "invalid input: `FETCH FIRST` without a row count" }

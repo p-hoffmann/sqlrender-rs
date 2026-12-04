@@ -117,6 +117,9 @@ pub(crate) struct TransformCtx {
     /// Whether the statement ends in `;` in the input. SqlRender's statement patterns end in
     /// `;`, so some of its rules (Redshift's table distribution) apply only to such statements.
     pub terminated: bool,
+    /// Whether the tree is `SELECT <statement>` for a statement that is an expression fragment
+    /// (see [`translate_statement_with`]): its top `SELECT` is not part of the input.
+    pub fragment: bool,
 }
 
 /// One OHDSI rewrite over a whole statement tree.
@@ -152,6 +155,12 @@ impl Pipeline {
         target: &[],
         ohdsi_writer: false,
     };
+}
+
+/// Whether translated Oracle SQL ends in a PL/SQL block's `END` (see
+/// [`transforms::oracle::ends_in_block`]).
+pub(crate) fn ends_in_plsql_block(sql: &str) -> bool {
+    transforms::oracle::ends_in_block(sql)
 }
 
 /// The profile of a target that reached the AST layer. Only supported dialects get here
@@ -265,6 +274,9 @@ pub(crate) fn translate_statement_with(
         if let Some(out) = transforms::tsql::conditional(stmt, ctx, body) {
             return out;
         }
+        if let Some(out) = transforms::oracle::conditional(stmt, ctx, body) {
+            return out;
+        }
         if let Some(x) = transforms::expand::expand(stmt, ctx) {
             let out = x
                 .parts
@@ -299,6 +311,11 @@ fn translate_unexpanded(
     // Not a statement: retry as an expression fragment such as `ISNULL(a, 0)`.
     let wrapped = format!("SELECT {stmt}");
     if is_fragment(&wrapped) {
+        let ctx = TransformCtx {
+            fragment: true,
+            ..ctx.clone()
+        };
+        let _fragment = ActiveGuard::set(&ctx, pipeline);
         if let Ok(sql) = transpile(&wrapped, target) {
             if let Some(fragment) = strip_select(&sql) {
                 return Ok(fragment.to_string());
@@ -461,6 +478,7 @@ mod tests {
             statement: String::new(),
             hints: Vec::new(),
             terminated: false,
+            fragment: false,
         }
     }
 

@@ -38,7 +38,7 @@ fn render_from_stdin() {
 fn translate_error_exits_nonzero() {
     Command::cargo_bin("sqlrender")
         .unwrap()
-        .args(["translate", "--target", "oracle"])
+        .args(["translate", "--target", "bigquery"])
         .write_stdin("SELECT 1")
         .assert()
         .failure();

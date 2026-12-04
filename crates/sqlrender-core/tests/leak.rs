@@ -164,11 +164,26 @@ fn keeps_hash_temp_tables(t: TargetDialect) -> bool {
     is_tsql(t) || t == TargetDialect::Redshift
 }
 
-/// A `#name` temp table reference in code (not in a literal or comment).
+/// Whether the `#` run ending just before byte `i` follows a name character (`c##name`).
+fn in_word(code: &str, i: usize) -> bool {
+    code[..i]
+        .trim_end_matches('#')
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// A `#name` temp table reference in code (not in a literal or comment). A `#` inside a name
+/// (Oracle's common users, `c##name`) is not one.
 fn temp_name(code: &str) -> Option<String> {
     let mut chars = code.char_indices().peekable();
+    let mut prev: Option<char> = None;
     while let Some((i, c)) = chars.next() {
+        let in_name = prev.is_some_and(|p| p.is_alphanumeric() || p == '_')
+            || (prev == Some('#') && in_word(code, i));
+        prev = Some(c);
         if c == '#'
+            && !in_name
             && chars
                 .peek()
                 .is_some_and(|(_, n)| n.is_alphanumeric() || *n == '_')
@@ -215,6 +230,7 @@ fn code_only_drops_literals_and_comments() {
     );
     assert_eq!(temp_name("SELECT '' FROM t"), None);
     assert_eq!(temp_name("SELECT a FROM #t1 x"), Some("#t1".into()));
+    assert_eq!(temp_name("SELECT a FROM c##blah.t"), None);
 }
 
 #[test]
@@ -263,6 +279,19 @@ fn realistic_script_translates_on_every_target() {
             assert!(out.contains("UPDATE STATISTICS #included_events"), "{out}");
         } else if keeps_hash_temp_tables(*t) {
             assert!(out.contains("ANALYZE #included_events"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Oracle {
+            // Emulated temp tables, dropped before they are created; SqlRender writes a
+            // comment for `UPDATE STATISTICS`.
+            assert!(out.contains("CREATE TABLE abcdefghcodesets"), "{out}");
+            assert!(
+                out.contains("EXECUTE IMMEDIATE 'DROP TABLE abcdefghincluded_events'"),
+                "{out}"
+            );
+            assert!(
+                out.contains("-- ANALYZE should not be used") && !out.contains("STATISTICS"),
+                "{out}"
+            );
             assert!(!out.contains("COUNT_BIG"), "{out}");
         } else if *t == TargetDialect::Snowflake {
             // Session-prefixed temp tables; SqlRender drops `UPDATE STATISTICS`.

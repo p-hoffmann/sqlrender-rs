@@ -120,8 +120,8 @@ mod tests {
     #[test]
     fn ohdsi_unsupported_write() {
         assert_eq!(
-            transpile("SELECT 1", "ohdsi", "oracle"),
-            Err(TranslateError::UnsupportedDialect("oracle".into()))
+            transpile("SELECT 1", "ohdsi", "bigquery"),
+            Err(TranslateError::UnsupportedDialect("bigquery".into()))
         );
         assert!(matches!(
             transpile("SELECT 1", "ohdsi", "nope"),
