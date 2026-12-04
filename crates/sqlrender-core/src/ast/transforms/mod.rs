@@ -12,6 +12,7 @@ mod functions;
 mod spelling;
 mod statements;
 mod temp_tables;
+mod types;
 
 use super::Transform;
 use crate::dialect::TargetDialect;
@@ -22,6 +23,7 @@ pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
         TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[
             statements::rewrite,
             temp_tables::rewrite,
+            types::rewrite,
             concat::rewrite,
             dates::rewrite,
             functions::rewrite,
