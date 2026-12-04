@@ -2,42 +2,25 @@
 # Every reason is `upstream: ...`, `invalid input: ...` or `accepted difference: ...`.
 
 [translate]
-"test-translate-duckdb:4" = { reason = "todo" }
-"test-translate-duckdb:5" = { reason = "todo" }
 "test-translate-duckdb:6" = { reason = "todo" }
 "test-translate-duckdb:7" = { reason = "todo" }
 "test-translate-duckdb:8" = { reason = "todo" }
 "test-translate-duckdb:9" = { reason = "todo" }
 "test-translate-duckdb:10" = { reason = "todo" }
 "test-translate-duckdb:14" = { reason = "todo" }
-"test-translate-duckdb:15" = { reason = "todo" }
-"test-translate-duckdb:16" = { reason = "todo" }
 "test-translate-duckdb:17" = { reason = "todo" }
 "test-translate-duckdb:18" = { reason = "todo" }
 "test-translate-duckdb:19" = { reason = "todo" }
 "test-translate-duckdb:22" = { reason = "todo" }
-"test-translate-duckdb:24" = { reason = "todo" }
-"test-translate-duckdb:25" = { reason = "todo" }
-"test-translate-duckdb:26" = { reason = "todo" }
-"test-translate-duckdb:27" = { reason = "todo" }
 "test-translate-duckdb:28" = { reason = "todo" }
 "test-translate-duckdb:29" = { reason = "todo" }
-"test-translate-duckdb:30" = { reason = "todo" }
-"test-translate-duckdb:31" = { reason = "todo" }
-"test-translate-duckdb:32" = { reason = "todo" }
 "test-translate-duckdb:33" = { reason = "todo" }
 "test-translate-duckdb:35" = { reason = "todo" }
-"test-translate-duckdb:36" = { reason = "todo" }
 "test-translate-duckdb:37" = { reason = "todo" }
-"test-translate-duckdb:38" = { reason = "todo" }
 "test-translate-duckdb:40" = { reason = "todo" }
 "test-translate-duckdb:41" = { reason = "todo" }
 "test-translate-postgresql:1" = { reason = "todo" }
-"test-translate-postgresql:5" = { reason = "todo" }
 "test-translate-postgresql:6" = { reason = "todo" }
-"test-translate-postgresql:7" = { reason = "todo" }
-"test-translate-postgresql:8" = { reason = "todo" }
-"test-translate-postgresql:9" = { reason = "todo" }
 "test-translate-postgresql:16" = { reason = "todo" }
 "test-translate-postgresql:17" = { reason = "todo" }
 "test-translate-postgresql:18" = { reason = "todo" }
@@ -45,7 +28,6 @@
 "test-translate-postgresql:20" = { reason = "todo" }
 "test-translate-postgresql:21" = { reason = "todo" }
 "test-translate-postgresql:22" = { reason = "todo" }
-"test-translate-postgresql:25" = { reason = "todo" }
 "test-translate-postgresql:26" = { reason = "todo" }
 "test-translate-postgresql:27" = { reason = "todo" }
 "test-translate-postgresql:28" = { reason = "todo" }
@@ -57,5 +39,3 @@
 "test-translate-postgresql:37" = { reason = "todo" }
 "test-translate-postgresql:38" = { reason = "todo" }
 "test-translate-postgresql:43" = { reason = "todo" }
-"test-translate-trexdb:1" = { reason = "todo" }
-"test-translate-trexdb:2" = { reason = "todo" }
