@@ -14,16 +14,18 @@
 //! stores them as DatabaseConnector would: after each `INSERT`, a text value in a column
 //! declared `DATE` becomes its seconds since 1970 (a seeding step of the test, not a
 //! translation rule). Result columns holding dates are declared per script
-//! ([`date_columns`]); a cell there must be a whole number of seconds and is compared as the
-//! date it encodes. Any other value (text, a fraction of a second) is shown marked and fails the
-//! comparison.
+//! (`common::exec::date_columns`); a cell there must be a whole number of seconds and is
+//! compared as the date it encodes. Any other value (text, a fraction of a second) is shown
+//! marked and fails the comparison.
 //!
 //! **Dates on `sqlite extended`.** SqlRender has no date rules for it (RSQLite's extended types
 //! store a date as days), so date syntax is left as T-SQL and the scripts that need it are
 //! ignored there. The other scripts run on both targets.
 
 mod common;
-use common::exec::{assert_result, load_script, normalise_cell, prepare};
+use common::exec::{
+    assert_result, date_columns, date_from_unix, load_script, normalise_cell, prepare,
+};
 use rusqlite::functions::{Aggregate, Context, FunctionFlags};
 use rusqlite::types::Value;
 use rusqlite::Connection;
@@ -31,14 +33,6 @@ use sqlrender_core::TargetDialect;
 use std::collections::BTreeSet;
 
 const NO_DATE_RULES: &str = "SqlRender emits no date rules for sqlite extended (parity)";
-
-/// The result columns of each script that hold dates.
-fn date_columns(script: &str) -> &'static [&'static str] {
-    match script {
-        "visit_windows" => &["first_window_end", "last_month_end"],
-        _ => &[],
-    }
-}
 
 fn cell(v: &Value) -> Option<String> {
     Some(match v {
@@ -63,35 +57,6 @@ fn date_cell(v: &Value) -> Option<String> {
         Some(s) => date_from_unix(s),
         None => format!("<not seconds since 1970: {v:?}>"),
     })
-}
-
-/// Days since 1970-01-01 to (year, month, day) (Howard Hinnant's algorithm).
-fn civil_from_days(z: i64) -> (i64, i64, i64) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
-}
-
-/// Seconds since 1970 as `YYYY-MM-DD[ hh:mm:ss]` (the time only when it is not midnight).
-fn date_from_unix(secs: i64) -> String {
-    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
-    let rem = secs.rem_euclid(86_400);
-    if rem == 0 {
-        format!("{y:04}-{m:02}-{d:02}")
-    } else {
-        format!(
-            "{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02}",
-            rem / 3600,
-            rem % 3600 / 60,
-            rem % 60
-        )
-    }
 }
 
 /// DatabaseConnector's `sqlite` storage of dates: every text value in a `DATE` column of a

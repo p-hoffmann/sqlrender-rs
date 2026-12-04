@@ -16,3 +16,8 @@ duckdb = { version = "1", features = ["bundled"] }
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 postgres = "0.19"
 csv = "1"
+# SQL Server execution tests (exec_mssql): a pure-Rust TDS client without TLS (the test
+# server's encryption is optional) and the smallest tokio runtime that drives it.
+tiberius = { version = "0.12", default-features = false, features = ["tds73"] }
+tokio = { version = "1", default-features = false, features = ["rt", "net"] }
+tokio-util = { version = "0.7", default-features = false, features = ["compat"] }
