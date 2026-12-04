@@ -49,3 +49,9 @@ macro_rules! exec_tests {
 }
 
 exec_tests!(obs_periods, concept_labels, visit_windows, drug_totals);
+
+#[test]
+#[ignore = "DATEDIFF(month): elapsed (SqlRender parity) vs SQL Server boundary counting"]
+fn datediff_month_boundary() {
+    run("datediff_month_boundary");
+}

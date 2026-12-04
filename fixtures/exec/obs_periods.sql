@@ -1,3 +1,8 @@
+-- NOTE: the observation dates are day-of-month aligned on purpose. DATEDIFF(month) is translated like
+-- SqlRender does (full elapsed months via age()), whereas SQL Server counts month boundaries crossed,
+-- e.g. 2012-01-31 -> 2012-02-01 is 1 on SQL Server but 0 here. Aligned dates give the same answer under
+-- both semantics. The divergence is tracked by the ignored test datediff_month_boundary.
+-- (DATEDIFF(year) uses boundary counting on all targets.)
 DROP TABLE IF EXISTS @cdm_database_schema.ex1_person;
 DROP TABLE IF EXISTS @cdm_database_schema.ex1_observation_period;
 

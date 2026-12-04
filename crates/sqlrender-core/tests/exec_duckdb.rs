@@ -111,3 +111,17 @@ macro_rules! exec_tests {
 }
 
 exec_tests!(obs_periods, concept_labels, visit_windows, drug_totals);
+
+mod datediff_month_boundary {
+    use super::*;
+    #[test]
+    #[ignore = "DATEDIFF(month): elapsed (SqlRender parity) vs SQL Server boundary counting"]
+    fn duckdb() {
+        run("datediff_month_boundary", TargetDialect::DuckDb, "duckdb");
+    }
+    #[test]
+    #[ignore = "DATEDIFF(month): elapsed (SqlRender parity) vs SQL Server boundary counting"]
+    fn trexdb() {
+        run("datediff_month_boundary", TargetDialect::TrexDb, "trexdb");
+    }
+}

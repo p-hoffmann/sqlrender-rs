@@ -14,6 +14,12 @@
 //! 8-digit string literal or of a string concatenation (`+` tagged by `concat::mark`, `CONCAT`) — including the casts
 //! the rules above create — reads it with `strptime(…, '%Y%m%d')` first.
 //!
+//! Known limitation: the `DATEDIFF(month, …)` rule intentionally matches SqlRender's output, not SQL
+//! Server's semantics. SQL Server counts month boundaries crossed (2012-01-31 to 2012-02-01 is 1);
+//! `age()` counts full elapsed months (the same dates give 0). `DATEDIFF(year, …)` does use boundary
+//! counting, so the two units are not consistent with each other. See
+//! `fixtures/exec/datediff_month_boundary.sql` (an ignored exec test that keeps the gap visible).
+//!
 //! Date parts outside the table (e.g. `week`) are left to polyglot.
 
 use super::build::{
