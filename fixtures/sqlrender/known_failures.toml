@@ -175,7 +175,7 @@
 "test-translate-snowflake:11" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
 "test-translate-snowflake:12" = { reason = "accepted difference: keyword case (`select`, `from`, `join`, `as`, `where`, `in` written upper case) and spacing; same statement" }
 "test-translate-snowflake:16" = { reason = "upstream: polyglot 0.14.4 parses a column constraint name (`CONSTRAINT a_c1_def DEFAULT …`) but keeps no field for it, so the name is dropped" }
-"test-translate-snowflake:25" = { reason = "accepted difference: line breaks and indentation only (SqlRender keeps the input's layout)" }
+"test-translate-snowflake:25" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing (`(  VALUES` becomes `(VALUES`); SqlRender keeps the input's layout" }
 
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }

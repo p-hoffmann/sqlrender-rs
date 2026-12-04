@@ -52,22 +52,43 @@ pub(crate) const MARKERS: &[&str] = &[
 mod marker_tests {
     use super::MARKERS;
 
-    /// Every string literal in the transforms that starts like a marker (`"ohdsi:` or
-    /// `"ohdsi_`) is one of [`MARKERS`], so a new marker cannot escape the leak test.
+    /// Every string literal anywhere in the crate's `src/` that starts like a marker
+    /// (`ohdsi:` or `ohdsi_` inside double quotes) is one of [`MARKERS`], so a new marker
+    /// cannot escape the leak test, wherever it is defined.
     #[test]
     fn every_marker_is_listed() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ast/transforms");
-        let mut missing = Vec::new();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            // This file holds the list (and this test's own search strings).
-            if path.extension().is_none_or(|e| e != "rs") || path.ends_with("mod.rs") {
-                continue;
+        fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    rust_files(&path, out);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    out.push(path);
+                }
             }
-            let text = std::fs::read_to_string(&path).unwrap();
+        }
+        let mut files = Vec::new();
+        rust_files(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        assert!(files.iter().any(|f| f.ends_with("ast/transforms/mod.rs")));
+        assert!(files.iter().any(|f| f.ends_with("lib.rs")));
+        // This test's own search strings are bare prefixes, not markers.
+        let needles = ["ohdsi:", "ohdsi_"];
+        let mut missing = Vec::new();
+        for path in &files {
+            let text = std::fs::read_to_string(path).unwrap();
             for (i, _) in text.match_indices("\"ohdsi") {
-                let literal: String = text[i + 1..].chars().take_while(|c| *c != '"').collect();
-                let is_marker = literal.starts_with("ohdsi:") || literal.starts_with("ohdsi_");
+                let rest = &text[i + 1..];
+                let literal: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-'))
+                    .collect();
+                if !rest[literal.len()..].starts_with('"') || needles.contains(&literal.as_str()) {
+                    continue;
+                }
+                let is_marker = needles.iter().any(|n| literal.starts_with(n));
                 if is_marker && !MARKERS.contains(&literal.as_str()) {
                     missing.push(format!("{}: {literal}", path.display()));
                 }

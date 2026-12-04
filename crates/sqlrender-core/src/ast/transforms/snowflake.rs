@@ -68,7 +68,7 @@ use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::expressions::{
     AlterTableAction, Cast, Command, CreateTable, DataType, Function, Identifier, Literal, Raw,
-    TableRef,
+    TableRef, WithinGroup,
 };
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, Expression};
@@ -186,6 +186,7 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
     transform_all(e, &|n| {
         Ok(match n {
             Expression::IfFunc(f) => case(f.condition, f.true_value, f.false_value),
+            Expression::WithinGroup(w) => within_group(*w),
             Expression::Function(f) => function(*f),
             Expression::Year(u) => extract("YEAR", u.this),
             Expression::Month(u) => extract("MONTH", u.this),
@@ -224,6 +225,22 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
             other => other,
         })
     })
+}
+
+/// `STRING_AGG(a, s) WITHIN GROUP (ORDER BY …)` → `LISTAGG(a, s) WITHIN GROUP (ORDER BY …)`.
+/// polyglot's tsql → Snowflake pass turns the `STRING_AGG` into `LISTAGG` but drops the
+/// ordering (a different, nondeterministic result), so the call is written for Snowflake here
+/// and keeps its `WITHIN GROUP`. A `DISTINCT` or filtered `STRING_AGG` is left to polyglot.
+fn within_group(mut w: WithinGroup) -> Expression {
+    if let Expression::StringAgg(agg) = &w.this {
+        if !agg.distinct && agg.filter.is_none() && agg.order_by.is_none() && agg.limit.is_none() {
+            let args = std::iter::once(agg.this.clone())
+                .chain(agg.separator.clone())
+                .collect();
+            w.this = call("LISTAGG", args);
+        }
+    }
+    Expression::WithinGroup(Box::new(w))
 }
 
 fn call(name: &str, args: Vec<Expression>) -> Expression {
@@ -708,6 +725,22 @@ mod tests {
         assert_eq!(
             sf("SELECT * FROM (VALUES ('A', 1.0)) AS drvd(name, speed);"),
             "SELECT * FROM (VALUES ('A', 1.0)) AS values_table(name, speed);"
+        );
+    }
+
+    #[test]
+    fn string_agg_keeps_its_ordering() {
+        assert_eq!(
+            sf("SELECT STRING_AGG(a, ',') WITHIN GROUP (ORDER BY a DESC) FROM t"),
+            "SELECT LISTAGG(a, ',') WITHIN GROUP (ORDER BY a DESC) FROM t"
+        );
+        assert_eq!(
+            sf("SELECT STRING_AGG(ISNULL(a, 'x') + 'y', ',') WITHIN GROUP (ORDER BY b) FROM t"),
+            "SELECT LISTAGG(COALESCE(a, 'x') || 'y', ',') WITHIN GROUP (ORDER BY b) FROM t"
+        );
+        assert_eq!(
+            sf("SELECT STRING_AGG(a, ',') FROM t"),
+            "SELECT LISTAGG(a, ',') FROM t"
         );
     }
 }

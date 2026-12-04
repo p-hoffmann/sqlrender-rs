@@ -183,12 +183,14 @@ fn temp_name(code: &str) -> Option<String> {
     None
 }
 
-/// The first of the crate's internal markers (every one, whatever its prefix) in `out`.
+/// The first of the crate's internal markers (every one, whatever its prefix) in `out`,
+/// else the generic `ohdsi:` prefix, which catches a marker missing from the list.
 fn leaked_marker(out: &str) -> Option<&'static str> {
     __internal_markers()
         .iter()
         .copied()
         .find(|m| out.contains(m))
+        .or_else(|| out.contains("ohdsi:").then_some("ohdsi:"))
 }
 
 #[test]
@@ -201,6 +203,8 @@ fn leak_check_covers_every_marker() {
         Some("ohdsi_temp__")
     );
     assert_eq!(leaked_marker("SELECT * FROM t"), None);
+    // A marker nobody listed still fails through the generic prefix.
+    assert_eq!(leaked_marker("SELECT 'ohdsi:unlisted'"), Some("ohdsi:"));
 }
 
 #[test]

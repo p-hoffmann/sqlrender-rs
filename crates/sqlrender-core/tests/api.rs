@@ -273,3 +273,62 @@ fn options_builders() {
     assert_eq!(opts.session_id.as_deref(), Some("abcdefgh"));
     assert_eq!(TranslateOptions::new(), TranslateOptions::default());
 }
+
+/// Blank statements (`;;`, or only a comment between two `;`) keep their `;` on every target,
+/// as before Snowflake's dropped statements were added.
+#[test]
+fn blank_statements_keep_their_semicolon() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    for t in [
+        TargetDialect::DuckDb,
+        TargetDialect::PostgreSql,
+        TargetDialect::SqlServer,
+    ] {
+        let out = |sql: &str| translate(sql, t, &opts).unwrap();
+        assert_eq!(
+            out("SELECT 1;;SELECT 2;"),
+            "SELECT 1;\n;\nSELECT 2;",
+            "{}",
+            t.name()
+        );
+        assert_eq!(
+            out("SELECT 1;/*c*/;SELECT 2;"),
+            "SELECT 1;\n;\nSELECT 2;",
+            "{}",
+            t.name()
+        );
+        // A leading `;` is its own statement in SqlRender's split (`;`), which does not parse:
+        // the same error as before.
+        assert!(
+            matches!(
+                translate(";/*c*/;", t, &opts),
+                Err(TranslateError::Parse { statement: 1, .. })
+            ),
+            "{}",
+            t.name()
+        );
+    }
+}
+
+/// A statement Snowflake drops (`UPDATE STATISTICS`, SqlRender's empty replacement) goes with
+/// its `;` and its SqlRender-stripped hints; a blank one stays.
+#[test]
+fn snowflake_drops_a_statement_with_its_semicolon() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    let sf = |sql: &str| translate(sql, TargetDialect::Snowflake, &opts).unwrap();
+    assert_eq!(sf("UPDATE STATISTICS t;"), "");
+    assert_eq!(
+        sf("SELECT 1;\nUPDATE STATISTICS t;\nSELECT 2;"),
+        "SELECT 1;\nSELECT 2;"
+    );
+    assert_eq!(sf("SELECT 1;\nUPDATE STATISTICS t"), "SELECT 1;");
+    assert_eq!(
+        sf("SELECT 1;\n--HINT DISTRIBUTE_ON_KEY(a)\nUPDATE STATISTICS t;\nSELECT 2;"),
+        "SELECT 1;\nSELECT 2;"
+    );
+    assert_eq!(sf("SELECT 1;;SELECT 2;"), "SELECT 1;\n;\nSELECT 2;");
+    assert_eq!(
+        sf("--HINT DISTRIBUTE_ON_KEY(a)\nCREATE TABLE t (a INT);"),
+        "CREATE TABLE t (a INT);"
+    );
+}

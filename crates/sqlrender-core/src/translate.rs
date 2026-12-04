@@ -14,46 +14,57 @@ use std::sync::Once;
 ///
 /// Statements are split as SqlRender's `splitSql` does, translated one by one and joined with
 /// `;\n`; the result ends in `;` iff the last input statement did. A statement the target
-/// drops entirely (empty translation) is left out, with its `;`.
+/// drops (see [`Translated`]) is left out together with its `;`.
 pub fn translate(
     sql: &str,
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
-    let (out, terminated) = translate_statements(sql, target, opts)?;
+    let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
     Ok(join(&out, terminated))
 }
 
-/// The translated statements joined with `;\n`, ending in `;` iff the input did. A statement
-/// the target drops (an empty translation, such as Snowflake's `UPDATE STATISTICS`) leaves no
-/// `;` behind: SqlRender's pattern consumes the statement with its terminator.
-fn join(out: &[String], terminated: bool) -> String {
-    let kept: Vec<&str> = out
-        .iter()
-        .map(String::as_str)
-        .filter(|s| !s.is_empty())
-        .collect();
+/// One translated statement. `None`: a non-blank statement the target drops entirely (its
+/// translation is empty, such as Snowflake's `UPDATE STATISTICS`); SqlRender's pattern
+/// consumes such a statement with its `;`. A blank statement (`;;`) is `Some("")` and keeps its
+/// `;`, as before.
+type Translated = Option<String>;
+
+/// The translated statements joined with `;\n`, ending in `;` iff the input did; dropped
+/// statements are left out with their `;`.
+fn join(out: &[Translated], terminated: bool) -> String {
+    let kept: Vec<&str> = out.iter().flatten().map(String::as_str).collect();
     let mut joined = kept.join(";\n");
-    // Every statement but the last ended in `;`; so did the last if `terminated`.
-    let last_dropped = out.last().is_some_and(String::is_empty);
-    if !kept.is_empty() && (terminated || last_dropped) {
+    // Every statement but the last ended in `;`, so a kept statement before a dropped last
+    // one still has its `;`.
+    let last_dropped = out.last().is_some_and(Option::is_none);
+    let ends_in_semicolon = if last_dropped {
+        !kept.is_empty()
+    } else {
+        terminated
+    };
+    if ends_in_semicolon {
         joined.push(';');
     }
     joined
 }
 
-/// The translation of each statement of `sql` (split, hints, expansion, AST translation), and
-/// whether the last input statement ended in `;`. Shared by [`translate`] and
-/// [`crate::transpile()`]`(sql, "ohdsi", …)`.
+/// The translation of each statement of `sql` (split, hints, expansion, AST translation),
+/// without the statements the target drops, and whether the last input statement ended in
+/// `;`. Used by [`crate::transpile()`]`(sql, "ohdsi", …)`.
 pub(crate) fn translate_statements(
     sql: &str,
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<(Vec<String>, bool), TranslateError> {
-    statements_with(sql, &context(target, opts)?)
+    let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
+    Ok((out.into_iter().flatten().collect(), terminated))
 }
 
-fn statements_with(sql: &str, ctx: &TransformCtx) -> Result<(Vec<String>, bool), TranslateError> {
+fn statements_with(
+    sql: &str,
+    ctx: &TransformCtx,
+) -> Result<(Vec<Translated>, bool), TranslateError> {
     let parts = split_sql_terminated(sql);
     let mut out = Vec::with_capacity(parts.len());
     for (i, (stmt, terminated)) in parts.iter().enumerate() {
@@ -77,7 +88,10 @@ pub fn translate_single_statement(
         )));
     }
     match parts.first() {
-        Some((stmt, terminated)) => translate_one(stmt, *terminated, &ctx, 1),
+        // A dropped statement is empty here: there is no `;` to leave out.
+        Some((stmt, terminated)) => {
+            Ok(translate_one(stmt, *terminated, &ctx, 1)?.unwrap_or_default())
+        }
         None => Ok(String::new()),
     }
 }
@@ -130,19 +144,22 @@ fn translate_one(
     terminated: bool,
     ctx: &TransformCtx,
     n: usize,
-) -> Result<String, TranslateError> {
+) -> Result<Translated, TranslateError> {
     let (hint_lines, body) = hints::extract_hints(stmt);
-    let translated = if body.trim().is_empty() {
-        String::new()
-    } else {
-        let ctx = TransformCtx {
-            hints: hint_lines.clone(),
-            terminated,
-            ..ctx.clone()
-        };
-        guarded(|| ast::translate_statement(&body, &ctx, n))??
+    let hint_lines = hints::kept(&hint_lines, ctx.target);
+    if body.trim().is_empty() {
+        return Ok(Some(hints::reattach(&hint_lines, String::new())));
+    }
+    let ctx = TransformCtx {
+        hints: hint_lines.clone(),
+        terminated,
+        ..ctx.clone()
     };
-    Ok(hints::reattach(&hint_lines, translated))
+    let translated = guarded(|| ast::translate_statement(&body, &ctx, n))??;
+    if translated.is_empty() && hint_lines.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(hints::reattach(&hint_lines, translated)))
 }
 
 /// Test hook: one statement through the `"ohdsi"` dialect with an empty OHDSI pipeline.
