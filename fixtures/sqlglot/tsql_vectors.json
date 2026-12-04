@@ -2,6 +2,14 @@
  "sqlglot_ref": "v30.27.0",
  "cases": [
   {
+   "id": "test_bigquery:1",
+   "src": "tsql",
+   "dst": "bigquery",
+   "sql": "GETDATE()",
+   "expected": "CURRENT_TIMESTAMP()",
+   "pretty": false
+  },
+  {
    "id": "test_dialect:1",
    "src": "tsql",
    "dst": null,
@@ -221,28 +229,12 @@
    "id": "test_exasol:1",
    "src": "tsql",
    "dst": "exasol",
-   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 MONTH)",
-   "expected": "SELECT ADD_MONTHS('2000-02-28', -'1')",
+   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 MINUTE)",
+   "expected": "SELECT ADD_MINUTES('2000-02-28', -'1')",
    "pretty": false
   },
   {
    "id": "test_exasol:2",
-   "src": "tsql",
-   "dst": "exasol",
-   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 SECOND)",
-   "expected": "SELECT ADD_SECONDS('2000-02-28', -'1')",
-   "pretty": false
-  },
-  {
-   "id": "test_exasol:3",
-   "src": "tsql",
-   "dst": "exasol",
-   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 HOUR)",
-   "expected": "SELECT ADD_HOURS('2000-02-28', -'1')",
-   "pretty": false
-  },
-  {
-   "id": "test_exasol:4",
    "src": "tsql",
    "dst": "exasol",
    "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 DAY)",
@@ -250,7 +242,31 @@
    "pretty": false
   },
   {
+   "id": "test_exasol:3",
+   "src": "tsql",
+   "dst": "exasol",
+   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 MONTH)",
+   "expected": "SELECT ADD_MONTHS('2000-02-28', -'1')",
+   "pretty": false
+  },
+  {
+   "id": "test_exasol:4",
+   "src": "tsql",
+   "dst": "exasol",
+   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 WEEK)",
+   "expected": "SELECT ADD_WEEKS('2000-02-28', -'1')",
+   "pretty": false
+  },
+  {
    "id": "test_exasol:5",
+   "src": "tsql",
+   "dst": "exasol",
+   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 SECOND)",
+   "expected": "SELECT ADD_SECONDS('2000-02-28', -'1')",
+   "pretty": false
+  },
+  {
+   "id": "test_exasol:6",
    "src": "tsql",
    "dst": "exasol",
    "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 YEAR)",
@@ -258,19 +274,11 @@
    "pretty": false
   },
   {
-   "id": "test_exasol:6",
-   "src": "tsql",
-   "dst": "exasol",
-   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 MINUTE)",
-   "expected": "SELECT ADD_MINUTES('2000-02-28', -'1')",
-   "pretty": false
-  },
-  {
    "id": "test_exasol:7",
    "src": "tsql",
    "dst": "exasol",
-   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 WEEK)",
-   "expected": "SELECT ADD_WEEKS('2000-02-28', -'1')",
+   "sql": "SELECT DATE_SUB('2000-02-28', INTERVAL 1 HOUR)",
+   "expected": "SELECT ADD_HOURS('2000-02-28', -'1')",
    "pretty": false
   },
   {

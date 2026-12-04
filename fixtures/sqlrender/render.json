@@ -1,6 +1,6 @@
 {
   "source_commit": "11cc6385ee657a9e73a59d8e9924169cd273573f",
-  "session_id": "m2a4zi7w",
+  "session_id": "h8ki4oq7",
   "cases": [
     {
       "id": "test-renderSql:1",
@@ -9,7 +9,8 @@
         "a": "abc"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table WHERE x = abc AND x = 1;"
+      "expected": "SELECT * FROM table WHERE x = abc AND x = 1;",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:2",
@@ -19,7 +20,8 @@
         "b": ""
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table WHERE x = abc AND x = 1;"
+      "expected": "SELECT * FROM table WHERE x = abc AND x = 1;",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:3",
@@ -28,7 +30,8 @@
         "b": "1"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table WHERE x = 123 AND x = 1;"
+      "expected": "SELECT * FROM table WHERE x = 123 AND x = 1;",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:4",
@@ -37,7 +40,8 @@
         "b": "blaat"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table WHERE x = 123 AND y = 1234;"
+      "expected": "SELECT * FROM table WHERE x = 123 AND y = 1234;",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:5",
@@ -46,7 +50,8 @@
         "b": "bla"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table WHERE x = 123 AND x = 1;"
+      "expected": "SELECT * FROM table WHERE x = 123 AND x = 1;",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:6",
@@ -55,7 +60,8 @@
         "a": "FALSE"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table "
+      "expected": "SELECT * FROM table ",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:7",
@@ -64,7 +70,8 @@
         "a": "TRUE"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table WHERE x = 1"
+      "expected": "SELECT * FROM table WHERE x = 1",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:8",
@@ -73,7 +80,8 @@
         "a": "1,2,3,4"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table"
+      "expected": "SELECT * FROM table",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:9",
@@ -82,7 +90,8 @@
         "a": "2,3,4"
       },
       "warn_on_missing": true,
-      "expected": ""
+      "expected": "",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:10",
@@ -91,7 +100,8 @@
         "a": "2,3,4"
       },
       "warn_on_missing": true,
-      "expected": ""
+      "expected": "",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:11",
@@ -100,42 +110,48 @@
         "a": "1,2,3,4"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table"
+      "expected": "SELECT * FROM table",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:12",
       "sql": "{true & true}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "true"
+      "expected": "true",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:13",
       "sql": "{true & false}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:14",
       "sql": "{true | false}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "true"
+      "expected": "true",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:15",
       "sql": "{true | true}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "true"
+      "expected": "true",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:16",
       "sql": "{false | false}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:17",
@@ -144,28 +160,32 @@
         "a": "1,2,3"
       },
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:18",
       "sql": "{true}?{{true} ? {double true} : {true false}} : {false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "double true"
+      "expected": "double true",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:19",
       "sql": "{false}?{{true} ? {double true} : {true false}} : {false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:20",
       "sql": "{!false}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "true"
+      "expected": "true",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:21",
@@ -174,7 +194,8 @@
         "a": "true"
       },
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:22",
@@ -183,49 +204,56 @@
         "a": "true"
       },
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:23",
       "sql": "{123 != 123}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:24",
       "sql": "{123 != 234}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "true"
+      "expected": "true",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:25",
       "sql": "{123 <> 123}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:26",
       "sql": "{123 <> 234}?{true}:{false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "true"
+      "expected": "true",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:27",
       "sql": "{TRUE & (FALSE | 1 IN (1,2,3))} ? {true} : {false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "true"
+      "expected": "true",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:28",
       "sql": "{TRUE & (FALSE | 4 IN (1,2,3))} ? {true} : {false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": "false"
+      "expected": "false",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:29",
@@ -234,7 +262,8 @@
         "name": "NA\\joe"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table WHERE name = 'NA\\joe';"
+      "expected": "SELECT * FROM table WHERE name = 'NA\\joe';",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:30",
@@ -243,14 +272,16 @@
         "name": "NA$joe"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM table WHERE name = 'NA$joe';"
+      "expected": "SELECT * FROM table WHERE name = 'NA$joe';",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:31",
       "sql": "{true = true} ? {true} : {false}",
       "params": {},
       "warn_on_missing": true,
-      "expected": null
+      "expected": null,
+      "expected_error": "java.lang.RuntimeException: Error parsing boolean condition: \"true = true\""
     },
     {
       "id": "test-renderSql:32",
@@ -259,14 +290,16 @@
         "a_table": "x"
       },
       "warn_on_missing": true,
-      "expected": "SELECT * FROM @my_table"
+      "expected": "SELECT * FROM @my_table",
+      "expected_error": null
     },
     {
       "id": "test-renderSql:33",
       "sql": "SELECT * FROM @my_table",
       "params": {},
       "warn_on_missing": true,
-      "expected": "SELECT * FROM @my_table"
+      "expected": "SELECT * FROM @my_table",
+      "expected_error": null
     }
   ]
 }

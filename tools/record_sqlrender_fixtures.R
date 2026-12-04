@@ -62,13 +62,15 @@ render <- function(sql, warnOnMissingParameters = TRUE, ...) {
   r <- capture(SqlRender::render(sql, warnOnMissingParameters = warnOnMissingParameters, ...))
   add("render", list(sql = sql, params = if (length(params)) params else setNames(list(), character(0)),
                      warn_on_missing = isTRUE(warnOnMissingParameters),
-                     expected = if (is.null(r$error)) as.character(r$value) else NA))
+                     expected = if (is.null(r$error)) as.character(r$value) else NA,
+                     expected_error = if (is.null(r$error)) NA else r$error))
   if (!is.null(r$error)) stop(r$error)
   r$value
 }
 splitSql <- function(sql) {
   r <- capture(SqlRender::splitSql(sql))
-  add("split", list(sql = sql, expected = if (is.null(r$error)) as.list(as.character(r$value)) else NA))
+  add("split", list(sql = sql, expected = if (is.null(r$error)) as.list(as.character(r$value)) else NA,
+                    expected_error = if (is.null(r$error)) NA else r$error))
   if (!is.null(r$error)) stop(r$error)
   r$value
 }

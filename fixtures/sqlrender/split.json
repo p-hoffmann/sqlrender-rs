@@ -1,6 +1,6 @@
 {
   "source_commit": "11cc6385ee657a9e73a59d8e9924169cd273573f",
-  "session_id": "m2a4zi7w",
+  "session_id": "h8ki4oq7",
   "cases": [
     {
       "id": "test-splitSql:1",
@@ -9,7 +9,8 @@
         "SELECT * INTO a FROM b",
         "USE x",
         "DROP TABLE c"
-      ]
+      ],
+      "expected_error": null
     },
     {
       "id": "test-splitSql:2",
@@ -17,7 +18,8 @@
       "expected": [
         "BEGIN\nSELECT * INTO a FROM b;\nEND;",
         "USE x"
-      ]
+      ],
+      "expected_error": null
     },
     {
       "id": "test-splitSql:3",
@@ -25,7 +27,8 @@
       "expected": [
         "SELECT CASE WHEN x=1 THEN 0 ELSE 1 END AS x INTO a FROM b",
         "USE x"
-      ]
+      ],
+      "expected_error": null
     },
     {
       "id": "test-splitSql:4",
@@ -33,35 +36,40 @@
       "expected": [
         "insert into a (x) values ('end')",
         "insert into a (x) values ('begin')"
-      ]
+      ],
+      "expected_error": null
     },
     {
       "id": "test-splitSql:5",
       "sql": "SELECT CASE WHEN x=1 THEN 0 ELSE 1 END FROM a GROUP BY CASE WHEN x=1 THEN 0 ELSE 1 END;",
       "expected": [
         "SELECT CASE WHEN x=1 THEN 0 ELSE 1 END FROM a GROUP BY CASE WHEN x=1 THEN 0 ELSE 1 END"
-      ]
+      ],
+      "expected_error": null
     },
     {
       "id": "test-splitSql:6",
       "sql": "INSERT INTO CDM_CPRD_TESTING_RAW.dbo.hes_linkage_coverage (data_source, start, [end]) VALUES ('hes', '1990-01-01', '2014-12-31');",
       "expected": [
         "INSERT INTO CDM_CPRD_TESTING_RAW.dbo.hes_linkage_coverage (data_source, start, [end]) VALUES ('hes', '1990-01-01', '2014-12-31')"
-      ]
+      ],
+      "expected_error": null
     },
     {
       "id": "test-splitSql:7",
       "sql": "SELECT * FROM table;\n-- end",
       "expected": [
         "SELECT * FROM table"
-      ]
+      ],
+      "expected_error": null
     },
     {
       "id": "test-splitSql:8",
       "sql": "--HINT DISTRIBUTE_ON_KEY(analysis_id)\nCREATE TABLE results.achilles_results_dist",
       "expected": [
         "--HINT DISTRIBUTE_ON_KEY(analysis_id)\nCREATE TABLE results.achilles_results_dist"
-      ]
+      ],
+      "expected_error": null
     },
     {
       "id": "test-splitSql:9",
@@ -69,7 +77,8 @@
       "expected": [
         "DROP TABLE blah",
         "--HINT DISTRIBUTE_ON_KEY(analysis_id)\nCREATE TABLE results.achilles_results_dist"
-      ]
+      ],
+      "expected_error": null
     }
   ]
 }

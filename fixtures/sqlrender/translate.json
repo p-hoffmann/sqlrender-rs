@@ -1,6 +1,6 @@
 {
   "source_commit": "11cc6385ee657a9e73a59d8e9924169cd273573f",
-  "session_id": "m2a4zi7w",
+  "session_id": "h8ki4oq7",
   "cases": [
     {
       "id": "test-translate-bigquery:1",
@@ -656,7 +656,7 @@
       "dialect": "bigquery",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "select m2a4zi7wtmp.name from ts.m2a4zi7wtmp;",
+      "expected": "select h8ki4oq7tmp.name from ts.h8ki4oq7tmp;",
       "expected_error": null
     },
     {
@@ -692,7 +692,7 @@
       "dialect": "bigquery",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "DROP TABLE IF EXISTS ts.m2a4zi7wtemp;\nCREATE TABLE ts.m2a4zi7wtemp (x INT64);",
+      "expected": "DROP TABLE IF EXISTS ts.h8ki4oq7temp;\nCREATE TABLE ts.h8ki4oq7temp (x INT64);",
       "expected_error": null
     },
     {
@@ -701,7 +701,7 @@
       "dialect": "bigquery",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "DROP TABLE IF EXISTS ts.m2a4zi7wtemp;\nCREATE TABLE ts.m2a4zi7wtemp  AS\nSELECT\n* \nFROM\nmy_table;",
+      "expected": "DROP TABLE IF EXISTS ts.h8ki4oq7temp;\nCREATE TABLE ts.h8ki4oq7temp  AS\nSELECT\n* \nFROM\nmy_table;",
       "expected_error": null
     },
     {
@@ -710,7 +710,7 @@
       "dialect": "bigquery",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "create table if not exists ts.m2a4zi7wtemp (x INT64);",
+      "expected": "create table if not exists ts.h8ki4oq7temp (x INT64);",
       "expected_error": null
     },
     {
@@ -2303,7 +2303,7 @@
       "dialect": "impala",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "SELECT m2a4zi7wtmp.name FROM ts.m2a4zi7wtmp;",
+      "expected": "SELECT h8ki4oq7tmp.name FROM ts.h8ki4oq7tmp;",
       "expected_error": null
     },
     {
@@ -2384,7 +2384,7 @@
       "dialect": "iris",
       "temp_emulation_schema": null,
       "single_statement": false,
-      "expected": "CREATE GLOBAL TEMPORARY TABLE m2a4zi7wt_new  AS SELECT a, b  FROM t;",
+      "expected": "CREATE GLOBAL TEMPORARY TABLE h8ki4oq7t_new  AS SELECT a, b  FROM t;",
       "expected_error": null
     },
     {
@@ -2501,7 +2501,7 @@
       "dialect": "iris",
       "temp_emulation_schema": null,
       "single_statement": false,
-      "expected": "CREATE GLOBAL TEMPORARY TABLE m2a4zi7wt  AS WITH a AS (SELECT 123 as test), b AS (SELECT test FROM t_test)  SELECT * FROM a UNION b;",
+      "expected": "CREATE GLOBAL TEMPORARY TABLE h8ki4oq7t  AS WITH a AS (SELECT 123 as test), b AS (SELECT test FROM t_test)  SELECT * FROM a UNION b;",
       "expected_error": null
     },
     {
@@ -2510,7 +2510,7 @@
       "dialect": "iris",
       "temp_emulation_schema": null,
       "single_statement": false,
-      "expected": "CREATE GLOBAL TEMPORARY TABLE m2a4zi7wt   AS WITH a AS (SELECT 123 as test)  SELECT *  FROM a;",
+      "expected": "CREATE GLOBAL TEMPORARY TABLE h8ki4oq7t   AS WITH a AS (SELECT 123 as test)  SELECT *  FROM a;",
       "expected_error": null
     },
     {
@@ -3635,7 +3635,7 @@
       "dialect": "oracle",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "SELECT m2a4zi7wtmp.name FROM ts.m2a4zi7wtmp ;",
+      "expected": "SELECT h8ki4oq7tmp.name FROM ts.h8ki4oq7tmp ;",
       "expected_error": null
     },
     {
@@ -3662,7 +3662,7 @@
       "dialect": "oracle",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE ts.m2a4zi7wtemp';\n  EXECUTE IMMEDIATE 'DROP TABLE ts.m2a4zi7wtemp';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;\nCREATE TABLE ts.m2a4zi7wtemp (x INT);",
+      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE ts.h8ki4oq7temp';\n  EXECUTE IMMEDIATE 'DROP TABLE ts.h8ki4oq7temp';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;\nCREATE TABLE ts.h8ki4oq7temp (x INT);",
       "expected_error": null
     },
     {
@@ -3671,7 +3671,7 @@
       "dialect": "oracle",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE ts.m2a4zi7wtemp';\n  EXECUTE IMMEDIATE 'DROP TABLE ts.m2a4zi7wtemp';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;\nCREATE TABLE ts.m2a4zi7wtemp  AS\nSELECT\n* \nFROM\nmy_table ;",
+      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE ts.h8ki4oq7temp';\n  EXECUTE IMMEDIATE 'DROP TABLE ts.h8ki4oq7temp';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;\nCREATE TABLE ts.h8ki4oq7temp  AS\nSELECT\n* \nFROM\nmy_table ;",
       "expected_error": null
     },
     {
@@ -6866,7 +6866,7 @@
       "dialect": "spark",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "SELECT m2a4zi7wtmp.name FROM ts.m2a4zi7wtmp;",
+      "expected": "SELECT h8ki4oq7tmp.name FROM ts.h8ki4oq7tmp;",
       "expected_error": null
     },
     {
@@ -6893,7 +6893,7 @@
       "dialect": "spark",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "DROP TABLE IF EXISTS ts.m2a4zi7wtemp;\nCREATE TABLE ts.m2a4zi7wtemp  \nUSING DELTA\n AS\nSELECT\nCAST(NULL AS int) AS x  WHERE 1 = 0;",
+      "expected": "DROP TABLE IF EXISTS ts.h8ki4oq7temp;\nCREATE TABLE ts.h8ki4oq7temp  \nUSING DELTA\n AS\nSELECT\nCAST(NULL AS int) AS x  WHERE 1 = 0;",
       "expected_error": null
     },
     {
@@ -6902,7 +6902,7 @@
       "dialect": "spark",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "DROP TABLE IF EXISTS ts.m2a4zi7wtemp;\nCREATE TABLE ts.m2a4zi7wtemp \nUSING DELTA\nAS\nSELECT\n* \nFROM\nmy_table;",
+      "expected": "DROP TABLE IF EXISTS ts.h8ki4oq7temp;\nCREATE TABLE ts.h8ki4oq7temp \nUSING DELTA\nAS\nSELECT\n* \nFROM\nmy_table;",
       "expected_error": null
     },
     {
@@ -6911,7 +6911,7 @@
       "dialect": "spark",
       "temp_emulation_schema": "ts",
       "single_statement": false,
-      "expected": "CREATE TABLE IF NOT EXISTS ts.m2a4zi7wtemp  \nUSING DELTA\n AS\nSELECT\nCAST(NULL AS int) AS x  WHERE 1 = 0;",
+      "expected": "CREATE TABLE IF NOT EXISTS ts.h8ki4oq7temp  \nUSING DELTA\n AS\nSELECT\nCAST(NULL AS int) AS x  WHERE 1 = 0;",
       "expected_error": null
     },
     {
