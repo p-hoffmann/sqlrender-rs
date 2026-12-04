@@ -1,0 +1,267 @@
+//! Target profiles: per SqlRender target, the polyglot dialect it is written through and the
+//! OHDSI transforms that run for it. The pipeline (`super::pipeline`), the write dialect
+//! (`super::polyglot_target`) and the write-dialect registration (`super::ohdsi_dialect`) all
+//! read this table; nothing else in the crate matches on the target to pick a pipeline.
+
+use super::transforms::{
+    concat, containers, dates, functions, set_ops, spelling, statements, temp_tables, types,
+};
+use super::Transform;
+use crate::dialect::TargetDialect;
+use polyglot_sql::DialectType;
+
+/// How a target gets SQL Server's `#temp` tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TempStrategy {
+    /// The target has session-scoped temp tables of its own.
+    Native,
+    /// Temp tables become ordinary tables named `<schema>.<session_id><prefix><name>`.
+    Emulated,
+}
+
+/// Everything the pipeline needs to know about one target.
+#[derive(Debug)]
+pub(crate) struct TargetProfile {
+    /// The polyglot dialect the write dialect is based on.
+    pub base: DialectType,
+    /// The OHDSI write dialect's name: `"ohdsi-<name with spaces as ->"`.
+    pub writer: &'static str,
+    /// polyglot's built-in write dialect, for a transpile without the OHDSI hooks.
+    pub plain: &'static str,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read once temp_tables implements Emulated")
+    )]
+    pub temp: TempStrategy,
+    /// Run on the parsed T-SQL AST, before polyglot's own rewrites, in order.
+    pub source: &'static [Transform],
+    /// Run before the target dialect's own transform, in order.
+    pub pre_target: &'static [Transform],
+    /// Run right before generation, in order.
+    pub target: &'static [Transform],
+}
+
+/// The M1 source transforms (duckdb, trexdb, postgresql), in application order.
+const M1_SOURCE: &[Transform] = &[
+    statements::check,
+    containers::hoist,
+    spelling::mark,
+    statements::rewrite,
+    temp_tables::rewrite,
+    types::rewrite,
+    concat::mark,
+    dates::rewrite,
+    functions::rewrite,
+    set_ops::balance,
+];
+
+/// The M1 pre-target transforms.
+const M1_PRE_TARGET: &[Transform] = &[
+    spelling::strip_added_null_ordering,
+    spelling::shield_quoted_at_columns,
+];
+
+/// The M1 target transforms, in application order.
+const M1_TARGET: &[Transform] = &[
+    containers::unhoist,
+    concat::rewrite,
+    spelling::rewrite,
+    spelling::unmark,
+    set_ops::flatten,
+    // Last: may turn the statement into a `Command`, which no later pass can see into.
+    statements::cluster,
+];
+
+/// A profile with no OHDSI transforms yet.
+const fn bare(
+    base: DialectType,
+    writer: &'static str,
+    plain: &'static str,
+    temp: TempStrategy,
+) -> TargetProfile {
+    TargetProfile {
+        base,
+        writer,
+        plain,
+        temp,
+        source: &[],
+        pre_target: &[],
+        target: &[],
+    }
+}
+
+/// duckdb and trexdb.
+static DUCKDB: TargetProfile = TargetProfile {
+    base: DialectType::DuckDB,
+    writer: "ohdsi-duckdb",
+    plain: "duckdb",
+    temp: TempStrategy::Native,
+    source: M1_SOURCE,
+    pre_target: M1_PRE_TARGET,
+    target: M1_TARGET,
+};
+
+static POSTGRESQL: TargetProfile = TargetProfile {
+    base: DialectType::PostgreSQL,
+    writer: "ohdsi-postgresql",
+    plain: "postgresql",
+    temp: TempStrategy::Native,
+    source: M1_SOURCE,
+    pre_target: M1_PRE_TARGET,
+    target: M1_TARGET,
+};
+
+/// sql server, pdw and synapse; transforms tell them apart through `ctx.target`.
+static SQLSERVER: TargetProfile = bare(
+    DialectType::TSQL,
+    "ohdsi-sqlserver",
+    "tsql",
+    TempStrategy::Native,
+);
+
+/// sqlite and sqlite extended; transforms tell them apart through `ctx.target`.
+static SQLITE: TargetProfile = bare(
+    DialectType::SQLite,
+    "ohdsi-sqlite",
+    "sqlite",
+    TempStrategy::Native,
+);
+
+static REDSHIFT: TargetProfile = bare(
+    DialectType::Redshift,
+    "ohdsi-redshift",
+    "redshift",
+    TempStrategy::Native,
+);
+
+static SNOWFLAKE: TargetProfile = bare(
+    DialectType::Snowflake,
+    "ohdsi-snowflake",
+    "snowflake",
+    TempStrategy::Native,
+);
+
+static ORACLE: TargetProfile = bare(
+    DialectType::Oracle,
+    "ohdsi-oracle",
+    "oracle",
+    TempStrategy::Emulated,
+);
+
+/// Every profile once, e.g. to register each write dialect.
+pub(crate) static PROFILES: [&TargetProfile; 7] = [
+    &DUCKDB,
+    &POSTGRESQL,
+    &SQLSERVER,
+    &SQLITE,
+    &REDSHIFT,
+    &SNOWFLAKE,
+    &ORACLE,
+];
+
+/// The profile for `t`; `None` for a target that has none yet.
+pub(crate) fn profile(t: TargetDialect) -> Option<&'static TargetProfile> {
+    use TargetDialect as T;
+    match t {
+        T::DuckDb | T::TrexDb => Some(&DUCKDB),
+        T::PostgreSql => Some(&POSTGRESQL),
+        T::SqlServer | T::Pdw | T::Synapse => Some(&SQLSERVER),
+        T::Sqlite | T::SqliteExtended => Some(&SQLITE),
+        T::Redshift => Some(&REDSHIFT),
+        T::Snowflake => Some(&SNOWFLAKE),
+        T::Oracle => Some(&ORACLE),
+        T::Impala | T::Netezza | T::BigQuery | T::Spark | T::Hive | T::Iris => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ast::transforms::test_util::tr;
+
+    #[test]
+    fn every_m1_target_has_a_profile() {
+        for t in crate::supported_dialects() {
+            let p = profile(*t).unwrap_or_else(|| panic!("no profile for {}", t.name()));
+            assert!(!p.source.is_empty(), "{}", t.name());
+            assert!(!p.target.is_empty(), "{}", t.name());
+        }
+        // trexdb translates exactly like duckdb.
+        assert!(std::ptr::eq(
+            profile(TargetDialect::TrexDb).unwrap(),
+            profile(TargetDialect::DuckDb).unwrap()
+        ));
+    }
+
+    #[test]
+    fn profiles_do_not_leak_between_targets() {
+        let sql = "SELECT DATEADD(day, 1, d) FROM #t";
+        let first = tr(sql, TargetDialect::DuckDb);
+        let pg = tr(sql, TargetDialect::PostgreSql);
+        let third = tr(sql, TargetDialect::DuckDb);
+        assert_eq!(first, third);
+        assert_ne!(first, pg);
+    }
+
+    #[test]
+    fn writer_names_are_registered() {
+        crate::ast::ohdsi_dialect::ensure_registered().unwrap();
+        let mut seen = 0;
+        for t in TargetDialect::all() {
+            let Some(p) = profile(*t) else { continue };
+            seen += 1;
+            assert!(
+                polyglot_sql::Dialect::get_by_name(p.writer).is_some(),
+                "{}: writer {} is not registered",
+                t.name(),
+                p.writer
+            );
+            assert!(
+                polyglot_sql::Dialect::get_by_name(p.plain).is_some(),
+                "{}: plain {} is unknown",
+                t.name(),
+                p.plain
+            );
+            assert!(p.writer.starts_with("ohdsi-") && !p.writer.contains(' '));
+            assert!(crate::ast::ohdsi_dialect::is_internal(p.writer));
+        }
+        assert!(seen > 0, "no profiles");
+    }
+
+    #[test]
+    fn m2_targets_have_profiles() {
+        for t in [
+            TargetDialect::SqlServer,
+            TargetDialect::Pdw,
+            TargetDialect::Synapse,
+            TargetDialect::Sqlite,
+            TargetDialect::SqliteExtended,
+            TargetDialect::Redshift,
+            TargetDialect::Snowflake,
+            TargetDialect::Oracle,
+        ] {
+            assert!(profile(t).is_some(), "no profile for {}", t.name());
+        }
+        for (a, b) in [
+            (TargetDialect::Pdw, TargetDialect::SqlServer),
+            (TargetDialect::Synapse, TargetDialect::SqlServer),
+            (TargetDialect::SqliteExtended, TargetDialect::Sqlite),
+        ] {
+            assert!(std::ptr::eq(profile(a).unwrap(), profile(b).unwrap()));
+        }
+        assert_eq!(
+            profile(TargetDialect::Oracle).unwrap().temp,
+            TempStrategy::Emulated
+        );
+        for t in [
+            TargetDialect::Impala,
+            TargetDialect::Netezza,
+            TargetDialect::BigQuery,
+            TargetDialect::Spark,
+            TargetDialect::Hive,
+            TargetDialect::Iris,
+        ] {
+            assert!(profile(t).is_none(), "{}", t.name());
+        }
+    }
+}

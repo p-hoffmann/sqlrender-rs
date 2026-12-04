@@ -24,11 +24,10 @@ pub(super) fn pin_to_target(f: &mut Function, target: TargetDialect) {
     f.source_dialect = Some(polyglot_dialect(target));
 }
 
+/// The polyglot dialect `target` is written in: its profile's base. Transforms only run for
+/// targets with a profile.
 fn polyglot_dialect(target: TargetDialect) -> DialectType {
-    match target {
-        TargetDialect::PostgreSql => DialectType::PostgreSQL,
-        _ => DialectType::DuckDB,
-    }
+    crate::ast::profile::profile(target).map_or(DialectType::Generic, |p| p.base)
 }
 
 /// `CAST(this AS to)`. A [`named_type`] is pinned: the cast also records it as its

@@ -10,17 +10,21 @@
 //!    `preprocess_fn` first runs the per-target *source* transforms on the freshly parsed
 //!    T-SQL AST and then hands the tree to polyglot's built-in T-SQL source transform. Most
 //!    OHDSI rules live here: they see T-SQL as written (`DATEADD(day, 1, a)` is still a call).
-//! 2. **Target side.** `"ohdsi-duckdb"` / `"ohdsi-postgresql"` are write dialects based on the
-//!    built-in ones. Their `preprocess_fn` runs polyglot's built-in target transform and then
-//!    the per-target *target* transforms, so these see the tree exactly as the generator
-//!    will. They exist for output polyglot's tsql → target pass would otherwise rewrite again
-//!    (e.g. it turns `CEILING` into `CEIL` and adds `NULLS FIRST` to every `ORDER BY`). The
-//!    write dialects also adjust a few generator settings to SqlRender's spelling, e.g.
-//!    function names keep the case they are written in.
+//! 2. **Target side.** `"ohdsi-duckdb"`, `"ohdsi-postgresql"`, … (one per [`profile`]) are
+//!    write dialects based on the built-in ones. Their `preprocess_fn` runs polyglot's
+//!    built-in target transform and then the per-target *target* transforms, so these see the
+//!    tree exactly as the generator will. They exist for output polyglot's tsql → target pass
+//!    would otherwise rewrite again (e.g. it turns `CEILING` into `CEIL` and adds
+//!    `NULLS FIRST` to every `ORDER BY`). The write dialects also adjust a few generator
+//!    settings to SqlRender's spelling, e.g. function names keep the case they are written in.
 //!
 //! Before either, a statement the target needs as several statements (DuckDB's one change per
 //! `ALTER TABLE`) is expanded on its parse tree and each part translated on its own (see
 //! [`transforms::expand`]).
+//!
+//! Which transforms run, and through which write dialect, is the target's
+//! [`profile::TargetProfile`]; targets that share a profile (trexdb and duckdb; sql server, pdw
+//! and synapse; sqlite and sqlite extended) are told apart through `TransformCtx::target`.
 //!
 //! The per-call [`TransformCtx`] and [`Pipeline`] reach both hooks through a thread-local set
 //! for the duration of the call.
@@ -85,6 +89,7 @@
 //! `alter_table_include_column_keyword` (`ohdsi_dialect::writer_settings`).
 
 mod ohdsi_dialect;
+pub(crate) mod profile;
 pub(crate) mod transforms;
 
 use crate::dialect::TargetDialect;
@@ -132,28 +137,31 @@ impl Pipeline {
     };
 }
 
-/// The OHDSI pipeline for `target`.
+/// The profile of a target that reached the AST layer. Only supported dialects get here
+/// (`translate` rejects the rest), and every supported dialect has a profile.
+fn profile_of(t: TargetDialect) -> &'static profile::TargetProfile {
+    profile::profile(t)
+        .unwrap_or_else(|| unreachable!("no target profile for dialect {}", t.name()))
+}
+
+/// The OHDSI pipeline for `target`, from its [`profile::TargetProfile`].
 pub(crate) fn pipeline(target: TargetDialect) -> Pipeline {
+    let p = profile_of(target);
     Pipeline {
-        source: transforms::source_for(target),
-        pre_target: transforms::pre_target_for(target),
-        target: transforms::target_for(target),
+        source: p.source,
+        pre_target: p.pre_target,
+        target: p.target,
         ohdsi_writer: true,
     }
 }
 
 /// The polyglot write dialect for `t`: OHDSI's own (`ohdsi == true`) or the built-in one.
 pub(crate) fn polyglot_target(t: TargetDialect, ohdsi: bool) -> &'static str {
-    match (t, ohdsi) {
-        (TargetDialect::PostgreSql, false) => "postgresql",
-        (TargetDialect::PostgreSql, true) => ohdsi_dialect::POSTGRESQL_WRITER,
-        (TargetDialect::DuckDb | TargetDialect::TrexDb, false) => "duckdb",
-        (TargetDialect::DuckDb | TargetDialect::TrexDb, true) => ohdsi_dialect::DUCKDB_WRITER,
-        // Only supported dialects reach the AST layer; `translate` rejects the rest.
-        (other, _) => unreachable!(
-            "no polyglot target for unsupported dialect {}",
-            other.name()
-        ),
+    let p = profile_of(t);
+    if ohdsi {
+        p.writer
+    } else {
+        p.plain
     }
 }
 

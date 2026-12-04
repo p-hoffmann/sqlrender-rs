@@ -35,6 +35,21 @@ use polyglot_sql::Expression;
 /// SqlRender's `ISNUMERIC` pattern: an optionally signed decimal number.
 const NUMERIC_PATTERN: &str = r"^[\-\+]?([0-9]+\.?[0-9]*|\.[0-9]+)$";
 
+/// The type SqlRender casts `ROUND(a, b)`'s value to on `target` (its per-target
+/// `ROUND(@a,@b)` rule), so ROUND rounds decimals, not floats. `None`: no cast.
+pub(crate) fn round_cast_type(target: TargetDialect) -> Option<&'static str> {
+    use TargetDialect as T;
+    match target {
+        T::PostgreSql | T::DuckDb | T::TrexDb | T::Netezza => Some("NUMERIC"),
+        T::Redshift => Some("FLOAT"),
+        T::Impala | T::Hive | T::Spark => Some("DOUBLE"),
+        T::Sqlite | T::SqliteExtended => Some("REAL"),
+        T::SqlServer | T::Oracle | T::Pdw | T::BigQuery | T::Snowflake | T::Synapse | T::Iris => {
+            None
+        }
+    }
+}
+
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let t = ctx.target;
     let duck = matches!(t, TargetDialect::DuckDb | TargetDialect::TrexDb);
@@ -42,12 +57,13 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     transform_all(e, &|n| {
         Ok(match n {
             Expression::IfFunc(f) => case(f.condition, f.true_value, f.false_value),
-            // SqlRender casts the value to NUMERIC so ROUND rounds decimals, not floats.
             Expression::Function(mut f)
                 if f.name.eq_ignore_ascii_case("ROUND") && f.args.len() == 2 =>
             {
-                let a = f.args.remove(0);
-                f.args.insert(0, cast(a, named_type("NUMERIC")));
+                if let Some(ty) = round_cast_type(t) {
+                    let a = f.args.remove(0);
+                    f.args.insert(0, cast(a, named_type(ty)));
+                }
                 Expression::Function(f)
             }
             Expression::Ceil(c) if c.decimals.is_none() && c.to.is_none() => {
@@ -176,6 +192,66 @@ fn case(when: Expression, then: Expression, else_: Option<Expression>) -> Expres
 #[cfg(test)]
 mod tests {
     use crate::ast::transforms::test_util::{duck, pg};
+    use crate::ast::TransformCtx;
+    use crate::dialect::TargetDialect;
+    use polyglot_sql::expressions::DataType;
+    use polyglot_sql::Expression;
+
+    /// The type `functions::rewrite` casts ROUND's value to on `target`, if any.
+    fn round_cast_on(target: TargetDialect) -> Option<String> {
+        let ctx = TransformCtx {
+            session_id: "abcdefgh".into(),
+            temp_prefix: String::new(),
+            target,
+            statement: String::new(),
+        };
+        let mut parsed = crate::ast::parse("SELECT ROUND(a, 2)", "tsql").unwrap();
+        let Expression::Select(s) = super::rewrite(parsed.remove(0), &ctx).unwrap() else {
+            panic!("not a select");
+        };
+        let Expression::Function(f) = &s.expressions[0] else {
+            panic!("not a call: {:?}", s.expressions[0]);
+        };
+        match &f.args[0] {
+            Expression::Cast(c) => match &c.to {
+                DataType::Custom { name } => Some(name.clone()),
+                other => panic!("unpinned cast type {other:?}"),
+            },
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn round_cast_type_follows_target() {
+        // SqlRender's per-target ROUND(@a,@b) rule (replacementPatterns.csv).
+        assert_eq!(
+            round_cast_on(TargetDialect::PostgreSql).as_deref(),
+            Some("NUMERIC")
+        );
+        assert_eq!(
+            round_cast_on(TargetDialect::Redshift).as_deref(),
+            Some("FLOAT")
+        );
+        assert_eq!(round_cast_on(TargetDialect::SqlServer), None);
+        for (t, ty) in [
+            (TargetDialect::DuckDb, Some("NUMERIC")),
+            (TargetDialect::TrexDb, Some("NUMERIC")),
+            (TargetDialect::Netezza, Some("NUMERIC")),
+            (TargetDialect::Impala, Some("DOUBLE")),
+            (TargetDialect::Hive, Some("DOUBLE")),
+            (TargetDialect::Spark, Some("DOUBLE")),
+            (TargetDialect::Sqlite, Some("REAL")),
+            (TargetDialect::SqliteExtended, Some("REAL")),
+            (TargetDialect::Oracle, None),
+            (TargetDialect::Snowflake, None),
+            (TargetDialect::BigQuery, None),
+            (TargetDialect::Pdw, None),
+            (TargetDialect::Synapse, None),
+            (TargetDialect::Iris, None),
+        ] {
+            assert_eq!(super::round_cast_type(t), ty, "{}", t.name());
+        }
+    }
 
     #[test]
     fn round_casts_to_numeric() {

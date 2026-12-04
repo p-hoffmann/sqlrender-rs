@@ -22,7 +22,8 @@
 //! - DuckDB: a quoted column named `@x` (`[@x]`, `"@x"`) stays a column. polyglot's DuckDB
 //!   transform reads every column whose name starts with `@` as DuckDB's `@` (absolute value)
 //!   operator, quoted or not, so [`shield_quoted_at_columns`] (pre-target) hides such columns
-//!   as plain identifier nodes and [`rewrite`] turns them back into columns.
+//!   as plain identifier nodes, tagged with a marker comment, and [`rewrite`] turns exactly
+//!   the tagged nodes back into columns.
 //! - DuckDB: `VARCHAR[(n)]` stays `VARCHAR[(n)]`; polyglot prints `TEXT[(n)]`, an alias.
 
 use crate::ast::TransformCtx;
@@ -35,6 +36,10 @@ use polyglot_sql::Expression;
 /// The comment on a marker `Paren` around an ordered expression whose null ordering was
 /// written in the source. The marker never reaches the generator: [`unmark`] removes it.
 const NULLS_MARK: &str = "ohdsi:written-nulls";
+
+/// The trailing comment on an identifier node that [`shield_quoted_at_columns`] made from a
+/// column; only such nodes become columns again in [`rewrite`], which removes the marker.
+const SHIELD_MARK: &str = "ohdsi:shielded-at";
 
 /// Source side: tags every `ORDER BY` item with a written null ordering.
 ///
@@ -69,7 +74,9 @@ pub(crate) fn shield_quoted_at_columns(
             Expression::Column(c)
                 if c.table.is_none() && c.name.quoted && c.name.name.starts_with('@') =>
             {
-                Expression::Identifier(c.name)
+                let mut name = c.name;
+                name.trailing_comments.push(SHIELD_MARK.to_string());
+                Expression::Identifier(name)
             }
             other => other,
         })
@@ -144,8 +151,11 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 Expression::CreateIndex(c)
             }
             Expression::Alias(a) if is_self_alias(&a) => a.this,
-            // Undoes `shield_quoted_at_columns`.
-            Expression::Identifier(name) if name.quoted && name.name.starts_with('@') => {
+            // Undoes `shield_quoted_at_columns`, and only that.
+            Expression::Identifier(mut name)
+                if name.trailing_comments.last().map(String::as_str) == Some(SHIELD_MARK) =>
+            {
+                name.trailing_comments.pop();
                 Expression::Column(Box::new(Column {
                     name,
                     table: None,
@@ -195,6 +205,46 @@ fn duck_varchar(t: &mut DataType) {
 #[cfg(test)]
 mod tests {
     use crate::ast::transforms::test_util::{duck, pg};
+    use crate::ast::TransformCtx;
+    use crate::dialect::TargetDialect;
+    use polyglot_sql::expressions::Identifier;
+    use polyglot_sql::Expression;
+
+    fn ctx(target: TargetDialect) -> TransformCtx {
+        TransformCtx {
+            session_id: "abcdefgh".into(),
+            temp_prefix: String::new(),
+            target,
+            statement: String::new(),
+        }
+    }
+
+    #[test]
+    fn quoted_at_restore_only_where_shielded() {
+        // An identifier node `"@x"` that `shield_quoted_at_columns` did not make stays one, on
+        // every target.
+        for t in [TargetDialect::PostgreSql, TargetDialect::DuckDb] {
+            let ident = Expression::Identifier(Identifier::quoted("@x"));
+            let out = super::rewrite(ident.clone(), &ctx(t)).unwrap();
+            assert_eq!(out, ident, "{}", t.name());
+        }
+        // A shielded column comes back as the same column, with no marker left behind.
+        let col = Expression::boxed_column(polyglot_sql::expressions::Column {
+            name: Identifier::quoted("@x"),
+            table: None,
+            join_mark: false,
+            trailing_comments: Vec::new(),
+            span: None,
+            inferred_type: None,
+        });
+        let c = ctx(TargetDialect::DuckDb);
+        let shielded = super::shield_quoted_at_columns(col.clone(), &c).unwrap();
+        assert!(matches!(shielded, Expression::Identifier(_)));
+        assert_eq!(super::rewrite(shielded, &c).unwrap(), col);
+        // End to end the quoted column survives on both targets.
+        assert_eq!(duck("SELECT [@x] FROM t"), "SELECT \"@x\" FROM t");
+        assert_eq!(pg("SELECT [@x] FROM t"), "SELECT \"@x\" FROM t");
+    }
 
     #[test]
     fn pinned_cast_types_keep_their_spelling() {
