@@ -9,6 +9,7 @@
 //! | `DATEDIFF(hour, s, e)` | `DATE_DIFF('hour', CAST(s AS TIMESTAMP), CAST(e AS TIMESTAMP))` | `(EXTRACT(EPOCH FROM (e - s)) / 3600)` |
 //! | `CONVERT(VARCHAR, d, 112)` | `STRFTIME(d, '%Y%m%d')` | `TO_CHAR(d, 'YYYYMMDD')` |
 //! | `CONVERT(DATE, x)` | `CAST(x AS DATE)` | `TO_DATE(x, 'yyyymmdd')` |
+//! | `YEAR(d)` / `MONTH(d)` / `DAY(d)` | `YEAR(CAST(d AS DATE))` / … | `EXTRACT(YEAR FROM d)` / … |
 //!
 //! DuckDB cannot cast a `'YYYYMMDD'` string to a date, so there a cast to `DATE` of an
 //! 8-digit string literal or of a string concatenation (`+` tagged by `concat::mark`, `CONCAT`) — including the casts
@@ -28,7 +29,7 @@ use super::build::{
 };
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
-use polyglot_sql::expressions::{DataType, DateTimeField, Interval, Literal};
+use polyglot_sql::expressions::{DataType, DateTimeField, Interval, Literal, UnaryFunc};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
@@ -84,6 +85,11 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
         };
         Ok(match (out, n) {
             (Some(out), _) => out,
+            (None, Expression::Year(u)) => t.date_part(DateTimeField::Year, *u, Expression::Year),
+            (None, Expression::Month(u)) => {
+                t.date_part(DateTimeField::Month, *u, Expression::Month)
+            }
+            (None, Expression::Day(u)) => t.date_part(DateTimeField::Day, *u, Expression::Day),
             (None, Expression::Cast(c)) if t.duck() && c.to == DataType::Date => {
                 t.duck_date(c.this.clone()).unwrap_or(Expression::Cast(c))
             }
@@ -102,6 +108,22 @@ impl Target {
 
     fn call(self, name: &str, args: Vec<Expression>) -> Expression {
         target_func(self.0, name, args)
+    }
+
+    /// `YEAR(d)` and friends: `EXTRACT` on PostgreSQL (which has no `YEAR`), the same call
+    /// on a `DATE` cast on DuckDB.
+    fn date_part(
+        self,
+        field: DateTimeField,
+        mut u: UnaryFunc,
+        node: fn(Box<UnaryFunc>) -> Expression,
+    ) -> Expression {
+        if self.duck() {
+            u.this = self.date_cast(u.this);
+            node(Box::new(u))
+        } else {
+            extract(field, u.this)
+        }
     }
 
     /// `DATEADD(part, n, d)`.
@@ -346,5 +368,21 @@ mod tests {
     #[test]
     fn convert_date_postgresql() {
         assert_eq!(pg("CONVERT(DATE, a)"), "TO_DATE(a, 'yyyymmdd')");
+    }
+
+    #[test]
+    fn year_month_day() {
+        assert_eq!(
+            pg("SELECT YEAR(d), MONTH(d), DAY(d) FROM t"),
+            "SELECT EXTRACT(YEAR FROM d), EXTRACT(MONTH FROM d), EXTRACT(DAY FROM d) FROM t"
+        );
+        assert_eq!(
+            duck("SELECT YEAR(d), MONTH(d), DAY(d) FROM t"),
+            "SELECT YEAR(CAST(d AS DATE)), MONTH(CAST(d AS DATE)), DAY(CAST(d AS DATE)) FROM t"
+        );
+        assert_eq!(
+            duck("SELECT YEAR('20200131')"),
+            "SELECT YEAR(CAST(strptime('20200131', '%Y%m%d') AS DATE))"
+        );
     }
 }

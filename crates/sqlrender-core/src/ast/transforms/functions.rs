@@ -12,11 +12,20 @@
 //! | `LOG(n)` | `LN(CAST((n) AS REAL))` | same |
 //! | `LOG10(n)` | `LOG(n)` | `LOG(10,CAST((n) AS NUMERIC))` |
 //! | `CEILING(n)` | `CEILING(n)` | same |
+//! | `STDEV(a)` / `VAR(a)` | `STDDEV(a)` / `VARIANCE(a)` | same |
+//! | `SQUARE(a)` | `((a) * (a))` | same |
+//! | `DATETIMEFROMPARTS(y, m, d, h, mi, s, ms)` | polyglot's `MAKE_TIMESTAMP(…)` | `TO_DATE(TO_CHAR(y, '0000') \|\| '-' \|\| … , 'YYYY-MM-DD HH24:MI:SS')` |
+//!
+//! On DuckDB, SqlRender's `DATETIMEFROMPARTS` pattern casts a `Y-M-D-H-M-S` string to `DATE`;
+//! polyglot's `MAKE_TIMESTAMP` is kept instead (it is the same value with its time of day).
 //!
 //! polyglot prints its regex-match node as `~` on PostgreSQL and as `REGEXP_MATCHES(…)` on
 //! DuckDB; with the anchored pattern both mean the same as DuckDB's `~` (a full match).
 
-use super::build::{call_args, cast, div, named_type, paren, real, string, target_func};
+use super::build::{
+    call_args, cast, div, mul, named_type, paren, pin_to_target, real, string, target_func,
+};
+use super::concat::concatenation;
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::expressions::{Case, DPipe, RegexpFunc};
@@ -91,6 +100,29 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                     Some(Expression::number(0)),
                 )
             }
+            Expression::Function(mut f)
+                if f.args.len() == 1
+                    && (f.name.eq_ignore_ascii_case("STDEV")
+                        || f.name.eq_ignore_ascii_case("VAR")) =>
+            {
+                f.name = if f.name.eq_ignore_ascii_case("STDEV") {
+                    "STDDEV"
+                } else {
+                    "VARIANCE"
+                }
+                .to_string();
+                // Pinned: polyglot's T-SQL transform would rename `STDDEV` back to `STDEV`.
+                pin_to_target(&mut f, t);
+                Expression::Function(f)
+            }
+            n if call_args(&n, "SQUARE", 1).is_some() => {
+                let a = call_args(&n, "SQUARE", 1).unwrap()[0].clone();
+                paren(mul(paren(a.clone()), paren(a)))
+            }
+            n if !duck && call_args(&n, "DATETIMEFROMPARTS", 7).is_some() => {
+                let args = call_args(&n, "DATETIMEFROMPARTS", 7).unwrap();
+                datetime_from_parts(t, args)
+            }
             n if call_args(&n, "LOG10", 1).is_some() => {
                 let a = call_args(&n, "LOG10", 1).unwrap()[0].clone();
                 if duck {
@@ -108,6 +140,19 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             other => other,
         })
     })
+}
+
+/// PostgreSQL `DATETIMEFROMPARTS(y, m, d, h, mi, s, ms)`, as SqlRender writes it (the
+/// milliseconds are dropped).
+fn datetime_from_parts(t: TargetDialect, args: &[Expression]) -> Expression {
+    let to_char =
+        |e: &Expression, fmt: &str| target_func(t, "TO_CHAR", vec![e.clone(), string(fmt)]);
+    let mut text = to_char(&args[0], "0000");
+    for (sep, arg) in [("-", 1), ("-", 2), (" ", 3), (":", 4), (":", 5)] {
+        text = concatenation(text, string(sep));
+        text = concatenation(text, to_char(&args[arg], "00"));
+    }
+    target_func(t, "TO_DATE", vec![text, string("YYYY-MM-DD HH24:MI:SS")])
 }
 
 fn case(when: Expression, then: Expression, else_: Option<Expression>) -> Expression {
@@ -202,5 +247,50 @@ mod tests {
     fn ceiling_keeps_its_name() {
         assert_eq!(duck("SELECT CEILING(0.1)"), "SELECT CEILING(0.1)");
         assert_eq!(pg("SELECT CEILING(a)"), "SELECT CEILING(a)");
+    }
+
+    #[test]
+    fn stdev_and_var() {
+        for f in [duck, pg] {
+            assert_eq!(
+                f("SELECT STDEV(a), VAR(b), STDEV(DISTINCT c) FROM t"),
+                "SELECT STDDEV(a), VARIANCE(b), STDDEV(DISTINCT c) FROM t"
+            );
+            assert_eq!(f("SELECT STDEV(ISNULL(a, 0))"), "SELECT STDDEV(COALESCE(a, 0))");
+        }
+    }
+
+    #[test]
+    fn square_is_a_product() {
+        for f in [duck, pg] {
+            assert_eq!(
+                f("SELECT SQUARE(a + 1) FROM t"),
+                "SELECT ((a + 1) * (a + 1)) FROM t"
+            );
+            assert_eq!(
+                f("SELECT SQUARE(ISNULL(a, 0))"),
+                "SELECT ((COALESCE(a, 0)) * (COALESCE(a, 0)))"
+            );
+        }
+    }
+
+    #[test]
+    fn datetimefromparts() {
+        assert_eq!(
+            pg("SELECT DATETIMEFROMPARTS(y, m, d, h, mi, s, ms) FROM t"),
+            "SELECT TO_DATE(TO_CHAR(y, '0000') || '-' || TO_CHAR(m, '00') || '-' || \
+             TO_CHAR(d, '00') || ' ' || TO_CHAR(h, '00') || ':' || TO_CHAR(mi, '00') || ':' || \
+             TO_CHAR(s, '00'), 'YYYY-MM-DD HH24:MI:SS') FROM t"
+        );
+        assert!(
+            pg("SELECT DATETIMEFROMPARTS(ISNULL(y, 2000), m, d, h, mi, s, ms)")
+                .contains("TO_CHAR(COALESCE(y, 2000), '0000')")
+        );
+        // DuckDB: polyglot's MAKE_TIMESTAMP keeps the time of day (SqlRender's pattern casts
+        // a `Y-M-D-H-M-S` string to DATE).
+        assert_eq!(
+            duck("SELECT DATETIMEFROMPARTS(y, m, d, h, mi, s, ms) FROM t"),
+            "SELECT MAKE_TIMESTAMP(y, m, d, h, mi, s + (ms / 1000.0)) FROM t"
+        );
     }
 }

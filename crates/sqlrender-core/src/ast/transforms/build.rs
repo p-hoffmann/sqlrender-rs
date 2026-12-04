@@ -18,6 +18,12 @@ pub(super) fn target_func(target: TargetDialect, name: &str, args: Vec<Expressio
     Expression::Function(Box::new(f))
 }
 
+/// Marks an existing call as already written for `target` (see [`target_func`]); keeps its
+/// other fields (`DISTINCT`, ...).
+pub(super) fn pin_to_target(f: &mut Function, target: TargetDialect) {
+    f.source_dialect = Some(polyglot_dialect(target));
+}
+
 fn polyglot_dialect(target: TargetDialect) -> DialectType {
     match target {
         TargetDialect::PostgreSql => DialectType::PostgreSQL,

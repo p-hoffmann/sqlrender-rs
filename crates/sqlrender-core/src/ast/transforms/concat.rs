@@ -48,6 +48,16 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
     })
 }
 
+/// `l || r` built on the source side: a tagged `+` that [`rewrite`] turns into `||`, so the
+/// operands are still translated in between.
+pub(super) fn concatenation(l: Expression, r: Expression) -> Expression {
+    let mut op = BinaryOp::new(l, r);
+    op.inferred_type = Some(DataType::Custom {
+        name: CONCAT_MARK.to_string(),
+    });
+    Expression::Add(Box::new(op))
+}
+
 /// Whether `e` is a `+` that [`mark`] tagged as a string concatenation.
 pub(super) fn is_concatenation(e: &Expression) -> bool {
     matches!(e, Expression::Add(op) if is_marked(op))
