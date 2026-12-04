@@ -4,10 +4,22 @@
 //!
 //! `translate_statement` calls polyglot's own `transpile_by_name(stmt, "ohdsi", target)`, so
 //! every source- and target-aware rewrite polyglot does for tsql → target still applies.
-//! `"ohdsi"` is a custom read dialect based on T-SQL whose whole-tree `preprocess_fn` first
-//! runs the per-target OHDSI pipeline on the freshly parsed T-SQL AST and then hands the tree
-//! to polyglot's built-in T-SQL source transform (see [`ohdsi_dialect`]). The per-call
-//! [`TransformCtx`] reaches that hook through a thread-local set for the duration of the call.
+//! There are two hook points, both custom polyglot dialects (see [`ohdsi_dialect`]):
+//!
+//! 1. **Source side.** `"ohdsi"` is a read dialect based on T-SQL whose whole-tree
+//!    `preprocess_fn` first runs the per-target *source* transforms on the freshly parsed
+//!    T-SQL AST and then hands the tree to polyglot's built-in T-SQL source transform. Most
+//!    OHDSI rules live here: they see T-SQL as written (`DATEADD(day, 1, a)` is still a call).
+//! 2. **Target side.** `"ohdsi-duckdb"` / `"ohdsi-postgresql"` are write dialects based on the
+//!    built-in ones. Their `preprocess_fn` runs polyglot's built-in target transform and then
+//!    the per-target *target* transforms, so these see the tree exactly as the generator
+//!    will. They exist for output polyglot's tsql → target pass would otherwise rewrite again
+//!    (e.g. it turns `CEILING` into `CEIL` and adds `NULLS FIRST` to every `ORDER BY`). The
+//!    write dialects also adjust a few generator settings to SqlRender's spelling, e.g.
+//!    function names keep the case they are written in.
+//!
+//! The per-call [`TransformCtx`] and [`Pipeline`] reach both hooks through a thread-local set
+//! for the duration of the call.
 
 mod ohdsi_dialect;
 pub(crate) mod transforms;
@@ -28,18 +40,45 @@ pub(crate) struct TransformCtx {
 /// One OHDSI rewrite over a whole statement tree.
 pub(crate) type Transform = fn(Expression, &TransformCtx) -> polyglot_sql::Result<Expression>;
 
-/// The OHDSI transforms for `target`, in application order.
-pub(crate) fn pipeline(target: TargetDialect) -> &'static [Transform] {
-    transforms::for_target(target)
+/// Which OHDSI transforms run for one call, and through which write dialect.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Pipeline {
+    /// Run on the parsed T-SQL AST, before polyglot's own rewrites, in order.
+    pub source: &'static [Transform],
+    /// Run after polyglot's tsql → target rewrites, right before generation, in order.
+    pub target: &'static [Transform],
+    /// Generate through the OHDSI write dialect (target hook + SqlRender generator settings).
+    /// `false` means polyglot's built-in write dialect, which never runs `target`.
+    pub ohdsi_writer: bool,
 }
 
-/// The polyglot dialect name generating SQL for `t`.
-pub(crate) fn polyglot_target(t: TargetDialect) -> &'static str {
-    match t {
-        TargetDialect::PostgreSql => "postgresql",
-        TargetDialect::DuckDb | TargetDialect::TrexDb => "duckdb",
+impl Pipeline {
+    /// No OHDSI transforms and polyglot's own write dialect: plain tsql → target.
+    pub(crate) const EMPTY: Pipeline = Pipeline {
+        source: &[],
+        target: &[],
+        ohdsi_writer: false,
+    };
+}
+
+/// The OHDSI pipeline for `target`.
+pub(crate) fn pipeline(target: TargetDialect) -> Pipeline {
+    Pipeline {
+        source: transforms::source_for(target),
+        target: transforms::target_for(target),
+        ohdsi_writer: true,
+    }
+}
+
+/// The polyglot write dialect for `t`: OHDSI's own (`ohdsi == true`) or the built-in one.
+pub(crate) fn polyglot_target(t: TargetDialect, ohdsi: bool) -> &'static str {
+    match (t, ohdsi) {
+        (TargetDialect::PostgreSql, false) => "postgresql",
+        (TargetDialect::PostgreSql, true) => ohdsi_dialect::POSTGRESQL_WRITER,
+        (TargetDialect::DuckDb | TargetDialect::TrexDb, false) => "duckdb",
+        (TargetDialect::DuckDb | TargetDialect::TrexDb, true) => ohdsi_dialect::DUCKDB_WRITER,
         // Only supported dialects reach the AST layer; `translate` rejects the rest.
-        other => unreachable!(
+        (other, _) => unreachable!(
             "no polyglot target for unsupported dialect {}",
             other.name()
         ),
@@ -48,7 +87,7 @@ pub(crate) fn polyglot_target(t: TargetDialect) -> &'static str {
 
 struct Active {
     ctx: TransformCtx,
-    pipeline: &'static [Transform],
+    pipeline: Pipeline,
 }
 
 thread_local! {
@@ -59,7 +98,7 @@ thread_local! {
 struct ActiveGuard(Option<Active>);
 
 impl ActiveGuard {
-    fn set(ctx: &TransformCtx, pipeline: &'static [Transform]) -> Self {
+    fn set(ctx: &TransformCtx, pipeline: Pipeline) -> Self {
         let prev = ACTIVE.with(|a| {
             a.replace(Some(Active {
                 ctx: ctx.clone(),
@@ -77,13 +116,25 @@ impl Drop for ActiveGuard {
     }
 }
 
-/// Runs the active OHDSI pipeline on `expr`. Without an active call this is the identity.
-fn run_active_pipeline(expr: Expression) -> polyglot_sql::Result<Expression> {
+/// Which half of the active pipeline to run.
+#[derive(Debug, Clone, Copy)]
+enum Side {
+    Source,
+    Target,
+}
+
+/// Runs one side of the active OHDSI pipeline on `expr`. Without an active call this is the
+/// identity.
+fn run_active(side: Side, expr: Expression) -> polyglot_sql::Result<Expression> {
     let active = ACTIVE.with(|a| a.borrow().as_ref().map(|a| (a.ctx.clone(), a.pipeline)));
     let Some((ctx, pipeline)) = active else {
         return Ok(expr);
     };
-    pipeline.iter().try_fold(expr, |e, t| t(e, &ctx))
+    let transforms = match side {
+        Side::Source => pipeline.source,
+        Side::Target => pipeline.target,
+    };
+    transforms.iter().try_fold(expr, |e, t| t(e, &ctx))
 }
 
 /// Translates one statement (no terminator, no hints) for `ctx.target`.
@@ -99,11 +150,11 @@ pub(crate) fn translate_statement(
 pub(crate) fn translate_statement_with(
     stmt: &str,
     ctx: &TransformCtx,
-    pipeline: &'static [Transform],
+    pipeline: Pipeline,
     statement: usize,
 ) -> Result<String, TranslateError> {
     let _active = ActiveGuard::set(ctx, pipeline);
-    let target = polyglot_target(ctx.target);
+    let target = polyglot_target(ctx.target, pipeline.ohdsi_writer);
     let first = match transpile(stmt, target) {
         Ok(sql) => return Ok(sql),
         Err(e) if is_parse_error(&e) => e,
@@ -163,13 +214,61 @@ mod tests {
         })
     }
 
+    fn source_only(source: &'static [Transform]) -> Pipeline {
+        Pipeline {
+            source,
+            ..Pipeline::EMPTY
+        }
+    }
+
     #[test]
-    fn pipeline_runs_before_polyglot_rewrites() {
+    fn source_pipeline_runs_before_polyglot_rewrites() {
         static P: [Transform; 1] = [rename_t];
-        let out = translate_statement_with("SELECT TOP 1 a FROM t", &ctx(), &P, 1).unwrap();
+        let out =
+            translate_statement_with("SELECT TOP 1 a FROM t", &ctx(), source_only(&P), 1).unwrap();
         assert_eq!(out, "SELECT a FROM renamed LIMIT 1");
         // The context is cleared after the call.
         assert!(ACTIVE.with(|a| a.borrow().is_none()));
+    }
+
+    /// Replaces every `CEIL` node (polyglot's rewrite of T-SQL `CEILING`) with a call `FLOOR`.
+    fn ceil_to_floor(e: Expression, _: &TransformCtx) -> polyglot_sql::Result<Expression> {
+        polyglot_sql::dialects::transform_recursive(e, &|n| match n {
+            Expression::Ceil(c) => Ok(Expression::Function(Box::new(
+                polyglot_sql::expressions::Function::new("FLOOR", vec![c.this]),
+            ))),
+            other => Ok(other),
+        })
+    }
+
+    #[test]
+    fn target_pipeline_runs_after_polyglot_rewrites() {
+        static P: [Transform; 1] = [ceil_to_floor];
+        let pipe = Pipeline {
+            target: &P,
+            ohdsi_writer: true,
+            ..Pipeline::EMPTY
+        };
+        // The source side sees a T-SQL call `CEILING`, the target side polyglot's `CEIL`.
+        let out = translate_statement_with("SELECT CEILING(a)", &ctx(), pipe, 1).unwrap();
+        assert_eq!(out, "SELECT FLOOR(a)");
+        // The target pipeline needs the OHDSI write dialect.
+        let plain = Pipeline {
+            ohdsi_writer: false,
+            ..pipe
+        };
+        let out = translate_statement_with("SELECT CEILING(a)", &ctx(), plain, 1).unwrap();
+        assert_eq!(out, "SELECT CEIL(a)");
+    }
+
+    #[test]
+    fn ohdsi_writer_keeps_function_name_case() {
+        let pipe = Pipeline {
+            ohdsi_writer: true,
+            ..Pipeline::EMPTY
+        };
+        let out = translate_statement_with("SELECT my_udf(a), Count(*)", &ctx(), pipe, 1).unwrap();
+        assert_eq!(out, "SELECT my_udf(a), Count(*)");
     }
 
     fn boom(_: Expression, _: &TransformCtx) -> polyglot_sql::Result<Expression> {
@@ -180,21 +279,39 @@ mod tests {
     fn panic_inside_polyglot_becomes_engine_error() {
         static P: [Transform; 1] = [boom];
         let c = ctx();
-        let res = crate::guarded(|| translate_statement_with("SELECT 1", &c, &P, 1));
-        match res {
-            Err(TranslateError::Engine(m)) => assert!(m.contains("transform exploded"), "{m}"),
-            other => panic!("expected Engine, got {other:?}"),
+        for pipe in [
+            source_only(&P),
+            Pipeline {
+                target: &P,
+                ohdsi_writer: true,
+                ..Pipeline::EMPTY
+            },
+        ] {
+            let res = crate::guarded(|| translate_statement_with("SELECT 1", &c, pipe, 1));
+            match res {
+                Err(TranslateError::Engine(m)) => assert!(m.contains("transform exploded"), "{m}"),
+                other => panic!("expected Engine, got {other:?}"),
+            }
+            assert!(ACTIVE.with(|a| a.borrow().is_none()));
         }
-        assert!(ACTIVE.with(|a| a.borrow().is_none()));
     }
 
     #[test]
     fn polyglot_targets() {
-        assert_eq!(polyglot_target(TargetDialect::PostgreSql), "postgresql");
-        assert_eq!(polyglot_target(TargetDialect::DuckDb), "duckdb");
-        assert_eq!(polyglot_target(TargetDialect::TrexDb), "duckdb");
+        assert_eq!(
+            polyglot_target(TargetDialect::PostgreSql, false),
+            "postgresql"
+        );
+        assert_eq!(polyglot_target(TargetDialect::DuckDb, false), "duckdb");
+        assert_eq!(polyglot_target(TargetDialect::TrexDb, false), "duckdb");
+        assert_eq!(
+            polyglot_target(TargetDialect::PostgreSql, true),
+            "ohdsi-postgresql"
+        );
+        assert_eq!(polyglot_target(TargetDialect::DuckDb, true), "ohdsi-duckdb");
+        assert_eq!(polyglot_target(TargetDialect::TrexDb, true), "ohdsi-duckdb");
         for d in crate::supported_dialects() {
-            assert!(pipeline(*d).is_empty());
+            assert!(pipeline(*d).ohdsi_writer);
         }
     }
 }

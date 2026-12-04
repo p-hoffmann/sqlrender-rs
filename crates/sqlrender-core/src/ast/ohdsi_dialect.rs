@@ -1,4 +1,7 @@
-//! The `"ohdsi"` read dialect: T-SQL plus the OHDSI pipeline hook.
+//! The `"ohdsi"` read dialect (T-SQL plus the source-side hook) and the `"ohdsi-duckdb"` /
+//! `"ohdsi-postgresql"` write dialects (the built-in ones plus the target-side hook).
+//!
+//! ## Read dialect
 //!
 //! A custom dialect's `preprocess_fn` replaces the base dialect's preprocessing and its
 //! `transform_fn` replaces the base per-node transform. polyglot runs both only in the
@@ -15,33 +18,78 @@
 //!
 //! For SQL without `@name` columns and with an empty pipeline this is exactly the built-in
 //! tsql source step, which the `empty_pipeline_matches_polyglot_transpile` test pins.
+//!
+//! ## Write dialects
+//!
+//! polyglot runs the *target* dialect's `preprocess` + per-node transform after its
+//! cross-dialect normalisation, then generates. A write dialect based on DuckDB/PostgreSQL
+//! with `preprocess_fn` = built-in target transform, then the OHDSI target pipeline, and
+//! `transform_fn` = identity therefore sees exactly the tree the generator will print. Its
+//! generator settings differ from the built-in ones only where SqlRender's spelling is
+//! equally valid on the target (see [`writer_settings`]).
 
+use super::Side;
 use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{Parameter, ParameterStyle};
+use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
 use polyglot_sql::{CustomDialectBuilder, Dialect, DialectType, Expression};
 use std::sync::OnceLock;
 
 pub(super) const NAME: &str = "ohdsi";
+pub(super) const DUCKDB_WRITER: &str = "ohdsi-duckdb";
+pub(super) const POSTGRESQL_WRITER: &str = "ohdsi-postgresql";
 
-/// Registers `"ohdsi"` once per process. A failed registration (e.g. the name is already
-/// taken in this process) is reported on every call instead of panicking.
+/// Registers the OHDSI dialects once per process. A failed registration (e.g. a name is
+/// already taken in this process) is reported on every call instead of panicking.
 pub(super) fn ensure_registered() -> polyglot_sql::Result<()> {
     static REGISTERED: OnceLock<Result<(), String>> = OnceLock::new();
     REGISTERED
         .get_or_init(|| {
-            CustomDialectBuilder::new(NAME)
-                .based_on(DialectType::TSQL)
-                .preprocess_fn(|expr| {
-                    let expr = super::run_active_pipeline(expr)?;
-                    let expr = protect_params(expr)?;
-                    Dialect::get(DialectType::TSQL).transform(expr)
-                })
-                .transform_fn(Ok)
-                .register()
-                .map_err(|e| e.to_string())
+            register_reader()?;
+            register_writer(DUCKDB_WRITER, DialectType::DuckDB)?;
+            register_writer(POSTGRESQL_WRITER, DialectType::PostgreSQL)
         })
         .clone()
         .map_err(polyglot_sql::Error::Internal)
+}
+
+fn register_reader() -> Result<(), String> {
+    CustomDialectBuilder::new(NAME)
+        .based_on(DialectType::TSQL)
+        .preprocess_fn(|expr| {
+            let expr = super::run_active(Side::Source, expr)?;
+            let expr = protect_params(expr)?;
+            Dialect::get(DialectType::TSQL).transform(expr)
+        })
+        .transform_fn(Ok)
+        .register()
+        .map_err(|e| e.to_string())
+}
+
+fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
+    CustomDialectBuilder::new(name)
+        .based_on(base)
+        .preprocess_fn(move |expr| {
+            let expr = Dialect::get(base).transform(expr)?;
+            super::run_active(Side::Target, expr)
+        })
+        .transform_fn(Ok)
+        .generator_config_modifier(move |c| writer_settings(c, base))
+        .register()
+        .map_err(|e| e.to_string())
+}
+
+/// Generator settings of the OHDSI write dialects. SqlRender rewrites text, so whatever it
+/// does not replace keeps its spelling; each change here is equally valid on the target.
+fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
+    // Function names keep the case they were written (or emitted by a transform) in.
+    c.normalize_functions = NormalizeFunctions::None;
+    // `ALTER COLUMN a TYPE t` instead of `... SET DATA TYPE t`.
+    c.alter_set_type = "TYPE";
+    if base == DialectType::DuckDB {
+        // `ALTER TABLE t ADD a INT`: DuckDB's COLUMN keyword is optional.
+        c.alter_table_include_column_keyword = false;
+    }
 }
 
 /// `@name` columns (unrendered SqlRender parameters) become `@`-style parameters.

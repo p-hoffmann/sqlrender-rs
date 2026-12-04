@@ -88,7 +88,7 @@ pub fn __translate_statement_empty_pipeline(
     target: TargetDialect,
 ) -> Result<String, TranslateError> {
     let ctx = context(target, &TranslateOptions::default())?;
-    guarded(|| ast::translate_statement_with(stmt, &ctx, &[], 1))?
+    guarded(|| ast::translate_statement_with(stmt, &ctx, ast::Pipeline::EMPTY, 1))?
 }
 
 thread_local! {
