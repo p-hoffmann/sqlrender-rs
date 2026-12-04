@@ -29,6 +29,7 @@ use crate::dialect::TargetDialect;
 pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
     match target {
         TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[
+            statements::check,
             containers::hoist,
             spelling::mark,
             statements::rewrite,

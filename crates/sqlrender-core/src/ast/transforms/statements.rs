@@ -8,6 +8,8 @@
 //! - `[WITH …] SELECT … INTO t FROM …` → `CREATE TABLE t AS [WITH …] SELECT … FROM …` (keeps
 //!   `t`'s schema, which polyglot's own DuckDB rewrite drops; `#t` becomes a temp table)
 //!
+//! [`check`] runs first and rejects input that is not a translatable statement (see there).
+//!
 //! `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t` → `DROP TABLE IF EXISTS t` is polyglot's
 //! own tsql rewrite. `IF OBJECT_ID(...) IS NULL CREATE TABLE ...` does not parse in polyglot
 //! 0.14.4 (upstream track).
@@ -20,6 +22,61 @@ use polyglot_sql::expressions::{
 use polyglot_sql::tokens::TokenType;
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, DialectType, Expression};
+
+/// First words of the commands passed to the target unchanged. polyglot keeps a statement it
+/// knows but does not parse as a raw `Command`; only these pass:
+///
+/// - `PRINT`: diagnostic output in SQL Server scripts, which SqlRender passes through as well.
+/// - `SET`: session settings (`SET NOCOUNT ON` parses as a `SET` statement; other `SET` forms
+///   may become a command).
+/// - `GRANT`, `REVOKE`: permissions on results tables.
+/// - `VACUUM`, `ANALYZE`, `CLUSTER`: maintenance statements written for the target.
+/// - `COMMENT`: `COMMENT ON TABLE/COLUMN ...`.
+///
+/// `UPDATE STATISTICS` is also a command; [`rewrite`] turns it into `ANALYZE`.
+/// Anything else (`DELET FROM t`, `EXEC proc`, ...) is a parse error rather than raw text.
+const PASSTHROUGH_COMMANDS: [&str; 8] = [
+    "PRINT", "SET", "GRANT", "REVOKE", "VACUUM", "ANALYZE", "CLUSTER", "COMMENT",
+];
+
+/// Source side, first: rejects a top-level node that is not a translatable statement.
+///
+/// - A `Command` (statement polyglot did not parse) outside [`PASSTHROUGH_COMMANDS`].
+/// - An expression with an alias written without `AS` (`TRUNCAT #t`, `my_table x`): a
+///   mistyped statement keyword, not an expression fragment such as `ISNULL(a, 0)`.
+pub(crate) fn check(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    match &e {
+        Expression::Command(c) if !is_update_statistics(c) => {
+            let word = c.this.split_whitespace().next().unwrap_or("");
+            if !PASSTHROUGH_COMMANDS
+                .iter()
+                .any(|w| w.eq_ignore_ascii_case(word))
+            {
+                return Err(polyglot_sql::Error::parse(
+                    format!("`{word}` is not a statement this translator supports"),
+                    1,
+                    1,
+                    0,
+                    0,
+                ));
+            }
+        }
+        Expression::Alias(a) if !a.alias_explicit_as => {
+            return Err(polyglot_sql::Error::parse(
+                format!(
+                    "not a statement: an expression followed by `{}`",
+                    a.alias.name
+                ),
+                1,
+                1,
+                0,
+                0,
+            ));
+        }
+        _ => {}
+    }
+    Ok(e)
+}
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let e = match e {
@@ -222,6 +279,32 @@ fn modifiers(c: &mut TableConstraint) -> Option<&mut ConstraintModifiers> {
 #[cfg(test)]
 mod tests {
     use crate::ast::transforms::test_util::{duck, pg};
+
+    #[test]
+    fn unknown_commands_are_parse_errors() {
+        use crate::{translate, TargetDialect, TranslateError, TranslateOptions};
+        for sql in [
+            "DELET FROM t",
+            "WAITFOR DELAY '00:00:01'",
+            "BULK INSERT t FROM 'f'",
+            "DBCC CHECKDB",
+        ] {
+            for target in [TargetDialect::DuckDb, TargetDialect::PostgreSql] {
+                let r = translate(sql, target, &TranslateOptions::default());
+                assert!(
+                    matches!(r, Err(TranslateError::Parse { .. })),
+                    "{sql}: {r:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn allowlisted_commands_pass_through() {
+        assert_eq!(duck("PRINT 'x';"), "PRINT 'x';");
+        assert_eq!(pg("SET NOCOUNT ON"), "SET NOCOUNT ON");
+        assert_eq!(pg("VACUUM t"), "VACUUM t");
+    }
 
     #[test]
     fn update_statistics_becomes_analyze() {

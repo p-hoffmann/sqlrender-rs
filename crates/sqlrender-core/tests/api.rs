@@ -41,6 +41,37 @@ fn broken_sql_is_parse_error() {
 }
 
 #[test]
+fn garbage_is_not_a_fragment() {
+    for sql in [
+        "SELEC a FROM t",
+        "TRUNCAT #t",
+        "UPDATE STATISTICS",
+        "my_table x",
+        "DELET FROM t",
+    ] {
+        for target in [TargetDialect::DuckDb, TargetDialect::PostgreSql] {
+            let r = translate(sql, target, &TranslateOptions::default());
+            assert!(
+                matches!(r, Err(TranslateError::Parse { statement: 1, .. })),
+                "{sql} ({}): {r:?}",
+                target.name()
+            );
+        }
+    }
+}
+
+#[test]
+fn real_fragments_still_translate() {
+    assert_eq!(
+        duck("DATEADD(mm,2,date)").unwrap(),
+        "(date + TO_MONTHS(CAST(2 AS INTEGER)))"
+    );
+    assert_eq!(duck("ISNULL(a, 0)").unwrap(), "COALESCE(a, 0)");
+    assert_eq!(duck("a + ';b'").unwrap(), "a || ';b'");
+    assert_eq!(duck("x AS y").unwrap(), "x AS y");
+}
+
+#[test]
 fn parse_error_reports_statement_number() {
     let err = duck("SELECT 1; SELECT FROM WHERE (;").unwrap_err();
     assert!(

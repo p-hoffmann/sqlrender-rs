@@ -189,9 +189,12 @@ pub(crate) fn translate_statement_with(
         Err(e) => return Err(TranslateError::Engine(e.to_string())),
     };
     // Not a statement: retry as an expression fragment such as `ISNULL(a, 0)`.
-    if let Ok(sql) = transpile(&format!("SELECT {stmt}"), target) {
-        if let Some(fragment) = strip_select(&sql) {
-            return Ok(fragment.to_string());
+    let wrapped = format!("SELECT {stmt}");
+    if is_fragment(&wrapped) {
+        if let Ok(sql) = transpile(&wrapped, target) {
+            if let Some(fragment) = strip_select(&sql) {
+                return Ok(fragment.to_string());
+            }
         }
     }
     Err(TranslateError::Parse {
@@ -262,6 +265,37 @@ fn is_parse_error(e: &polyglot_sql::Error) -> bool {
             | polyglot_sql::Error::Parse { .. }
             | polyglot_sql::Error::Syntax { .. }
     )
+}
+
+/// Whether `wrapped` (`SELECT <stmt>`) reads as a single expression fragment: one projection
+/// that is not an alias written without `AS`, and no clause at all. Otherwise the `SELECT`
+/// retry would turn broken statements into confident garbage (`SELEC a FROM t` read as
+/// `SELECT SELEC AS a FROM t`).
+fn is_fragment(wrapped: &str) -> bool {
+    let Ok(mut parsed) = polyglot_sql::parse_by_name(wrapped, ohdsi_dialect::NAME) else {
+        return false;
+    };
+    let (1, Some(Expression::Select(s))) = (parsed.len(), parsed.pop()) else {
+        return false;
+    };
+    let implicit_alias =
+        matches!(&s.expressions[..], [Expression::Alias(a)] if !a.alias_explicit_as);
+    s.expressions.len() == 1
+        && !implicit_alias
+        && s.from.is_none()
+        && s.joins.is_empty()
+        && s.where_clause.is_none()
+        && s.group_by.is_none()
+        && s.having.is_none()
+        && s.qualify.is_none()
+        && s.order_by.is_none()
+        && s.limit.is_none()
+        && s.offset.is_none()
+        && s.fetch.is_none()
+        && s.top.is_none()
+        && s.into.is_none()
+        && s.with.is_none()
+        && !s.distinct
 }
 
 fn strip_select(sql: &str) -> Option<&str> {
