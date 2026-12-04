@@ -33,6 +33,9 @@ use polyglot_sql::Expression;
 const NULLS_MARK: &str = "ohdsi:written-nulls";
 
 /// Source side: tags every `ORDER BY` item with a written null ordering.
+///
+/// Orderings live in `OrderBy` lists, which only `transform_recursive` hands to the closure as
+/// `Expression::Ordered` (the generated visitor of `transform_all` sees only their children).
 pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_recursive(e, &|n| {
         Ok(match n {
@@ -85,7 +88,22 @@ fn unwrap_marker(e: Expression) -> Expression {
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let duck = matches!(ctx.target, TargetDialect::DuckDb | TargetDialect::TrexDb);
-    transform_recursive(e, &|n| {
+    // Orderings: through `transform_recursive`, which presents `OrderBy` items as
+    // `Expression::Ordered` (see [`mark`]).
+    let e = transform_recursive(e, &|n| {
+        Ok(match n {
+            Expression::Ordered(mut o) => {
+                if is_marked(&o.this) {
+                    o.this = unwrap_marker(o.this);
+                } else {
+                    o.nulls_first = None;
+                }
+                Expression::Ordered(o)
+            }
+            other => other,
+        })
+    })?;
+    transform_all(e, &|n| {
         Ok(match n {
             Expression::Cast(mut c) => {
                 if let Some(pinned @ DataType::Custom { .. }) = &c.inferred_type {
@@ -94,14 +112,6 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                     duck_varchar(&mut c.to);
                 }
                 Expression::Cast(c)
-            }
-            Expression::Ordered(mut o) => {
-                if is_marked(&o.this) {
-                    o.this = unwrap_marker(o.this);
-                } else {
-                    o.nulls_first = None;
-                }
-                Expression::Ordered(o)
             }
             Expression::CreateIndex(mut c) => {
                 for col in &mut c.columns {

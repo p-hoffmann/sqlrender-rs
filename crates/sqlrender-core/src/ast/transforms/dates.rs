@@ -28,8 +28,8 @@ use super::build::{
 };
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
-use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{DataType, DateTimeField, Interval, Literal};
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,7 +70,7 @@ impl Part {
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let t = Target(ctx.target);
-    transform_recursive(e, &|n| {
+    transform_all(e, &|n| {
         let out = if let Some(args) = call_args(&n, "DATEADD", 3) {
             t.date_add(args)
         } else if let Some(args) = call_args(&n, "DATEDIFF", 3) {

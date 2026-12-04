@@ -3,14 +3,14 @@
 //! becoming temporary. Only identifiers are touched; string literals such as `'#x'` are not.
 
 use crate::ast::TransformCtx;
-use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{Identifier, TableRef};
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
 pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     // Children are rewritten before their parents, so mark temp targets in a first pass,
     // while the `#` is still there.
-    let e = transform_recursive(e, &|n| match n {
+    let e = transform_all(e, &|n| match n {
         Expression::CreateTable(mut c) => {
             c.temporary |= is_temp(&c.name.name);
             Ok(Expression::CreateTable(c))
@@ -25,7 +25,7 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
         }
         other => Ok(other),
     })?;
-    transform_recursive(e, &|n| match n {
+    transform_all(e, &|n| match n {
         Expression::Table(mut t) => {
             strip_ref(&mut t);
             Ok(Expression::Table(t))

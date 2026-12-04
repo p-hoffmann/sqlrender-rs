@@ -8,12 +8,12 @@
 
 use super::build::{cast, named_type, string_value};
 use crate::ast::TransformCtx;
-use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{AlterTableAction, DataType, Null, With};
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
 pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
-    transform_recursive(e, &|n| {
+    transform_all(e, &|n| {
         Ok(match n {
             Expression::Cast(c) if is_varchar_max(&c.to) => cast(c.this, named_type("TEXT")),
             Expression::DataType(mut t) => {

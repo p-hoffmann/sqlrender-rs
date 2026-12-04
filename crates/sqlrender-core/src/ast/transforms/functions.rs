@@ -19,8 +19,8 @@
 use super::build::{call_args, cast, div, named_type, paren, real, string, target_func};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
-use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{Case, DPipe, RegexpFunc};
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
 /// SqlRender's `ISNUMERIC` pattern: an optionally signed decimal number.
@@ -30,7 +30,7 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     let t = ctx.target;
     let duck = matches!(t, TargetDialect::DuckDb | TargetDialect::TrexDb);
     let call = |name: &str, args: Vec<Expression>| target_func(t, name, args);
-    transform_recursive(e, &|n| {
+    transform_all(e, &|n| {
         Ok(match n {
             Expression::IfFunc(f) => case(f.condition, f.true_value, f.false_value),
             Expression::Ceil(c) if c.decimals.is_none() && c.to.is_none() => {

@@ -30,9 +30,9 @@
 //! equally valid on the target (see [`writer_settings`]).
 
 use super::Side;
-use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{Parameter, ParameterStyle};
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{CustomDialectBuilder, Dialect, DialectType, Expression};
 use std::sync::OnceLock;
 
@@ -94,7 +94,7 @@ fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
 
 /// `@name` columns (unrendered SqlRender parameters) become `@`-style parameters.
 fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
-    transform_recursive(expr, &|e| match e {
+    transform_all(expr, &|e| match e {
         Expression::Column(c) if c.table.is_none() && c.name.name.starts_with('@') => {
             Ok(Expression::Parameter(Box::new(Parameter {
                 name: Some(c.name.name[1..].to_string()),

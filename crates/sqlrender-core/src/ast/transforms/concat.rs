@@ -11,11 +11,10 @@
 //!   [`CONCAT_MARK`] in its `inferred_type`, metadata polyglot's passes carry along.
 //! - [`rewrite`] (target side, after polyglot's rewrites) turns every tagged `Add` into `||`.
 //!
-//! A `||` node built on the source side would freeze its operands: polyglot's
-//! `transform_recursive` does not descend into `DPipe`.
+//! A `||` node built on the source side would freeze its operands: polyglot's own T-SQL
+//! transform (`transform_recursive`) does not descend into `DPipe`.
 
 use crate::ast::TransformCtx;
-use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{BinaryOp, DPipe, DataType, Literal};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
@@ -24,7 +23,7 @@ use polyglot_sql::Expression;
 const CONCAT_MARK: &str = "ohdsi:concat";
 
 pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
-    transform_recursive(e, &|n| match n {
+    transform_all(e, &|n| match n {
         Expression::Add(mut op) if is_stringy(&op.left) || is_stringy(&op.right) => {
             op.inferred_type = Some(DataType::Custom {
                 name: CONCAT_MARK.to_string(),
@@ -35,8 +34,9 @@ pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<E
     })
 }
 
-/// Uses `transform_all`, which reaches every expression, including ones the target dialect
-/// moved where `transform_recursive` does not look (such as a DuckDB call's `ORDER BY`).
+/// Like every pass here it uses `transform_all`, which reaches every expression, including
+/// ones the target dialect moved where `transform_recursive` does not look (such as a DuckDB
+/// call's `ORDER BY`).
 pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_all(e, &|n| match n {
         Expression::Add(op) if is_marked(&op) => Ok(Expression::DPipe(Box::new(DPipe {

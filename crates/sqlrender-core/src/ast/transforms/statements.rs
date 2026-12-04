@@ -13,12 +13,12 @@
 //! 0.14.4 (upstream track).
 
 use crate::ast::TransformCtx;
-use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{
     AlterTableAction, Analyze, Command, ConstraintModifiers, CreateTable, DropIndex, Identifier,
     Select, TableConstraint,
 };
 use polyglot_sql::tokens::TokenType;
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, DialectType, Expression};
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
@@ -26,7 +26,7 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
         Expression::Select(s) => select_into(*s),
         other => other,
     };
-    transform_recursive(e, &|n| match n {
+    transform_all(e, &|n| match n {
         Expression::Command(c) if is_update_statistics(&c) => update_statistics(&ctx.statement),
         Expression::Use(u) if u.kind.is_none() => Ok(set_search_path(&u.this)),
         Expression::DropIndex(d) => Ok(Expression::DropIndex(Box::new(drop_index(*d)))),

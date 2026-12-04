@@ -3,10 +3,17 @@
 //! *Source* transforms run on the parsed T-SQL AST before polyglot's own tsql → target
 //! rewrites; *target* transforms run on polyglot's result right before generation (see the
 //! hook description in [`super`]). Each module exports
-//! `rewrite(e, ctx) -> polyglot_sql::Result<Expression>`, applied with `transform_recursive`.
+//! `rewrite(e, ctx) -> polyglot_sql::Result<Expression>`.
+//!
+//! The passes walk the tree with `polyglot_sql::traversal::transform_all`, which reaches every
+//! `Expression` child. polyglot's own `dialects::transform_recursive` skips some containers
+//! (`Insert.with`, `MERGE`; see [`containers`]) and is used only where a pass needs its one
+//! extra: it hands `ORDER BY` items to the closure as `Expression::Ordered` (see
+//! [`spelling`]).
 
 mod build;
 mod concat;
+mod containers;
 mod dates;
 pub(crate) mod expand;
 mod functions;
@@ -22,6 +29,7 @@ use crate::dialect::TargetDialect;
 pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
     match target {
         TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[
+            containers::hoist,
             spelling::mark,
             statements::rewrite,
             temp_tables::rewrite,
@@ -47,9 +55,12 @@ pub(crate) fn pre_target_for(target: TargetDialect) -> &'static [Transform] {
 /// Target-side transforms for `target`, in application order.
 pub(crate) fn target_for(target: TargetDialect) -> &'static [Transform] {
     match target {
-        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => {
-            &[concat::rewrite, spelling::rewrite, spelling::unmark]
-        }
+        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[
+            containers::unhoist,
+            concat::rewrite,
+            spelling::rewrite,
+            spelling::unmark,
+        ],
         _ => &[],
     }
 }
