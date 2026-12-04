@@ -133,7 +133,7 @@ mod tests {
         );
         assert_eq!(
             pg("SELECT a INTO #t FROM b"),
-            "SELECT a INTO TEMPORARY t FROM b"
+            "CREATE TEMPORARY TABLE t AS SELECT a FROM b"
         );
     }
 }

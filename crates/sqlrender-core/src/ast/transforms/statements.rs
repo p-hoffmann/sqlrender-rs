@@ -5,6 +5,8 @@
 //!   table's schema on DuckDB/PostgreSQL)
 //! - `PRIMARY KEY NONCLUSTERED` / `UNIQUE CLUSTERED` constraints → no clustering modifier
 //! - `USE s` → `SET search_path TO s`
+//! - `[WITH …] SELECT … INTO t FROM …` → `CREATE TABLE t AS [WITH …] SELECT … FROM …` (keeps
+//!   `t`'s schema, which polyglot's own DuckDB rewrite drops; `#t` becomes a temp table)
 //!
 //! `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t` → `DROP TABLE IF EXISTS t` is polyglot's
 //! own tsql rewrite. `IF OBJECT_ID(...) IS NULL CREATE TABLE ...` does not parse in polyglot
@@ -13,11 +15,16 @@
 use crate::ast::TransformCtx;
 use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{
-    AlterTableAction, Analyze, Command, ConstraintModifiers, DropIndex, Identifier, TableConstraint,
+    AlterTableAction, Analyze, Command, ConstraintModifiers, CreateTable, DropIndex, Identifier,
+    Select, TableConstraint,
 };
 use polyglot_sql::Expression;
 
 pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    let e = match e {
+        Expression::Select(s) => select_into(*s),
+        other => other,
+    };
     transform_recursive(e, &|n| match n {
         Expression::Command(c) => Ok(update_statistics(*c)),
         Expression::Use(u) if u.kind.is_none() => Ok(set_search_path(&u.this)),
@@ -36,6 +43,32 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
         }
         other => Ok(other),
     })
+}
+
+/// A top-level `SELECT … INTO t` as `CREATE TABLE t AS SELECT …`.
+fn select_into(mut select: Select) -> Expression {
+    let target = match select.into.take() {
+        Some(into)
+            if !into.bulk_collect
+                && into.expressions.is_empty()
+                && matches!(into.this, Expression::Table(_)) =>
+        {
+            let Expression::Table(table) = into.this else {
+                unreachable!()
+            };
+            (*table, into.temporary)
+        }
+        other => {
+            select.into = other;
+            return Expression::Select(Box::new(select));
+        }
+    };
+    let (name, temporary) = target;
+    let mut ct = CreateTable::new("");
+    ct.name = name;
+    ct.temporary = temporary;
+    ct.as_select = Some(Expression::Select(Box::new(select)));
+    Expression::CreateTable(Box::new(ct))
 }
 
 /// `SET search_path TO <schema>`. polyglot's `SET` statement node prints `name = value`,
@@ -148,6 +181,24 @@ mod tests {
     #[test]
     fn update_statistics_with_options_is_left_alone() {
         assert!(duck("UPDATE STATISTICS s.t WITH FULLSCAN").starts_with("UPDATE STATISTICS"));
+    }
+
+    #[test]
+    fn select_into_becomes_create_table_as() {
+        assert_eq!(pg("SELECT c INTO d;"), "CREATE TABLE d AS SELECT c;");
+        assert_eq!(
+            pg("WITH cte1 AS (SELECT a FROM b) SELECT c INTO d FROM cte1;"),
+            "CREATE TABLE d AS WITH cte1 AS (SELECT a FROM b) SELECT c FROM cte1;"
+        );
+        // The schema stays (polyglot's own DuckDB rewrite drops it).
+        assert_eq!(
+            duck("SELECT a INTO @results.t FROM b"),
+            "CREATE TABLE @results.t AS SELECT a FROM b"
+        );
+        assert_eq!(
+            pg("SELECT a INTO #t FROM b"),
+            "CREATE TEMPORARY TABLE t AS SELECT a FROM b"
+        );
     }
 
     #[test]
