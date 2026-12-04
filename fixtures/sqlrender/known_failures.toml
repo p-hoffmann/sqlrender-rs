@@ -2,30 +2,30 @@
 # Every reason is `upstream: ...`, `invalid input: ...` or `accepted difference: ...`.
 
 [translate]
-"test-translate-duckdb:6" = { reason = "todo" }
-"test-translate-duckdb:7" = { reason = "todo" }
-"test-translate-duckdb:8" = { reason = "todo" }
-"test-translate-duckdb:9" = { reason = "todo" }
-"test-translate-duckdb:10" = { reason = "todo" }
-"test-translate-duckdb:14" = { reason = "todo" }
-"test-translate-duckdb:17" = { reason = "todo" }
-"test-translate-duckdb:18" = { reason = "todo" }
-"test-translate-duckdb:19" = { reason = "todo" }
-"test-translate-duckdb:28" = { reason = "todo" }
-"test-translate-duckdb:29" = { reason = "todo" }
-"test-translate-duckdb:35" = { reason = "todo" }
-"test-translate-duckdb:41" = { reason = "todo" }
-"test-translate-postgresql:6" = { reason = "todo" }
-"test-translate-postgresql:16" = { reason = "todo" }
-"test-translate-postgresql:17" = { reason = "todo" }
-"test-translate-postgresql:18" = { reason = "todo" }
-"test-translate-postgresql:19" = { reason = "todo" }
-"test-translate-postgresql:20" = { reason = "todo" }
-"test-translate-postgresql:21" = { reason = "todo" }
-"test-translate-postgresql:22" = { reason = "todo" }
-"test-translate-postgresql:29" = { reason = "todo" }
-"test-translate-postgresql:32" = { reason = "todo" }
-"test-translate-postgresql:36" = { reason = "todo" }
-"test-translate-postgresql:37" = { reason = "todo" }
-"test-translate-postgresql:38" = { reason = "todo" }
-"test-translate-postgresql:43" = { reason = "todo" }
+"test-translate-duckdb:6" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
+"test-translate-duckdb:7" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
+"test-translate-duckdb:8" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
+"test-translate-duckdb:9" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+"test-translate-duckdb:10" = { reason = "accepted difference: reserved words `column`/`table` quoted and `AS tmp` written; same statement" }
+"test-translate-duckdb:14" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
+"test-translate-duckdb:17" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
+"test-translate-duckdb:18" = { reason = "invalid input: CASE without END" }
+"test-translate-duckdb:19" = { reason = "accepted difference: `table` quoted and REGEXP_MATCHES with anchored pattern instead of `~`; both are a full regex match in DuckDB" }
+"test-translate-duckdb:28" = { reason = "accepted difference: keyword case only (EXTRACT(YEAR FROM ...) vs extract(year from ...))" }
+"test-translate-duckdb:29" = { reason = "accepted difference: keyword case only (EXTRACT(YEAR FROM ...) vs extract(year from ...))" }
+"test-translate-duckdb:35" = { reason = "accepted difference: reserved word `table` quoted and `a > b` spacing" }
+"test-translate-duckdb:41" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; DuckDB accepts both with the same meaning" }
+"test-translate-postgresql:6" = { reason = "accepted difference: keyword case only (EXTRACT(YEAR FROM ...) vs extract(year from ...))" }
+"test-translate-postgresql:16" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
+"test-translate-postgresql:17" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
+"test-translate-postgresql:18" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
+"test-translate-postgresql:19" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+"test-translate-postgresql:20" = { reason = "accepted difference: reserved words `column`/`table` quoted and `AS tmp` written; same statement" }
+"test-translate-postgresql:21" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-postgresql:22" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-postgresql:29" = { reason = "invalid input: CASE without END" }
+"test-translate-postgresql:32" = { reason = "accepted difference: `AS` vs `as` keyword case only" }
+"test-translate-postgresql:36" = { reason = "accepted difference: `AS` vs `as` keyword case and newlines only" }
+"test-translate-postgresql:37" = { reason = "accepted difference: `AS` vs `as` keyword case and newlines only" }
+"test-translate-postgresql:38" = { reason = "accepted difference: `a > b` vs `a>b` spacing only" }
+"test-translate-postgresql:43" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER a TYPE t`; PostgreSQL accepts both with the same meaning" }
