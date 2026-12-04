@@ -216,6 +216,7 @@ mod tests {
             temp_prefix: String::new(),
             target,
             statement: String::new(),
+            hints: Vec::new(),
         }
     }
 

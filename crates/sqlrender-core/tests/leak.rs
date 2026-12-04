@@ -1,6 +1,7 @@
 //! Corpus leak test: OHDSI transforms use markers inside polyglot's tree (see the "polyglot
 //! contract" section of `ast/mod.rs`). None may reach the output, and no T-SQL temp table
-//! name (`#name`) may survive translation to a target with real temp tables.
+//! name (`#name`) may survive translation to a target with real temp tables other than the
+//! T-SQL family, which keeps them.
 
 mod common;
 use common::fixtures_dir;
@@ -148,6 +149,14 @@ fn code_only(sql: &str) -> String {
     out
 }
 
+/// The T-SQL family keeps `#name` temp tables.
+fn keeps_hash_temp_tables(t: TargetDialect) -> bool {
+    matches!(
+        t,
+        TargetDialect::SqlServer | TargetDialect::Pdw | TargetDialect::Synapse
+    )
+}
+
 /// A `#name` temp table reference in code (not in a literal or comment).
 fn temp_name(code: &str) -> Option<String> {
     let mut chars = code.char_indices().peekable();
@@ -194,6 +203,9 @@ fn no_marker_or_temp_name_leaks() {
                 target.name()
             ));
         }
+        if keeps_hash_temp_tables(*target) {
+            continue;
+        }
         if let Some(name) = temp_name(&code_only(&out)) {
             leaks.push(format!(
                 "{}: temp name {name} in {out:?}\n  from {sql:?}",
@@ -215,7 +227,35 @@ fn realistic_script_translates_on_every_target() {
     let opts = TranslateOptions::new().with_session_id("abcdefgh");
     for t in supported_dialects() {
         let out = translate(SCRIPT, *t, &opts).unwrap_or_else(|e| panic!("{}: {e}", t.name()));
-        assert!(out.contains("ANALYZE included_events"), "{out}");
-        assert!(!out.contains("COUNT_BIG"), "{out}");
+        if keeps_hash_temp_tables(*t) {
+            // T-SQL stays T-SQL.
+            assert!(out.contains("UPDATE STATISTICS #included_events"), "{out}");
+        } else {
+            assert!(out.contains("ANALYZE included_events"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        }
+    }
+}
+
+/// A quoted column named `@x` is a column, not an unrendered parameter, on every target
+/// (DuckDB reads any `@`-led column as its absolute-value operator; see `spelling.rs`),
+/// including inside the containers some traversals skip (a CTE under `INSERT`, `||`).
+#[test]
+fn quoted_at_columns_stay_columns() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    let quoted = |out: &str, name: &str| {
+        out.contains(&format!("\"{name}\"")) || out.contains(&format!("[{name}]"))
+    };
+    for t in supported_dialects() {
+        for sql in [
+            "SELECT \"@x\", [@y] FROM t",
+            "WITH c AS (SELECT [@x] AS a, 'p' + \"@y\" AS b FROM t) INSERT INTO s SELECT * FROM c",
+        ] {
+            let out = translate(sql, *t, &opts).unwrap_or_else(|e| panic!("{}: {e}", t.name()));
+            let ctx = format!("{}: {sql} -> {out}", t.name());
+            assert!(quoted(&out, "@x") && quoted(&out, "@y"), "{ctx}");
+            assert!(!out.to_ascii_uppercase().contains("ABS"), "{ctx}");
+            assert!(!out.contains("ohdsi:"), "{ctx}");
+        }
     }
 }

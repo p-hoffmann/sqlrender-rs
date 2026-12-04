@@ -2,10 +2,10 @@
 //!
 //! # Coverage
 //!
-//! The supported targets ([`supported_dialects`]: DuckDB, TrexDB, PostgreSQL) are validated
-//! against SqlRender's test suite fixtures and by executing translated SQL on DuckDB and
-//! PostgreSQL. They are not yet validated against SqlRender's full rule set (its
-//! `replacementPatterns.csv`). SQL that relies on a SqlRender pattern no test covers may
+//! The supported targets ([`supported_dialects`]: DuckDB, TrexDB, PostgreSQL, SQL Server,
+//! Synapse) are validated against SqlRender's test suite fixtures, and DuckDB and PostgreSQL
+//! also by executing translated SQL. They are not yet validated against SqlRender's full rule
+//! set (its `replacementPatterns.csv`). SQL that relies on a SqlRender pattern no test covers may
 //! translate differently, or return an error. A corpus derived from every pattern is planned
 //! for the next milestone.
 

@@ -85,13 +85,7 @@ pub(crate) fn check(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<
 }
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
-    let e = match e {
-        Expression::Select(s) => select_into(*s),
-        e @ (Expression::Union(_) | Expression::Intersect(_) | Expression::Except(_)) => {
-            set_operation_into(e)
-        }
-        other => other,
-    };
+    let e = into_as_create_table(e);
     transform_all(e, &|n| match n {
         Expression::Command(c) if is_update_statistics(&c) => update_statistics(&ctx.statement),
         Expression::Use(u) if u.kind.is_none() => Ok(set_search_path(&u.this)),
@@ -149,6 +143,18 @@ pub(crate) fn cluster(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     Ok(Expression::Command(Box::new(Command {
         this: format!("{create};\nCLUSTER {table} USING {index}"),
     })))
+}
+
+/// A statement `[WITH …] SELECT … INTO t …` (also with the `INTO` in the first branch of a
+/// set operation) as `CREATE TABLE t AS …`; any other statement unchanged.
+pub(crate) fn into_as_create_table(e: Expression) -> Expression {
+    match e {
+        Expression::Select(s) => select_into(*s),
+        e @ (Expression::Union(_) | Expression::Intersect(_) | Expression::Except(_)) => {
+            set_operation_into(e)
+        }
+        other => other,
+    }
 }
 
 /// A top-level `SELECT … INTO t` as `CREATE TABLE t AS SELECT …`.

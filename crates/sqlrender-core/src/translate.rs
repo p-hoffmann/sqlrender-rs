@@ -35,11 +35,14 @@ pub(crate) fn translate_statements(
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<(Vec<String>, bool), TranslateError> {
-    let ctx = context(target, opts)?;
+    statements_with(sql, &context(target, opts)?)
+}
+
+fn statements_with(sql: &str, ctx: &TransformCtx) -> Result<(Vec<String>, bool), TranslateError> {
     let parts = split_sql_terminated(sql);
     let mut out = Vec::with_capacity(parts.len());
     for (i, (stmt, _)) in parts.iter().enumerate() {
-        out.push(translate_one(stmt, &ctx, i + 1)?);
+        out.push(translate_one(stmt, ctx, i + 1)?);
     }
     let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
     Ok((out, terminated))
@@ -70,6 +73,14 @@ fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCt
             target.name().to_string(),
         ));
     }
+    any_context(target, opts)
+}
+
+/// [`context`] without the check that `target` is supported.
+fn any_context(
+    target: TargetDialect,
+    opts: &TranslateOptions,
+) -> Result<TransformCtx, TranslateError> {
     let session_id = match &opts.session_id {
         Some(id) => {
             validate_session_id(id)?;
@@ -82,7 +93,24 @@ fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCt
         temp_prefix: temp_prefix(opts),
         target,
         statement: String::new(),
+        hints: Vec::new(),
     })
+}
+
+/// [`translate`] for any target that has a profile, supported or not (unit tests of targets
+/// still being brought up).
+#[cfg(test)]
+pub(crate) fn translate_any_target(
+    sql: &str,
+    target: TargetDialect,
+    opts: &TranslateOptions,
+) -> Result<String, TranslateError> {
+    let (out, terminated) = statements_with(sql, &any_context(target, opts)?)?;
+    let mut joined = out.join(";\n");
+    if terminated {
+        joined.push(';');
+    }
+    Ok(joined)
 }
 
 fn translate_one(stmt: &str, ctx: &TransformCtx, n: usize) -> Result<String, TranslateError> {
@@ -90,7 +118,11 @@ fn translate_one(stmt: &str, ctx: &TransformCtx, n: usize) -> Result<String, Tra
     let translated = if body.trim().is_empty() {
         String::new()
     } else {
-        guarded(|| ast::translate_statement(&body, ctx, n))??
+        let ctx = TransformCtx {
+            hints: hint_lines.clone(),
+            ..ctx.clone()
+        };
+        guarded(|| ast::translate_statement(&body, &ctx, n))??
     };
     Ok(hints::reattach(&hint_lines, translated))
 }

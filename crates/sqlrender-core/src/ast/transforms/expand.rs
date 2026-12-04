@@ -7,7 +7,7 @@
 //!
 //! - DuckDB: `ALTER TABLE t ADD a INT, b INT` → `ALTER TABLE t ADD a INT; ALTER TABLE t ADD b
 //!   INT` (DuckDB allows one change per `ALTER TABLE`).
-//! - DuckDB and PostgreSQL: `[WITH …] SELECT … INTO #t FROM …` (also with the `INTO` in the
+//! - DuckDB and PostgreSQL (only these): `[WITH …] SELECT … INTO #t FROM …` (also with the `INTO` in the
 //!   first branch of a `UNION`) is followed by `UPDATE STATISTICS #t`, which becomes
 //!   `ANALYZE t`: SqlRender analyzes every temp table it creates from a query
 //!   (`…;\nANALYZE t`). Only temp tables, and only queries with a `FROM`, as in SqlRender's
@@ -33,6 +33,12 @@ pub(crate) fn expand(stmt: &str, ctx: &TransformCtx) -> Option<Expansion> {
         .is_some_and(|h| h.eq_ignore_ascii_case("ALTER"))
     {
         return alter_table_adds(stmt, ctx.target);
+    }
+    if !matches!(
+        ctx.target,
+        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql
+    ) {
+        return None;
     }
     analyze_temp_table(stmt)
 }

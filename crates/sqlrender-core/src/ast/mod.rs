@@ -18,8 +18,11 @@
 //!    `NULLS FIRST` to every `ORDER BY`). The write dialects also adjust a few generator
 //!    settings to SqlRender's spelling, e.g. function names keep the case they are written in.
 //!
-//! Before either, a statement the target needs as several statements (DuckDB's one change per
-//! `ALTER TABLE`) is expanded on its parse tree and each part translated on its own (see
+//! Before either, the target's text transforms rewrite what polyglot cannot parse (dbplyr's
+//! `...1` names), the T-SQL family passes an `IF <condition> <statement>` polyglot cannot
+//! parse through with its statement translated (see [`transforms::tsql::conditional`]), and a
+//! statement the target needs as several statements (DuckDB's one change per `ALTER TABLE`)
+//! is expanded on its parse tree and each part translated on its own (see
 //! [`transforms::expand`]).
 //!
 //! Which transforms run, and through which write dialect, is the target's
@@ -41,6 +44,9 @@
 //!   then the write dialect's `preprocess_fn` once right before generation, synchronously on
 //!   the calling thread, and never caches transformed trees. The thread-local [`ACTIVE`]
 //!   context depends on that.
+//! - `transpile` skips the read dialect's transform, and so the source hook, when the write
+//!   dialect has the same base type: for T-SQL → T-SQL (the sql server family) only the
+//!   target hook runs, so that profile runs its source rewrites as pre-target transforms.
 //! - `Dialect::get(base).transform` is the built-in dialect's whole transform, so calling it
 //!   from our `preprocess_fn` keeps every polyglot rewrite (`transform_fn(Ok)` disables the
 //!   second run).
@@ -106,14 +112,21 @@ pub(crate) struct TransformCtx {
     /// The text of the statement being translated; set per statement by
     /// [`translate_statement_with`]. Lets a transform read tokens polyglot keeps only as text.
     pub statement: String,
+    /// The statement's `--HINT` lines (see [`crate::hints`]); polyglot never sees them.
+    pub hints: Vec<String>,
 }
 
 /// One OHDSI rewrite over a whole statement tree.
 pub(crate) type Transform = fn(Expression, &TransformCtx) -> polyglot_sql::Result<Expression>;
 
+/// One OHDSI rewrite of a statement's text, for input polyglot cannot parse. `None`: unchanged.
+pub(crate) type TextTransform = fn(&str, &TransformCtx) -> Option<String>;
+
 /// Which OHDSI transforms run for one call, and through which write dialect.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pipeline {
+    /// Run on the statement text before it is parsed, in order.
+    pub text: &'static [TextTransform],
     /// Run on the parsed T-SQL AST, before polyglot's own rewrites, in order.
     pub source: &'static [Transform],
     /// Run after polyglot's cross-dialect normalisation, before the target dialect's own
@@ -130,6 +143,7 @@ pub(crate) struct Pipeline {
 impl Pipeline {
     /// No OHDSI transforms and polyglot's own write dialect: plain tsql → target.
     pub(crate) const EMPTY: Pipeline = Pipeline {
+        text: &[],
         source: &[],
         pre_target: &[],
         target: &[],
@@ -148,6 +162,7 @@ fn profile_of(t: TargetDialect) -> &'static profile::TargetProfile {
 pub(crate) fn pipeline(target: TargetDialect) -> Pipeline {
     let p = profile_of(target);
     Pipeline {
+        text: p.text,
         source: p.source,
         pre_target: p.pre_target,
         target: p.target,
@@ -235,7 +250,18 @@ pub(crate) fn translate_statement_with(
     pipeline: Pipeline,
     statement: usize,
 ) -> Result<String, TranslateError> {
+    let mut text = std::borrow::Cow::Borrowed(stmt);
+    for t in pipeline.text {
+        if let Some(rewritten) = t(&text, ctx) {
+            text = std::borrow::Cow::Owned(rewritten);
+        }
+    }
+    let stmt: &str = &text;
     if pipeline.ohdsi_writer {
+        let body = |b: &str| translate_statement_with(b, ctx, pipeline, statement);
+        if let Some(out) = transforms::tsql::conditional(stmt, ctx, body) {
+            return out;
+        }
         if let Some(x) = transforms::expand::expand(stmt, ctx) {
             let out = x
                 .parts
@@ -430,6 +456,7 @@ mod tests {
             temp_prefix: String::new(),
             target: TargetDialect::DuckDb,
             statement: String::new(),
+            hints: Vec::new(),
         }
     }
 

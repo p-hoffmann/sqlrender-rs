@@ -31,6 +31,23 @@
 "test-translate-postgresql:43" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER a TYPE t`; PostgreSQL accepts both with the same meaning" }
 
 
+# sql server, pdw, synapse (Task 3). pdw is not in SUPPORTED yet (its [patterns] gate is 2/31 upstream), so
+# its entries are not checked until it is; they record its current state.
+"test-translate-pdw:3" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:4" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:5" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:6" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:7" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:8" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:9" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:10" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:17" = { reason = "accepted difference: keyword case (`insert into`, `values`, `select`, `from` written upper case) and the newline between the two statements only" }
+"test-translate-pdw:20" = { reason = "invalid input: `CREATE TABLE(row_id INT)` has no table name" }
+"test-translate-pdw:22" = { reason = "invalid input: `CREATE TABLE(row_id INT)` has no table name" }
+"test-translate-pdw:23" = { reason = "accepted difference: keyword case only (`bigint`, `date`, `int` written upper case)" }
+"test-translate-pdw:26" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-synapse:4" = { reason = "accepted difference: whitespace only (`a > b` vs `a>b`)" }
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -83,3 +100,53 @@
 "trexdb:1606" = { reason = "accepted difference: TRUNCATE TABLE kept; DuckDB supports it and empties the table like DELETE FROM" }
 "trexdb:1607" = { reason = "upstream: SqlRender rebuilds the table to drop a constraint on DuckDB; we pass `DROP CONSTRAINT` through unchanged (unsupported by DuckDB)" }
 "trexdb:1609" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; DuckDB accepts both with the same meaning" }
+
+# sql server, pdw, synapse (Task 3). pdw is not in SUPPORTED yet (its [patterns] gate is 2/31 upstream), so
+# its entries are not checked until it is; they record its current state.
+"sql server:480" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:481" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:482" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:486" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:487" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:488" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:491" = { reason = "invalid input: `CREATE TABLE … AS` without a query" }
+"sql server:494" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"sql server:495" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"sql server:496" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"sql server:502" = { reason = "invalid input: `TRUNCATE TABLE` without a table name" }
+"sql server:503" = { reason = "invalid input: `DROP TABLE` without a table name" }
+"sql server:504" = { reason = "invalid input: `CREATE TABLE` without a table name or columns" }
+"pdw:480" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:481" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:482" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:486" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:487" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:488" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:491" = { reason = "invalid input: `CREATE TABLE … AS` without a query" }
+"pdw:494" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"pdw:495" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"pdw:496" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"pdw:502" = { reason = "invalid input: `TRUNCATE TABLE` without a table name" }
+"pdw:503" = { reason = "invalid input: `DROP TABLE` without a table name" }
+"pdw:504" = { reason = "invalid input: `CREATE TABLE` without a table name or columns" }
+"synapse:480" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:481" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:482" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:486" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:487" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:488" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:491" = { reason = "invalid input: `CREATE TABLE … AS` without a query" }
+"synapse:494" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"synapse:495" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"synapse:496" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"synapse:502" = { reason = "invalid input: `TRUNCATE TABLE` without a table name" }
+"synapse:503" = { reason = "invalid input: `DROP TABLE` without a table name" }
+"synapse:504" = { reason = "invalid input: `CREATE TABLE` without a table name or columns" }
+"pdw:476" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"pdw:1426" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"synapse:476" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"synapse:1426" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"sql server:510" = { reason = "invalid input: `SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1` is not a select list" }
+"sql server:1427" = { reason = "invalid input: `SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1` is not a select list" }
+"pdw:508" = { reason = "upstream: the input is SqlRender's own intermediate text (its PDW `DROP TABLE` rule's output without the `DROP TABLE`); its fix-up rule moves the user's nested `IF XACT_STATE() = 1 COMMIT` out of the IF and leaves a dangling `IF OBJECT_ID(c1) IS NOT NULL` (invalid SQL); we keep the nested IF as written" }
+"pdw:509" = { reason = "upstream: the input is SqlRender's own intermediate text (its PDW `DROP TABLE` rule's output without the `DROP TABLE`); its fix-up rule moves the user's nested `IF XACT_STATE() = 1 COMMIT` out of the IF and leaves a dangling `IF OBJECT_ID(c1) IS NULL` (invalid SQL); we keep the nested IF as written" }

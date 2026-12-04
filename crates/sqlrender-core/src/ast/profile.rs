@@ -4,9 +4,10 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    concat, containers, dates, functions, set_ops, spelling, statements, temp_tables, types,
+    concat, containers, dates, functions, hints, set_ops, spelling, statements, temp_tables, tsql,
+    types,
 };
-use super::Transform;
+use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
 use polyglot_sql::DialectType;
 
@@ -33,6 +34,8 @@ pub(crate) struct TargetProfile {
         expect(dead_code, reason = "read once temp_tables implements Emulated")
     )]
     pub temp: TempStrategy,
+    /// Run on the statement text before parsing, in order.
+    pub text: &'static [TextTransform],
     /// Run on the parsed T-SQL AST, before polyglot's own rewrites, in order.
     pub source: &'static [Transform],
     /// Run before the target dialect's own transform, in order.
@@ -84,6 +87,7 @@ const fn bare(
         writer,
         plain,
         temp,
+        text: &[],
         source: &[],
         pre_target: &[],
         target: &[],
@@ -96,6 +100,7 @@ static DUCKDB: TargetProfile = TargetProfile {
     writer: "ohdsi-duckdb",
     plain: "duckdb",
     temp: TempStrategy::Native,
+    text: &[],
     source: M1_SOURCE,
     pre_target: M1_PRE_TARGET,
     target: M1_TARGET,
@@ -106,18 +111,37 @@ static POSTGRESQL: TargetProfile = TargetProfile {
     writer: "ohdsi-postgresql",
     plain: "postgresql",
     temp: TempStrategy::Native,
+    text: &[],
     source: M1_SOURCE,
     pre_target: M1_PRE_TARGET,
     target: M1_TARGET,
 };
 
-/// sql server, pdw and synapse; transforms tell them apart through `ctx.target`.
-static SQLSERVER: TargetProfile = bare(
-    DialectType::TSQL,
-    "ohdsi-sqlserver",
-    "tsql",
-    TempStrategy::Native,
-);
+/// sql server, pdw and synapse; transforms tell them apart through `ctx.target`
+/// (see `transforms::tsql`). Temp tables keep their `#`.
+///
+/// polyglot skips the read dialect's transform when the write dialect has the same base
+/// (T-SQL → T-SQL), so the source hook never runs here: the source rewrites run as
+/// pre-target transforms, which see the tree as parsed.
+static SQLSERVER: TargetProfile = TargetProfile {
+    base: DialectType::TSQL,
+    writer: "ohdsi-sqlserver",
+    plain: "tsql",
+    temp: TempStrategy::Native,
+    text: &[tsql::dbplyr_aliases],
+    source: &[],
+    pre_target: &[
+        statements::check,
+        tsql::rewrite,
+        tsql::distribute,
+        hints::place,
+    ],
+    target: &[
+        tsql::spelling,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        tsql::statements,
+    ],
+};
 
 /// sqlite and sqlite extended; transforms tell them apart through `ctx.target`.
 static SQLITE: TargetProfile = bare(
@@ -183,7 +207,12 @@ mod tests {
     fn every_m1_target_has_a_profile() {
         for t in crate::supported_dialects() {
             let p = profile(*t).unwrap_or_else(|| panic!("no profile for {}", t.name()));
-            assert!(!p.source.is_empty(), "{}", t.name());
+            // The T-SQL family's source rewrites run before the target (see SQLSERVER).
+            assert!(
+                !p.source.is_empty() || p.base == DialectType::TSQL,
+                "{}",
+                t.name()
+            );
             assert!(!p.target.is_empty(), "{}", t.name());
         }
         // trexdb translates exactly like duckdb.

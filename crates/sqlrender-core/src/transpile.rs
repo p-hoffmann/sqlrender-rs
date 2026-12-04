@@ -9,8 +9,8 @@ use crate::translate::guarded;
 /// `read` and `write` are sqlglot dialect names as polyglot knows them (`"tsql"`, `"duckdb"`,
 /// `"postgres"`, `"generic"`, ...); an unknown name is [`TranslateError::UnknownDialect`].
 /// No OHDSI transforms run, except when `read == "ohdsi"`: then the SqlRender pipeline runs
-/// and `write` is a SqlRender dialect name (`"duckdb"`, `"postgresql"`, `"trexdb"`; the
-/// dialects [`crate::supported_dialects`] lists). Other `write` names with `read == "ohdsi"`
+/// and `write` is a SqlRender dialect name (`"duckdb"`, `"sql server"`, …; the dialects
+/// [`crate::supported_dialects`] lists). Other `write` names with `read == "ohdsi"`
 /// are [`TranslateError::UnsupportedDialect`] (or `UnknownDialect` if SqlRender has no such
 /// dialect).
 ///
