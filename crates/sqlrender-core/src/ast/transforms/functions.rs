@@ -179,7 +179,7 @@ fn datetime_from_parts(t: TargetDialect, args: &[Expression]) -> Expression {
     target_func(t, "TO_DATE", vec![text, string("YYYY-MM-DD HH24:MI:SS")])
 }
 
-fn case(when: Expression, then: Expression, else_: Option<Expression>) -> Expression {
+pub(super) fn case(when: Expression, then: Expression, else_: Option<Expression>) -> Expression {
     Expression::Case(Box::new(Case {
         operand: None,
         whens: vec![(when, then)],

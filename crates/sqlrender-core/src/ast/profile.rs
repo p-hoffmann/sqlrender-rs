@@ -4,8 +4,8 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    concat, containers, dates, functions, hints, set_ops, spelling, statements, temp_tables, tsql,
-    types,
+    concat, containers, dates, functions, hints, set_ops, spelling, sqlite, statements,
+    temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -143,13 +143,40 @@ static SQLSERVER: TargetProfile = TargetProfile {
     ],
 };
 
-/// sqlite and sqlite extended; transforms tell them apart through `ctx.target`.
-static SQLITE: TargetProfile = bare(
-    DialectType::SQLite,
-    "ohdsi-sqlite",
-    "sqlite",
-    TempStrategy::Native,
-);
+/// sqlite and sqlite extended; transforms tell them apart through `ctx.target` (see
+/// `transforms::sqlite`). Temp tables live in SQLite's `temp` schema.
+static SQLITE: TargetProfile = TargetProfile {
+    base: DialectType::SQLite,
+    writer: "ohdsi-sqlite",
+    plain: "sqlite",
+    temp: TempStrategy::Native,
+    text: &[],
+    source: &[
+        statements::check,
+        containers::hoist,
+        spelling::mark,
+        sqlite::select_into,
+        statements::rewrite,
+        sqlite::temp_tables,
+        temp_tables::rewrite,
+        types::rewrite,
+        concat::mark,
+        sqlite::rewrite,
+        set_ops::balance,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering],
+    target: &[
+        containers::unhoist,
+        concat::rewrite,
+        spelling::rewrite,
+        spelling::unmark,
+        sqlite::spelling,
+        set_ops::flatten,
+        sqlite::in_before_union,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        sqlite::statements,
+    ],
+};
 
 static REDSHIFT: TargetProfile = bare(
     DialectType::Redshift,

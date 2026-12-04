@@ -21,6 +21,7 @@ pub(super) mod functions;
 pub(super) mod hints;
 pub(super) mod set_ops;
 pub(super) mod spelling;
+pub(super) mod sqlite;
 pub(super) mod statements;
 pub(super) mod temp_tables;
 pub(super) mod tsql;

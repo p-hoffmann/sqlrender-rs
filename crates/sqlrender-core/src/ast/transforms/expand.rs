@@ -5,9 +5,9 @@
 //! (parts are not expanded again), and the parts are joined with the expansion's separator,
 //! as SqlRender's replacement does.
 //!
-//! - DuckDB: `ALTER TABLE t ADD a INT, b INT` → `ALTER TABLE t ADD a INT; ALTER TABLE t ADD b
-//!   INT` (DuckDB allows one change per `ALTER TABLE`).
-//! - DuckDB and PostgreSQL (only these): `[WITH …] SELECT … INTO #t FROM …` (also with the `INTO` in the
+//! - DuckDB and SQLite: `ALTER TABLE t ADD a INT, b INT` → `ALTER TABLE t ADD a INT; ALTER TABLE
+//!   t ADD b INT` (both allow one change per `ALTER TABLE`).
+//! - DuckDB, PostgreSQL and SQLite (only these): `[WITH …] SELECT … INTO #t FROM …` (also with the `INTO` in the
 //!   first branch of a `UNION`) is followed by `UPDATE STATISTICS #t`, which becomes
 //!   `ANALYZE t`: SqlRender analyzes every temp table it creates from a query
 //!   (`…;\nANALYZE t`). Only temp tables, and only queries with a `FROM`, as in SqlRender's
@@ -36,16 +36,26 @@ pub(crate) fn expand(stmt: &str, ctx: &TransformCtx) -> Option<Expansion> {
     }
     if !matches!(
         ctx.target,
-        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql
+        TargetDialect::DuckDb
+            | TargetDialect::TrexDb
+            | TargetDialect::PostgreSql
+            | TargetDialect::Sqlite
+            | TargetDialect::SqliteExtended
     ) {
         return None;
     }
-    analyze_temp_table(stmt)
+    analyze_temp_table(stmt, ctx.target)
 }
 
-/// DuckDB: one `ALTER TABLE … ADD` per added column.
+/// DuckDB and SQLite: one `ALTER TABLE … ADD` per added column.
 fn alter_table_adds(stmt: &str, target: TargetDialect) -> Option<Expansion> {
-    if !matches!(target, TargetDialect::DuckDb | TargetDialect::TrexDb) {
+    if !matches!(
+        target,
+        TargetDialect::DuckDb
+            | TargetDialect::TrexDb
+            | TargetDialect::Sqlite
+            | TargetDialect::SqliteExtended
+    ) {
         return None;
     }
     let Expression::AlterTable(alter) = parse_one(stmt)? else {
@@ -64,7 +74,10 @@ fn alter_table_adds(stmt: &str, target: TargetDialect) -> Option<Expansion> {
         .map(|action| {
             let mut one = alter.clone();
             one.actions = vec![action.clone()];
-            tsql(&Expression::AlterTable(one))
+            // `INT` as written: polyglot's T-SQL generator prints `INTEGER`, which the part
+            // would then keep.
+            let one = super::tsql::int_as_written(Expression::AlterTable(one)).ok()?;
+            tsql(&one)
         })
         .collect::<Option<_>>()?;
     Some(Expansion {
@@ -74,7 +87,10 @@ fn alter_table_adds(stmt: &str, target: TargetDialect) -> Option<Expansion> {
 }
 
 /// `SELECT … INTO #t FROM …` followed by `UPDATE STATISTICS #t` (→ `ANALYZE t`).
-fn analyze_temp_table(stmt: &str) -> Option<Expansion> {
+///
+/// SQLite: `ANALYZE t`, not `temp.t` as a used temp table is written (SqlRender's pattern
+/// names the table as created).
+fn analyze_temp_table(stmt: &str, target: TargetDialect) -> Option<Expansion> {
     // Skip the extra parse unless the text can hold `INTO #…`.
     if !stmt.contains('#') || !stmt.to_ascii_uppercase().contains("INTO") {
         return None;
@@ -96,7 +112,16 @@ fn analyze_temp_table(stmt: &str) -> Option<Expansion> {
     if select.from.is_none() || !super::temp_tables::is_temp(&table.name) {
         return None;
     }
-    let analyze = format!("UPDATE STATISTICS {}", tsql(&into.this)?);
+    let mut table = into.this.clone();
+    if matches!(
+        target,
+        TargetDialect::Sqlite | TargetDialect::SqliteExtended
+    ) {
+        if let Expression::Table(t) = &mut table {
+            t.name.name = t.name.name.trim_start_matches('#').to_string();
+        }
+    }
+    let analyze = format!("UPDATE STATISTICS {}", tsql(&table)?);
     Some(Expansion {
         parts: vec![stmt.to_string(), analyze],
         separator: ";\n",

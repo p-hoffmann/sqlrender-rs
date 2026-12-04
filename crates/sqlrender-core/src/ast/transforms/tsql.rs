@@ -270,6 +270,11 @@ fn key(has: impl Fn(&str) -> bool) -> String {
 
 /// Every member: `INT` as written in T-SQL rather than polyglot's `INTEGER`.
 pub(crate) fn spelling(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    int_as_written(e)
+}
+
+/// A written `INT` as `INT`, not polyglot's `INTEGER`.
+pub(super) fn int_as_written(e: Expression) -> polyglot_sql::Result<Expression> {
     let int = |t: &mut DataType| {
         if matches!(
             t,
@@ -514,7 +519,7 @@ fn take_property(ct: &mut CreateTable, name: &str) -> Option<String> {
 /// `query` as SqlRender's PDW `SELECT … INTO` patterns write it:
 /// `[WITH …] SELECT\n<select list>\nFROM\n<rest>`. Falls back to one line when the printed
 /// query does not split that way.
-fn select_layout(query: &Expression, d: &Dialect) -> polyglot_sql::Result<String> {
+pub(super) fn select_layout(query: &Expression, d: &Dialect) -> polyglot_sql::Result<String> {
     let full = d.generate(query)?;
     let mut bare = query.clone();
     match &mut bare {

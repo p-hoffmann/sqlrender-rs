@@ -45,13 +45,15 @@ const ALL: [TargetDialect; 17] = [
 /// Dialects the translator currently supports end to end: each meets the M2 gate (at most 5%
 /// of its SqlRender test and pattern cases fail for a reason other than invalid input or an
 /// accepted, equivalent spelling).
-const SUPPORTED: [TargetDialect; 6] = [
+const SUPPORTED: [TargetDialect; 8] = [
     TargetDialect::DuckDb,
     TargetDialect::TrexDb,
     TargetDialect::PostgreSql,
     TargetDialect::SqlServer,
     TargetDialect::Pdw,
     TargetDialect::Synapse,
+    TargetDialect::Sqlite,
+    TargetDialect::SqliteExtended,
 ];
 
 impl TargetDialect {

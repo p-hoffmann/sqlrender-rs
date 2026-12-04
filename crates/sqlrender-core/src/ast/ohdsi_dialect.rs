@@ -94,8 +94,8 @@ fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
 fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
     // Function names keep the case they were written (or emitted by a transform) in.
     c.normalize_functions = NormalizeFunctions::None;
-    if base == DialectType::DuckDB {
-        // `ALTER TABLE t ADD a INT`: DuckDB's COLUMN keyword is optional.
+    if matches!(base, DialectType::DuckDB | DialectType::SQLite) {
+        // `ALTER TABLE t ADD a INT`: DuckDB's and SQLite's COLUMN keyword is optional.
         c.alter_table_include_column_keyword = false;
     }
 }
