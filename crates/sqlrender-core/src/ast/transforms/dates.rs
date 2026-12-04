@@ -11,7 +11,7 @@
 //! | `CONVERT(DATE, x)` | `CAST(x AS DATE)` | `TO_DATE(x, 'yyyymmdd')` |
 //!
 //! DuckDB cannot cast a `'YYYYMMDD'` string to a date, so there a cast to `DATE` of an
-//! 8-digit string literal or of a string concatenation (`||`, `CONCAT`) — including the casts
+//! 8-digit string literal or of a string concatenation (`+` tagged by `concat::mark`, `CONCAT`) — including the casts
 //! the rules above create — reads it with `strptime(…, '%Y%m%d')` first.
 //!
 //! Date parts outside the table (e.g. `week`) are left to polyglot.
@@ -205,7 +205,7 @@ impl Target {
     fn duck_date(self, e: Expression) -> Option<Expression> {
         let yyyymmdd =
             string_value(&e).is_some_and(|s| s.len() == 8 && s.bytes().all(|b| b.is_ascii_digit()));
-        let concatenation = matches!(&e, Expression::DPipe(_))
+        let concatenation = super::concat::is_concatenation(&e)
             || matches!(&e, Expression::Function(f) if f.name.eq_ignore_ascii_case("CONCAT"));
         (yyyymmdd || concatenation).then(|| {
             cast(

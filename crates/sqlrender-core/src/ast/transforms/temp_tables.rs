@@ -59,6 +59,19 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
             strip_ref(&mut a.name);
             Ok(Expression::AlterTable(a))
         }
+        // polyglot does not descend into `ANALYZE`.
+        Expression::Analyze(mut a) => {
+            match a.this.as_deref_mut() {
+                Some(Expression::Table(t)) => strip_ref(t),
+                Some(Expression::StageReference(r)) => strip_stage(&mut r.name),
+                _ => {}
+            }
+            Ok(Expression::Analyze(a))
+        }
+        Expression::StageReference(mut r) => {
+            strip_stage(&mut r.name);
+            Ok(Expression::StageReference(r))
+        }
         Expression::Truncate(mut t) => {
             strip_ref(&mut t.table);
             Ok(Expression::Truncate(t))
@@ -92,6 +105,18 @@ fn strip(name: &mut Identifier) {
     }
 }
 
+/// polyglot reads a name that starts with a parameter, such as `@schema.#t`, as one
+/// Snowflake stage reference whose text is the whole name; the table is its last part.
+fn strip_stage(name: &mut String) {
+    if let Some(dot) = name.rfind('.') {
+        if name[dot + 1..].starts_with('#') {
+            let table = name[dot + 1..].trim_start_matches('#').to_string();
+            name.truncate(dot + 1);
+            name.push_str(&table);
+        }
+    }
+}
+
 fn strip_ref(t: &mut TableRef) {
     strip(&mut t.name);
 }
@@ -106,6 +131,7 @@ mod tests {
         assert_eq!(duck("SELECT #t.a FROM #t"), "SELECT t.a FROM t");
         assert_eq!(pg("TRUNCATE TABLE #t"), "TRUNCATE TABLE t");
         assert_eq!(duck("CREATE INDEX i ON #t (a)"), "CREATE INDEX i ON t(a)");
+        assert_eq!(pg("SELECT * FROM @schema.#t"), "SELECT * FROM @schema.t");
     }
 
     #[test]

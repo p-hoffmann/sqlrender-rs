@@ -18,15 +18,16 @@ use polyglot_sql::expressions::{
     AlterTableAction, Analyze, Command, ConstraintModifiers, CreateTable, DropIndex, Identifier,
     Select, TableConstraint,
 };
-use polyglot_sql::Expression;
+use polyglot_sql::tokens::TokenType;
+use polyglot_sql::{Dialect, DialectType, Expression};
 
-pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let e = match e {
         Expression::Select(s) => select_into(*s),
         other => other,
     };
     transform_recursive(e, &|n| match n {
-        Expression::Command(c) => Ok(update_statistics(*c)),
+        Expression::Command(c) if is_update_statistics(&c) => update_statistics(&ctx.statement),
         Expression::Use(u) if u.kind.is_none() => Ok(set_search_path(&u.this)),
         Expression::DropIndex(d) => Ok(Expression::DropIndex(Box::new(drop_index(*d)))),
         Expression::AlterTable(mut a) => {
@@ -84,32 +85,79 @@ fn set_search_path(schema: &Identifier) -> Expression {
     }))
 }
 
-/// polyglot's T-SQL parser keeps `UPDATE STATISTICS <rest>` as an unparsed command whose
-/// text is the token sequence joined by spaces. When `<rest>` is exactly one table name it
-/// becomes `ANALYZE <table>`; anything else (index lists, `WITH` options) stays a command.
-fn update_statistics(c: Command) -> Expression {
+/// polyglot's T-SQL parser keeps `UPDATE STATISTICS <rest>` as an unparsed command.
+fn is_update_statistics(c: &Command) -> bool {
     let mut words = c.this.split_whitespace();
-    let is_update_statistics = words
+    words
         .next()
         .is_some_and(|w| w.eq_ignore_ascii_case("UPDATE"))
         && words
             .next()
-            .is_some_and(|w| w.eq_ignore_ascii_case("STATISTICS"));
-    let rest = words.collect::<Vec<_>>().join(" ");
-    match is_update_statistics.then(|| single_table(&rest)).flatten() {
-        Some(table) => Expression::Analyze(Box::new(Analyze {
-            kind: None,
-            this: Some(Box::new(table)),
-            options: Vec::new(),
-            mode: None,
-            partition: None,
-            expression: None,
-            properties: Vec::new(),
-            columns: Vec::new(),
-            tables: Vec::new(),
-        })),
-        None => Expression::Command(Box::new(c)),
-    }
+            .is_some_and(|w| w.eq_ignore_ascii_case("STATISTICS"))
+}
+
+/// `UPDATE STATISTICS <table>` → `ANALYZE <table>`.
+///
+/// The command's text is its tokens joined by spaces, which loses identifier quoting
+/// (`[my schema].t` becomes `my schema . t`), so the table name is read from the statement
+/// text instead: the source span from the token after `STATISTICS` to the last token before
+/// any `;`. It must be exactly one table name; anything else (index lists, `WITH` options) has
+/// no `ANALYZE` equivalent and is a parse error.
+fn update_statistics(statement: &str) -> polyglot_sql::Result<Expression> {
+    let tokens = Dialect::get(DialectType::TSQL).tokenize(statement)?;
+    let words: Vec<_> = tokens
+        .iter()
+        .filter(|t| t.token_type != TokenType::Semicolon)
+        .collect();
+    let rest = match words.as_slice() {
+        [update, stats, first, .., last]
+            if update.text.eq_ignore_ascii_case("UPDATE")
+                && stats.text.eq_ignore_ascii_case("STATISTICS") =>
+        {
+            Some(char_slice(statement, first.span.start, last.span.end))
+        }
+        [update, stats, only]
+            if update.text.eq_ignore_ascii_case("UPDATE")
+                && stats.text.eq_ignore_ascii_case("STATISTICS") =>
+        {
+            Some(char_slice(statement, only.span.start, only.span.end))
+        }
+        _ => None,
+    };
+    let table = rest.as_deref().and_then(single_table).ok_or_else(|| {
+        let at = words.get(2).or(words.last()).map(|t| t.span);
+        let (line, column, start, end) =
+            at.map_or((1, 1, 0, 0), |s| (s.line, s.column, s.start, s.end));
+        polyglot_sql::Error::parse(
+            format!(
+                "UPDATE STATISTICS needs exactly one table name to become ANALYZE, found `{}`",
+                rest.as_deref().unwrap_or("")
+            ),
+            line,
+            column,
+            start,
+            end,
+        )
+    })?;
+    Ok(Expression::Analyze(Box::new(Analyze {
+        kind: None,
+        this: Some(Box::new(table)),
+        options: Vec::new(),
+        mode: None,
+        partition: None,
+        expression: None,
+        properties: Vec::new(),
+        columns: Vec::new(),
+        tables: Vec::new(),
+    })))
+}
+
+/// The characters `start..end` of `s` (polyglot spans count Unicode characters).
+fn char_slice(s: &str, start: usize, end: usize) -> String {
+    s.chars()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .collect()
 }
 
 /// `text` parsed as the T-SQL table reference in `SELECT * FROM <text>`, if it is exactly one
@@ -133,6 +181,12 @@ fn single_table(text: &str) -> Option<Expression> {
         && from.expressions.len() == 1;
     match from.expressions.pop() {
         Some(Expression::Table(t)) if plain && t.alias.is_none() => Some(Expression::Table(t)),
+        // `@schema.t`: polyglot reads a parameter-led name as one stage reference.
+        Some(Expression::StageReference(r))
+            if plain && r.path.is_none() && r.file_format.is_none() && r.pattern.is_none() =>
+        {
+            Some(Expression::StageReference(r))
+        }
         _ => None,
     }
 }
@@ -179,8 +233,29 @@ mod tests {
     }
 
     #[test]
-    fn update_statistics_with_options_is_left_alone() {
-        assert!(duck("UPDATE STATISTICS s.t WITH FULLSCAN").starts_with("UPDATE STATISTICS"));
+    fn update_statistics_names_keep_quoting_and_lose_hash() {
+        assert_eq!(pg("UPDATE STATISTICS #t;"), "ANALYZE t;");
+        assert_eq!(duck("UPDATE STATISTICS #t"), "ANALYZE t");
+        assert_eq!(
+            pg("UPDATE STATISTICS [my schema].t"),
+            "ANALYZE \"my schema\".t"
+        );
+        assert_eq!(duck("UPDATE STATISTICS @schema.#t;"), "ANALYZE @schema.t;");
+    }
+
+    #[test]
+    fn update_statistics_without_a_plain_table_is_a_parse_error() {
+        use crate::{translate, TargetDialect, TranslateError, TranslateOptions};
+        for sql in [
+            "UPDATE STATISTICS s.t WITH FULLSCAN",
+            "UPDATE STATISTICS s.t (i)",
+        ] {
+            let r = translate(sql, TargetDialect::PostgreSql, &TranslateOptions::default());
+            assert!(
+                matches!(r, Err(TranslateError::Parse { .. })),
+                "{sql}: {r:?}"
+            );
+        }
     }
 
     #[test]

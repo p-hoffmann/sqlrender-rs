@@ -22,10 +22,11 @@ use crate::dialect::TargetDialect;
 pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
     match target {
         TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[
+            spelling::mark,
             statements::rewrite,
             temp_tables::rewrite,
             types::rewrite,
-            concat::rewrite,
+            concat::mark,
             dates::rewrite,
             functions::rewrite,
         ],
@@ -37,7 +38,7 @@ pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
 pub(crate) fn target_for(target: TargetDialect) -> &'static [Transform] {
     match target {
         TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => {
-            &[spelling::rewrite]
+            &[concat::rewrite, spelling::rewrite]
         }
         _ => &[],
     }

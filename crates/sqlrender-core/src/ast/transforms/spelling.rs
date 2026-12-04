@@ -3,9 +3,13 @@
 //!
 //! - A cast built with a pinned type name (see `build::cast`) gets that name back: polyglot
 //!   turns `REAL` into `DOUBLE PRECISION` and `NUMERIC` into `DECIMAL` on PostgreSQL.
-//! - No `NULLS FIRST` / `NULLS LAST`. T-SQL has no such syntax, so every one in the tree was
-//!   added by polyglot to keep SQL Server's null ordering; SqlRender keeps `ORDER BY` as
-//!   written (the target's default null ordering), and OHDSI SQL is written against that.
+//! - No `NULLS FIRST` / `NULLS LAST` that polyglot added to keep SQL Server's null ordering:
+//!   SqlRender keeps `ORDER BY` as written (the target's default null ordering), and OHDSI
+//!   SQL is written against that. A null ordering written in the source stays; [`mark`]
+//!   tags those on the source side (polyglot only adds one where none is written).
+//!   polyglot's PostgreSQL generator still leaves out a written ordering that is PostgreSQL's
+//!   default (`ASC NULLS LAST`, `DESC NULLS FIRST`), which does not change the result.
+//!   `CREATE INDEX` columns cannot carry a null ordering in T-SQL, so any there was added.
 //! - No `x AS x` self-aliases, which polyglot's T-SQL normalisation adds to derived-table
 //!   columns (an alias written without `AS` that names its own column is a no-op as well).
 //! - DuckDB: `VARCHAR[(n)]` stays `VARCHAR[(n)]`; polyglot prints `TEXT[(n)]`, an alias.
@@ -15,6 +19,20 @@ use crate::dialect::TargetDialect;
 use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{Alias, AlterTableAction, DataType};
 use polyglot_sql::Expression;
+
+/// Source side: tags every `ORDER BY` item with a written null ordering. The tag is
+/// `nulls_auto`, which only Vertica's passes and generator read; [`rewrite`] clears it again.
+pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    transform_recursive(e, &|n| {
+        Ok(match n {
+            Expression::Ordered(mut o) => {
+                o.nulls_auto = o.nulls_first.is_some();
+                Expression::Ordered(o)
+            }
+            other => other,
+        })
+    })
+}
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let duck = matches!(ctx.target, TargetDialect::DuckDb | TargetDialect::TrexDb);
@@ -29,7 +47,9 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 Expression::Cast(c)
             }
             Expression::Ordered(mut o) => {
-                o.nulls_first = None;
+                if !std::mem::take(&mut o.nulls_auto) {
+                    o.nulls_first = None;
+                }
                 Expression::Ordered(o)
             }
             Expression::CreateIndex(mut c) => {
@@ -103,6 +123,36 @@ mod tests {
             "SELECT ROW_NUMBER() OVER (ORDER BY RANDOM()) AS rn FROM t"
         );
         assert_eq!(pg("CREATE INDEX i ON t (a)"), "CREATE INDEX i ON t(a)");
+        // polyglot adds `NULLS FIRST` here to keep SQL Server's ordering.
+        assert_eq!(
+            pg("SELECT a FROM t ORDER BY a"),
+            "SELECT a FROM t ORDER BY a"
+        );
+    }
+
+    #[test]
+    fn written_null_ordering_stays() {
+        assert_eq!(
+            duck("SELECT a FROM t ORDER BY a NULLS FIRST"),
+            "SELECT a FROM t ORDER BY a NULLS FIRST"
+        );
+        assert_eq!(
+            pg("SELECT a FROM t ORDER BY a NULLS FIRST"),
+            "SELECT a FROM t ORDER BY a NULLS FIRST"
+        );
+        assert_eq!(
+            pg("SELECT a FROM t ORDER BY a DESC NULLS LAST, b DESC"),
+            "SELECT a FROM t ORDER BY a DESC NULLS LAST, b DESC"
+        );
+        assert_eq!(
+            duck("SELECT a FROM t ORDER BY a ASC NULLS LAST"),
+            "SELECT a FROM t ORDER BY a ASC NULLS LAST"
+        );
+        // polyglot's PostgreSQL generator leaves out the ordering PostgreSQL uses anyway.
+        assert_eq!(
+            pg("SELECT a FROM t ORDER BY a ASC NULLS LAST"),
+            "SELECT a FROM t ORDER BY a ASC"
+        );
     }
 
     #[test]

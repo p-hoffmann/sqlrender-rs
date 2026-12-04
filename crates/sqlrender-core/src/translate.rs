@@ -68,6 +68,7 @@ fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCt
         session_id,
         temp_prefix: temp_prefix(opts),
         target,
+        statement: String::new(),
     })
 }
 

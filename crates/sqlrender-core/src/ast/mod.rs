@@ -39,6 +39,9 @@ pub(crate) struct TransformCtx {
     pub session_id: String,
     pub temp_prefix: String,
     pub target: TargetDialect,
+    /// The text of the statement being translated; set per statement by
+    /// [`translate_statement_with`]. Lets a transform read tokens polyglot keeps only as text.
+    pub statement: String,
 }
 
 /// One OHDSI rewrite over a whole statement tree.
@@ -166,6 +169,10 @@ pub(crate) fn translate_statement_with(
             return Ok(out.join(transforms::expand::PART_SEPARATOR));
         }
     }
+    let ctx = &TransformCtx {
+        statement: stmt.to_string(),
+        ..ctx.clone()
+    };
     let _active = ActiveGuard::set(ctx, pipeline);
     let target = polyglot_target(ctx.target, pipeline.ohdsi_writer);
     let first = match transpile(stmt, target) {
@@ -214,6 +221,7 @@ mod tests {
             session_id: "abcdefgh".into(),
             temp_prefix: String::new(),
             target: TargetDialect::DuckDb,
+            statement: String::new(),
         }
     }
 
