@@ -1,3 +1,6 @@
+-- NOTE: no visit starts on the last day of a month. DATEADD(month) is translated like SqlRender does,
+-- which is ADD_MONTHS on Oracle: it maps a month's last day to the next month's last day
+-- (2019-11-30 -> 2019-12-31), where SQL Server keeps the day (2019-12-30).
 DROP TABLE IF EXISTS @cdm_database_schema.ex3_visit;
 
 CREATE TABLE @cdm_database_schema.ex3_visit (
@@ -12,7 +15,7 @@ VALUES (1, 1, '2020-01-15', '2020-01-16'),
        (2, 1, '2020-02-10', '2020-02-10'),
        (3, 2, '2020-12-20', '2020-12-25'),
        (4, 2, '2021-03-01', '2021-02-28'),
-       (5, 3, '2019-11-30', '2019-12-01');
+       (5, 3, '2019-11-29', '2019-12-01');
 
 IF OBJECT_ID('tempdb..#visit_win', 'U') IS NOT NULL DROP TABLE #visit_win;
 

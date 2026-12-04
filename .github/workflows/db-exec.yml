@@ -5,8 +5,7 @@ on:
 env:
   CARGO_BUILD_JOBS: 4
 
-# Execution tests that need a database service, one job per dialect (`oracle`,
-# gvenzl/oracle-free, comes next to these).
+# Execution tests that need a database service, one job per dialect.
 # The DuckDB execution tests (embedded; they also cover trexdb, which translates like duckdb)
 # run in ci.yml's `cargo test --workspace`.
 jobs:
@@ -64,3 +63,33 @@ jobs:
       # `--include-ignored` runs the tests that need MSSQL_URL, datediff_month_boundary
       # included: DATEDIFF is SQL Server's own.
       - run: cargo test -p sqlrender-core --test exec_mssql -- --include-ignored
+
+  oracle:
+    runs-on: ubuntu-latest
+    services:
+      oracle:
+        image: gvenzl/oracle-free:slim
+        env:
+          # Throwaway passwords for a CI-only container, not secrets.
+          ORACLE_PASSWORD: Oracle_test_1234
+          APP_USER: sqlrender
+          APP_USER_PASSWORD: sqlrender_test
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+          --health-start-period 30s
+    env:
+      ORACLE_URL: oracle://sqlrender:sqlrender_test@localhost:1521/FREEPDB1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      # `--include-ignored` runs the tests that need ORACLE_URL; datediff_month_boundary stays
+      # skipped (ignored by design: DATEDIFF(month) is MONTHS_BETWEEN, as in SqlRender).
+      - run: cargo test -p sqlrender-core --test exec_oracle -- --include-ignored --skip datediff_month_boundary

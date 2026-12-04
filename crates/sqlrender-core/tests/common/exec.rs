@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 //! Shared helpers for the real-database execution tests (`exec_duckdb`, `exec_postgres`,
-//! `exec_sqlite`, `exec_mssql`).
+//! `exec_sqlite`, `exec_mssql`, `exec_oracle`).
 //!
 //! Corpus: `fixtures/exec/<name>.sql` (T-SQL, OHDSI style, last statement is a `SELECT ... ORDER BY`)
 //! with `<name>.expected.csv` (header row + result rows, written by hand from SQL Server semantics).
@@ -88,14 +88,58 @@ pub fn date_from_unix(secs: i64) -> String {
 
 /// Render with `cdm_database_schema`, translate, split into single statements (no trailing `;`).
 pub fn prepare(script: &Script, target: TargetDialect, schema: &str) -> Vec<String> {
+    translated_statements(script, target, schema, &TranslateOptions::default())
+        .into_iter()
+        .map(|s| s.trim_end_matches(';').trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// [`prepare`] with translation options, for Oracle: a PL/SQL block keeps the `;` after its
+/// `END` (PL/SQL needs it; `split_sql` keeps it, as SqlRender's `splitSql` does), any other
+/// statement loses its `;`, and comment lines (the `--HINT` lines, SqlRender's comment for
+/// `UPDATE STATISTICS`) are left out, so a statement starts with its keyword.
+pub fn prepare_oracle(
+    script: &Script,
+    target: TargetDialect,
+    schema: &str,
+    opts: &TranslateOptions,
+) -> Vec<String> {
+    translated_statements(script, target, schema, opts)
+        .into_iter()
+        .map(|s| {
+            let code: Vec<&str> = s
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("--"))
+                .collect();
+            let code = code.join("\n");
+            let code = code.trim();
+            let block = code.starts_with("BEGIN") && code.ends_with("END;");
+            if block {
+                code.to_string()
+            } else {
+                code.trim_end_matches(';').trim().to_string()
+            }
+        })
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Render with `cdm_database_schema`, translate with `opts`, split into single statements
+/// (trimmed, `;` as `split_sql` leaves it).
+fn translated_statements(
+    script: &Script,
+    target: TargetDialect,
+    schema: &str,
+    opts: &TranslateOptions,
+) -> Vec<String> {
     let rendered = render(&script.sql, &[("cdm_database_schema", schema)])
         .unwrap_or_else(|e| panic!("{}: render: {e}", script.name));
-    let translated = translate(&rendered, target, &TranslateOptions::default())
+    let translated = translate(&rendered, target, opts)
         .unwrap_or_else(|e| panic!("{}: translate: {e}", script.name));
     split_sql(&translated)
         .into_iter()
-        .map(|s| s.trim().trim_end_matches(';').trim().to_string())
-        .filter(|s| !s.is_empty())
+        .map(|s| s.trim().to_string())
         .collect()
 }
 
