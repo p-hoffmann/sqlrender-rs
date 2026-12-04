@@ -19,12 +19,16 @@
 //!   - `CREATE INDEX` columns cannot carry a null ordering in T-SQL, so any there was added.
 //! - No `x AS x` self-aliases, which polyglot's T-SQL normalisation adds to derived-table
 //!   columns (an alias written without `AS` that names its own column is a no-op as well).
+//! - DuckDB: a quoted column named `@x` (`[@x]`, `"@x"`) stays a column. polyglot's DuckDB
+//!   transform reads every column whose name starts with `@` as DuckDB's `@` (absolute value)
+//!   operator, quoted or not, so [`shield_quoted_at_columns`] (pre-target) hides such columns
+//!   as plain identifier nodes and [`rewrite`] turns them back into columns.
 //! - DuckDB: `VARCHAR[(n)]` stays `VARCHAR[(n)]`; polyglot prints `TEXT[(n)]`, an alias.
 
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::dialects::transform_recursive;
-use polyglot_sql::expressions::{Alias, AlterTableAction, DataType, Null, Paren};
+use polyglot_sql::expressions::{Alias, AlterTableAction, Column, DataType, Null, Paren};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
@@ -46,6 +50,26 @@ pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<E
                     trailing_comments: vec![NULLS_MARK.to_string()],
                 }));
                 Expression::Ordered(o)
+            }
+            other => other,
+        })
+    })
+}
+
+/// Pre-target, DuckDB: a quoted `@x` column becomes an identifier node until [`rewrite`].
+pub(crate) fn shield_quoted_at_columns(
+    e: Expression,
+    ctx: &TransformCtx,
+) -> polyglot_sql::Result<Expression> {
+    if !matches!(ctx.target, TargetDialect::DuckDb | TargetDialect::TrexDb) {
+        return Ok(e);
+    }
+    transform_all(e, &|n| {
+        Ok(match n {
+            Expression::Column(c)
+                if c.table.is_none() && c.name.quoted && c.name.name.starts_with('@') =>
+            {
+                Expression::Identifier(c.name)
             }
             other => other,
         })
@@ -120,6 +144,17 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 Expression::CreateIndex(c)
             }
             Expression::Alias(a) if is_self_alias(&a) => a.this,
+            // Undoes `shield_quoted_at_columns`.
+            Expression::Identifier(name) if name.quoted && name.name.starts_with('@') => {
+                Expression::Column(Box::new(Column {
+                    name,
+                    table: None,
+                    join_mark: false,
+                    trailing_comments: Vec::new(),
+                    span: None,
+                    inferred_type: None,
+                }))
+            }
             Expression::CreateTable(mut c) if duck => {
                 for col in &mut c.columns {
                     duck_varchar(&mut col.data_type);

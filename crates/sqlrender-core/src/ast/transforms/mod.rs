@@ -48,9 +48,10 @@ pub(crate) fn source_for(target: TargetDialect) -> &'static [Transform] {
 /// Pre-target transforms for `target` (before the target dialect's own transform).
 pub(crate) fn pre_target_for(target: TargetDialect) -> &'static [Transform] {
     match target {
-        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => {
-            &[spelling::strip_added_null_ordering]
-        }
+        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::PostgreSql => &[
+            spelling::strip_added_null_ordering,
+            spelling::shield_quoted_at_columns,
+        ],
         _ => &[],
     }
 }

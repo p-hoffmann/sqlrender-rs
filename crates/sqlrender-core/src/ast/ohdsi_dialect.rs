@@ -92,10 +92,13 @@ fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
     }
 }
 
-/// `@name` columns (unrendered SqlRender parameters) become `@`-style parameters.
+/// Unquoted `@name` columns (unrendered SqlRender parameters) become `@`-style parameters.
+/// A quoted identifier (`[@x]`, `"@x"`) is a name, not a parameter.
 fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
     transform_all(expr, &|e| match e {
-        Expression::Column(c) if c.table.is_none() && c.name.name.starts_with('@') => {
+        Expression::Column(c)
+            if c.table.is_none() && !c.name.quoted && c.name.name.starts_with('@') =>
+        {
             Ok(Expression::Parameter(Box::new(Parameter {
                 name: Some(c.name.name[1..].to_string()),
                 index: None,
@@ -107,4 +110,24 @@ fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
         }
         other => Ok(other),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ast::transforms::test_util::{duck, pg};
+
+    #[test]
+    fn unquoted_at_names_are_parameters() {
+        assert_eq!(duck("SELECT @x FROM t"), "SELECT @x FROM t");
+        assert_eq!(pg("SELECT @x FROM t"), "SELECT @x FROM t");
+    }
+
+    #[test]
+    fn quoted_at_names_stay_identifiers() {
+        assert_eq!(
+            duck("SELECT [@x], \"@y\" FROM t"),
+            "SELECT \"@x\", \"@y\" FROM t"
+        );
+        assert_eq!(pg("SELECT [@x] FROM t"), "SELECT \"@x\" FROM t");
+    }
 }
