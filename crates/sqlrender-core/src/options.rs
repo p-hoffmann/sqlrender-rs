@@ -10,12 +10,42 @@ use std::time::{SystemTime, UNIX_EPOCH};
 const SESSION_ID_LENGTH: usize = 8;
 const ID_CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 
+/// Options for [`crate::translate()`]. New options may be added in minor releases, so build
+/// one with [`TranslateOptions::new`] (or `Default`) and the `with_…` methods:
+///
+/// ```
+/// use sqlrender_core::TranslateOptions;
+/// let opts = TranslateOptions::new()
+///     .with_temp_emulation_schema("scratch")
+///     .with_session_id("abcdefgh");
+/// assert_eq!(opts.session_id.as_deref(), Some("abcdefgh"));
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TranslateOptions {
     /// Schema for emulated temp tables. `None` means the current schema.
     pub temp_emulation_schema: Option<String>,
     /// Session ID for unique temp table names. `None` uses [`global_session_id`].
     pub session_id: Option<String>,
+}
+
+impl TranslateOptions {
+    /// No temp emulation schema, the global session ID.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets [`Self::temp_emulation_schema`].
+    pub fn with_temp_emulation_schema(mut self, schema: impl Into<String>) -> Self {
+        self.temp_emulation_schema = Some(schema.into());
+        self
+    }
+
+    /// Sets [`Self::session_id`] (validated when translating).
+    pub fn with_session_id(mut self, id: impl Into<String>) -> Self {
+        self.session_id = Some(id.into());
+        self
+    }
 }
 
 /// A random session ID: 8 characters, a letter from `a-z` first, then `a-z0-9`.

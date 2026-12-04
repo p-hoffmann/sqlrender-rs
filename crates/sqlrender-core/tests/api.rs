@@ -132,10 +132,7 @@ fn translate_single_statement_strips_terminator() {
 
 #[test]
 fn invalid_session_id_errors() {
-    let opts = TranslateOptions {
-        session_id: Some("1abcdefg".into()),
-        ..Default::default()
-    };
+    let opts = TranslateOptions::new().with_session_id("1abcdefg");
     let err = translate("SELECT 1", TargetDialect::DuckDb, &opts).unwrap_err();
     assert_eq!(
         err,
@@ -146,10 +143,7 @@ fn invalid_session_id_errors() {
 #[test]
 fn session_id_validation_texts() {
     let check = |id: &str| {
-        let opts = TranslateOptions {
-            session_id: Some(id.into()),
-            ..Default::default()
-        };
+        let opts = TranslateOptions::new().with_session_id(id);
         translate("SELECT 1", TargetDialect::DuckDb, &opts)
     };
     assert_eq!(
@@ -252,4 +246,30 @@ fn guard_limit_is_engine_error() {
         Err(TranslateError::Engine(m)) => assert!(m.contains("E_GUARD_"), "{m}"),
         other => panic!("expected Engine error, got {other:?}"),
     }
+}
+
+#[test]
+fn render_and_split_are_at_the_crate_root() {
+    assert_eq!(
+        sqlrender_core::render("SELECT @a", &[("a", "1")]).unwrap(),
+        "SELECT 1"
+    );
+    assert_eq!(
+        sqlrender_core::render_check("SELECT 1", &[("a", "1")]),
+        vec!["Parameter 'a' not found in SQL"]
+    );
+    assert_eq!(
+        sqlrender_core::split_sql("SELECT 1; SELECT 2;"),
+        vec!["SELECT 1", "SELECT 2"]
+    );
+}
+
+#[test]
+fn options_builders() {
+    let opts = TranslateOptions::new()
+        .with_temp_emulation_schema("scratch")
+        .with_session_id("abcdefgh");
+    assert_eq!(opts.temp_emulation_schema.as_deref(), Some("scratch"));
+    assert_eq!(opts.session_id.as_deref(), Some("abcdefgh"));
+    assert_eq!(TranslateOptions::new(), TranslateOptions::default());
 }

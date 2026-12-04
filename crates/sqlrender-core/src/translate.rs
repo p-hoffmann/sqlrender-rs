@@ -19,17 +19,30 @@ pub fn translate(
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
+    let (out, terminated) = translate_statements(sql, target, opts)?;
+    let mut joined = out.join(";\n");
+    if terminated {
+        joined.push(';');
+    }
+    Ok(joined)
+}
+
+/// The translation of each statement of `sql` (split, hints, expansion, AST translation), and
+/// whether the last input statement ended in `;`. Shared by [`translate`] and
+/// [`crate::transpile()`]`(sql, "ohdsi", …)`.
+pub(crate) fn translate_statements(
+    sql: &str,
+    target: TargetDialect,
+    opts: &TranslateOptions,
+) -> Result<(Vec<String>, bool), TranslateError> {
     let ctx = context(target, opts)?;
     let parts = split_sql_terminated(sql);
     let mut out = Vec::with_capacity(parts.len());
     for (i, (stmt, _)) in parts.iter().enumerate() {
         out.push(translate_one(stmt, &ctx, i + 1)?);
     }
-    let mut joined = out.join(";\n");
-    if parts.last().is_some_and(|(_, terminated)| *terminated) {
-        joined.push(';');
-    }
-    Ok(joined)
+    let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
+    Ok((out, terminated))
 }
 
 /// Like [`translate`] for exactly one statement; the result has no trailing `;`.

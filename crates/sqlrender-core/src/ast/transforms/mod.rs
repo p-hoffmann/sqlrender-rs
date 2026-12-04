@@ -65,6 +65,8 @@ pub(crate) fn target_for(target: TargetDialect) -> &'static [Transform] {
             spelling::rewrite,
             spelling::unmark,
             set_ops::flatten,
+            // Last: may turn the statement into a `Command`, which no later pass can see into.
+            statements::cluster,
         ],
         _ => &[],
     }

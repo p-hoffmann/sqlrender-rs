@@ -256,7 +256,10 @@ mod tests {
                 f("SELECT STDEV(a), VAR(b), STDEV(DISTINCT c) FROM t"),
                 "SELECT STDDEV(a), VARIANCE(b), STDDEV(DISTINCT c) FROM t"
             );
-            assert_eq!(f("SELECT STDEV(ISNULL(a, 0))"), "SELECT STDDEV(COALESCE(a, 0))");
+            assert_eq!(
+                f("SELECT STDEV(ISNULL(a, 0))"),
+                "SELECT STDDEV(COALESCE(a, 0))"
+            );
         }
     }
 

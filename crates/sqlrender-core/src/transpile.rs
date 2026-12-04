@@ -12,7 +12,15 @@ use crate::translate::guarded;
 /// and `write` is a SqlRender dialect name (`"duckdb"`, `"postgresql"`, `"trexdb"`; the
 /// dialects [`crate::supported_dialects`] lists). Other `write` names with `read == "ohdsi"`
 /// are [`TranslateError::UnsupportedDialect`] (or `UnknownDialect` if SqlRender has no such
-/// dialect). In that mode the session id is the process-global one and no temp prefix is set.
+/// dialect).
+///
+/// With `read == "ohdsi"` the input goes through exactly what [`crate::translate()`] does
+/// (SqlRender's statement splitting, hint comments, statement expansion, then the pipeline),
+/// with [`crate::TranslateOptions::default`]: the process-global session id and no temp
+/// emulation schema. The result has one string per input statement, without a terminating
+/// `;`. A statement the target needs as several (e.g. `SELECT … INTO #t FROM …`, which is
+/// followed by `ANALYZE t`) stays one string holding all of them, joined as `translate` joins
+/// them. The names of the internal OHDSI dialects are not accepted anywhere else.
 pub fn transpile(sql: &str, read: &str, write: &str) -> Result<Vec<String>, TranslateError> {
     guarded(|| crate::ast::transpile_general(sql, read, write))?
 }
@@ -70,6 +78,42 @@ mod tests {
                 &Default::default()
             )
             .unwrap()]
+        );
+    }
+
+    #[test]
+    fn ohdsi_goes_through_the_translate_path() {
+        let sql =
+            "--HINT DISTRIBUTE_ON_KEY(a)\nSELECT a INTO #x FROM t; SELECT ISNULL(b, 0) FROM u;";
+        let (expected, _) = crate::translate::translate_statements(
+            sql,
+            crate::TargetDialect::PostgreSql,
+            &Default::default(),
+        )
+        .unwrap();
+        let got = transpile(sql, "ohdsi", "postgresql").unwrap();
+        assert_eq!(got, expected);
+        assert_eq!(
+            got,
+            vec![
+                "--HINT DISTRIBUTE_ON_KEY(a)\nCREATE TEMPORARY TABLE x AS SELECT a FROM t;\nANALYZE x"
+                    .to_string(),
+                "SELECT COALESCE(b, 0) FROM u".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn internal_dialect_names_are_unknown() {
+        for name in ["ohdsi-duckdb", "ohdsi-postgresql", "OHDSI"] {
+            assert_eq!(
+                transpile("SELECT 1", "tsql", name),
+                Err(TranslateError::UnknownDialect(name.into()))
+            );
+        }
+        assert_eq!(
+            transpile("SELECT 1", "ohdsi-duckdb", "duckdb"),
+            Err(TranslateError::UnknownDialect("ohdsi-duckdb".into()))
         );
     }
 

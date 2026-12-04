@@ -6,7 +6,12 @@
 //! - `PRIMARY KEY NONCLUSTERED` / `UNIQUE CLUSTERED` constraints → no clustering modifier
 //! - `USE s` → `SET search_path TO s`
 //! - `[WITH …] SELECT … INTO t FROM …` → `CREATE TABLE t AS [WITH …] SELECT … FROM …` (keeps
-//!   `t`'s schema, which polyglot's own DuckDB rewrite drops; `#t` becomes a temp table)
+//!   `t`'s schema, which polyglot's own DuckDB rewrite drops; `#t` becomes a temp table).
+//!   With the `INTO` in the first branch of a set operation (`SELECT a INTO t FROM x UNION
+//!   SELECT …`), the table is created from the whole set operation. The `ANALYZE` SqlRender
+//!   adds after a temp table is a separate statement (see [`super::expand`]).
+//! - `CREATE [UNIQUE] [NON]CLUSTERED INDEX` → no clustering modifier; on PostgreSQL a
+//!   `CLUSTERED` index is followed by `CLUSTER t USING i`, as SqlRender does (see [`cluster`]).
 //!
 //! [`check`] runs first and rejects input that is not a translatable statement (see there).
 //!
@@ -15,9 +20,10 @@
 //! 0.14.4 (upstream track).
 
 use crate::ast::TransformCtx;
+use crate::dialect::TargetDialect;
 use polyglot_sql::expressions::{
     AlterTableAction, Analyze, Command, ConstraintModifiers, CreateTable, DropIndex, Identifier,
-    Select, TableConstraint,
+    Select, TableConstraint, TableRef,
 };
 use polyglot_sql::tokens::TokenType;
 use polyglot_sql::traversal::transform_all;
@@ -81,6 +87,9 @@ pub(crate) fn check(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let e = match e {
         Expression::Select(s) => select_into(*s),
+        e @ (Expression::Union(_) | Expression::Intersect(_) | Expression::Except(_)) => {
+            set_operation_into(e)
+        }
         other => other,
     };
     transform_all(e, &|n| match n {
@@ -99,33 +108,99 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             c.constraints.iter_mut().for_each(unclustered);
             Ok(Expression::CreateTable(c))
         }
+        Expression::CreateIndex(mut c) => {
+            // PostgreSQL keeps `CLUSTERED` until the target side, where [`cluster`] reads it.
+            let keep = ctx.target == TargetDialect::PostgreSql
+                && c.clustered.as_deref() == Some(CLUSTERED);
+            if !keep && matches!(c.clustered.as_deref(), Some(CLUSTERED | NONCLUSTERED)) {
+                c.clustered = None;
+            }
+            Ok(Expression::CreateIndex(c))
+        }
         other => Ok(other),
     })
 }
 
+const CLUSTERED: &str = "CLUSTERED";
+const NONCLUSTERED: &str = "NONCLUSTERED";
+
+/// Target side, PostgreSQL: `CREATE [UNIQUE] CLUSTERED INDEX i ON t (…)` →
+/// `CREATE [UNIQUE] INDEX i ON t (…);\nCLUSTER t USING i`.
+///
+/// One tree cannot hold two statements, so the result is a `Command` whose text is the index
+/// statement and the `CLUSTER` statement, each printed from the translated nodes by the
+/// write dialect's own generator. It must be the last target pass. Other nodes are unchanged
+/// (on DuckDB, [`rewrite`] has already dropped the modifier).
+pub(crate) fn cluster(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    let Expression::CreateIndex(mut c) = e else {
+        return Ok(e);
+    };
+    if c.clustered.as_deref() != Some(CLUSTERED) {
+        return Ok(Expression::CreateIndex(c));
+    }
+    c.clustered = None;
+    let writer = crate::ast::polyglot_target(ctx.target, true);
+    let d = Dialect::get_by_name(writer).ok_or_else(|| {
+        polyglot_sql::Error::Internal(format!("dialect {writer} is not registered"))
+    })?;
+    let table = d.generate(&Expression::Table(Box::new(c.table.clone())))?;
+    let index = d.generate(&Expression::Identifier(c.name.clone()))?;
+    let create = d.generate(&Expression::CreateIndex(c))?;
+    Ok(Expression::Command(Box::new(Command {
+        this: format!("{create};\nCLUSTER {table} USING {index}"),
+    })))
+}
+
 /// A top-level `SELECT … INTO t` as `CREATE TABLE t AS SELECT …`.
 fn select_into(mut select: Select) -> Expression {
-    let target = match select.into.take() {
-        Some(into)
-            if !into.bulk_collect
-                && into.expressions.is_empty()
-                && matches!(into.this, Expression::Table(_)) =>
-        {
-            let Expression::Table(table) = into.this else {
-                unreachable!()
-            };
-            (*table, into.temporary)
-        }
-        other => {
-            select.into = other;
-            return Expression::Select(Box::new(select));
-        }
+    match take_into(&mut select) {
+        Some(target) => create_table_as(target, Expression::Select(Box::new(select))),
+        None => Expression::Select(Box::new(select)),
+    }
+}
+
+/// `SELECT … INTO t FROM … UNION …` (the `INTO` in the leftmost branch) as
+/// `CREATE TABLE t AS SELECT … FROM … UNION …`: T-SQL fills `t` from the whole set operation.
+fn set_operation_into(mut e: Expression) -> Expression {
+    match leftmost_select(&mut e).and_then(take_into) {
+        Some(target) => create_table_as(target, e),
+        None => e,
+    }
+}
+
+/// The first `SELECT` of a (possibly nested) set operation.
+pub(crate) fn leftmost_select(e: &mut Expression) -> Option<&mut Select> {
+    match e {
+        Expression::Select(s) => Some(s),
+        Expression::Union(u) => leftmost_select(&mut u.left),
+        Expression::Intersect(i) => leftmost_select(&mut i.left),
+        Expression::Except(x) => leftmost_select(&mut x.left),
+        _ => None,
+    }
+}
+
+/// Removes and returns a plain `INTO <table>` target (and whether it is `TEMPORARY`).
+fn take_into(select: &mut Select) -> Option<(TableRef, bool)> {
+    let plain = select.into.as_ref().is_some_and(|into| {
+        !into.bulk_collect
+            && into.expressions.is_empty()
+            && matches!(into.this, Expression::Table(_))
+    });
+    if !plain {
+        return None;
+    }
+    let into = select.into.take()?;
+    let Expression::Table(table) = into.this else {
+        unreachable!("checked above")
     };
-    let (name, temporary) = target;
+    Some((*table, into.temporary))
+}
+
+fn create_table_as((name, temporary): (TableRef, bool), query: Expression) -> Expression {
     let mut ct = CreateTable::new("");
     ct.name = name;
     ct.temporary = temporary;
-    ct.as_select = Some(Expression::Select(Box::new(select)));
+    ct.as_select = Some(query);
     Expression::CreateTable(Box::new(ct))
 }
 
@@ -355,7 +430,51 @@ mod tests {
         );
         assert_eq!(
             pg("SELECT a INTO #t FROM b"),
-            "CREATE TEMPORARY TABLE t AS SELECT a FROM b"
+            "CREATE TEMPORARY TABLE t AS SELECT a FROM b;\nANALYZE t"
+        );
+    }
+
+    #[test]
+    fn select_into_in_a_set_operation_creates_the_table_from_all_of_it() {
+        assert_eq!(
+            pg("SELECT a INTO @s.x FROM t UNION SELECT b FROM u;"),
+            "CREATE TABLE @s.x AS SELECT a FROM t UNION SELECT b FROM u;"
+        );
+        assert_eq!(
+            duck("SELECT a INTO x FROM t UNION ALL SELECT b FROM u EXCEPT SELECT c FROM v"),
+            "CREATE TABLE x AS SELECT a FROM t UNION ALL SELECT b FROM u EXCEPT SELECT c FROM v"
+        );
+    }
+
+    #[test]
+    fn clustered_index_loses_modifier() {
+        assert_eq!(
+            duck("CREATE CLUSTERED INDEX i ON t (a);"),
+            "CREATE INDEX i ON t(a);"
+        );
+        assert_eq!(
+            duck("CREATE UNIQUE CLUSTERED INDEX i ON s.t (a, b)"),
+            "CREATE UNIQUE INDEX i ON s.t(a, b)"
+        );
+        assert_eq!(
+            duck("CREATE NONCLUSTERED INDEX i ON #t (a)"),
+            "CREATE INDEX i ON t(a)"
+        );
+        assert_eq!(
+            pg("CREATE NONCLUSTERED INDEX i ON t (a)"),
+            "CREATE INDEX i ON t(a)"
+        );
+    }
+
+    #[test]
+    fn postgresql_clustered_index_also_clusters_the_table() {
+        assert_eq!(
+            pg("CREATE CLUSTERED INDEX i ON s.t (a);"),
+            "CREATE INDEX i ON s.t(a);\nCLUSTER s.t USING i;"
+        );
+        assert_eq!(
+            pg("CREATE UNIQUE CLUSTERED INDEX i ON #t (a)"),
+            "CREATE UNIQUE INDEX i ON t(a);\nCLUSTER t USING i"
         );
     }
 

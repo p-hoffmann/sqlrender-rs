@@ -29,10 +29,8 @@ fn golden_translate() {
         if !supported_dialects().contains(&target) {
             continue;
         }
-        let opts = TranslateOptions {
-            temp_emulation_schema: c.temp_emulation_schema.clone(),
-            session_id: Some(fx.session_id.clone()),
-        };
+        let mut opts = TranslateOptions::new().with_session_id(fx.session_id.clone());
+        opts.temp_emulation_schema = c.temp_emulation_schema.clone();
         let got = if c.single_statement {
             translate_single_statement(&c.sql, target, &opts)
         } else {

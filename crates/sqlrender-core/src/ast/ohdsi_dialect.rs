@@ -40,6 +40,13 @@ pub(super) const NAME: &str = "ohdsi";
 pub(super) const DUCKDB_WRITER: &str = "ohdsi-duckdb";
 pub(super) const POSTGRESQL_WRITER: &str = "ohdsi-postgresql";
 
+/// Whether `name` is one of the dialects this module registers with polyglot.
+pub(super) fn is_internal(name: &str) -> bool {
+    [NAME, DUCKDB_WRITER, POSTGRESQL_WRITER]
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(name))
+}
+
 /// Registers the OHDSI dialects once per process. A failed registration (e.g. a name is
 /// already taken in this process) is reported on every call instead of panicking.
 pub(super) fn ensure_registered() -> polyglot_sql::Result<()> {

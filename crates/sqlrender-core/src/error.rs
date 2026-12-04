@@ -1,6 +1,8 @@
 use thiserror::Error;
 
+/// Why [`crate::translate()`] failed. New variants may be added in minor releases.
 #[derive(Debug, Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TranslateError {
     #[error("unknown target dialect: {0}")]
     UnknownDialect(String),
@@ -16,7 +18,9 @@ pub enum TranslateError {
     Engine(String),
 }
 
+/// Why [`crate::render()`] failed. New variants may be added in minor releases.
 #[derive(Debug, Error, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RenderError {
     /// Mirrors the `RuntimeException` SqlRender throws for malformed conditions.
     #[error("{0}")]

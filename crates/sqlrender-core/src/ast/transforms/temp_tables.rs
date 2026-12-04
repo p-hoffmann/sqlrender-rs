@@ -95,7 +95,7 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
     })
 }
 
-fn is_temp(name: &Identifier) -> bool {
+pub(crate) fn is_temp(name: &Identifier) -> bool {
     !name.quoted && name.name.starts_with('#')
 }
 
@@ -155,11 +155,11 @@ mod tests {
         );
         assert_eq!(
             duck("SELECT a INTO #t FROM b"),
-            "CREATE TEMPORARY TABLE t AS SELECT a FROM b"
+            "CREATE TEMPORARY TABLE t AS SELECT a FROM b;\nANALYZE t"
         );
         assert_eq!(
             pg("SELECT a INTO #t FROM b"),
-            "CREATE TEMPORARY TABLE t AS SELECT a FROM b"
+            "CREATE TEMPORARY TABLE t AS SELECT a FROM b;\nANALYZE t"
         );
     }
 }

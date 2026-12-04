@@ -67,10 +67,9 @@ fn run(cli: Cli) -> Result<String, String> {
         } => {
             let target = TargetDialect::from_name(&target).map_err(|e| e.to_string())?;
             let sql = read_input(file.as_deref())?;
-            let opts = TranslateOptions {
-                temp_emulation_schema,
-                session_id,
-            };
+            let mut opts = TranslateOptions::new();
+            opts.temp_emulation_schema = temp_emulation_schema;
+            opts.session_id = session_id;
             translate(&sql, target, &opts).map_err(|e| e.to_string())
         }
         Command::Render { params, file } => {

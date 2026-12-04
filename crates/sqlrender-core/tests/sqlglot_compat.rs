@@ -49,14 +49,24 @@ const NOT_COMPILED: [&str; 8] = [
     "starrocks",
 ];
 
-/// Short got-vs-expected hint: the differing middle of the two strings.
+/// Short got-vs-expected hint: the differing middle of the two strings, or the start of the
+/// engine's own error message (without the fixed `parse error in statement N:` /
+/// `engine error:` wrapper, which every error shares).
 fn hint(result: &Result<Vec<String>, TranslateError>, expected: &str) -> String {
-    let clip = |s: &str| -> String {
-        let s: String = s.chars().take(35).collect();
+    let clip_to = |s: &str, n: usize| -> String {
+        let s: String = s.chars().take(n).collect();
         s.replace('\n', " ")
     };
+    let clip = |s: &str| clip_to(s, 35);
     match result {
-        Err(e) => format!("error: {}", clip(&e.to_string())),
+        Err(e) => {
+            let message = match e {
+                TranslateError::Parse { message, .. } => message.clone(),
+                TranslateError::Engine(message) => message.clone(),
+                other => other.to_string(),
+            };
+            format!("error: {}", clip_to(&message, 80))
+        }
         Ok(v) if v.len() != 1 => format!("{} statements, want 1", v.len()),
         Ok(v) => {
             let (got, want): (Vec<char>, Vec<char>) =

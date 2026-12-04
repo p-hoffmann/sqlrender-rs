@@ -24,6 +24,65 @@
 //!
 //! The per-call [`TransformCtx`] and [`Pipeline`] reach both hooks through a thread-local set
 //! for the duration of the call.
+//!
+//! # The polyglot contract
+//!
+//! The pipeline relies on polyglot-sql behaviour that is not part of its documented API.
+//! polyglot is pinned to an exact version (`=0.14.4`); before upgrading, re-check every item
+//! below. The unit tests named after each rule, the golden fixtures and `tests/leak.rs` (no
+//! marker and no `#temp` name in the output of a mixed corpus) catch most breakage.
+//!
+//! **Hooks**
+//! - `transpile` calls the read dialect's `preprocess_fn` once on each freshly parsed tree,
+//!   then the write dialect's `preprocess_fn` once right before generation, synchronously on
+//!   the calling thread, and never caches transformed trees. The thread-local [`ACTIVE`]
+//!   context depends on that.
+//! - `Dialect::get(base).transform` is the built-in dialect's whole transform, so calling it
+//!   from our `preprocess_fn` keeps every polyglot rewrite (`transform_fn(Ok)` disables the
+//!   second run).
+//! - `Dialect::transform` always applies the dialect's default complexity guard (AST depth
+//!   512), whatever guard the outer transpile call was given ([`complexity_guard`] reaches
+//!   only parsing and the outer call); `transforms::set_ops` works around it for `UNION`.
+//!   Guard errors are `Error::Parse` with a message starting `E_GUARD_`.
+//! - `Dialect::generate` only generates: it runs no transform, so a target pass can generate
+//!   a node with the write dialect (`statements::cluster`).
+//!
+//! **Traversal**
+//! - `traversal::transform_all` hands every `Expression` child to the closure, bottom-up.
+//!   `dialects::transform_recursive` (used by polyglot's own dialect transforms) does not
+//!   visit `Insert.with`, does not descend into `MERGE` or `DPipe` (`||`), but is the only one
+//!   that hands `ORDER BY` items to the closure as `Expression::Ordered`
+//!   (`transforms::containers`, `transforms::concat`, `transforms::spelling`).
+//!
+//! **Markers carried through polyglot's passes** (all removed before generation)
+//! - `inferred_type` is metadata polyglot's transforms copy along and its generator ignores.
+//!   It carries a `DataType::Custom { name: "ohdsi:concat" }` tag on an `Add` that is a string
+//!   concatenation (`transforms::concat`), and the pinned type name of a cast we build
+//!   (`build::cast`, restored by `transforms::spelling`).
+//! - A `Paren` whose only trailing comment is `ohdsi:written-nulls` wraps an ordered
+//!   expression whose null ordering was written in the source (`transforms::spelling`).
+//!   polyglot's passes keep a `Paren`'s comments; only that pass adds or strips null
+//!   orderings on the marked node.
+//! - `Function.source_dialect = <target>` marks a call as already written for the target:
+//!   polyglot's transforms skip such calls (still visiting their arguments) and its generator
+//!   prints them unchanged (`build::target_func`, `build::pin_to_target`).
+//!
+//! **Parser shapes**
+//! - The T-SQL parser reads a parameter-led name (`@schema.t`, `@schema.#t`) as one
+//!   `StageReference` (`transforms::temp_tables`, `statements::update_statistics`).
+//! - A statement polyglot recognises but does not parse (`UPDATE STATISTICS`, `PRINT`, a
+//!   misspelt verb) becomes `Expression::Command` holding its tokens joined by spaces; the
+//!   generator prints a `Command`'s text verbatim (`transforms::statements`).
+//! - `Alias.alias_explicit_as` tells `a AS x` from `a x` (`statements::check`,
+//!   [`is_fragment`], `transforms::spelling`).
+//! - An unquoted `@name` parses as a column named `@name` (`ohdsi_dialect::protect_params`);
+//!   polyglot's DuckDB transform turns any column starting with `@` into `ABS`, quoted or
+//!   not (`spelling::shield_quoted_at_columns`).
+//! - `CreateIndex.clustered` holds T-SQL's `CLUSTERED` / `NONCLUSTERED` as written, and the
+//!   generator prints it for every target (`transforms::statements`).
+//!
+//! **Generator settings** of the OHDSI write dialects: `normalize_functions` and DuckDB's
+//! `alter_table_include_column_keyword` (`ohdsi_dialect::writer_settings`).
 
 mod ohdsi_dialect;
 pub(crate) mod transforms;
@@ -169,14 +228,26 @@ pub(crate) fn translate_statement_with(
     statement: usize,
 ) -> Result<String, TranslateError> {
     if pipeline.ohdsi_writer {
-        if let Some(parts) = transforms::expand::expand(stmt, ctx) {
-            let out = parts
+        if let Some(x) = transforms::expand::expand(stmt, ctx) {
+            let out = x
+                .parts
                 .iter()
-                .map(|p| translate_statement_with(p, ctx, pipeline, statement))
+                .map(|p| translate_unexpanded(p, ctx, pipeline, statement))
                 .collect::<Result<Vec<_>, _>>()?;
-            return Ok(out.join(transforms::expand::PART_SEPARATOR));
+            return Ok(out.join(x.separator));
         }
     }
+    translate_unexpanded(stmt, ctx, pipeline, statement)
+}
+
+/// [`translate_statement_with`] without the expansion step (an expansion part may be the
+/// statement itself).
+fn translate_unexpanded(
+    stmt: &str,
+    ctx: &TransformCtx,
+    pipeline: Pipeline,
+    statement: usize,
+) -> Result<String, TranslateError> {
     let ctx = &TransformCtx {
         statement: stmt.to_string(),
         ..ctx.clone()
@@ -204,22 +275,13 @@ pub(crate) fn translate_statement_with(
 }
 
 /// General sqlglot-style transpile between two polyglot dialect names (plus `"ohdsi"` as a
-/// read dialect). See [`crate::transpile`] for the contract.
+/// read dialect). See [`crate::transpile()`] for the contract.
 pub(crate) fn transpile_general(
     sql: &str,
     read: &str,
     write: &str,
 ) -> Result<Vec<String>, TranslateError> {
     use polyglot_sql::Dialect;
-    let is_ohdsi = read.eq_ignore_ascii_case(ohdsi_dialect::NAME);
-    for name in [read, write] {
-        if name.eq_ignore_ascii_case(ohdsi_dialect::NAME) && name != read {
-            return Err(TranslateError::UnknownDialect(name.to_string()));
-        }
-        if !name.eq_ignore_ascii_case(ohdsi_dialect::NAME) && Dialect::get_by_name(name).is_none() {
-            return Err(TranslateError::UnknownDialect(name.to_string()));
-        }
-    }
     let engine = |e: polyglot_sql::Error| {
         if is_parse_error(&e) {
             TranslateError::Parse {
@@ -230,25 +292,22 @@ pub(crate) fn transpile_general(
             engine_error(&e)
         }
     };
+    // Register first, so which names are known never depends on earlier calls.
     ohdsi_dialect::ensure_registered().map_err(engine)?;
-    if !is_ohdsi {
-        return polyglot_sql::transpile_by_name(sql, read, write).map_err(engine);
+    if read.eq_ignore_ascii_case(ohdsi_dialect::NAME) {
+        // The SqlRender pipeline for the SqlRender target `write` names, statement by statement
+        // exactly as `translate` does it.
+        let target = TargetDialect::from_name(write)?;
+        let opts = crate::TranslateOptions::default();
+        return crate::translate::translate_statements(sql, target, &opts).map(|(out, _)| out);
     }
-    // read == "ohdsi": run the OHDSI pipeline for the SqlRender target `write` names.
-    let target = TargetDialect::from_name(write)?;
-    if !crate::supported_dialects().contains(&target) {
-        return Err(TranslateError::UnsupportedDialect(
-            target.name().to_string(),
-        ));
+    for name in [read, write] {
+        // The OHDSI dialects are internal: only `read == "ohdsi"` selects them.
+        if ohdsi_dialect::is_internal(name) || Dialect::get_by_name(name).is_none() {
+            return Err(TranslateError::UnknownDialect(name.to_string()));
+        }
     }
-    let ctx = TransformCtx {
-        session_id: crate::global_session_id().to_string(),
-        temp_prefix: String::new(),
-        target,
-        statement: sql.to_string(),
-    };
-    let _active = ActiveGuard::set(&ctx, pipeline(target));
-    transpile_ohdsi(sql, polyglot_target(target, true)).map_err(engine)
+    polyglot_sql::transpile_by_name(sql, read, write).map_err(engine)
 }
 
 fn transpile(stmt: &str, target: &str) -> polyglot_sql::Result<String> {
@@ -292,7 +351,7 @@ pub(crate) fn parse(sql: &str, dialect: &str) -> polyglot_sql::Result<Vec<Expres
 }
 
 /// A syntax error in the input. polyglot reports its complexity limits (`E_GUARD_…`) as
-/// parse errors too; those are not syntax errors (see [`to_error`]).
+/// parse errors too; those are not syntax errors (see [`engine_error`]).
 fn is_parse_error(e: &polyglot_sql::Error) -> bool {
     match e {
         polyglot_sql::Error::Parse { message, .. } => !is_guard_error(message),

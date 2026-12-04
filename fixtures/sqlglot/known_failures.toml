@@ -20,13 +20,13 @@ reason = "polyglot divergence at seed (v30.27.0): got `` want ` NOT NULL`"
 reason = "polyglot divergence at seed (v30.27.0): got `CAST('2017/08/25' AS DATETIME2)` want `'2017/08/25'`"
 
 [sqlglot."test_tsql:1036"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 42: Expected RParen, got Var ('OUT') near [INTEGER"
 
 [sqlglot."test_tsql:1037"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 45: Expected RParen, got Output ('OUTPUT') near [I"
 
 [sqlglot."test_tsql:1038"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 47: Expected RParen, got Var ('READONLY') near [IN"
 
 [sqlglot."test_tsql:1059"]
 reason = "polyglot divergence at seed (v30.27.0): got `DATETIME2` want `ROWVERSION`"
@@ -125,61 +125,61 @@ reason = "polyglot divergence at seed (v30.27.0): got `quarter, 'start', 'end'` 
 reason = "polyglot divergence at seed (v30.27.0): got `-3, GETDATE()), CAST('08:00:00' AS ` want `CAST('1899-12-29' AS DATETIME2), CA`"
 
 [sqlglot."test_tsql:403"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 52: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:404"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 54: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:405"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 52: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:406"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 54: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:407"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 52: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:408"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 54: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:416"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:417"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 40: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:418"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:419"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 40: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:420"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:421"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 40: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:429"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 42: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:430"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 42: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:431"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 42: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:432"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 42: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:433"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 42: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:434"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 42: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:507"]
-reason = "polyglot divergence at seed (v30.27.0): error: engine error: Unsupported: SQL Serv"
+reason = "polyglot divergence at seed (v30.27.0): error: Unsupported: SQL Server JSON_VALUE requires the 4000-character limit and path-mo"
 
 [sqlglot."test_tsql:578"]
 reason = "polyglot divergence at seed (v30.27.0): got `<xml_plan>` want `N'<xml_plan>'`"
@@ -194,103 +194,103 @@ reason = "polyglot divergence at seed (v30.27.0): got `<xml_plan>` want `N'<xml_
 reason = "polyglot divergence at seed (v30.27.0): got `<xml_plan>` want `N'<xml_plan>'`"
 
 [sqlglot."test_tsql:614"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:615"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:616"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:617"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:618"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:619"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:620"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:621"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:622"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:623"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:624"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:625"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:626"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:627"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:628"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:629"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:630"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:631"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:632"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:633"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:634"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:635"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:636"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:637"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:638"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:639"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:640"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:641"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:642"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:643"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:644"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:645"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:646"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 38: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:648"]
 reason = "polyglot divergence at seed (v30.27.0): got `PARSENAME('1.2.3', 0` want `SPLIT_PART('1.2.3', '.', 4`"
@@ -323,19 +323,19 @@ reason = "polyglot divergence at seed (v30.27.0): 2 statements, want 1"
 reason = "polyglot divergence at seed (v30.27.0): 2 statements, want 1"
 
 [sqlglot."test_tsql:686"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 3: Unexpected token: DColon"
 
 [sqlglot."test_tsql:687"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 10: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:688"]
 reason = "polyglot divergence at seed (v30.27.0): got `CAST(LOGIN AS ERICKURJAN)` want `LOGIN::EricKurjan`"
 
 [sqlglot."test_tsql:689"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 18: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:690"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 27: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:702"]
 reason = "polyglot divergence at seed (v30.27.0): got `ROWS ` want ``"
@@ -536,22 +536,22 @@ reason = "polyglot divergence at seed (v30.27.0): got `FOR JSON PATH OPTION(RECO
 reason = "polyglot divergence at seed (v30.27.0): got `FOR XML PATH OPTION(RECOMPILE) ORDE` want `ORDER BY x OFFSET 0 ROWS FETCH NEXT`"
 
 [sqlglot."test_tsql:84"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 43: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:85"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 40: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:86"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 77: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:877"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 16: DROP VIEW accepts schema.view, not a database "
 
 [sqlglot."test_tsql:878"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 23: DROP VIEW accepts schema.view, not a database "
 
 [sqlglot."test_tsql:89"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 30: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:906"]
 reason = "polyglot divergence at seed (v30.27.0): got `` want ` ORDER BY a DESC`"
@@ -563,4 +563,4 @@ reason = "polyglot divergence at seed (v30.27.0): got ` WITH ` want ``"
 reason = "polyglot divergence at seed (v30.27.0): got ` WITH ` want ``"
 
 [sqlglot."test_tsql:94"]
-reason = "polyglot divergence at seed (v30.27.0): error: parse error in statement 1: Parse e"
+reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 51: Invalid expression / Unexpected token"
