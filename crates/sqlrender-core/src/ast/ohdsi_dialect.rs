@@ -23,7 +23,8 @@
 //!
 //! polyglot runs the *target* dialect's `preprocess` + per-node transform after its
 //! cross-dialect normalisation, then generates. A write dialect based on DuckDB/PostgreSQL
-//! with `preprocess_fn` = built-in target transform, then the OHDSI target pipeline, and
+//! with `preprocess_fn` = OHDSI pre-target pipeline, built-in target transform, then the OHDSI
+//! target pipeline, and
 //! `transform_fn` = identity therefore sees exactly the tree the generator will print. Its
 //! generator settings differ from the built-in ones only where SqlRender's spelling is
 //! equally valid on the target (see [`writer_settings`]).
@@ -70,6 +71,7 @@ fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
     CustomDialectBuilder::new(name)
         .based_on(base)
         .preprocess_fn(move |expr| {
+            let expr = super::run_active(Side::PreTarget, expr)?;
             let expr = Dialect::get(base).transform(expr)?;
             super::run_active(Side::Target, expr)
         })

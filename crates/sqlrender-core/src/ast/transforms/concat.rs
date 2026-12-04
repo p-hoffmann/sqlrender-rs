@@ -17,6 +17,7 @@
 use crate::ast::TransformCtx;
 use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{BinaryOp, DPipe, DataType, Literal};
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
 /// The `inferred_type` tag of an `Add` that is a string concatenation.
@@ -34,8 +35,10 @@ pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<E
     })
 }
 
+/// Uses `transform_all`, which reaches every expression, including ones the target dialect
+/// moved where `transform_recursive` does not look (such as a DuckDB call's `ORDER BY`).
 pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
-    transform_recursive(e, &|n| match n {
+    transform_all(e, &|n| match n {
         Expression::Add(op) if is_marked(&op) => Ok(Expression::DPipe(Box::new(DPipe {
             this: Box::new(op.left),
             expression: Box::new(op.right),
@@ -152,6 +155,14 @@ mod tests {
         assert_eq!(
             pg("SELECT 'a' + LEN(b) FROM t"),
             "SELECT 'a' || LENGTH(b) FROM t"
+        );
+    }
+
+    #[test]
+    fn concatenation_inside_within_group() {
+        assert_eq!(
+            duck("SELECT STRING_AGG(a, ',') WITHIN GROUP (ORDER BY 'x' + b) FROM t"),
+            "SELECT LISTAGG(a, ',' ORDER BY 'x' || b) FROM t"
         );
     }
 }

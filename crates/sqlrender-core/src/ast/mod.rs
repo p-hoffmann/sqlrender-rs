@@ -52,6 +52,10 @@ pub(crate) type Transform = fn(Expression, &TransformCtx) -> polyglot_sql::Resul
 pub(crate) struct Pipeline {
     /// Run on the parsed T-SQL AST, before polyglot's own rewrites, in order.
     pub source: &'static [Transform],
+    /// Run after polyglot's cross-dialect normalisation, before the target dialect's own
+    /// transform (which can move nodes, e.g. `WITHIN GROUP` orderings into a DuckDB call's
+    /// argument list), in order.
+    pub pre_target: &'static [Transform],
     /// Run after polyglot's tsql → target rewrites, right before generation, in order.
     pub target: &'static [Transform],
     /// Generate through the OHDSI write dialect (target hook + SqlRender generator settings).
@@ -63,6 +67,7 @@ impl Pipeline {
     /// No OHDSI transforms and polyglot's own write dialect: plain tsql → target.
     pub(crate) const EMPTY: Pipeline = Pipeline {
         source: &[],
+        pre_target: &[],
         target: &[],
         ohdsi_writer: false,
     };
@@ -72,6 +77,7 @@ impl Pipeline {
 pub(crate) fn pipeline(target: TargetDialect) -> Pipeline {
     Pipeline {
         source: transforms::source_for(target),
+        pre_target: transforms::pre_target_for(target),
         target: transforms::target_for(target),
         ohdsi_writer: true,
     }
@@ -127,6 +133,7 @@ impl Drop for ActiveGuard {
 #[derive(Debug, Clone, Copy)]
 enum Side {
     Source,
+    PreTarget,
     Target,
 }
 
@@ -139,6 +146,7 @@ fn run_active(side: Side, expr: Expression) -> polyglot_sql::Result<Expression> 
     };
     let transforms = match side {
         Side::Source => pipeline.source,
+        Side::PreTarget => pipeline.pre_target,
         Side::Target => pipeline.target,
     };
     transforms.iter().try_fold(expr, |e, t| t(e, &ctx))

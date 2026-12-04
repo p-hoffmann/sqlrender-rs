@@ -5,11 +5,18 @@
 //!   turns `REAL` into `DOUBLE PRECISION` and `NUMERIC` into `DECIMAL` on PostgreSQL.
 //! - No `NULLS FIRST` / `NULLS LAST` that polyglot added to keep SQL Server's null ordering:
 //!   SqlRender keeps `ORDER BY` as written (the target's default null ordering), and OHDSI
-//!   SQL is written against that. A null ordering written in the source stays; [`mark`]
-//!   tags those on the source side (polyglot only adds one where none is written).
-//!   polyglot's PostgreSQL generator still leaves out a written ordering that is PostgreSQL's
-//!   default (`ASC NULLS LAST`, `DESC NULLS FIRST`), which does not change the result.
-//!   `CREATE INDEX` columns cannot carry a null ordering in T-SQL, so any there was added.
+//!   SQL is written against that. A null ordering written in the source stays:
+//!   - [`mark`] (source side) tags each ordering written in the source by wrapping the
+//!     ordered expression in a marker `Paren` (polyglot only adds an ordering where none is
+//!     written, so untagged orderings are polyglot's).
+//!   - [`strip_added_null_ordering`] (pre-target) removes untagged orderings before the
+//!     target dialect's transform can move them out of `transform_recursive`'s reach (DuckDB
+//!     moves a `WITHIN GROUP` ordering into the call's argument list).
+//!   - [`rewrite`] removes untagged orderings the target transform added and unwraps tags.
+//!   - [`unmark`] (last) unwraps any tag left anywhere, through `transform_all`.
+//!   - polyglot's PostgreSQL generator still leaves out a written ordering that is
+//!     PostgreSQL's default (`ASC NULLS LAST`, `DESC NULLS FIRST`); the result is the same.
+//!   - `CREATE INDEX` columns cannot carry a null ordering in T-SQL, so any there was added.
 //! - No `x AS x` self-aliases, which polyglot's T-SQL normalisation adds to derived-table
 //!   columns (an alias written without `AS` that names its own column is a no-op as well).
 //! - DuckDB: `VARCHAR[(n)]` stays `VARCHAR[(n)]`; polyglot prints `TEXT[(n)]`, an alias.
@@ -17,21 +24,63 @@
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::dialects::transform_recursive;
-use polyglot_sql::expressions::{Alias, AlterTableAction, DataType};
+use polyglot_sql::expressions::{Alias, AlterTableAction, DataType, Null, Paren};
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
-/// Source side: tags every `ORDER BY` item with a written null ordering. The tag is
-/// `nulls_auto`, which only Vertica's passes and generator read; [`rewrite`] clears it again.
+/// The comment on a marker `Paren` around an ordered expression whose null ordering was
+/// written in the source. The marker never reaches the generator: [`unmark`] removes it.
+const NULLS_MARK: &str = "ohdsi:written-nulls";
+
+/// Source side: tags every `ORDER BY` item with a written null ordering.
 pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_recursive(e, &|n| {
         Ok(match n {
-            Expression::Ordered(mut o) => {
-                o.nulls_auto = o.nulls_first.is_some();
+            Expression::Ordered(mut o) if o.nulls_first.is_some() && !is_marked(&o.this) => {
+                let this = std::mem::replace(&mut o.this, Expression::Null(Null));
+                o.this = Expression::Paren(Box::new(Paren {
+                    this,
+                    trailing_comments: vec![NULLS_MARK.to_string()],
+                }));
                 Expression::Ordered(o)
             }
             other => other,
         })
     })
+}
+
+/// Pre-target: drops every null ordering not written in the source.
+pub(crate) fn strip_added_null_ordering(
+    e: Expression,
+    _ctx: &TransformCtx,
+) -> polyglot_sql::Result<Expression> {
+    transform_recursive(e, &|n| {
+        Ok(match n {
+            Expression::Ordered(mut o) => {
+                if !is_marked(&o.this) {
+                    o.nulls_first = None;
+                }
+                Expression::Ordered(o)
+            }
+            other => other,
+        })
+    })
+}
+
+/// Last: removes every marker, wherever the target transform moved it.
+pub(crate) fn unmark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    transform_all(e, &|n| Ok(unwrap_marker(n)))
+}
+
+fn is_marked(e: &Expression) -> bool {
+    matches!(e, Expression::Paren(p) if p.trailing_comments.len() == 1 && p.trailing_comments[0] == NULLS_MARK)
+}
+
+fn unwrap_marker(e: Expression) -> Expression {
+    match e {
+        Expression::Paren(p) if is_marked(&Expression::Paren(p.clone())) => p.this,
+        other => other,
+    }
 }
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
@@ -47,7 +96,9 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 Expression::Cast(c)
             }
             Expression::Ordered(mut o) => {
-                if !std::mem::take(&mut o.nulls_auto) {
+                if is_marked(&o.this) {
+                    o.this = unwrap_marker(o.this);
+                } else {
                     o.nulls_first = None;
                 }
                 Expression::Ordered(o)
@@ -153,6 +204,20 @@ mod tests {
             pg("SELECT a FROM t ORDER BY a ASC NULLS LAST"),
             "SELECT a FROM t ORDER BY a ASC"
         );
+    }
+
+    #[test]
+    fn written_null_ordering_inside_within_group() {
+        for f in [duck, pg] {
+            for sql in [
+                "SELECT STRING_AGG(a, ',') WITHIN GROUP (ORDER BY a NULLS FIRST) FROM t",
+                "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY a NULLS FIRST) OVER () FROM t",
+            ] {
+                let out = f(sql);
+                assert!(out.contains("ORDER BY a NULLS FIRST"), "{sql} -> {out}");
+                assert!(!out.contains("(a)"), "{sql} -> {out}");
+            }
+        }
     }
 
     #[test]
