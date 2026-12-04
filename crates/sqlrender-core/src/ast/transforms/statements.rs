@@ -4,6 +4,7 @@
 //! - `DROP INDEX [IF EXISTS] i ON s.t` → `DROP INDEX [IF EXISTS] s.i` (the index lives in the
 //!   table's schema on DuckDB/PostgreSQL)
 //! - `PRIMARY KEY NONCLUSTERED` / `UNIQUE CLUSTERED` constraints → no clustering modifier
+//! - `USE s` → `SET search_path TO s`
 //!
 //! `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t` → `DROP TABLE IF EXISTS t` is polyglot's
 //! own tsql rewrite. `IF OBJECT_ID(...) IS NULL CREATE TABLE ...` does not parse in polyglot
@@ -12,13 +13,14 @@
 use crate::ast::TransformCtx;
 use polyglot_sql::dialects::transform_recursive;
 use polyglot_sql::expressions::{
-    AlterTableAction, Analyze, Command, ConstraintModifiers, DropIndex, TableConstraint,
+    AlterTableAction, Analyze, Command, ConstraintModifiers, DropIndex, Identifier, TableConstraint,
 };
 use polyglot_sql::Expression;
 
 pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_recursive(e, &|n| match n {
         Expression::Command(c) => Ok(update_statistics(*c)),
+        Expression::Use(u) if u.kind.is_none() => Ok(set_search_path(&u.this)),
         Expression::DropIndex(d) => Ok(Expression::DropIndex(Box::new(drop_index(*d)))),
         Expression::AlterTable(mut a) => {
             for action in &mut a.actions {
@@ -34,6 +36,19 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
         }
         other => Ok(other),
     })
+}
+
+/// `SET search_path TO <schema>`. polyglot's `SET` statement node prints `name = value`,
+/// so this is emitted as a command; the only variable part is the schema identifier.
+fn set_search_path(schema: &Identifier) -> Expression {
+    let name = if schema.quoted {
+        format!("\"{}\"", schema.name.replace('"', "\"\""))
+    } else {
+        schema.name.clone()
+    };
+    Expression::Command(Box::new(Command {
+        this: format!("SET search_path TO {name}"),
+    }))
 }
 
 /// polyglot's T-SQL parser keeps `UPDATE STATISTICS <rest>` as an unparsed command whose
@@ -133,6 +148,12 @@ mod tests {
     #[test]
     fn update_statistics_with_options_is_left_alone() {
         assert!(duck("UPDATE STATISTICS s.t WITH FULLSCAN").starts_with("UPDATE STATISTICS"));
+    }
+
+    #[test]
+    fn use_sets_search_path() {
+        assert_eq!(pg("USE vocabulary;"), "SET search_path TO vocabulary;");
+        assert_eq!(duck("USE @cdm_schema"), "SET search_path TO @cdm_schema");
     }
 
     #[test]
