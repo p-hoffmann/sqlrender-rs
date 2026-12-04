@@ -30,8 +30,8 @@
 "test-translate-postgresql:38" = { reason = "accepted difference: `a > b` vs `a>b` spacing only" }
 "test-translate-postgresql:43" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER a TYPE t`; PostgreSQL accepts both with the same meaning" }
 
+
 [patterns]
-"postgresql:162" = { reason = "invalid input: `TRY_CAST(a)` has no `AS type`" }
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
 "postgresql:190" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -43,57 +43,43 @@
 "postgresql:222" = { reason = "accepted difference: CAST(x AS TEXT) vs `x::TEXT`; same cast" }
 "postgresql:224" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
 "postgresql:228" = { reason = "accepted difference: `TEMPORARY` vs `TEMP` (same keyword)" }
-"postgresql:238" = { reason = "invalid input: `VARCHAR(MAX)` used as an expression, not a type" }
-"postgresql:240" = { reason = "invalid input: `WITH x AS SELECT ...` has no parentheses around the CTE query" }
-"postgresql:241" = { reason = "invalid input: `WITH x AS SELECT ...` has no parentheses around the CTE query" }
+"postgresql:240" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"postgresql:241" = { reason = "accepted difference: whitespace/newline placement only" }
 "postgresql:242" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
 "postgresql:243" = { reason = "accepted difference: whitespace/newline placement only" }
 "postgresql:244" = { reason = "accepted difference: whitespace/newline placement only" }
-"postgresql:250" = { reason = "invalid input: `SELECT c3 'c1' c4` is not a valid select list" }
 "postgresql:252" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; PostgreSQL accepts both with the same meaning" }
-"postgresql:253" = { reason = "invalid input: ALTER TABLE ADD without a column type" }
-"postgresql:255" = { reason = "invalid input: ALTER TABLE ADD without a column type" }
-"duckdb:1250" = { reason = "invalid input: `TRY_CAST(a)` has no `AS type`" }
 "duckdb:1273" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
 "duckdb:1274" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
 "duckdb:1275" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
-"duckdb:1282" = { reason = "accepted difference: DuckDB casts a 'YYYYMMDD' string literal to DATE natively, so no `strptime` is needed" }
 "duckdb:1292" = { reason = "accepted difference: `MAKE_DATE(y, m, d)` instead of concatenating a string and casting; same date" }
 "duckdb:1293" = { reason = "upstream: SqlRender's DuckDB DATETIMEFROMPARTS rule concatenates with '-' and casts to DATE, dropping the time part; we emit MAKE_TIMESTAMP" }
 "duckdb:1300" = { reason = "accepted difference: `LAST_DAY(CAST(d AS DATE))` instead of DATE_TRUNC arithmetic; both give the month's last day" }
 "duckdb:1311" = { reason = "accepted difference: REGEXP_MATCHES with an anchored pattern instead of `~`; both are a full regex match in DuckDB" }
 "duckdb:1316" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
 "duckdb:1320" = { reason = "accepted difference: `TEMPORARY` vs `TEMP` (same keyword)" }
-"duckdb:1330" = { reason = "invalid input: `VARCHAR(MAX)` used as an expression, not a type" }
-"duckdb:1332" = { reason = "invalid input: `WITH x AS SELECT ...` has no parentheses around the CTE query" }
-"duckdb:1333" = { reason = "invalid input: `WITH x AS SELECT ...` has no parentheses around the CTE query" }
+"duckdb:1332" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"duckdb:1333" = { reason = "accepted difference: whitespace/newline placement only" }
 "duckdb:1334" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
 "duckdb:1335" = { reason = "accepted difference: whitespace/newline placement only" }
 "duckdb:1336" = { reason = "accepted difference: whitespace/newline placement only" }
-"duckdb:1342" = { reason = "invalid input: `SELECT c3 'c1' c4` is not a valid select list" }
 "duckdb:1344" = { reason = "accepted difference: TRUNCATE TABLE kept; DuckDB supports it and empties the table like DELETE FROM" }
 "duckdb:1345" = { reason = "upstream: SqlRender rebuilds the table to drop a constraint on DuckDB; we pass `DROP CONSTRAINT` through unchanged (unsupported by DuckDB)" }
-"duckdb:1346" = { reason = "invalid input: ALTER TABLE ADD with untyped columns" }
 "duckdb:1347" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; DuckDB accepts both with the same meaning" }
-"trexdb:1512" = { reason = "invalid input: `TRY_CAST(a)` has no `AS type`" }
 "trexdb:1535" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
 "trexdb:1536" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
 "trexdb:1537" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
-"trexdb:1544" = { reason = "accepted difference: DuckDB casts a 'YYYYMMDD' string literal to DATE natively, so no `strptime` is needed" }
 "trexdb:1554" = { reason = "accepted difference: `MAKE_DATE(y, m, d)` instead of concatenating a string and casting; same date" }
 "trexdb:1555" = { reason = "upstream: SqlRender's DuckDB DATETIMEFROMPARTS rule concatenates with '-' and casts to DATE, dropping the time part; we emit MAKE_TIMESTAMP" }
 "trexdb:1562" = { reason = "accepted difference: `LAST_DAY(CAST(d AS DATE))` instead of DATE_TRUNC arithmetic; both give the month's last day" }
 "trexdb:1573" = { reason = "accepted difference: REGEXP_MATCHES with an anchored pattern instead of `~`; both are a full regex match in DuckDB" }
 "trexdb:1578" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
 "trexdb:1582" = { reason = "accepted difference: `TEMPORARY` vs `TEMP` (same keyword)" }
-"trexdb:1592" = { reason = "invalid input: `VARCHAR(MAX)` used as an expression, not a type" }
-"trexdb:1594" = { reason = "invalid input: `WITH x AS SELECT ...` has no parentheses around the CTE query" }
-"trexdb:1595" = { reason = "invalid input: `WITH x AS SELECT ...` has no parentheses around the CTE query" }
+"trexdb:1594" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"trexdb:1595" = { reason = "accepted difference: whitespace/newline placement only" }
 "trexdb:1596" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
 "trexdb:1597" = { reason = "accepted difference: whitespace/newline placement only" }
 "trexdb:1598" = { reason = "accepted difference: whitespace/newline placement only" }
-"trexdb:1604" = { reason = "invalid input: `SELECT c3 'c1' c4` is not a valid select list" }
 "trexdb:1606" = { reason = "accepted difference: TRUNCATE TABLE kept; DuckDB supports it and empties the table like DELETE FROM" }
 "trexdb:1607" = { reason = "upstream: SqlRender rebuilds the table to drop a constraint on DuckDB; we pass `DROP CONSTRAINT` through unchanged (unsupported by DuckDB)" }
-"trexdb:1608" = { reason = "invalid input: ALTER TABLE ADD with untyped columns" }
 "trexdb:1609" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; DuckDB accepts both with the same meaning" }

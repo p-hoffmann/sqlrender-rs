@@ -37,7 +37,10 @@ stmtStart <- "^\\s*(SELECT|WITH|CREATE|INSERT|DROP|ALTER|IF|DELETE|UPDATE|TRUNCA
 # Returns list(sql=...) or list(drop="reason")
 instantiate <- function(p) {
   p <- gsub("\\\\n", "\n", p)
-  if (grepl("<[A-Za-z_]+>", p) || grepl("^HINT", p)) return(list(drop = "internal marker"))
+  if (grepl("<[A-Za-z_]+>", p) || grepl("HINT", p)) return(list(drop = "internal marker or hint"))
+  if (grepl("--|/\\*", p)) return(list(drop = "comment"))
+  # a quoted slot in a date cast is a yyyymmdd string, not an arbitrary string
+  if (grepl("as date", p, ignore.case = TRUE)) p <- gsub("'@[A-Za-z_][A-Za-z0-9_]*'", "'20200101'", p)
   # regex-carrying placeholders: @([0-9]+)rows, @([a-z0-9_]+)a ...
   m <- regmatches(p, gregexpr("@\\(\\[[^]]*\\][+*]?\\)[A-Za-z_]+", p))[[1]]
   for (x in unique(m)) {
@@ -58,11 +61,23 @@ instantiate <- function(p) {
     else if (tolower(bare) %in% dateSlots) { nc <- nc + 1; paste0("c", nc) }
     else if (tolower(bare) %in% stringSlots) "'a'"
     else if (grepl("(FROM|INTO|TABLE|JOIN|UPDATE|EXISTS)\\s+$", before, ignore.case = TRUE)) { nt <- nt + 1; paste0("t", nt) }
-    else if (grepl("(AS\\s*\\(|AS\\s+|\\(\\s*)$", before, ignore.case = TRUE) && grepl("^(b|d|f|h|j|l|query|statement)$", bare)) "SELECT c1 FROM t1"
+    else if (grepl("(AS\\s*\\(|\\(\\s*)$", before, ignore.case = TRUE) && grepl("^(b|d|f|h|j|l|query|statement)$", bare)) "SELECT c1 FROM t1"
+    else if (grepl("AS\\s+$", before, ignore.case = TRUE) && grepl("^(b|d|f|h|j|l|query|statement)$", bare)) "(SELECT c1 FROM t1)"
     else { nc <- nc + 1; paste0("c", nc) }
     p <- gsub(paste0(nm, "(?![A-Za-z0-9_])"), val, p, perl = TRUE)
   }
+  # structural validity (no T-SQL parser is available to R): drop instantiations that cannot be
+  # valid T-SQL because a slot was a type, a keyword or a fragment
+  if (grepl("CAST\\(([^()]|\\([^()]*\\))*\\)", p, ignore.case = TRUE) &&
+      !grepl("CAST\\((([^()]|\\([^()]*\\))*)\\bAS\\b", p, ignore.case = TRUE)) return(list(drop = "cast without AS"))
+  if (grepl("\\b[A-Za-z_][A-Za-z0-9_]* '[^']*' [A-Za-z_]", p)) return(list(drop = "invalid select list"))
+  p <- sub("^(\\s*ALTER TABLE \\S+ ADD )(c[0-9]+)(, (c[0-9]+))?;?\\s*$",
+           "\\1\\2 INT\\3", p, ignore.case = TRUE)
+  p <- sub("(, c[0-9]+)$", "\\1 INT", p)
+  p <- sub("^(\\s*ALTER TABLE \\S+ ALTER COLUMN c[0-9]+ )c[0-9]+", "\\1INT", p, ignore.case = TRUE)
   if (!grepl(stmtStart, p, ignore.case = TRUE)) {
+    if (grepl("^\\s*(N?VARCHAR|N?CHAR|DECIMAL|NUMERIC|INT|BIGINT|SMALLINT|TINYINT|FLOAT|REAL|DEFAULT|NOT|AS|NULL|ON|IS|DATE|DATETIME)\\b", p, ignore.case = TRUE) &&
+        !grepl("^\\s*(DATE|DATETIME)[A-Z]+\\(", p, ignore.case = TRUE)) return(list(drop = "type or keyword fragment"))
     # expression pattern: needs a function call or operator, balanced parentheses
     if (!grepl("[A-Za-z_]+\\(", p) && !grepl("^\\s*[+|]", p) && !grepl("\\+|\\|\\|", p)) return(list(drop = "fragment"))
     if (grepl("^\\s*[+.]", p) || grepl("[+.]\\s*$", p)) return(list(drop = "fragment"))
@@ -84,14 +99,14 @@ for (i in seq_len(nrow(csv))) {
   inst <- instantiate(csv$Pattern[i])
   if (!is.null(inst$drop)) { dropped[[length(dropped) + 1]] <- list(row = i, to = to, why = inst$drop); next }
   sql <- inst$sql
-  # SqlRender's own T-SQL round trip must not fail
-  ok <- tryCatch({ SqlRender::translate(sql, "sql server", tempEmulationSchema = tempSchema); TRUE },
-                 error = function(e) FALSE)
-  if (!ok) { dropped[[length(dropped) + 1]] <- list(row = i, to = to, why = "sql server round trip failed"); next }
   targets <- unique(c(to, if (to %in% family) family))
   for (d in targets) {
     r <- tryCatch(list(v = SqlRender::translate(sql, d, tempEmulationSchema = tempSchema), e = NULL),
                   error = function(e) list(v = NULL, e = conditionMessage(e)))
+    # drop cases where SqlRender's output lost the statement's content (junk instantiation)
+    if (is.null(r$e) && grepl("^\\s*SELECT\\s*(FROM|;|$)", r$v, ignore.case = TRUE)) {
+      dropped[[length(dropped) + 1]] <- list(row = i, to = d, why = "output lost content"); next
+    }
     cases[[length(cases) + 1]] <- list(
       id = paste0(d, ":", i), source_pattern = csv$Pattern[i], sql = sql, dialect = d,
       temp_emulation_schema = tempSchema,
@@ -99,7 +114,11 @@ for (i in seq_len(nrow(csv))) {
       expected_error = if (is.null(r$e)) NA else r$e)
   }
 }
-session <- SqlRender::getTempTablePrefix()
+# Pin the random session prefix so re-recording is diff-stable.
+session <- "abcdefgh"
+real <- SqlRender::getTempTablePrefix()
+for (k in seq_along(cases)) if (!is.na(cases[[k]]$expected))
+  cases[[k]]$expected <- gsub(real, session, cases[[k]]$expected, fixed = TRUE)
 write_json(list(source_commit = commit, session_id = session, cases = cases), outFile,
            auto_unbox = TRUE, na = "null", null = "null", pretty = TRUE, digits = NA)
 cat("csv rows:", nrow(csv), " kept rows:", length(unique(sub(".*:", "", vapply(cases, `[[`, "", "id")))),

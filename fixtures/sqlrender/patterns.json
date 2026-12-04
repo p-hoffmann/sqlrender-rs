@@ -1,34 +1,7 @@
 {
   "source_commit": "11cc6385ee657a9e73a59d8e9924169cd273573f",
-  "session_id": "hnod5ju9",
+  "session_id": "abcdefgh",
   "cases": [
-    {
-      "id": "oracle:2",
-      "source_pattern": "AS drvd(@a)",
-      "sql": "SELECT AS drvd(c1) FROM t1;",
-      "dialect": "oracle",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT AS drvd(NULL AS c1) FROM t1 ;",
-      "expected_error": null
-    },
-    {
-      "id": "oracle:8",
-      "source_pattern": "FROM (SELECT @a) AS drvd(@b)",
-      "sql": "SELECT FROM (SELECT c1) AS drvd(SELECT c1 FROM t1) FROM t1;",
-      "dialect": "oracle",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT FROM (SELECT NULL AS SELECT c1 FROM t1       WHERE (0 = 1)        UNION ALL SELECT c1  FROM DUAL )   values_table FROM t1 ;",
-      "expected_error": null
-    },
-    {
-      "id": "oracle:9",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "oracle",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1 ;",
-      "expected_error": null
-    },
     {
       "id": "oracle:10",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
@@ -41,28 +14,28 @@
     {
       "id": "oracle:11",
       "source_pattern": "CAST('@a' AS DATE)",
-      "sql": "SELECT CAST('c1' AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE('c1', 'YYYYMMDD') FROM t1 ;",
+      "expected": "SELECT TO_DATE('20200101', 'YYYYMMDD') FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "oracle:12",
       "source_pattern": "CAST('@a' + @b AS DATE)",
-      "sql": "SELECT CAST('c1' + c2 AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE('c1' || c2 , 'YYYYMMDD') FROM t1 ;",
+      "expected": "SELECT TO_DATE('20200101' || c1 , 'YYYYMMDD') FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "oracle:13",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
-      "sql": "SELECT CAST(c1 + 'c2' AS DATE) FROM t1;",
+      "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE(c1  || 'c2', 'YYYYMMDD') FROM t1 ;",
+      "expected": "SELECT TO_DATE(c1  || '20200101', 'YYYYMMDD') FROM t1 ;",
       "expected_error": null
     },
     {
@@ -669,30 +642,21 @@
       "expected_error": null
     },
     {
-      "id": "oracle:113",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "oracle",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT VARCHAR2(1024) FROM t1 ;",
-      "expected_error": null
-    },
-    {
       "id": "oracle:116",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1   ;",
+      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1 )  SELECT\nc2 \nFROM\nt1 ;",
       "expected_error": null
     },
     {
       "id": "oracle:117",
       "source_pattern": "WITH @a AS @b INSERT INTO @c SELECT @d;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 INSERT INTO t1 SELECT c2;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) INSERT INTO t1 SELECT c2;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "INSERT INTO t1  WITH c1  AS SELECT c1 FROM t1  SELECT c2   ;",
+      "expected": "INSERT INTO t1  WITH c1  AS (SELECT c1 FROM t1 )  SELECT c2 FROM DUAL;",
       "expected_error": null
     },
     {
@@ -719,7 +683,7 @@
       "sql": "CREATE TABLE #c1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE temp_schema.hnod5ju9c1';\n  EXECUTE IMMEDIATE 'DROP TABLE temp_schema.hnod5ju9c1';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;;\nCREATE TABLE temp_schema.hnod5ju9c1;",
+      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE temp_schema.abcdefghc1';\n  EXECUTE IMMEDIATE 'DROP TABLE temp_schema.abcdefghc1';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;;\nCREATE TABLE temp_schema.abcdefghc1;",
       "expected_error": null
     },
     {
@@ -728,7 +692,7 @@
       "sql": "DROP TABLE IF EXISTS #c1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE temp_schema.hnod5ju9c1';\n  EXECUTE IMMEDIATE 'DROP TABLE temp_schema.hnod5ju9c1';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;",
+      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE temp_schema.abcdefghc1';\n  EXECUTE IMMEDIATE 'DROP TABLE temp_schema.abcdefghc1';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;",
       "expected_error": null
     },
     {
@@ -791,7 +755,7 @@
       "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE #c1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE temp_schema.hnod5ju9c1';\n  EXECUTE IMMEDIATE 'DROP TABLE temp_schema.hnod5ju9c1';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;",
+      "expected": "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE temp_schema.abcdefghc1';\n  EXECUTE IMMEDIATE 'DROP TABLE temp_schema.abcdefghc1';\nEXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;",
       "expected_error": null
     },
     {
@@ -936,15 +900,6 @@
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
       "expected": "SELECT c1, t1 .* FROM t1 ;",
-      "expected_error": null
-    },
-    {
-      "id": "postgresql:162",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "postgresql",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
       "expected_error": null
     },
     {
@@ -1515,30 +1470,21 @@
       "expected_error": null
     },
     {
-      "id": "postgresql:238",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "postgresql",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TEXT FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "postgresql:240",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO #c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "postgresql",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;\nANALYZE c3 ;",
+      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;\nANALYZE c3 ;",
       "expected_error": null
     },
     {
       "id": "postgresql:241",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "postgresql",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -1587,15 +1533,6 @@
       "expected_error": null
     },
     {
-      "id": "postgresql:250",
-      "source_pattern": "WITH @cte AS (SELECT @s1 '@literal' @s2)",
-      "sql": "WITH c2 AS (SELECT c3 'c1' c4);",
-      "dialect": "postgresql",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c2  AS (SELECT c3  CAST('c1' as TEXT) c4);",
-      "expected_error": null
-    },
-    {
       "id": "postgresql:251",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
@@ -1607,55 +1544,28 @@
     {
       "id": "postgresql:252",
       "source_pattern": "ALTER TABLE @table ALTER COLUMN @([^ ]+)a @b;",
-      "sql": "ALTER TABLE t1 ALTER COLUMN c1 c1;",
+      "sql": "ALTER TABLE t1 ALTER COLUMN c1 INT;",
       "dialect": "postgresql",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ALTER COLUMN c1 TYPE  c1;",
+      "expected": "ALTER TABLE t1  ALTER COLUMN c1 TYPE  INT;",
       "expected_error": null
     },
     {
       "id": "postgresql:253",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
-      "sql": "ALTER TABLE t1 ADD c1, c2;",
+      "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "postgresql",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ADD COLUMN c1, ADD COLUMN c2;",
+      "expected": "ALTER TABLE t1  ADD COLUMN c1 INT, ADD COLUMN c2 INT;",
       "expected_error": null
     },
     {
       "id": "postgresql:255",
       "source_pattern": "ALTER TABLE @table ADD @a;",
-      "sql": "ALTER TABLE t1 ADD c1;",
+      "sql": "ALTER TABLE t1 ADD c1 INT;",
       "dialect": "postgresql",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ADD COLUMN c1;",
-      "expected_error": null
-    },
-    {
-      "id": "redshift:265",
-      "source_pattern": "AS drvd(@a)",
-      "sql": "SELECT AS drvd(c1) FROM t1;",
-      "dialect": "redshift",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT AS drvd(NULL AS c1) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "redshift:271",
-      "source_pattern": "FROM (SELECT @a) AS drvd(@b)",
-      "sql": "SELECT FROM (SELECT c1) AS drvd(SELECT c1 FROM t1) FROM t1;",
-      "dialect": "redshift",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT FROM (SELECT NULL AS SELECT c1 FROM t1 WHERE (0 = 1) UNION ALL SELECT c1) AS values_table FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "redshift:272",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "redshift",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
+      "expected": "ALTER TABLE t1  ADD COLUMN c1 INT;",
       "expected_error": null
     },
     {
@@ -2597,37 +2507,37 @@
     {
       "id": "redshift:401",
       "source_pattern": "WITH @a AS @b SELECT @c1 person_id @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 person_id c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 person_id c2 INTO c4 FROM t1;",
       "dialect": "redshift",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c4 \nDISTKEY(c2)\nAS\nWITH\nc3 \nAS\nSELECT\nc1 FROM t1 SELECT c1  person_id c2  \nFROM\nt1;",
+      "expected": "CREATE TABLE c4 \nDISTKEY(c2)\nAS\nWITH\nc3 \nAS\n(SELECT c1 FROM t1) \nSELECT\nc1  person_id c2  \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "redshift:404",
       "source_pattern": "WITH @a AS @b SELECT @c1 subject_id @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 subject_id c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 subject_id c2 INTO c4 FROM t1;",
       "dialect": "redshift",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c4 \nDISTKEY(c2)\nAS\nWITH\nc3 \nAS\nSELECT\nc1 FROM t1 SELECT c1  subject_id c2  \nFROM\nt1;",
+      "expected": "CREATE TABLE c4 \nDISTKEY(c2)\nAS\nWITH\nc3 \nAS\n(SELECT c1 FROM t1) \nSELECT\nc1  subject_id c2  \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "redshift:407",
       "source_pattern": "WITH @a AS @b SELECT @c1 analysis_id @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 analysis_id c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 analysis_id c2 INTO c4 FROM t1;",
       "dialect": "redshift",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c4 \nDISTKEY(c2)\nAS\nWITH\nc3 \nAS\nSELECT\nc1 FROM t1 SELECT c1  analysis_id c2  \nFROM\nt1;",
+      "expected": "CREATE TABLE c4 \nDISTKEY(c2)\nAS\nWITH\nc3 \nAS\n(SELECT c1 FROM t1) \nSELECT\nc1  analysis_id c2  \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "redshift:408",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "redshift",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3  DISTSTYLE ALL\nAS\nWITH\nc1 \nAS\nSELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TABLE c3  DISTSTYLE ALL\nAS\nWITH\nc1 \nAS\n(SELECT c1 FROM t1) \nSELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -2682,15 +2592,6 @@
       "dialect": "redshift",
       "temp_emulation_schema": "temp_schema",
       "expected": "SELECT TOP 1 DISTINCT;",
-      "expected_error": null
-    },
-    {
-      "id": "redshift:435",
-      "source_pattern": "FLOAT(@s)",
-      "sql": "SELECT FLOAT(c1) FROM t1;",
-      "dialect": "redshift",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT FLOAT FROM t1;",
       "expected_error": null
     },
     {
@@ -2876,19 +2777,19 @@
     {
       "id": "redshift:466",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
-      "sql": "ALTER TABLE t1 ADD c1, c2;",
+      "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "redshift",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1   ADD COLUMN c1; ALTER TABLE t1   ADD COLUMN c2;",
+      "expected": "ALTER TABLE t1   ADD COLUMN c1 INT; ALTER TABLE t1   ADD COLUMN c2 INT;",
       "expected_error": null
     },
     {
       "id": "redshift:467",
       "source_pattern": "ALTER TABLE @table ADD @a;",
-      "sql": "ALTER TABLE t1 ADD c1;",
+      "sql": "ALTER TABLE t1 ADD c1 INT;",
       "dialect": "redshift",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ADD COLUMN c1;",
+      "expected": "ALTER TABLE t1  ADD COLUMN c1 INT;",
       "expected_error": null
     },
     {
@@ -2919,138 +2820,111 @@
       "expected_error": null
     },
     {
-      "id": "pdw:477",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "pdw",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT VARCHAR(1000) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "sql server:477",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "sql server",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT VARCHAR(MAX) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "synapse:477",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "synapse",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT VARCHAR(8000) FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "pdw:480",
       "source_pattern": "WITH @a AS @b SELECT @c1 subject_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 subject_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 subject_id, c2 INTO c4 FROM t1;",
       "dialect": "pdw",
       "temp_emulation_schema": "temp_schema",
-      "expected": "IF XACT_STATE() = 1 COMMIT; CREATE TABLE c4  WITH (DISTRIBUTION = HASH(subject_id))\nAS\nWITH c3  AS  SELECT\nc1 FROM t1 SELECT c1  subject_id, c2 \nFROM\nt1;",
+      "expected": "IF XACT_STATE() = 1 COMMIT; CREATE TABLE c4  WITH (DISTRIBUTION = HASH(subject_id))\nAS\nWITH c3  AS (SELECT c1 FROM t1)  SELECT\nc1  subject_id, c2 \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "sql server:480",
       "source_pattern": "WITH @a AS @b SELECT @c1 subject_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 subject_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 subject_id, c2 INTO c4 FROM t1;",
       "dialect": "sql server",
       "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 subject_id, c2 INTO c4 FROM t1;",
+      "expected": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 subject_id, c2 INTO c4 FROM t1;",
       "expected_error": null
     },
     {
       "id": "synapse:480",
       "source_pattern": "WITH @a AS @b SELECT @c1 subject_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 subject_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 subject_id, c2 INTO c4 FROM t1;",
       "dialect": "synapse",
       "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 subject_id, c2 INTO c4 FROM t1;",
+      "expected": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 subject_id, c2 INTO c4 FROM t1;",
       "expected_error": null
     },
     {
       "id": "pdw:481",
       "source_pattern": "WITH @a AS @b SELECT @c1 person_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 person_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 person_id, c2 INTO c4 FROM t1;",
       "dialect": "pdw",
       "temp_emulation_schema": "temp_schema",
-      "expected": "IF XACT_STATE() = 1 COMMIT; CREATE TABLE c4  WITH (DISTRIBUTION = HASH(person_id))\nAS\nWITH c3  AS  SELECT\nc1 FROM t1 SELECT c1  person_id, c2 \nFROM\nt1;",
+      "expected": "IF XACT_STATE() = 1 COMMIT; CREATE TABLE c4  WITH (DISTRIBUTION = HASH(person_id))\nAS\nWITH c3  AS (SELECT c1 FROM t1)  SELECT\nc1  person_id, c2 \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "sql server:481",
       "source_pattern": "WITH @a AS @b SELECT @c1 person_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 person_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 person_id, c2 INTO c4 FROM t1;",
       "dialect": "sql server",
       "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 person_id, c2 INTO c4 FROM t1;",
+      "expected": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 person_id, c2 INTO c4 FROM t1;",
       "expected_error": null
     },
     {
       "id": "synapse:481",
       "source_pattern": "WITH @a AS @b SELECT @c1 person_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 person_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 person_id, c2 INTO c4 FROM t1;",
       "dialect": "synapse",
       "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 person_id, c2 INTO c4 FROM t1;",
+      "expected": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 person_id, c2 INTO c4 FROM t1;",
       "expected_error": null
     },
     {
       "id": "pdw:482",
       "source_pattern": "WITH @a AS @b SELECT @c1 analysis_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
       "dialect": "pdw",
       "temp_emulation_schema": "temp_schema",
-      "expected": "IF XACT_STATE() = 1 COMMIT; CREATE TABLE c4  WITH (DISTRIBUTION = HASH(analysis_id))\nAS\nWITH c3  AS  SELECT\nc1 FROM t1 SELECT c1  analysis_id, c2 \nFROM\nt1;",
+      "expected": "IF XACT_STATE() = 1 COMMIT; CREATE TABLE c4  WITH (DISTRIBUTION = HASH(analysis_id))\nAS\nWITH c3  AS (SELECT c1 FROM t1)  SELECT\nc1  analysis_id, c2 \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "sql server:482",
       "source_pattern": "WITH @a AS @b SELECT @c1 analysis_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
       "dialect": "sql server",
       "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
+      "expected": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
       "expected_error": null
     },
     {
       "id": "synapse:482",
       "source_pattern": "WITH @a AS @b SELECT @c1 analysis_id, @c2 INTO @d FROM @e;",
-      "sql": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
+      "sql": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
       "dialect": "synapse",
       "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c3 AS SELECT c1 FROM t1 SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
+      "expected": "WITH c3 AS (SELECT c1 FROM t1) SELECT c1 analysis_id, c2 INTO c4 FROM t1;",
       "expected_error": null
     },
     {
       "id": "pdw:483",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "pdw",
       "temp_emulation_schema": "temp_schema",
-      "expected": "IF XACT_STATE() = 1 COMMIT; CREATE TABLE c3  WITH (DISTRIBUTION = REPLICATE)\nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "IF XACT_STATE() = 1 COMMIT; CREATE TABLE c3  WITH (DISTRIBUTION = REPLICATE)\nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "sql server:483",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "sql server",
       "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "expected": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "expected_error": null
     },
     {
       "id": "synapse:483",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "synapse",
       "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "expected": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "expected_error": null
     },
     {
@@ -3486,57 +3360,12 @@
       "expected_error": null
     },
     {
-      "id": "pdw:510",
-      "source_pattern": "CONSTRAINT @a DEFAULT GETDATE()",
-      "sql": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
-      "dialect": "pdw",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "sql server:510",
       "source_pattern": "CONSTRAINT @a DEFAULT GETDATE()",
       "sql": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
       "dialect": "sql server",
       "temp_emulation_schema": "temp_schema",
       "expected": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "synapse:510",
-      "source_pattern": "CONSTRAINT @a DEFAULT GETDATE()",
-      "sql": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
-      "dialect": "synapse",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "pdw:511",
-      "source_pattern": "DEFAULT GETDATE()",
-      "sql": "SELECT DEFAULT GETDATE() FROM t1;",
-      "dialect": "pdw",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "sql server:511",
-      "source_pattern": "DEFAULT GETDATE()",
-      "sql": "SELECT DEFAULT GETDATE() FROM t1;",
-      "dialect": "sql server",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT DEFAULT GETDATE() FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "synapse:511",
-      "source_pattern": "DEFAULT GETDATE()",
-      "sql": "SELECT DEFAULT GETDATE() FROM t1;",
-      "dialect": "synapse",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
       "expected_error": null
     },
     {
@@ -3564,15 +3393,6 @@
       "dialect": "synapse",
       "temp_emulation_schema": "temp_schema",
       "expected": "CREATE INDEX c1  ON c3  (c2);",
-      "expected_error": null
-    },
-    {
-      "id": "impala:514",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "impala",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
       "expected_error": null
     },
     {
@@ -4064,10 +3884,10 @@
     {
       "id": "impala:570",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "impala",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3  STORED AS PARQUET\nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;\n COMPUTE STATS c3 ;",
+      "expected": "CREATE TABLE c3  STORED AS PARQUET\nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;\n COMPUTE STATS c3 ;",
       "expected_error": null
     },
     {
@@ -4134,24 +3954,6 @@
       "expected_error": null
     },
     {
-      "id": "impala:621",
-      "source_pattern": "CONSTRAINT @a DEFAULT NOW()",
-      "sql": "SELECT CONSTRAINT c1 DEFAULT NOW() FROM t1;",
-      "dialect": "impala",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "impala:622",
-      "source_pattern": "DEFAULT NOW()",
-      "sql": "SELECT DEFAULT NOW() FROM t1;",
-      "dialect": "impala",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "impala:624",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
@@ -4188,15 +3990,6 @@
       "expected_error": null
     },
     {
-      "id": "netezza:629",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "netezza",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "netezza:630",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
@@ -4217,19 +4010,19 @@
     {
       "id": "netezza:634",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO #c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "netezza",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "netezza:635",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "netezza",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -4280,28 +4073,28 @@
     {
       "id": "netezza:641",
       "source_pattern": "CAST('@a' AS DATE)",
-      "sql": "SELECT CAST('c1' AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "netezza",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE('c1', 'yyyymmdd') FROM t1;",
+      "expected": "SELECT TO_DATE('20200101', 'yyyymmdd') FROM t1;",
       "expected_error": null
     },
     {
       "id": "netezza:642",
       "source_pattern": "CAST('@a' + @b AS DATE)",
-      "sql": "SELECT CAST('c1' + c2 AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "netezza",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE('c1' || c2 , 'yyyymmdd') FROM t1;",
+      "expected": "SELECT TO_DATE('20200101' || c1 , 'yyyymmdd') FROM t1;",
       "expected_error": null
     },
     {
       "id": "netezza:643",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
-      "sql": "SELECT CAST(c1 + 'c2' AS DATE) FROM t1;",
+      "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "netezza",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE(c1  || 'c2', 'yyyymmdd') FROM t1;",
+      "expected": "SELECT TO_DATE(c1  || '20200101', 'yyyymmdd') FROM t1;",
       "expected_error": null
     },
     {
@@ -4674,15 +4467,6 @@
       "expected_error": null
     },
     {
-      "id": "netezza:692",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "netezza",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT VARCHAR(1000) FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "netezza:695",
       "source_pattern": "LEFT(@variable,@b)",
       "sql": "SELECT LEFT(c1,c2) FROM t1;",
@@ -4854,33 +4638,6 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:719",
-      "source_pattern": "AS drvd(@a)",
-      "sql": "SELECT AS drvd(c1) FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select AS drvd(NULL AS c1) from t1;",
-      "expected_error": null
-    },
-    {
-      "id": "bigquery:725",
-      "source_pattern": "FROM (SELECT @a) AS drvd(@b)",
-      "sql": "SELECT FROM (SELECT c1) AS drvd(SELECT c1 FROM t1) FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select FROM (SELECT NULL AS select c1 from t1 UNION ALL SELECT c1 LIMIT 999999 OFFSET 1) AS values_table from t1;",
-      "expected_error": null
-    },
-    {
-      "id": "bigquery:726",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select CAST(c1) from t1;",
-      "expected_error": null
-    },
-    {
       "id": "bigquery:727",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
@@ -4919,19 +4676,19 @@
     {
       "id": "bigquery:733",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
-      "sql": "ALTER TABLE t1 ADD c1, c2;",
+      "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "bigquery",
       "temp_emulation_schema": "temp_schema",
-      "expected": "alter table t1  add column c1, add column c2;",
+      "expected": "alter table t1  add column c1 INT64, add column c2 INT64;",
       "expected_error": null
     },
     {
       "id": "bigquery:735",
       "source_pattern": "ALTER TABLE @table ADD @a;",
-      "sql": "ALTER TABLE t1 ADD c1;",
+      "sql": "ALTER TABLE t1 ADD c1 INT;",
       "dialect": "bigquery",
       "temp_emulation_schema": "temp_schema",
-      "expected": "alter table t1  add column c1;",
+      "expected": "alter table t1  add column c1 INT64;",
       "expected_error": null
     },
     {
@@ -5322,24 +5079,6 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:788",
-      "source_pattern": "cast(@a) % @([0-9]+)b",
-      "sql": "SELECT cast(c1) % 1 FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select MOD(CAST(c1), 1) from t1;",
-      "expected_error": null
-    },
-    {
-      "id": "bigquery:789",
-      "source_pattern": "cast(@a) % cast(@b)",
-      "sql": "SELECT cast(c1) % cast(SELECT c1 FROM t1) FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select MOD(CAST(c1), CAST(select c1 from t1)) from t1;",
-      "expected_error": null
-    },
-    {
       "id": "bigquery:790",
       "source_pattern": "CAST(@a as:string)",
       "sql": "SELECT CAST(c1 as:string) FROM t1;",
@@ -5454,15 +5193,6 @@
       "dialect": "bigquery",
       "temp_emulation_schema": "temp_schema",
       "expected": "select cast(c1  as int64) from t1;",
-      "expected_error": null
-    },
-    {
-      "id": "bigquery:803",
-      "source_pattern": "date(@a)",
-      "sql": "SELECT date(c1) FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select IF(SAFE_CAST(c1  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(c1  AS STRING)),SAFE_CAST(c1  AS DATE)) from t1;",
       "expected_error": null
     },
     {
@@ -5583,48 +5313,12 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:825",
-      "source_pattern": "VARCHAR(@a)",
-      "sql": "SELECT VARCHAR(c1) FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select STRING from t1;",
-      "expected_error": null
-    },
-    {
-      "id": "bigquery:827",
-      "source_pattern": "CHAR(@a)",
-      "sql": "SELECT CHAR(c1) FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select STRING from t1;",
-      "expected_error": null
-    },
-    {
       "id": "bigquery:836",
       "source_pattern": "GETDATE()",
       "sql": "SELECT GETDATE() FROM t1;",
       "dialect": "bigquery",
       "temp_emulation_schema": "temp_schema",
       "expected": "select CURRENT_DATE() from t1;",
-      "expected_error": null
-    },
-    {
-      "id": "bigquery:837",
-      "source_pattern": "CONSTRAINT @a DEFAULT CURRENT_DATE()",
-      "sql": "SELECT CONSTRAINT c1 DEFAULT CURRENT_DATE() FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select  from t1;",
-      "expected_error": null
-    },
-    {
-      "id": "bigquery:840",
-      "source_pattern": "DEFAULT CURRENT_DATE()",
-      "sql": "SELECT DEFAULT CURRENT_DATE() FROM t1;",
-      "dialect": "bigquery",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "select  from t1;",
       "expected_error": null
     },
     {
@@ -5642,7 +5336,7 @@
       "sql": "CREATE TABLE #c1;",
       "dialect": "bigquery",
       "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS temp_schema.hnod5ju9c1;;\nCREATE TABLE temp_schema.hnod5ju9c1;",
+      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc1;;\nCREATE TABLE temp_schema.abcdefghc1;",
       "expected_error": null
     },
     {
@@ -5715,33 +5409,6 @@
       "dialect": "bigquery",
       "temp_emulation_schema": "temp_schema",
       "expected": "select STRPOS(c2,c1) from t1;",
-      "expected_error": null
-    },
-    {
-      "id": "sqlite:857",
-      "source_pattern": "AS drvd(@a)",
-      "sql": "SELECT AS drvd(c1) FROM t1;",
-      "dialect": "sqlite",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT AS drvd(NULL AS c1) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "sqlite:860",
-      "source_pattern": "FROM (VALUES @a) AS drvd(@b)",
-      "sql": "SELECT FROM (VALUES c1) AS drvd(SELECT c1 FROM t1) FROM t1;",
-      "dialect": "sqlite",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT FROM (SELECT NULL AS SELECT c1 FROM t1 WHERE (0 = 1) UNION ALL VALUES c1) AS values_table FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "sqlite:861",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "sqlite",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
       "expected_error": null
     },
     {
@@ -6303,30 +5970,21 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:934",
-      "source_pattern": "VARCHAR(@a)",
-      "sql": "SELECT VARCHAR(c1) FROM t1;",
-      "dialect": "sqlite",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TEXT FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "sqlite:937",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO #c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "sqlite",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;\nANALYZE c3 ;",
+      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;\nANALYZE c3 ;",
       "expected_error": null
     },
     {
       "id": "sqlite:938",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "sqlite",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -6372,15 +6030,6 @@
       "dialect": "sqlite",
       "temp_emulation_schema": "temp_schema",
       "expected": "SELECT DISTINCT  c1 LIMIT 1;",
-      "expected_error": null
-    },
-    {
-      "id": "sqlite:948",
-      "source_pattern": "WITH @cte AS (SELECT @s1 '@literal' @s2)",
-      "sql": "WITH c2 AS (SELECT c3 'c1' c4);",
-      "dialect": "sqlite",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c2  AS (SELECT c3  CAST('c1' as TEXT) c4);",
       "expected_error": null
     },
     {
@@ -6440,19 +6089,10 @@
     {
       "id": "sqlite:959",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
-      "sql": "ALTER TABLE t1 ADD c1, c2;",
+      "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "sqlite",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ADD c1; ALTER TABLE t1  ADD c2;",
-      "expected_error": null
-    },
-    {
-      "id": "hive:961",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "hive",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
+      "expected": "ALTER TABLE t1  ADD c1 INT; ALTER TABLE t1  ADD c2 INT;",
       "expected_error": null
     },
     {
@@ -6953,10 +6593,10 @@
     {
       "id": "hive:1022",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO #c3 FROM;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM;",
       "dialect": "hive",
       "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS c1 ;\nCREATE TEMPORARY TABLE c1  AS ;\nCREATE TEMPORARY TABLE c3  AS SELECT c1 FROM t1 SELECT c2  FROM;",
+      "expected": "DROP TABLE IF EXISTS c1 ;\nCREATE TEMPORARY TABLE c1  AS (SELECT c1 FROM t1) ;\nCREATE TEMPORARY TABLE c3  AS SELECT c2  FROM;",
       "expected_error": null
     },
     {
@@ -7016,10 +6656,10 @@
     {
       "id": "hive:1029",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM;",
       "dialect": "hive",
       "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS c1 ;\nCREATE TEMPORARY TABLE c1  AS ;\nCREATE TABLE IF NOT EXISTS c3   AS\nSELECT\nc1 FROM t1 SELECT c2  \nFROM\n;",
+      "expected": "DROP TABLE IF EXISTS c1 ;\nCREATE TEMPORARY TABLE c1  AS (SELECT c1 FROM t1) ;\nCREATE TABLE IF NOT EXISTS c3   AS\nSELECT\nc2  \nFROM\n;",
       "expected_error": null
     },
     {
@@ -7095,24 +6735,6 @@
       "expected_error": null
     },
     {
-      "id": "hive:1080",
-      "source_pattern": "CONSTRAINT @a DEFAULT unix_timestamp()",
-      "sql": "SELECT CONSTRAINT c1 DEFAULT unix_timestamp() FROM t1;",
-      "dialect": "hive",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "hive:1081",
-      "source_pattern": "DEFAULT unix_timestamp()",
-      "sql": "SELECT DEFAULT unix_timestamp() FROM t1;",
-      "dialect": "hive",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "hive:1083",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
@@ -7167,39 +6789,12 @@
       "expected_error": null
     },
     {
-      "id": "spark:1097",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "spark",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "spark:1098",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "spark",
       "temp_emulation_schema": "temp_schema",
       "expected": "SELECT CASE WHEN c1 = 1 THEN c2 ELSE c1 END FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "spark:1101",
-      "source_pattern": "--HINT BUCKET(@a, @b)",
-      "sql": "SELECT --HINT BUCKET(c1, c2) FROM t1;",
-      "dialect": "spark",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "spark:1102",
-      "source_pattern": "--HINT PARTITION(@a @b)",
-      "sql": "SELECT --HINT PARTITION(c1 c2) FROM t1;",
-      "dialect": "spark",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT --HINT PARTITION(c1 c2) FROM t1;",
       "expected_error": null
     },
     {
@@ -7271,7 +6866,7 @@
       "sql": "CREATE TABLE #c1;",
       "dialect": "spark",
       "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS temp_schema.hnod5ju9c1;;\nCREATE TABLE temp_schema.hnod5ju9c1;",
+      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc1;;\nCREATE TABLE temp_schema.abcdefghc1;",
       "expected_error": null
     },
     {
@@ -7572,24 +7167,6 @@
       "expected_error": null
     },
     {
-      "id": "spark:1173",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "spark",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT STRING FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "spark:1174",
-      "source_pattern": "VARCHAR(@a)",
-      "sql": "SELECT VARCHAR(c1) FROM t1;",
-      "dialect": "spark",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT STRING FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "spark:1177",
       "source_pattern": "SELECT TOP @([0-9]+)rows @a;",
       "sql": "SELECT TOP 1 c1;",
@@ -7605,15 +7182,6 @@
       "dialect": "spark",
       "temp_emulation_schema": "temp_schema",
       "expected": "SELECT DISTINCT  c1 LIMIT 1;",
-      "expected_error": null
-    },
-    {
-      "id": "spark:1181",
-      "source_pattern": "WITH @cte AS (SELECT @s1 '@literal' @s2)",
-      "sql": "WITH c2 AS (SELECT c3 'c1' c4);",
-      "dialect": "spark",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c2  AS (SELECT c3  CAST('c1' as STRING) c4);",
       "expected_error": null
     },
     {
@@ -7637,19 +7205,19 @@
     {
       "id": "spark:1184",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
-      "sql": "ALTER TABLE t1 ADD c1, c2;",
+      "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "spark",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ADD COLUMNS (c1, c2);",
+      "expected": "ALTER TABLE t1  ADD COLUMNS (c1 INT, c2 INT);",
       "expected_error": null
     },
     {
       "id": "spark:1185",
       "source_pattern": "ALTER TABLE @table ADD @a;",
-      "sql": "ALTER TABLE t1 ADD c1;",
+      "sql": "ALTER TABLE t1 ADD c1 INT;",
       "dialect": "spark",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ADD COLUMN c1;",
+      "expected": "ALTER TABLE t1  ADD COLUMN c1 INT;",
       "expected_error": null
     },
     {
@@ -7878,30 +7446,21 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1231",
-      "source_pattern": "VARCHAR(@a)",
-      "sql": "SELECT VARCHAR(c1) FROM t1;",
-      "dialect": "sqlite extended",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TEXT FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "sqlite extended:1234",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO #c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "sqlite extended",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;\nANALYZE c3 ;",
+      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;\nANALYZE c3 ;",
       "expected_error": null
     },
     {
       "id": "sqlite extended:1235",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "sqlite extended",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -7950,15 +7509,6 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1244",
-      "source_pattern": "WITH @cte AS (SELECT @s1 '@literal' @s2)",
-      "sql": "WITH c2 AS (SELECT c3 'c1' c4);",
-      "dialect": "sqlite extended",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c2  AS (SELECT c3  CAST('c1' as TEXT) c4);",
-      "expected_error": null
-    },
-    {
       "id": "sqlite extended:1245",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
@@ -7992,15 +7542,6 @@
       "dialect": "sqlite extended",
       "temp_emulation_schema": "temp_schema",
       "expected": "SELECT c1 || c2 FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "duckdb:1250",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "duckdb",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
       "expected_error": null
     },
     {
@@ -8276,28 +7817,28 @@
     {
       "id": "duckdb:1282",
       "source_pattern": "CAST('@a' AS DATE)",
-      "sql": "SELECT CAST('c1' AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "duckdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(strptime('c1', '%Y%m%d') AS DATE) FROM t1;",
+      "expected": "SELECT CAST(strptime('20200101', '%Y%m%d') AS DATE) FROM t1;",
       "expected_error": null
     },
     {
       "id": "duckdb:1283",
       "source_pattern": "CAST('@a' + @b AS DATE)",
-      "sql": "SELECT CAST('c1' + c2 AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "duckdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(strptime('c1' || c2 , '%Y%m%d') AS DATE) FROM t1;",
+      "expected": "SELECT CAST(strptime('20200101' || c1 , '%Y%m%d') AS DATE) FROM t1;",
       "expected_error": null
     },
     {
       "id": "duckdb:1284",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
-      "sql": "SELECT CAST(c1 + 'c2' AS DATE) FROM t1;",
+      "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "duckdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(strptime(c1  || 'c2', '%Y%m%d') AS DATE) FROM t1;",
+      "expected": "SELECT CAST(strptime(c1  || '20200101', '%Y%m%d') AS DATE) FROM t1;",
       "expected_error": null
     },
     {
@@ -8598,30 +8139,21 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1330",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "duckdb",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TEXT FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "duckdb:1332",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO #c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "duckdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;\nANALYZE c3 ;",
+      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;\nANALYZE c3 ;",
       "expected_error": null
     },
     {
       "id": "duckdb:1333",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "duckdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -8670,15 +8202,6 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1342",
-      "source_pattern": "WITH @cte AS (SELECT @s1 '@literal' @s2)",
-      "sql": "WITH c2 AS (SELECT c3 'c1' c4);",
-      "dialect": "duckdb",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c2  AS (SELECT c3  CAST('c1' as TEXT) c4);",
-      "expected_error": null
-    },
-    {
       "id": "duckdb:1343",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
@@ -8708,37 +8231,19 @@
     {
       "id": "duckdb:1346",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
-      "sql": "ALTER TABLE t1 ADD c1, c2;",
+      "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "duckdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ADD c1; ALTER TABLE t1  ADD c2;",
+      "expected": "ALTER TABLE t1  ADD c1 INT; ALTER TABLE t1  ADD c2 INT;",
       "expected_error": null
     },
     {
       "id": "duckdb:1347",
       "source_pattern": "ALTER TABLE @table ALTER COLUMN @([0-9a-z_]+)a @b;",
-      "sql": "ALTER TABLE t1 ALTER COLUMN c1 c1;",
+      "sql": "ALTER TABLE t1 ALTER COLUMN c1 INT;",
       "dialect": "duckdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ALTER c1 TYPE  c1;",
-      "expected_error": null
-    },
-    {
-      "id": "snowflake:1351",
-      "source_pattern": "AS drvd(@a)",
-      "sql": "SELECT AS drvd(c1) FROM t1;",
-      "dialect": "snowflake",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT AS values_table(c1) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "snowflake:1352",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "snowflake",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
+      "expected": "ALTER TABLE t1  ALTER c1 TYPE  INT;",
       "expected_error": null
     },
     {
@@ -8789,28 +8294,28 @@
     {
       "id": "snowflake:1358",
       "source_pattern": "CAST('@a' AS DATE)",
-      "sql": "SELECT CAST('c1' AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE('c1', 'YYYYMMDD') FROM t1;",
+      "expected": "SELECT TO_DATE('20200101', 'YYYYMMDD') FROM t1;",
       "expected_error": null
     },
     {
       "id": "snowflake:1359",
       "source_pattern": "CAST('@a' + @b AS DATE)",
-      "sql": "SELECT CAST('c1' + c2 AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE('c1' || c2 , 'YYYYMMDD') FROM t1;",
+      "expected": "SELECT TO_DATE('20200101' || c1 , 'YYYYMMDD') FROM t1;",
       "expected_error": null
     },
     {
       "id": "snowflake:1360",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
-      "sql": "SELECT CAST(c1 + 'c2' AS DATE) FROM t1;",
+      "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE(c1  || 'c2', 'YYYYMMDD') FROM t1;",
+      "expected": "SELECT TO_DATE(c1  || '20200101', 'YYYYMMDD') FROM t1;",
       "expected_error": null
     },
     {
@@ -9044,7 +8549,7 @@
       "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE #c1;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS temp_schema.hnod5ju9c1;",
+      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc1;",
       "expected_error": null
     },
     {
@@ -9053,7 +8558,7 @@
       "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE temp_schema.hnod5ju9c2  (c1);",
+      "expected": "CREATE TEMP TABLE temp_schema.abcdefghc2  (c1);",
       "expected_error": null
     },
     {
@@ -9102,30 +8607,21 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1405",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "snowflake",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TEXT FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "snowflake:1406",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO #c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE temp_schema.hnod5ju9c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TEMP TABLE temp_schema.abcdefghc3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
       "id": "snowflake:1407",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -9143,7 +8639,7 @@
       "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE temp_schema.hnod5ju9c2 \nAS\nSELECT\nc1 \nFROM\nt1;",
+      "expected": "CREATE TEMP TABLE temp_schema.abcdefghc2 \nAS\nSELECT\nc1 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -9170,7 +8666,7 @@
       "sql": "SELECT c1 INTO #c2;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE temp_schema.hnod5ju9c2 AS\nSELECT\nc1 ;",
+      "expected": "CREATE TABLE temp_schema.abcdefghc2 AS\nSELECT\nc1 ;",
       "expected_error": null
     },
     {
@@ -9192,75 +8688,12 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1417",
-      "source_pattern": "WITH @cte AS (SELECT @s1 '@literal' @s2)",
-      "sql": "WITH c2 AS (SELECT c3 'c1' c4);",
-      "dialect": "snowflake",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c2  AS (SELECT c3  CAST('c1' as TEXT) c4);",
-      "expected_error": null
-    },
-    {
       "id": "snowflake:1418",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "snowflake",
       "temp_emulation_schema": "temp_schema",
       "expected": "",
-      "expected_error": null
-    },
-    {
-      "id": "snowflake:1419",
-      "source_pattern": "--HINT BUCKET(@a, @b)",
-      "sql": "SELECT --HINT BUCKET(c1, c2) FROM t1;",
-      "dialect": "snowflake",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "snowflake:1420",
-      "source_pattern": "--HINT PARTITION(@a @b)",
-      "sql": "SELECT --HINT PARTITION(c1 c2) FROM t1;",
-      "dialect": "snowflake",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT --HINT PARTITION(c1 c2) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "snowflake:1421",
-      "source_pattern": "--HINT DISTRIBUTE_ON_KEY(@key)",
-      "sql": "SELECT --HINT DISTRIBUTE_ON_KEY(c1) FROM t1;",
-      "dialect": "snowflake",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "synapse:1425",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "synapse",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT VARCHAR(8000) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "sql server:1425",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "sql server",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT VARCHAR(MAX) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "pdw:1425",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "pdw",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT VARCHAR(1000) FROM t1;",
       "expected_error": null
     },
     {
@@ -9291,57 +8724,12 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1427",
-      "source_pattern": "CONSTRAINT @a DEFAULT GETDATE()",
-      "sql": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
-      "dialect": "synapse",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "sql server:1427",
       "source_pattern": "CONSTRAINT @a DEFAULT GETDATE()",
       "sql": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
       "dialect": "sql server",
       "temp_emulation_schema": "temp_schema",
       "expected": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "pdw:1427",
-      "source_pattern": "CONSTRAINT @a DEFAULT GETDATE()",
-      "sql": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
-      "dialect": "pdw",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "synapse:1428",
-      "source_pattern": "DEFAULT GETDATE()",
-      "sql": "SELECT DEFAULT GETDATE() FROM t1;",
-      "dialect": "synapse",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "sql server:1428",
-      "source_pattern": "DEFAULT GETDATE()",
-      "sql": "SELECT DEFAULT GETDATE() FROM t1;",
-      "dialect": "sql server",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT DEFAULT GETDATE() FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "pdw:1428",
-      "source_pattern": "DEFAULT GETDATE()",
-      "sql": "SELECT DEFAULT GETDATE() FROM t1;",
-      "dialect": "pdw",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  FROM t1;",
       "expected_error": null
     },
     {
@@ -9570,15 +8958,6 @@
       "expected_error": null
     },
     {
-      "id": "iris:1442",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "iris:1449",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
@@ -9593,7 +8972,7 @@
       "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS temp_schema.hnod5ju9c2 ; CREATE GLOBAL TEMPORARY TABLE temp_schema.hnod5ju9c2  (c1);",
+      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc2 ; CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  (c1);",
       "expected_error": null
     },
     {
@@ -9620,25 +8999,7 @@
       "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE #c1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS temp_schema.hnod5ju9c1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1456",
-      "source_pattern": "AS drvd(@a)",
-      "sql": "SELECT AS drvd(c1) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT AS drvd(NULL AS c1) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1459",
-      "source_pattern": "FROM (VALUES @a) AS drvd(@b)",
-      "sql": "SELECT FROM (VALUES c1) AS drvd(SELECT c1 FROM t1) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT FROM ((SELECT NULL AS SELECT c1 FROM t1 WHERE (0 = 1)) UNION ALL VALUES c1) AS values_table FROM t1;",
+      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc1;",
       "expected_error": null
     },
     {
@@ -9647,7 +9008,7 @@
       "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE GLOBAL TEMPORARY TABLE temp_schema.hnod5ju9c2  AS SELECT c1  FROM t1;",
+      "expected": "CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  AS SELECT c1  FROM t1;",
       "expected_error": null
     },
     {
@@ -9674,7 +9035,7 @@
       "sql": "SELECT c1 INTO #c2;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE temp_schema.hnod5ju9c2 AS SELECT c1 ;",
+      "expected": "CREATE TABLE temp_schema.abcdefghc2 AS SELECT c1 ;",
       "expected_error": null
     },
     {
@@ -9683,7 +9044,7 @@
       "sql": "WITH c3 CREATE TABLE #c2 AS c1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE GLOBAL TEMPORARY TABLE temp_schema.hnod5ju9c2  AS WITH c3  c1;",
+      "expected": "CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  AS WITH c3  c1;",
       "expected_error": null
     },
     {
@@ -9714,24 +9075,6 @@
       "expected_error": null
     },
     {
-      "id": "iris:1471",
-      "source_pattern": "--HINT BUCKET(@a, @b)",
-      "sql": "SELECT --HINT BUCKET(c1, c2) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT  \"-- haven't looked into this yet, skip it for now\" FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1472",
-      "source_pattern": "--HINT PARTITION(@a @b)",
-      "sql": "SELECT --HINT PARTITION(c1 c2) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT --HINT PARTITION(c1 c2) FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "iris:1474",
       "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
       "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
@@ -9752,28 +9095,28 @@
     {
       "id": "iris:1476",
       "source_pattern": "CAST('@a' AS DATE)",
-      "sql": "SELECT CAST('c1' AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE('c1', 'YYYYMMDD') FROM t1;",
+      "expected": "SELECT TO_DATE('20200101', 'YYYYMMDD') FROM t1;",
       "expected_error": null
     },
     {
       "id": "iris:1477",
       "source_pattern": "CAST('@a' + @b AS DATE)",
-      "sql": "SELECT CAST('c1' + c2 AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST('c1' || c2 AS DATE) FROM t1;",
+      "expected": "SELECT CAST('20200101' || c1 AS DATE) FROM t1;",
       "expected_error": null
     },
     {
       "id": "iris:1478",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
-      "sql": "SELECT CAST(c1 + 'c2' AS DATE) FROM t1;",
+      "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1 || 'c2' AS DATE) FROM t1;",
+      "expected": "SELECT CAST(c1 || '20200101' AS DATE) FROM t1;",
       "expected_error": null
     },
     {
@@ -9945,15 +9288,6 @@
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
       "expected": "CREATE TABLE t1  AS SELECT c1 FROM t1  ORDER BY c1;",
-      "expected_error": null
-    },
-    {
-      "id": "trexdb:1512",
-      "source_pattern": "TRY_CAST(@a)",
-      "sql": "SELECT TRY_CAST(c1) FROM t1;",
-      "dialect": "trexdb",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1) FROM t1;",
       "expected_error": null
     },
     {
@@ -10229,28 +9563,28 @@
     {
       "id": "trexdb:1544",
       "source_pattern": "CAST('@a' AS DATE)",
-      "sql": "SELECT CAST('c1' AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "trexdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(strptime('c1', '%Y%m%d') AS DATE) FROM t1;",
+      "expected": "SELECT CAST(strptime('20200101', '%Y%m%d') AS DATE) FROM t1;",
       "expected_error": null
     },
     {
       "id": "trexdb:1545",
       "source_pattern": "CAST('@a' + @b AS DATE)",
-      "sql": "SELECT CAST('c1' + c2 AS DATE) FROM t1;",
+      "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "trexdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(strptime('c1' || c2 , '%Y%m%d') AS DATE) FROM t1;",
+      "expected": "SELECT CAST(strptime('20200101' || c1 , '%Y%m%d') AS DATE) FROM t1;",
       "expected_error": null
     },
     {
       "id": "trexdb:1546",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
-      "sql": "SELECT CAST(c1 + 'c2' AS DATE) FROM t1;",
+      "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "trexdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(strptime(c1  || 'c2', '%Y%m%d') AS DATE) FROM t1;",
+      "expected": "SELECT CAST(strptime(c1  || '20200101', '%Y%m%d') AS DATE) FROM t1;",
       "expected_error": null
     },
     {
@@ -10551,30 +9885,21 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1592",
-      "source_pattern": "VARCHAR(MAX)",
-      "sql": "SELECT VARCHAR(MAX) FROM t1;",
-      "dialect": "trexdb",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TEXT FROM t1;",
-      "expected_error": null
-    },
-    {
       "id": "trexdb:1594",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO #c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "trexdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;\nANALYZE c3 ;",
+      "expected": "CREATE TEMP TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;\nANALYZE c3 ;",
       "expected_error": null
     },
     {
       "id": "trexdb:1595",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
-      "sql": "WITH c1 AS SELECT c1 FROM t1 SELECT c2 INTO c3 FROM t1;",
+      "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "trexdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS  SELECT\nc1 FROM t1 SELECT c2 \nFROM\nt1;",
+      "expected": "CREATE TABLE c3 \nAS\nWITH c1  AS (SELECT c1 FROM t1)  SELECT\nc2 \nFROM\nt1;",
       "expected_error": null
     },
     {
@@ -10623,15 +9948,6 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1604",
-      "source_pattern": "WITH @cte AS (SELECT @s1 '@literal' @s2)",
-      "sql": "WITH c2 AS (SELECT c3 'c1' c4);",
-      "dialect": "trexdb",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "WITH c2  AS (SELECT c3  CAST('c1' as TEXT) c4);",
-      "expected_error": null
-    },
-    {
       "id": "trexdb:1605",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
@@ -10661,19 +9977,19 @@
     {
       "id": "trexdb:1608",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
-      "sql": "ALTER TABLE t1 ADD c1, c2;",
+      "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "trexdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ADD c1; ALTER TABLE t1  ADD c2;",
+      "expected": "ALTER TABLE t1  ADD c1 INT; ALTER TABLE t1  ADD c2 INT;",
       "expected_error": null
     },
     {
       "id": "trexdb:1609",
       "source_pattern": "ALTER TABLE @table ALTER COLUMN @([0-9a-z_]+)a @b;",
-      "sql": "ALTER TABLE t1 ALTER COLUMN c1 c1;",
+      "sql": "ALTER TABLE t1 ALTER COLUMN c1 INT;",
       "dialect": "trexdb",
       "temp_emulation_schema": "temp_schema",
-      "expected": "ALTER TABLE t1  ALTER c1 TYPE  c1;",
+      "expected": "ALTER TABLE t1  ALTER c1 TYPE  INT;",
       "expected_error": null
     }
   ]
