@@ -368,3 +368,40 @@ fn untranslatable_if_errors_through_every_entry_point() {
         sql
     );
 }
+
+/// SqlRender's `...@([0-9]+|y)a` → `xxx@a` rows (duckdb, trexdb, postgresql and sqlite share
+/// the plain form; SQL Server and Snowflake also join a qualified name in front with `x`).
+/// SQLite extended has no such row, so `...1` stays and does not parse.
+#[test]
+fn dbplyr_aliases_follow_sqlrender() {
+    let opts = TranslateOptions::default();
+    for t in [
+        TargetDialect::DuckDb,
+        TargetDialect::TrexDb,
+        TargetDialect::PostgreSql,
+        TargetDialect::Sqlite,
+        TargetDialect::Redshift,
+        TargetDialect::Oracle,
+        TargetDialect::Pdw,
+        TargetDialect::Synapse,
+    ] {
+        assert_eq!(
+            translate("SELECT a AS a...1, b AS q01...y FROM t", t, &opts).unwrap(),
+            "SELECT a AS axxx1, b AS q01xxxy FROM t",
+            "{}",
+            t.name()
+        );
+        assert_eq!(
+            translate("SELECT 'a...1' AS x FROM t", t, &opts).unwrap(),
+            "SELECT 'a...1' AS x FROM t",
+            "{}",
+            t.name()
+        );
+    }
+    assert!(translate(
+        "SELECT a AS a...1 FROM t",
+        TargetDialect::SqliteExtended,
+        &opts
+    )
+    .is_err());
+}

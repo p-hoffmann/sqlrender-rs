@@ -47,9 +47,11 @@
 //! `TRY_CAST` into `CAST` and `STRING_AGG` into `GROUP_CONCAT`.
 //!
 //! **sqlite vs sqlite extended.** Besides the date rules, SqlRender's rules for the two differ
-//! in two places, followed here:
+//! in three places, followed here:
 //! - `RAND()` is `RANDOM()` scaled to [0, 1] on `sqlite`, plain `RANDOM()` on `sqlite extended`;
-//! - `LEFT` / `RIGHT` cast their string to `TEXT` on `sqlite` only.
+//! - `LEFT` / `RIGHT` cast their string to `TEXT` on `sqlite` only;
+//! - dbplyr's `...1` / `...y` names become `xxx1` / `xxxy` on `sqlite` only (see
+//!   `tsql::dbplyr_aliases`); on `sqlite extended` they stay and do not parse.
 //!
 //! **Tables.** A temp table `#t` is `temp.t` where it is used and `CREATE TEMP TABLE t` where
 //! it is created; `#t.c` is `t.c`. `[WITH …] SELECT … INTO t …` is `CREATE [TEMP] TABLE t AS

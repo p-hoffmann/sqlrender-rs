@@ -7,7 +7,8 @@
 //!
 //! **Text, before parsing** ([`dbplyr_aliases`]): dbplyr's `...1` column names, which do not
 //! parse, become `xxx1`; on SQL Server (and Snowflake) the dots of a qualified name in front of
-//! one become `x` as well (`cdm.dbo.t...1` → `cdmxdboxtxxx1`).
+//! one become `x` as well (`cdm.dbo.t...1` → `cdmxdboxtxxx1`). The pass is shared with every
+//! other profile but SQLite extended's, as SqlRender's rows are.
 //!
 //! **SQL Server and Synapse** ([`statements`]):
 //! - `DROP TABLE IF EXISTS t` → `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t`
@@ -74,8 +75,11 @@ const XACT_COMMIT: &str = "IF XACT_STATE() = 1 COMMIT; ";
 // Text, before parsing
 
 /// dbplyr's `...<digits>` / `...y` name suffixes (see the module docs). `None`: unchanged.
+///
+/// SqlRender has the rule for every target in this crate but SQLite extended, whose rows hold
+/// no such pattern (`...1` is left there, and does not parse).
 pub(crate) fn dbplyr_aliases(stmt: &str, ctx: &TransformCtx) -> Option<String> {
-    if !stmt.contains("...") {
+    if ctx.target == TargetDialect::SqliteExtended || !stmt.contains("...") {
         return None;
     }
     let tokens = tokenize_sql(stmt);
