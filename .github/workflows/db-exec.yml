@@ -119,3 +119,26 @@ jobs:
       # and datediff_time_units stay skipped (ignored by design: SqlRender's DATEDIFF(month) counts
       # whole months, and the time-unit abbreviations are kept as written).
       - run: cargo test -p sqlrender-core --test exec_bigquery -- --include-ignored --skip datediff_month_boundary --skip datediff_time_units
+
+  iris:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      # The tests talk to IRIS through `docker exec … iris session` (no SQL driver), so the
+      # container runs from a step, with a name, rather than as a service. It starts in seconds.
+      - run: |
+          docker run -d --name iris intersystems/iris-community:2026.1
+          for i in $(seq 60); do
+            echo halt | docker exec -i iris iris session IRIS -U USER >/dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          docker logs iris
+          exit 1
+      # `--include-ignored` runs the tests that need IRIS_CONTAINER; every script passes.
+      - run: cargo test -p sqlrender-core --test exec_iris -- --include-ignored
+        env:
+          IRIS_CONTAINER: iris

@@ -10,9 +10,9 @@ use crate::translate::guarded;
 /// `"postgres"`, `"generic"`, ...); an unknown name is [`TranslateError::UnknownDialect`].
 /// No OHDSI transforms run, except when `read == "ohdsi"`: then the SqlRender pipeline runs
 /// and `write` is a SqlRender dialect name (`"duckdb"`, `"sql server"`, …; the dialects
-/// [`crate::supported_dialects`] lists). Other `write` names with `read == "ohdsi"`
-/// are [`TranslateError::UnsupportedDialect`] (or `UnknownDialect` if SqlRender has no such
-/// dialect).
+/// [`crate::supported_dialects`] lists, at present all of them). Other `write` names with
+/// `read == "ohdsi"` would be [`TranslateError::UnsupportedDialect`] (or `UnknownDialect` if
+/// SqlRender has no such dialect).
 ///
 /// With `read == "ohdsi"` the input goes through exactly what [`crate::translate()`] does
 /// (SqlRender's statement splitting, hint comments, statement expansion, then the pipeline),
@@ -169,10 +169,11 @@ mod tests {
     }
 
     #[test]
-    fn ohdsi_unsupported_write() {
+    fn ohdsi_write() {
+        // Every SqlRender dialect is supported (the last, iris, since M3).
         assert_eq!(
             transpile("SELECT 1", "ohdsi", "iris"),
-            Err(TranslateError::UnsupportedDialect("iris".into()))
+            Ok(vec!["SELECT 1".to_string()])
         );
         assert!(matches!(
             transpile("SELECT 1", "ohdsi", "nope"),

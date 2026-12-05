@@ -363,6 +363,21 @@
 "test-translate-netezza:32" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "test-translate-netezza:33" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 
+# iris (M3 Task 6).
+"test-translate-iris:3" = { reason = "accepted difference: keyword case (`varchar(10)` written `VARCHAR(10)`) and spacing only" }
+"test-translate-iris:7" = { reason = "accepted difference: the optional `AS` written before the table alias (`cdm.person AS p`)" }
+"test-translate-iris:20" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-iris:21" = { reason = "invalid input: `UNION b` names a CTE where a query is required" }
+"test-translate-iris:22" = { reason = "invalid input: `UNION b` names a CTE where a query is required" }
+"test-translate-iris:23" = { reason = "accepted difference: keyword case (`as` written `AS`) and spacing only" }
+"test-translate-iris:30" = { reason = "accepted difference: keyword case (`select`, `distinct`, `cast`, `as`, `varchar` written upper case) and spacing only" }
+"test-translate-iris:33" = { reason = "invalid input: trailing comma before GROUP BY" }
+"test-translate-iris:34" = { reason = "invalid input: trailing comma before GROUP BY" }
+"test-translate-iris:35" = { reason = "accepted difference: the optional `AS` written before the derived-table alias (`AS tmp`)" }
+"test-translate-iris:36" = { reason = "accepted difference: the optional `AS` written before the derived-table alias (`AS tmp`)" }
+"test-translate-iris:38" = { reason = "invalid input: trailing comma before GROUP BY" }
+"test-translate-iris:41" = { reason = "accepted difference: newline placement only (whitespace)" }
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -582,3 +597,36 @@
 "netezza:689" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "netezza:690" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "netezza:708" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+
+# iris (M3 Task 6).
+"iris:1469" = { reason = "accepted difference: whitespace/newline placement only" }
+"iris:1484" = { reason = "invalid input: `WITH c3` without a CTE body, and `AS c1` without a query" }
+"iris:1485" = { reason = "invalid input: `WITH c2` without a CTE body, and `AS c1` without a query" }
+"iris:1486" = { reason = "invalid input: `WITH c2` without a CTE body, and `AS c1` without a query" }
+"iris:1509" = { reason = "accepted difference: keyword case (`case`, `when`, `then`, `else`, `end`, `as`, `select` written upper case) and spacing (`CAST (` vs `CAST(`) only" }
+"iris:1510" = { reason = "accepted difference: keyword case (`select`, `as` written upper case) and spacing only" }
+"iris:1511" = { reason = "accepted difference: keyword case (`select`, `as` written upper case) and spacing only" }
+"iris:1512" = { reason = "accepted difference: keyword case (`select`, `as` written upper case) and spacing only" }
+"iris:1535" = { reason = "invalid input: `__GB_WRAP__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1536" = { reason = "invalid input: `__GB_WRAP__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1545" = { reason = "invalid input: `__ENDSD__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1546" = { reason = "invalid input: `__ENDSD__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1548" = { reason = "invalid input: `__SD_WRAP__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1549" = { reason = "invalid input: `__SD_WRAP__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1550" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1551" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1552" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1553" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1554" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1555" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1556" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1557" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1558" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1559" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1560" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1561" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1562" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1563" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1564" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1565" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1566" = { reason = "invalid input: `%EXACT` is IRIS syntax, not T-SQL" }

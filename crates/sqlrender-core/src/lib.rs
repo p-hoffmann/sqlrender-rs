@@ -2,15 +2,16 @@
 //!
 //! # Coverage
 //!
-//! The supported targets ([`supported_dialects`]: DuckDB, TrexDB, PostgreSQL, SQL Server, PDW,
-//! Synapse, SQLite, SQLite extended, Redshift, Snowflake, Oracle) are validated against
-//! SqlRender's test suite fixtures and against a pattern corpus
-//! (`fixtures/sqlrender/patterns.json`, recorded from SqlRender's `replacementPatterns.csv` by
-//! running SqlRender itself), and DuckDB, PostgreSQL, SQLite, SQL Server and Oracle also by
+//! The supported targets ([`supported_dialects`]: every SqlRender dialect, DuckDB, TrexDB,
+//! PostgreSQL, SQL Server, PDW, Synapse, SQLite, SQLite extended, Redshift, Snowflake, Oracle,
+//! Spark, BigQuery, Hive, Impala, Netezza and IRIS) are validated against SqlRender's test
+//! suite fixtures and against a pattern corpus (`fixtures/sqlrender/patterns.json`, recorded
+//! from SqlRender's `replacementPatterns.csv` by running SqlRender itself), and DuckDB,
+//! PostgreSQL, SQLite, SQL Server, Oracle, BigQuery (emulator), Spark, Hive and IRIS also by
 //! executing translated SQL. Each supported target must translate
 //! all but a small, listed share of both: at most 5% of its cases may fail because our output
 //! is wrong; the rest of the listed failures are invalid inputs, equivalent spellings, or
-//! deliberate differences where SqlRender's recorded output is wrong (none at present). The
+//! deliberate differences where SqlRender's recorded output is wrong. The
 //! corpus samples SqlRender's rules, one
 //! instantiation per pattern, rather than covering every input a pattern matches, so SQL that
 //! relies on a pattern in a shape the corpus does not record may translate differently, or

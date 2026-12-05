@@ -38,8 +38,8 @@ fn render_from_stdin() {
 fn translate_error_exits_nonzero() {
     Command::cargo_bin("sqlrender")
         .unwrap()
-        .args(["translate", "--target", "iris"])
-        .write_stdin("SELECT 1")
+        .args(["translate", "--target", "postgresql"])
+        .write_stdin("SELECT a FROM (")
         .assert()
         .failure();
 }

@@ -4,7 +4,7 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    bigquery, concat, containers, date_guard, dates, functions, hints, hive, impala, netezza,
+    bigquery, concat, containers, date_guard, dates, functions, hints, hive, impala, iris, netezza,
     oracle, redshift, set_ops, snowflake, spark, spelling, sqlite, statements, temp_tables, tsql,
     types,
 };
@@ -19,8 +19,27 @@ pub(crate) enum TempStrategy {
     Native,
     /// Temp tables become ordinary tables named `<schema>.<session_id><name>`; `drop` says
     /// what a temp table's `CREATE TABLE` does first about a leftover table of that name, and
-    /// `global` what becomes of a global temp name (`##name`).
-    Emulated { drop: TempDrop, global: TempGlobal },
+    /// `global` what becomes of a global temp name (`##name`), and `prefix` where the temp
+    /// emulation schema goes.
+    Emulated {
+        drop: TempDrop,
+        global: TempGlobal,
+        prefix: TempPrefix,
+    },
+}
+
+/// Where an emulating target writes the temp emulation schema of an emulated name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TempPrefix {
+    /// Once, on the table reference: `<schema>.<session_id>t`, with a column qualifier
+    /// `<session_id>t.a` (SqlRender's `#@table.@field` rows) and a global name
+    /// `<schema>.<session_id><session_id>g`.
+    Table,
+    /// Before every `#`, as SqlRender's bare `#` → `%temp_prefix%%session_id%` row writes it
+    /// (iris, which has no `#@table.@field` row): the qualifier `<schema>.<session_id>t.a`,
+    /// the global name `<schema>.<session_id><schema>.<session_id>g`, and `s.#t` →
+    /// `s.<schema>.<session_id>t`. Without a schema the same as [`TempPrefix::Table`].
+    EveryHash,
 }
 
 /// What an emulating target makes of a global temp name (`##name`).
@@ -278,6 +297,7 @@ static ORACLE: TargetProfile = TargetProfile {
     temp: TempStrategy::Emulated {
         drop: TempDrop::Target,
         global: TempGlobal::AsWritten,
+        prefix: TempPrefix::Table,
     },
     text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
@@ -317,6 +337,7 @@ static SPARK: TargetProfile = TargetProfile {
     temp: TempStrategy::Emulated {
         drop: TempDrop::IfExists,
         global: TempGlobal::Emulated,
+        prefix: TempPrefix::Table,
     },
     text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
@@ -359,6 +380,7 @@ static BIGQUERY: TargetProfile = TargetProfile {
     temp: TempStrategy::Emulated {
         drop: TempDrop::IfExists,
         global: TempGlobal::Emulated,
+        prefix: TempPrefix::Table,
     },
     text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
@@ -438,6 +460,7 @@ static IMPALA: TargetProfile = TargetProfile {
     temp: TempStrategy::Emulated {
         drop: TempDrop::Keep,
         global: TempGlobal::AsWritten,
+        prefix: TempPrefix::Table,
     },
     text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
@@ -469,10 +492,12 @@ static IMPALA: TargetProfile = TargetProfile {
     ],
 };
 
-/// Impala's and Netezza's write dialects: their generator settings differ from those of
-/// their base (Hive, PostgreSQL), see `ohdsi_dialect::writer_settings`.
+/// Impala's, Netezza's and IRIS's write dialects: their generator settings differ from those
+/// of their base (Hive, PostgreSQL, polyglot's generic SQL), see
+/// `ohdsi_dialect::writer_settings`.
 pub(crate) const IMPALA_WRITER: &str = "ohdsi-impala";
 pub(crate) const NETEZZA_WRITER: &str = "ohdsi-netezza";
+pub(crate) const IRIS_WRITER: &str = "ohdsi-iris";
 
 /// Netezza: SqlRender's netezza rules (see `transforms::netezza`) with the shared passes where
 /// they agree, written through polyglot's PostgreSQL. Temp tables are Netezza's own (`#`
@@ -509,8 +534,56 @@ static NETEZZA: TargetProfile = TargetProfile {
     ],
 };
 
+/// InterSystems IRIS: SqlRender's iris rules (see `transforms::iris`) with the shared passes
+/// where they agree, written through polyglot's generic SQL (chosen by probe: it keeps
+/// T-SQL's spelling where SqlRender does, writes `||` and double-quoted names, which IRIS
+/// needs, with `TOP` from the `ohdsi-iris` writer settings). Temp tables are emulated
+/// (`<schema>.<session id>name`, see `transforms::temp_tables`), the schema before every `#`
+/// as SqlRender's text rule writes it, and made by `CREATE GLOBAL TEMPORARY TABLE`; CTEs stay
+/// before `INSERT INTO` (`unhoist`), as SqlRender keeps them.
+static IRIS: TargetProfile = TargetProfile {
+    base: DialectType::Generic,
+    writer: IRIS_WRITER,
+    plain: "generic",
+    temp: TempStrategy::Emulated {
+        drop: TempDrop::Target,
+        global: TempGlobal::Emulated,
+        prefix: TempPrefix::EveryHash,
+    },
+    text: &[
+        date_guard::protect_date_calls,
+        tsql::dbplyr_aliases,
+        iris::ctas_parentheses,
+    ],
+    source: &[
+        statements::check,
+        date_guard::guard,
+        statements::drop_dbo,
+        containers::hoist,
+        spelling::mark,
+        iris::select_into,
+        statements::rewrite,
+        temp_tables::rewrite,
+        concat::mark,
+        iris::rewrite,
+        set_ops::balance,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering],
+    target: &[
+        containers::unhoist,
+        concat::rewrite,
+        spelling::rewrite,
+        spelling::unmark,
+        set_ops::flatten,
+        date_guard::as_written,
+        iris::spelling,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        iris::statements,
+    ],
+};
+
 /// Every profile once, e.g. to register each write dialect.
-pub(crate) static PROFILES: [&TargetProfile; 12] = [
+pub(crate) static PROFILES: [&TargetProfile; 13] = [
     &DUCKDB,
     &POSTGRESQL,
     &SQLSERVER,
@@ -523,6 +596,7 @@ pub(crate) static PROFILES: [&TargetProfile; 12] = [
     &HIVE,
     &IMPALA,
     &NETEZZA,
+    &IRIS,
 ];
 
 /// The profile for `t`; `None` for a target that has none yet.
@@ -541,7 +615,7 @@ pub(crate) fn profile(t: TargetDialect) -> Option<&'static TargetProfile> {
         T::Hive => Some(&HIVE),
         T::Impala => Some(&IMPALA),
         T::Netezza => Some(&NETEZZA),
-        T::Iris => None,
+        T::Iris => Some(&IRIS),
     }
 }
 
@@ -616,6 +690,7 @@ mod tests {
             TempStrategy::Emulated {
                 drop: TempDrop::IfExists,
                 global: TempGlobal::Emulated,
+                prefix: TempPrefix::Table,
             }
         );
         // SqlRender 1.20.0's bigquery output (session `abcdefgh`), up to its spacing and the
@@ -649,6 +724,7 @@ mod tests {
             TempStrategy::Emulated {
                 drop: TempDrop::IfExists,
                 global: TempGlobal::Emulated,
+                prefix: TempPrefix::Table,
             }
         );
         // SqlRender 1.20.0's impala output (session `abcdefgh`), up to spaces at line ends and
@@ -705,6 +781,7 @@ mod tests {
             TempStrategy::Emulated {
                 drop: TempDrop::Keep,
                 global: TempGlobal::AsWritten,
+                prefix: TempPrefix::Table,
             }
         );
     }
@@ -763,6 +840,107 @@ mod tests {
         );
     }
 
+    /// SqlRender 1.20.0's iris output (fixtures `test-translate-iris:9`, `:22`, `:23`, the
+    /// patterns `iris:1469`, `iris:1472`, `iris:1480`, `iris:1483`, and R, session `abcdefgh`),
+    /// up to spaces: temp tables are emulated (SqlRender's `#` → `%temp_prefix%%session_id%`
+    /// row, for every `#`, the temp emulation schema included in a column qualifier and in each
+    /// `#` of a global name), made by `CREATE GLOBAL TEMPORARY TABLE`; `CREATE TABLE #t (…)`
+    /// drops a leftover table first, `SELECT … INTO #t FROM …` does not.
+    #[test]
+    fn iris_global_temp() {
+        let iris = |sql| tr(sql, TargetDialect::Iris);
+        assert_eq!(
+            iris("SELECT #t.a FROM #t JOIN s.p ON #t.a = p.a;"),
+            "SELECT abcdefght.a FROM abcdefght JOIN s.p ON abcdefght.a = p.a;"
+        );
+        assert_eq!(
+            iris("CREATE TABLE #t (a INT);"),
+            "DROP TABLE IF EXISTS abcdefght;\nCREATE GLOBAL TEMPORARY TABLE abcdefght (a INT);"
+        );
+        // SqlRender's row has no `;`: also unterminated.
+        assert_eq!(
+            iris("CREATE TABLE #t (a INT)"),
+            "DROP TABLE IF EXISTS abcdefght;\nCREATE GLOBAL TEMPORARY TABLE abcdefght (a INT)"
+        );
+        assert_eq!(
+            iris("SELECT a INTO #t FROM s;"),
+            "CREATE GLOBAL TEMPORARY TABLE abcdefght AS SELECT a FROM s;"
+        );
+        assert_eq!(
+            iris("WITH c AS (SELECT 1 AS a) SELECT a INTO #t FROM c;"),
+            "CREATE GLOBAL TEMPORARY TABLE abcdefght AS WITH c AS (SELECT 1 AS a) SELECT a FROM c;"
+        );
+        // SqlRender's `SELECT @a INTO @b;` row precedes its `SELECT @a INTO #@b;` row, and its
+        // `CREATE TABLE #@table (…)` row needs a column list: both make an ordinary table.
+        assert_eq!(
+            iris("SELECT a INTO #t;"),
+            "CREATE TABLE abcdefght AS SELECT a;"
+        );
+        assert_eq!(
+            iris("CREATE TABLE #t AS SELECT a FROM s;"),
+            "CREATE TABLE abcdefght AS SELECT a FROM s;"
+        );
+        assert_eq!(
+            iris("SELECT * FROM @schema.#t;"),
+            "SELECT * FROM @schema.abcdefght;"
+        );
+        assert_eq!(iris("DROP TABLE #t;"), "DROP TABLE abcdefght;");
+        assert_eq!(
+            iris("IF OBJECT_ID('tempdb..#t', 'U') IS NOT NULL DROP TABLE #t;"),
+            "DROP TABLE IF EXISTS abcdefght;"
+        );
+        assert_eq!(
+            iris("CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g;"),
+            "DROP TABLE IF EXISTS abcdefghabcdefghg;\nCREATE GLOBAL TEMPORARY TABLE \
+             abcdefghabcdefghg (a INT);\nSELECT abcdefghabcdefghg.a FROM abcdefghabcdefghg;"
+        );
+        assert_eq!(
+            iris("SELECT a FROM #t WHERE x = '#t';"),
+            "SELECT a FROM abcdefght WHERE x = '#t';"
+        );
+        // With a temp emulation schema: SqlRender's text rule puts it before every `#`'s
+        // session id, also in a column qualifier and twice in a global name (IRIS reads both,
+        // checked in the IRIS container).
+        let opts = crate::TranslateOptions {
+            temp_emulation_schema: Some("ts".into()),
+            session_id: Some("abcdefgh".into()),
+        };
+        let with_schema =
+            |sql| crate::translate::translate_any_target(sql, TargetDialect::Iris, &opts).unwrap();
+        assert_eq!(
+            with_schema("SELECT #t.a FROM #t JOIN s.p ON #t.a = p.a;"),
+            "SELECT ts.abcdefght.a FROM ts.abcdefght JOIN s.p ON ts.abcdefght.a = p.a;"
+        );
+        assert_eq!(
+            with_schema("CREATE TABLE #t (a INT); SELECT a INTO #u FROM #t; DROP TABLE #t;"),
+            "DROP TABLE IF EXISTS ts.abcdefght;\nCREATE GLOBAL TEMPORARY TABLE ts.abcdefght \
+             (a INT);\nCREATE GLOBAL TEMPORARY TABLE ts.abcdefghu AS SELECT a FROM \
+             ts.abcdefght;\nDROP TABLE ts.abcdefght;"
+        );
+        assert_eq!(
+            with_schema("CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g;"),
+            "DROP TABLE IF EXISTS ts.abcdefghts.abcdefghg;\nCREATE GLOBAL TEMPORARY TABLE \
+             ts.abcdefghts.abcdefghg (a INT);\nSELECT ts.abcdefghts.abcdefghg.a FROM \
+             ts.abcdefghts.abcdefghg;"
+        );
+        assert_eq!(
+            with_schema("SELECT * FROM @schema.#t;"),
+            "SELECT * FROM @schema.ts.abcdefght;"
+        );
+        assert_eq!(
+            with_schema("SELECT * FROM s.#t;"),
+            "SELECT * FROM s.ts.abcdefght;"
+        );
+        assert_eq!(
+            profile(TargetDialect::Iris).unwrap().temp,
+            TempStrategy::Emulated {
+                drop: TempDrop::Target,
+                global: TempGlobal::Emulated,
+                prefix: TempPrefix::EveryHash,
+            }
+        );
+    }
+
     #[test]
     fn writer_names_are_registered() {
         crate::ast::ohdsi_dialect::ensure_registered().unwrap();
@@ -814,8 +992,8 @@ mod tests {
             TempStrategy::Emulated {
                 drop: TempDrop::Target,
                 global: TempGlobal::AsWritten,
+                prefix: TempPrefix::Table,
             }
         );
-        assert!(profile(TargetDialect::Iris).is_none());
     }
 }

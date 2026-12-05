@@ -1,5 +1,6 @@
 use sqlrender_core::{
-    guarded, translate, translate_single_statement, TargetDialect, TranslateError, TranslateOptions,
+    guarded, supported_dialects, translate, translate_single_statement, TargetDialect,
+    TranslateError, TranslateOptions,
 };
 
 fn duck(sql: &str) -> Result<String, TranslateError> {
@@ -95,14 +96,16 @@ fn guarded_passes_value_through() {
 }
 
 #[test]
-fn unsupported_dialect_errors() {
-    let err = translate(
-        "SELECT 1",
-        TargetDialect::Iris,
-        &TranslateOptions::default(),
-    )
-    .unwrap_err();
-    assert_eq!(err, TranslateError::UnsupportedDialect("iris".into()));
+fn every_dialect_is_supported() {
+    assert_eq!(supported_dialects().len(), TargetDialect::all().len());
+    for &d in TargetDialect::all() {
+        let out = translate("SELECT a FROM t", d, &TranslateOptions::default());
+        assert!(
+            out.as_ref()
+                .is_ok_and(|o| o.eq_ignore_ascii_case("SELECT a FROM t")),
+            "{d:?}: {out:?}"
+        );
+    }
 }
 
 #[test]

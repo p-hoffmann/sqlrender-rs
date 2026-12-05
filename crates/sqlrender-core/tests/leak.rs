@@ -401,6 +401,22 @@ fn realistic_script_translates_on_every_target() {
                 "{out}"
             );
             assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Iris {
+            // Emulated temp tables as global temporary tables, dropped if they exist before
+            // `CREATE TABLE #t (…)`; SqlRender writes `TUNE TABLE` for `UPDATE STATISTICS`.
+            assert!(
+                out.contains(
+                    "DROP TABLE IF EXISTS abcdefghcodesets;\n\
+                     CREATE GLOBAL TEMPORARY TABLE abcdefghcodesets ("
+                ) && out.contains("CREATE GLOBAL TEMPORARY TABLE abcdefghincluded_events AS"),
+                "{out}"
+            );
+            assert!(
+                out.contains("TUNE TABLE abcdefghincluded_events") && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(out.contains("GROUP BY %EXACT(person_id)"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else {
             assert!(out.contains("ANALYZE included_events"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");

@@ -639,7 +639,7 @@ fn statement(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
 /// An `ALTER TABLE`, its types as written. Several added columns share one `ADD`, as
 /// SqlRender keeps T-SQL's `ADD a INT, b INT` (polyglot's PostgreSQL generator writes an
 /// `ADD` for each).
-fn alter_table(a: AlterTable, d: &Dialect) -> polyglot_sql::Result<Expression> {
+pub(super) fn alter_table(a: AlterTable, d: &Dialect) -> polyglot_sql::Result<Expression> {
     let adds_only = a.actions.len() > 1
         && a.actions
             .iter()
@@ -679,7 +679,7 @@ fn distribute_on(property: &str) -> String {
     }
 }
 
-fn take_property(ct: &mut CreateTable, name: &str) -> Option<String> {
+pub(super) fn take_property(ct: &mut CreateTable, name: &str) -> Option<String> {
     let i = ct
         .with_properties
         .iter()
@@ -728,7 +728,7 @@ fn has_from(q: &Expression) -> bool {
     super::statements::leftmost_select(&mut q).is_some_and(|s| s.from.is_some())
 }
 
-fn has_with(q: &Expression) -> bool {
+pub(super) fn has_with(q: &Expression) -> bool {
     match q {
         Expression::Select(s) => s.with.is_some(),
         Expression::Union(u) => u.with.is_some(),

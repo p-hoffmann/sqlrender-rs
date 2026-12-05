@@ -12,7 +12,8 @@ not SqlRender's regex replacement patterns.
 
 Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `postgresql`,
 `sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake`,
-`oracle`, `spark`, `bigquery`, `hive`, `impala` and `netezza`.
+`oracle`, `spark`, `bigquery`, `hive`, `impala`, `netezza` and `iris`: every SqlRender
+dialect.
 
 Translation is checked by three golden suites. Two of them are per target (counts: cases
 whose output matches exactly, up to SqlRender's whitespace rules); the third, sqlglot's pairs,
@@ -36,7 +37,8 @@ is summarised below the table:
 | hive | 25 / 89 | 58 / 77 |
 | impala | 29 / 38 | 63 / 66 |
 | netezza | 28 / 36 | 68 / 72 |
-| **total** | **519 / 849** | **886 / 1084** |
+| iris | 28 / 41 | 31 / 62 |
+| **total** | **547 / 890** | **917 / 1146** |
 
 Both SqlRender suites are recorded from SqlRender 1.20.0 (commit `0a35655`, `main` and
 `develop`). That release has no `trexdb` dialect, so it was recorded with the `trexdb` dialect
@@ -70,9 +72,11 @@ Oracle against SQL Server (`fixtures/exec/datediff_time_units.sql`). We also wri
 abbreviations (`hh`, `mi`, `n`, `ss`, `s`), which SqlRender keeps as written.
 
 `fixtures/sqlglot/known_failures.toml` lists where polyglot's output differs from sqlglot's.
-Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server, Oracle and the
-BigQuery emulator (`ghcr.io/goccy/bigquery-emulator`), and, nightly, on Spark with Delta Lake
-(`spark-sql` in a container) and on Hive 4.0 (HiveServer2 through `beeline`, in a container).
+Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server, Oracle, the
+BigQuery emulator (`ghcr.io/goccy/bigquery-emulator`) and InterSystems IRIS Community
+(`intersystems/iris-community`, through the `iris session` terminal, in a container), and,
+nightly, on Spark with Delta Lake (`spark-sql` in a container) and on Hive 4.0 (HiveServer2
+through `beeline`, in a container).
 Impala has no execution tier: a working Impala needs Apache Impala's multi-container quickstart
 (statestore, catalog and impalad on a Hive metastore and shared storage), which is more than a
 test job should start. Impala's translation is checked by the golden suites and unit tests

@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 //! Runs a SQL script through a database's command-line client inside a Docker container, for
-//! the execution tests of databases without a Rust driver (`exec_spark`, `exec_hive`).
+//! the execution tests of databases without a Rust driver (`exec_spark`, `exec_hive`,
+//! `exec_iris`).
 //!
 //! The script goes to the client's standard input (`docker exec -i <container> <cli…>`), so
 //! the client must read a whole script from there (`spark-sql -f /dev/stdin`, `beeline -f
@@ -53,8 +54,16 @@ pub fn run_script(container: &str, cli: &[&str], sql: &str) -> Result<Vec<Vec<St
         .wait_with_output()
         .map_err(|e| format!("docker exec {container}: {e}"))?;
     if !out.status.success() {
+        // The end of standard error, or of standard output for a client that writes its
+        // errors there (the IRIS terminal).
         let stderr = String::from_utf8_lossy(&out.stderr);
-        let lines: Vec<&str> = stderr.lines().collect();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let text = if stderr.trim().is_empty() {
+            stdout
+        } else {
+            stderr
+        };
+        let lines: Vec<&str> = text.lines().collect();
         let tail = lines[lines.len().saturating_sub(40)..].join("\n");
         return Err(format!(
             "{} in {container}: {}\n{tail}",

@@ -70,6 +70,47 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
 /// polyglot's T-SQL parser reads `[N]VARCHAR(MAX)` as `TEXT`, and its T-SQL normalisation
 /// turns `TEXT` back into `VARCHAR(MAX)` before the target sees it; a type named `TEXT`
 /// passes through.
+/// `t` as T-SQL writes it, for a target whose types stay as written: polyglot's own `Int`
+/// prints `INTEGER` for `INT`, `FLOAT` for `REAL` and `VARCHAR(MAX)` for `TEXT` through its
+/// T-SQL generator, so those are spelled out here; `NUMERIC` and `NTEXT`, which polyglot parses
+/// as `DECIMAL` and `TEXT`, keep that name. `None`: the type has no T-SQL spelling.
+pub(super) fn as_written(t: &DataType) -> Option<String> {
+    let len = |l: &Option<u32>| l.map(|n| format!("({n})")).unwrap_or_default();
+    Some(match t {
+        DataType::Custom { name } => name.clone(),
+        DataType::VarChar { .. } if is_varchar_max(t) => {
+            polyglot_sql::generate_data_type(t, polyglot_sql::DialectType::TSQL).ok()?
+        }
+        DataType::Text => "TEXT".to_string(),
+        DataType::Bit { length } => format!("BIT{}", len(length)),
+        DataType::Date => "DATE".to_string(),
+        DataType::Boolean => "BOOLEAN".to_string(),
+        DataType::TinyInt { length } => format!("TINYINT{}", len(length)),
+        DataType::SmallInt { length } => format!("SMALLINT{}", len(length)),
+        DataType::Int {
+            length,
+            integer_spelling,
+        } => {
+            let word = if *integer_spelling { "INTEGER" } else { "INT" };
+            format!("{word}{}", len(length))
+        }
+        DataType::BigInt { length } => format!("BIGINT{}", len(length)),
+        DataType::Float {
+            real_spelling: true,
+            ..
+        } => "REAL".to_string(),
+        DataType::Float { precision, .. } => format!("FLOAT{}", len(precision)),
+        DataType::Decimal { precision, scale } => match (precision, scale) {
+            (Some(p), Some(s)) => format!("DECIMAL({p},{s})"),
+            (Some(p), None) => format!("DECIMAL({p})"),
+            _ => "DECIMAL".to_string(),
+        },
+        DataType::Char { length } => format!("CHAR{}", len(length)),
+        DataType::VarChar { length, .. } => format!("VARCHAR{}", len(length)),
+        ty => polyglot_sql::generate_data_type(ty, polyglot_sql::DialectType::TSQL).ok()?,
+    })
+}
+
 pub(super) fn is_varchar_max(t: &DataType) -> bool {
     match t {
         DataType::Text => true,
