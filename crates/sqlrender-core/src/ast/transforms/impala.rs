@@ -751,7 +751,7 @@ fn alter_column(a: &AlterTable) -> Option<(&Identifier, &DataType, Option<bool>)
 
 /// Whether polyglot's Hive generator prints the type `t` (as [`impala_type`] wrote it)
 /// differently.
-fn respelled(t: &DataType, d: &Dialect) -> polyglot_sql::Result<bool> {
+pub(super) fn respelled(t: &DataType, d: &Dialect) -> polyglot_sql::Result<bool> {
     Ok(match t {
         DataType::Custom { name } => d.generate(&Expression::DataType(t.clone()))? != *name,
         _ => false,
@@ -763,7 +763,7 @@ pub(super) const TYPE_PLACEHOLDER: &str = "ohdsi_impala_type_";
 
 /// A `CREATE TABLE` or `ALTER TABLE` whose column types the generator would respell (see
 /// [`respelled`]), printed with each such type as written; any other statement unchanged.
-fn types_as_written(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
+pub(super) fn types_as_written(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
     let names = std::cell::RefCell::new(Vec::<String>::new());
     let failed = std::cell::Cell::new(None);
     let placeholder = |t: &mut DataType| match respelled(t, d) {

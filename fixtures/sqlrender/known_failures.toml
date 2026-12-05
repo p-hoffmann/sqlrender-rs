@@ -353,6 +353,16 @@
 "test-translate-impala:21" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
 "test-translate-impala:22" = { reason = "accepted difference: keyword case (`select`, `from`, `join`, `as`, `where`, `in` written upper case) and whitespace (spacing after `SELECT` and after `,` in the `IN` list); same statement" }
 
+# netezza (M3 Task 5).
+"test-translate-netezza:1" = { reason = "accepted difference: optional `AS` written (`AS tmp`); same statement" }
+"test-translate-netezza:2" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-netezza:3" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-netezza:21" = { reason = "accepted difference: keyword case (`delete`, `from`, `where` written upper case); same statement" }
+"test-translate-netezza:30" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-netezza:31" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-netezza:32" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-netezza:33" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -566,3 +576,9 @@
 "impala:516" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "impala:517" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "impala:518" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+
+# netezza (M3 Task 5).
+"netezza:688" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"netezza:689" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"netezza:690" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"netezza:708" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }

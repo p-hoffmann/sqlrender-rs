@@ -46,7 +46,7 @@ const ALL: [TargetDialect; 17] = [
 /// of its SqlRender test and pattern cases fail for a reason other than invalid input, an
 /// accepted, equivalent spelling, or a deliberate difference where SqlRender's recorded output
 /// is wrong; `fixtures/sqlrender/known_failures.toml` documents the kinds).
-const SUPPORTED: [TargetDialect; 15] = [
+const SUPPORTED: [TargetDialect; 16] = [
     TargetDialect::DuckDb,
     TargetDialect::TrexDb,
     TargetDialect::PostgreSql,
@@ -62,6 +62,7 @@ const SUPPORTED: [TargetDialect; 15] = [
     TargetDialect::BigQuery,
     TargetDialect::Hive,
     TargetDialect::Impala,
+    TargetDialect::Netezza,
 ];
 
 impl TargetDialect {

@@ -12,7 +12,7 @@ not SqlRender's regex replacement patterns.
 
 Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `postgresql`,
 `sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake`,
-`oracle`, `spark`, `bigquery`, `hive` and `impala`.
+`oracle`, `spark`, `bigquery`, `hive`, `impala` and `netezza`.
 
 Translation is checked by three golden suites. Two of them are per target (counts: cases
 whose output matches exactly, up to SqlRender's whitespace rules); the third, sqlglot's pairs,
@@ -35,7 +35,8 @@ is summarised below the table:
 | bigquery | 62 / 89 | 65 / 92 |
 | hive | 25 / 89 | 58 / 77 |
 | impala | 29 / 38 | 63 / 66 |
-| **total** | **491 / 813** | **818 / 1012** |
+| netezza | 28 / 36 | 68 / 72 |
+| **total** | **519 / 849** | **886 / 1084** |
 
 Both SqlRender suites are recorded from SqlRender 1.20.0 (commit `0a35655`, `main` and
 `develop`). That release has no `trexdb` dialect, so it was recorded with the `trexdb` dialect
@@ -77,6 +78,11 @@ Impala has no execution tier: a working Impala needs Apache Impala's multi-conta
 test job should start. Impala's translation is checked by the golden suites and unit tests
 only, and a
 behaviour beyond SqlRender's on Impala rests on Impala's documented grammar, not on a run.
+Netezza has no execution tier either: there is no Netezza image a test job could start (IBM
+Netezza Performance Server is a proprietary appliance and cloud service). Netezza's
+translation is checked by the golden suites and unit tests only, and a behaviour beyond
+SqlRender's on Netezza rests on Netezza's documented grammar or on what the T-SQL means
+(a `#` temp table stays temporary), not on a run.
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.

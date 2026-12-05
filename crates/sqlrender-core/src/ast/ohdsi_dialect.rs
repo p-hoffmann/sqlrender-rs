@@ -30,7 +30,7 @@
 //! ones only where SqlRender's spelling is equally valid on the target (see
 //! [`writer_settings`]).
 
-use super::profile::PROFILES;
+use super::profile::{IMPALA_WRITER, NETEZZA_WRITER, PROFILES};
 use super::Side;
 use polyglot_sql::expressions::{Parameter, ParameterStyle};
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
@@ -89,10 +89,11 @@ fn register_writer(name: &'static str, base: DialectType) -> Result<(), String> 
         .map_err(|e| e.to_string())
 }
 
-/// Generator settings of the OHDSI write dialects, by base dialect and writer name (impala is
-/// written through Hive with Hive's settings, except where SqlRender's impala output differs).
-/// SqlRender rewrites text, so whatever it does not replace keeps its spelling; each change
-/// here is equally valid on the target, or (impala) keeps SqlRender's spelling.
+/// Generator settings of the OHDSI write dialects, by base dialect and writer name (impala and
+/// netezza are written through Hive and PostgreSQL with their settings, except where
+/// SqlRender's impala or netezza output differs). SqlRender rewrites text, so whatever it does
+/// not replace keeps its spelling; each change here is equally valid on the target, or
+/// (impala, netezza) keeps SqlRender's spelling.
 fn writer_settings(c: &mut GeneratorConfig, base: DialectType, writer: &str) {
     // Function names keep the case they were written (or emitted by a transform) in.
     c.normalize_functions = NormalizeFunctions::None;
@@ -100,8 +101,9 @@ fn writer_settings(c: &mut GeneratorConfig, base: DialectType, writer: &str) {
         // `ALTER TABLE t ADD a INT`: DuckDB's and SQLite's COLUMN keyword is optional.
         c.alter_table_include_column_keyword = false;
     }
-    if writer == "ohdsi-impala" {
-        // `ALTER TABLE t ADD a INT`, as SqlRender keeps it (it has no impala row for it).
+    if writer == IMPALA_WRITER || writer == NETEZZA_WRITER {
+        // `ALTER TABLE t ADD a INT`, as SqlRender keeps it (it has no impala or netezza row
+        // for it).
         c.alter_table_include_column_keyword = false;
     }
     if base == DialectType::BigQuery {

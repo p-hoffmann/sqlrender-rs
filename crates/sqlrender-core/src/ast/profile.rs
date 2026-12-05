@@ -4,8 +4,9 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    bigquery, concat, containers, date_guard, dates, functions, hints, hive, impala, oracle,
-    redshift, set_ops, snowflake, spark, spelling, sqlite, statements, temp_tables, tsql, types,
+    bigquery, concat, containers, date_guard, dates, functions, hints, hive, impala, netezza,
+    oracle, redshift, set_ops, snowflake, spark, spelling, sqlite, statements, temp_tables, tsql,
+    types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -432,7 +433,7 @@ static HIVE: TargetProfile = TargetProfile {
 /// first; a global temp name stays as written. CTEs stay after `INSERT INTO` (no `unhoist`).
 static IMPALA: TargetProfile = TargetProfile {
     base: DialectType::Hive,
-    writer: "ohdsi-impala",
+    writer: IMPALA_WRITER,
     plain: "hive",
     temp: TempStrategy::Emulated {
         drop: TempDrop::Keep,
@@ -468,8 +469,48 @@ static IMPALA: TargetProfile = TargetProfile {
     ],
 };
 
+/// Impala's and Netezza's write dialects: their generator settings differ from those of
+/// their base (Hive, PostgreSQL), see `ohdsi_dialect::writer_settings`.
+pub(crate) const IMPALA_WRITER: &str = "ohdsi-impala";
+pub(crate) const NETEZZA_WRITER: &str = "ohdsi-netezza";
+
+/// Netezza: SqlRender's netezza rules (see `transforms::netezza`) with the shared passes where
+/// they agree, written through polyglot's PostgreSQL. Temp tables are Netezza's own (`#`
+/// dropped, `CREATE TEMP TABLE`); CTEs stay after `INSERT INTO` (no `unhoist`).
+static NETEZZA: TargetProfile = TargetProfile {
+    base: DialectType::PostgreSQL,
+    writer: NETEZZA_WRITER,
+    plain: "postgresql",
+    temp: TempStrategy::Native,
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
+    source: &[
+        statements::check,
+        date_guard::guard,
+        statements::drop_dbo,
+        containers::hoist,
+        spelling::mark,
+        statements::rewrite,
+        temp_tables::rewrite,
+        hints::place,
+        concat::mark,
+        netezza::rewrite,
+        set_ops::balance,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering],
+    target: &[
+        concat::rewrite,
+        spelling::rewrite,
+        spelling::unmark,
+        set_ops::flatten,
+        date_guard::as_written,
+        netezza::spelling,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        netezza::statements,
+    ],
+};
+
 /// Every profile once, e.g. to register each write dialect.
-pub(crate) static PROFILES: [&TargetProfile; 11] = [
+pub(crate) static PROFILES: [&TargetProfile; 12] = [
     &DUCKDB,
     &POSTGRESQL,
     &SQLSERVER,
@@ -481,6 +522,7 @@ pub(crate) static PROFILES: [&TargetProfile; 11] = [
     &BIGQUERY,
     &HIVE,
     &IMPALA,
+    &NETEZZA,
 ];
 
 /// The profile for `t`; `None` for a target that has none yet.
@@ -498,7 +540,8 @@ pub(crate) fn profile(t: TargetDialect) -> Option<&'static TargetProfile> {
         T::BigQuery => Some(&BIGQUERY),
         T::Hive => Some(&HIVE),
         T::Impala => Some(&IMPALA),
-        T::Netezza | T::Iris => None,
+        T::Netezza => Some(&NETEZZA),
+        T::Iris => None,
     }
 }
 
@@ -773,8 +816,6 @@ mod tests {
                 global: TempGlobal::AsWritten,
             }
         );
-        for t in [TargetDialect::Netezza, TargetDialect::Iris] {
-            assert!(profile(t).is_none(), "{}", t.name());
-        }
+        assert!(profile(TargetDialect::Iris).is_none());
     }
 }

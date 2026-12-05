@@ -7,8 +7,9 @@
 //! tables. The crate-level [`crate::hints`] takes hint lines out before parsing and puts them
 //! back in front of the output; [`place`] reads them from `TransformCtx::hints` and records
 //! the distribution on the table as a `DISTRIBUTION` table property (`HASH(col)` or
-//! `ROUND_ROBIN`, PDW's spelling), which each target's own pass renders. A distribution
-//! written in the statement wins over a hint.
+//! `ROUND_ROBIN`, PDW's spelling), which each target's own pass renders (PDW: `WITH
+//! (DISTRIBUTION = …)`, Redshift: `DISTKEY` / `DISTSTYLE`, Netezza: `DISTRIBUTE ON`). A
+//! distribution written in the statement wins over a hint.
 //!
 //! On Redshift, `SORT_ON_KEY([type]:keys)` is recorded as well, as a `SORTKEY` table property
 //! holding Redshift's `[type] SORTKEY(keys)`; other targets ignore it, as SqlRender does.
@@ -120,7 +121,10 @@ pub(crate) fn written(ct: &CreateTable) -> Option<&str> {
 /// Targets whose profile renders the `DISTRIBUTION` property [`place`] sets. On any other
 /// target the hint only stays in the output as a comment, as in SqlRender.
 fn distributes(t: TargetDialect) -> bool {
-    matches!(t, TargetDialect::Pdw | TargetDialect::Redshift)
+    matches!(
+        t,
+        TargetDialect::Pdw | TargetDialect::Redshift | TargetDialect::Netezza
+    )
 }
 
 /// Records the hinted distribution on the statement's `CREATE TABLE` (with a column list or

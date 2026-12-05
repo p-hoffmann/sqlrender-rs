@@ -23,6 +23,7 @@ pub(super) mod functions;
 pub(super) mod hints;
 pub(super) mod hive;
 pub(super) mod impala;
+pub(super) mod netezza;
 pub(super) mod oracle;
 pub(super) mod redshift;
 pub(super) mod set_ops;

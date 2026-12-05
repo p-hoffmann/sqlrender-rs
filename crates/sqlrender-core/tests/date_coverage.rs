@@ -15,7 +15,9 @@
 //! year, month and day words and abbreviations, `DATEPART` with `year`, `month`, `day` as
 //! `year(d)` / `month(d)` / `day(d)`; impala: `DATEADD` / `DATEDIFF` with the year, month and
 //! day words and abbreviations, `DATEPART` with `year`, `month`, `day`, each date read through
-//! SqlRender's `CAST(@a AS DATE)` rule; oracle, postgresql, duckdb, sqlite: the
+//! SqlRender's `CAST(@a AS DATE)` rule; netezza: `DATEADD` / `DATEDIFF` with the year, month
+//! and day words and abbreviations, `DATEPART` with `year`, `month`, `day`,
+//! `CONVERT(VARCHAR, d, 112)`; oracle, postgresql, duckdb, sqlite: the
 //! year, month, day, hour, minute and second rules), `CONVERT` formats checked against the target's format
 //! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
 //! `DATEDIFF(hour | minute | second)`, SqlRender 1.20.0's rule (OHDSI/SqlRender PR #414,
@@ -1644,6 +1646,71 @@ const EXPECTED: &[Row] = &[
         call: "SELECT DATEPART({}, d) FROM t",
         args: &["day"],
         out: concat!("SELECT DAY(", impala_date!("d"), ") FROM t"),
+    },
+    // SqlRender's netezza rules (recorded through SqlRender 1.20.0, the patterns fixtures
+    // `netezza:648`–`netezza:665` and `netezza:672`–`netezza:674`, `netezza:647`): `DATEADD` /
+    // `DATEDIFF` with the year, month and day words and their abbreviations, `DATEPART` with
+    // `year`, `month`, `day`, `CONVERT(VARCHAR, d, 112)` (a `VARCHAR` without a length).
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "SELECT CAST((d + 1 * INTERVAL '1 year') AS DATE) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["month", "mm", "m"],
+        out: "SELECT CAST((d + 1 * INTERVAL '1 month') AS DATE) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["day", "dd", "d"],
+        out: "SELECT (d + 1) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "SELECT (DATE_PART('YEAR', CAST(b AS DATE)) - DATE_PART('YEAR', CAST(a AS DATE))) \
+              FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["month", "mm", "m"],
+        out: "SELECT MONTHS_BETWEEN(CAST(b AS DATE), CAST(a AS DATE)) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["day", "dd", "d"],
+        out: "SELECT (CAST(b AS DATE) - CAST(a AS DATE)) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: "SELECT DATEPART('YEAR', d) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: "SELECT DATEPART('MONTH', d) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: "SELECT DATEPART('DAY', d) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT CONVERT(VARCHAR, d, {}) FROM t",
+        args: &["112"],
+        out: "SELECT TO_CHAR(d, 'YYYYMMDD') FROM t",
     },
 ];
 

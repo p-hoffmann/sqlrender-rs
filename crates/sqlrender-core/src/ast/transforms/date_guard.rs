@@ -20,6 +20,7 @@
 //! | bigquery | `DATEADD` / `DATEDIFF`: year, month, day and their abbreviations, hour, minute, second; `DATEPART`: year, month, day (SqlRender's rules) | the other parts, every `DATEDIFF_BIG` and every `CONVERT` (SqlRender has no bigquery `CONVERT` date rule) |
 //! | hive | `DATEADD` / `DATEDIFF`: year, month, day and their abbreviations (SqlRender's rules); `DATEPART`: year, month, day | the other parts, every `DATEDIFF_BIG` and every `CONVERT` (SqlRender has no hive `CONVERT` date rule) |
 //! | impala | as hive (SqlRender's impala rules) | as hive (SqlRender has no impala `CONVERT` date rule) |
+//! | netezza | as hive (SqlRender's netezza rules); `CONVERT(VARCHAR, d, 112)` (a `VARCHAR` without a length, SqlRender's rule) | the other parts, every `DATEDIFF_BIG` and every other `CONVERT` |
 //!
 //! A date part is read with T-SQL's meaning (`w` and `dw` are the weekday, `y` and `dy` the day
 //! of the year, `m` the month, `n` the minute). Redshift and Snowflake have `DATEADD`,
@@ -245,10 +246,10 @@ fn date_verdict(target: TargetDialect, func: Func, word: &str) -> Verdict {
             Func::Part => SQLRENDER_DATEPART.contains(&word),
             Func::DiffBig => false,
         }),
-        // SqlRender's hive and impala rules: `DATEADD` / `DATEDIFF` with the day, month and
-        // year and their abbreviations; `DATEPART` with `year`, `month`, `day` as written (see
-        // `hive`: SqlRender's hive `DATEPART` rows lose the date, ours keep it).
-        T::Hive | T::Impala => translate_if(match func {
+        // SqlRender's hive, impala and netezza rules: `DATEADD` / `DATEDIFF` with the day,
+        // month and year and their abbreviations; `DATEPART` with `year`, `month`, `day` as
+        // written (see `hive`: SqlRender's hive `DATEPART` rows lose the date, ours keep it).
+        T::Hive | T::Impala | T::Netezza => translate_if(match func {
             Func::Add | Func::Diff => HIVE_PARTS.contains(&word),
             Func::Part => SQLRENDER_DATEPART.contains(&word),
             Func::DiffBig => false,
@@ -257,7 +258,7 @@ fn date_verdict(target: TargetDialect, func: Func, word: &str) -> Verdict {
     }
 }
 
-/// The `DATEADD` / `DATEDIFF` words translated on hive and impala (as written).
+/// The `DATEADD` / `DATEDIFF` words translated on hive, impala and netezza (as written).
 const HIVE_PARTS: [&str; 9] = ["year", "yy", "yyyy", "month", "mm", "m", "day", "dd", "d"];
 
 /// The `DATEADD` / `DATEDIFF` words translated on bigquery (as written).
@@ -314,8 +315,9 @@ fn convert_verdict(target: TargetDialect, class: TypeClass, style: Option<&str>)
     let (TypeClass::String, Some(style)) = (class, style) else {
         return Verdict::AsWritten;
     };
-    if target == T::Spark {
-        // SqlRender's spark rule, `CONVERT(VARCHAR, d, 112)` → `d` (see `guard`).
+    if matches!(target, T::Spark | T::Netezza) {
+        // SqlRender's spark and netezza rules, `CONVERT(VARCHAR, d, 112)` → `d` /
+        // `TO_CHAR(d, 'YYYYMMDD')` (see `guard`).
         return translate_if(style == "112");
     }
     let formats = matches!(
@@ -361,12 +363,13 @@ pub(crate) fn guard(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<E
             if class == TypeClass::Other {
                 return Ok(Expression::Function(f));
             }
-            // Spark: SqlRender's rule is for a `VARCHAR` without a length only.
+            // Spark and Netezza: SqlRender's rule is for a `VARCHAR` without a length only.
             let plain_varchar = matches!(
                 &f.args[0],
                 Expression::DataType(DataType::VarChar { length: None, .. })
             );
-            let verdict = if target == TargetDialect::Spark && !plain_varchar {
+            let only_plain = matches!(target, TargetDialect::Spark | TargetDialect::Netezza);
+            let verdict = if only_plain && !plain_varchar {
                 Verdict::AsWritten
             } else {
                 convert_verdict(target, class, number_text(&f.args[2]))

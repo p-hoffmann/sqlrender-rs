@@ -387,6 +387,20 @@ fn realistic_script_translates_on_every_target() {
             );
             assert!(!out.contains("NOT NULL"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Netezza {
+            // Native temp tables (`#` dropped, `CREATE TEMP TABLE`) distributed as the hint
+            // says; SqlRender writes `GENERATE STATISTICS ON` for `UPDATE STATISTICS`.
+            assert!(
+                out.contains("CREATE TEMP TABLE codesets (")
+                    && out.contains("CREATE TEMP TABLE included_events\nAS\n")
+                    && out.contains("\nDISTRIBUTE ON (person_id);"),
+                "{out}"
+            );
+            assert!(
+                out.contains("GENERATE STATISTICS ON included_events") && !out.contains("ANALYZE"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else {
             assert!(out.contains("ANALYZE included_events"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");
