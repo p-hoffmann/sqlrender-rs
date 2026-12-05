@@ -14,8 +14,9 @@ Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `pos
 `sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake` and
 `oracle`.
 
-Every target is checked against three golden suites (counts: cases whose output matches
-exactly, up to SqlRender's whitespace rules):
+Translation is checked by three golden suites. Two of them are per target (counts: cases
+whose output matches exactly, up to SqlRender's whitespace rules); the third, sqlglot's pairs,
+is summarised below the table:
 
 | target | SqlRender test suite (`translate.json`) | pattern corpus (`patterns.json`) |
 |---|---|---|

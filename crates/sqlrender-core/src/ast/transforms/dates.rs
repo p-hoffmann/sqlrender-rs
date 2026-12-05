@@ -475,3 +475,99 @@ mod tests {
         );
     }
 }
+
+/// `CONVERT(VARCHAR, d, <style>)` on every target, pinned. 112 is SqlRender's own style (its
+/// rules, per target). Other styles are beyond SqlRender: polyglot formats the date styles it
+/// knows (120) and casts the rest (23), and sql server, pdw, synapse and sqlite extended keep
+/// the call as written. A change in the polyglot fork's CONVERT handling shows up here.
+#[cfg(test)]
+mod convert_styles {
+    use crate::ast::transforms::test_util::tr;
+    use crate::dialect::TargetDialect::{self, *};
+
+    fn check(target: TargetDialect, want: [&str; 3]) {
+        for (style, want) in ["112", "120", "23"].into_iter().zip(want) {
+            let sql = format!("SELECT CONVERT(VARCHAR, d, {style})");
+            assert_eq!(tr(&sql, target), want, "{target:?} {sql}");
+        }
+    }
+
+    #[test]
+    fn duckdb_family() {
+        for t in [DuckDb, TrexDb] {
+            check(
+                t,
+                [
+                    "SELECT STRFTIME(d, '%Y%m%d')",
+                    "SELECT CAST(STRFTIME(d, '%Y-%m-%d %H:%M:%S') AS VARCHAR(30))",
+                    "SELECT CAST(d AS VARCHAR(30))",
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn postgresql_and_redshift() {
+        for t in [PostgreSql, Redshift] {
+            check(
+                t,
+                [
+                    "SELECT TO_CHAR(d, 'YYYYMMDD')",
+                    "SELECT CAST(TO_CHAR(d, 'YYYY-MM-DD HH24:MI:SS') AS VARCHAR(30))",
+                    "SELECT CAST(d AS VARCHAR(30))",
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn snowflake() {
+        check(
+            Snowflake,
+            [
+                "SELECT TO_CHAR(d, 'YYYYMMDD')",
+                "SELECT CAST(TO_CHAR(d, 'yyyy-mm-DD hh24:mi:ss') AS VARCHAR(30))",
+                "SELECT CAST(d AS VARCHAR(30))",
+            ],
+        );
+    }
+
+    #[test]
+    fn oracle() {
+        check(
+            Oracle,
+            [
+                "SELECT TO_CHAR(d, 'YYYYMMDD') FROM DUAL",
+                "SELECT CAST(TO_CHAR(d, 'YYYY-MM-DD HH24:MI:SS') AS VARCHAR2(30)) FROM DUAL",
+                "SELECT CAST(d AS VARCHAR2(30)) FROM DUAL",
+            ],
+        );
+    }
+
+    #[test]
+    fn sqlite() {
+        // As SqlRender's 112 rule, without `'unixepoch'` (see the sqlite module docs).
+        check(
+            Sqlite,
+            [
+                "SELECT CAST(STRFTIME('%Y%m%d', d) AS REAL)",
+                "SELECT CAST(STRFTIME('%Y-%m-%d %H:%M:%S', d) AS TEXT)",
+                "SELECT CAST(d AS TEXT)",
+            ],
+        );
+    }
+
+    #[test]
+    fn kept_as_written() {
+        for t in [SqlServer, Pdw, Synapse, SqliteExtended] {
+            check(
+                t,
+                [
+                    "SELECT CONVERT(VARCHAR, d, 112)",
+                    "SELECT CONVERT(VARCHAR, d, 120)",
+                    "SELECT CONVERT(VARCHAR, d, 23)",
+                ],
+            );
+        }
+    }
+}

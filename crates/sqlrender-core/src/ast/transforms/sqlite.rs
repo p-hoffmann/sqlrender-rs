@@ -75,10 +75,10 @@ use crate::dialect::TargetDialect;
 use crate::tokenize::tokenize_sql;
 use polyglot_sql::expressions::{
     Alias, AlterColumnAction, AlterTableAction, BinaryOp, Command, CreateTable, DataType, Function,
-    Identifier, Literal, Select, Subquery, TableRef, UnaryOp, Union, Where,
+    Identifier, Literal, Select, Subquery, TableRef, UnaryOp, Union, Var, Where,
 };
 use polyglot_sql::traversal::transform_all;
-use polyglot_sql::{Dialect, Expression};
+use polyglot_sql::{Dialect, DialectType, Expression};
 
 /// Table property marking a `CREATE TABLE` made from `SELECT … INTO` (written in SqlRender's
 /// layout by [`statements`], which removes it).
@@ -500,6 +500,16 @@ impl Fns<'_> {
                 | "EOMONTH" | "GETDATE",
                 _,
             ) if !self.dates() => pin_to_target(&mut f, self.0.target),
+            // `CONVERT(type, d, style)`, type included: polyglot would format `d` with
+            // `STRFTIME`, which reads RSQLite's extended dates (days since 1970) as Julian days.
+            ("CONVERT", 3) if !self.dates() => {
+                if let Expression::DataType(t) = &f.args[0] {
+                    if let Ok(this) = polyglot_sql::generate_data_type(t, DialectType::TSQL) {
+                        f.args[0] = Expression::Var(Box::new(Var { this }));
+                    }
+                }
+                pin_to_target(&mut f, self.0.target)
+            }
             ("ROUND", 2) => {
                 if let Some(ty) = round_cast_type(self.0.target) {
                     let x = f.args.remove(0);
@@ -1070,6 +1080,14 @@ mod tests {
             ("SELECT EOMONTH(d)", "SELECT EOMONTH(d)"),
             ("SELECT GETDATE()", "SELECT GETDATE()"),
             ("SELECT CAST(x AS DATE)", "SELECT CAST(x AS DATE)"),
+            (
+                "SELECT CONVERT(VARCHAR, d, 112)",
+                "SELECT CONVERT(VARCHAR, d, 112)",
+            ),
+            (
+                "SELECT CONVERT(VARCHAR(10), d, 120)",
+                "SELECT CONVERT(VARCHAR(10), d, 120)",
+            ),
         ] {
             assert_eq!(ext(sql), want, "{sql}");
         }

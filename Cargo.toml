@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/sqlrender-core", "crates/sqlrender-cli"]
 
 [patch.crates-io]
-polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "b89615326af1b42e7e3426d6385fc186da3fbdf6" }
+polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "fb11429a5eb54767cedd28282c6bbd1f81f9ea50" }
 
 # Never use polyglot's own `release` profile (whole-program LTO, opt-level z): it gets OOM-killed.
 [profile.release]
