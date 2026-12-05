@@ -78,7 +78,7 @@ and `db-exec-nightly.yml`):
 | target | executed on | when |
 |---|---|---|
 | duckdb, trexdb | DuckDB (embedded; trexdb translates like duckdb) | every test run (`cargo test --workspace`) |
-| sqlite, sqlite extended | SQLite (embedded) | every test run |
+| sqlite, sqlite extended | SQLite (embedded; the date scripts are ignored on `sqlite extended`, where SqlRender has no date rules, and `DATEDIFF(month)` on `sqlite`) | every test run |
 | postgresql | PostgreSQL 16 | each pull request |
 | sql server | SQL Server 2022 | each pull request |
 | oracle | Oracle Free (`gvenzl/oracle-free:slim`) | each pull request |

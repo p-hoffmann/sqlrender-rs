@@ -6,7 +6,9 @@ use thiserror::Error;
 pub enum TranslateError {
     #[error("unknown target dialect: {0}")]
     UnknownDialect(String),
-    #[error("target dialect not supported yet: {0}")]
+    /// Reserved: never returned today, because every SqlRender dialect is supported. A name
+    /// SqlRender does not know (such as `pwd`) is [`TranslateError::UnknownDialect`].
+    #[error("target dialect not supported: {0}")]
     UnsupportedDialect(String),
     #[error("invalid session id: {0}")]
     InvalidSessionId(String),

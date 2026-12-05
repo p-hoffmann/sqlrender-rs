@@ -1,7 +1,7 @@
 //! The public translate pipeline: validate, split, hints, per-statement AST translation.
 
 use crate::ast::{self, TransformCtx};
-use crate::dialect::{supported_dialects, TargetDialect};
+use crate::dialect::TargetDialect;
 use crate::error::TranslateError;
 use crate::hints;
 use crate::options::{global_session_id, temp_prefix, validate_session_id, TranslateOptions};
@@ -115,19 +115,6 @@ pub fn translate_single_statement(
 }
 
 fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCtx, TranslateError> {
-    if !supported_dialects().contains(&target) {
-        return Err(TranslateError::UnsupportedDialect(
-            target.name().to_string(),
-        ));
-    }
-    any_context(target, opts)
-}
-
-/// [`context`] without the check that `target` is supported.
-fn any_context(
-    target: TargetDialect,
-    opts: &TranslateOptions,
-) -> Result<TransformCtx, TranslateError> {
     let session_id = match &opts.session_id {
         Some(id) => {
             validate_session_id(id)?;
@@ -154,7 +141,7 @@ pub(crate) fn translate_any_target(
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
-    let (out, terminated) = statements_with(sql, &any_context(target, opts)?)?;
+    let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
     Ok(join(&out, terminated))
 }
 
