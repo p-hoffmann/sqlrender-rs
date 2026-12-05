@@ -178,7 +178,7 @@
 "test-translate-snowflake:25" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing (`(  VALUES` becomes `(VALUES`); SqlRender keeps the input's layout" }
 
 # oracle (Task 7).
-"test-translate-oracle:20" = { reason = "accepted difference: keyword case only (`distinct`, `cast`, `as`, `varchar` written upper case)" }
+"test-translate-oracle:20" = { reason = "accepted difference: keyword case (`distinct`, `cast`, `as`, `varchar` written upper case) and whitespace (no space before the final `;`, `observation_period ;` → `observation_period;`); same statement" }
 "test-translate-oracle:22" = { reason = "accepted difference: keyword case (`varchar`, `as` written upper case) and spacing around `,` and `||`; same statement" }
 "test-translate-oracle:24" = { reason = "invalid input: `UNION 2` has no query after `UNION`" }
 "test-translate-oracle:31" = { reason = "upstream: SqlRender's own output for three rows has a stray `)` line between the INTO clauses (invalid SQL); we write one INTO clause per row" }
@@ -186,7 +186,7 @@
 "test-translate-oracle:35" = { reason = "accepted difference: whitespace only (the line break before `(` inside the EXECUTE IMMEDIATE text is a space)" }
 "test-translate-oracle:39" = { reason = "invalid input: unbalanced parentheses" }
 "test-translate-oracle:40" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
-"test-translate-oracle:52" = { reason = "accepted difference: the optional `AS` before the column alias `id` is not written, and `b=2` is spaced `b = 2`; same statement" }
+"test-translate-oracle:52" = { reason = "accepted difference: the optional `AS` before the column alias `id` is not written, and whitespace: `b=2` is spaced `b = 2`, `a   WHERE` → `a WHERE`, `2 )` → `2)`; same statement" }
 "test-translate-oracle:53" = { reason = "invalid input: CASE without END" }
 "test-translate-oracle:56" = { reason = "invalid input: CASE without WHEN (`CASE COUNT(*) = 1 THEN`)" }
 "test-translate-oracle:57" = { reason = "invalid input: CASE without WHEN (`CASE COUNT(*) = 1 THEN`)" }
@@ -194,7 +194,7 @@
 "test-translate-oracle:66" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "test-translate-oracle:68" = { reason = "accepted difference: whitespace only (SqlRender's statement keeps a trailing space)" }
 "test-translate-oracle:69" = { reason = "upstream: polyglot 0.14.4 does not parse a T-SQL `BEGIN … END` block (it keeps it as an unparsed command, which the translator rejects)" }
-"test-translate-oracle:78" = { reason = "accepted difference: spacing only (`a > b` vs `a>b`)" }
+"test-translate-oracle:78" = { reason = "accepted difference: whitespace only (`a>b` spaced `a > b`, and no space before the final `;`: `table ;` → `table;`)" }
 "test-translate-oracle:79" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing; SqlRender keeps the input's layout" }
 
 [patterns]

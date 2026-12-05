@@ -53,6 +53,7 @@ pub fn load_script(name: &str) -> Script {
 pub fn date_columns(script: &str) -> &'static [&'static str] {
     match script {
         "visit_windows" => &["first_window_end", "last_month_end"],
+        "dateadd_month_end" => &["shifted"],
         _ => &[],
     }
 }

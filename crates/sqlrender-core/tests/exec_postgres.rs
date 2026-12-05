@@ -48,7 +48,13 @@ macro_rules! exec_tests {
     )*};
 }
 
-exec_tests!(obs_periods, concept_labels, visit_windows, drug_totals);
+exec_tests!(
+    obs_periods,
+    concept_labels,
+    visit_windows,
+    drug_totals,
+    dateadd_month_end
+);
 
 #[test]
 #[ignore = "DATEDIFF(month): elapsed (SqlRender parity) vs SQL Server boundary counting"]

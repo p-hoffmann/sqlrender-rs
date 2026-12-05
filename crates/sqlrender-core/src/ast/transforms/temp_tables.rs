@@ -13,12 +13,17 @@
 //!   qualifier names the table, not its schema);
 //! - `CREATE TABLE #t` (also from `SELECT … INTO #t`) is an ordinary `CREATE TABLE`, marked
 //!   [`EMULATED_TEMP`] so the target's statement pass drops a leftover table first;
-//! - a global temp name (`##t`) stays as written, as SqlRender protects `##`.
+//! - a global temp name (`##t`) stays as written everywhere (table, column qualifier, `CREATE
+//!   TABLE`), as SqlRender protects `##` (`replacementPatterns.csv` oracle rows `##` →
+//!   `<hash><hash>` before its `#` rules and back after them). polyglot's T-SQL → Oracle pass
+//!   would strip the `#`s of a table name, so `##` is hidden behind [`GLOBAL_MARK`] here and
+//!   restored by [`restore_global`] on the target side.
 //!
-//! Oracle before 12.2 allows 30 bytes per name. SqlRender has no rule for that (its `check`
-//! only warns about names over 63 characters); an emulated name over 30 bytes is shortened by
-//! [`emulated_name`] to a deterministic 30-byte name, so every statement of a script (and
-//! every script of a session) refers to the same table.
+//! Names are never shortened: an emulated name is exactly SqlRender's, `<session id><name>`
+//! whatever its length (SqlRender's `check` only warns about names over 63 characters), so a
+//! table made through SqlRender (e.g. DatabaseConnector's `insertTable(tempTable = TRUE)`) and
+//! one made here in the same session are the same table. Oracle 12.2 and later allow 128-byte
+//! names; on older versions a name over 30 bytes fails there, as SqlRender's does.
 
 use crate::ast::profile::{profile, TempStrategy};
 use crate::ast::TransformCtx;
@@ -30,32 +35,14 @@ use polyglot_sql::Expression;
 /// statement pass drops any table of that name first.
 pub(crate) const EMULATED_TEMP: &str = "ohdsi:emulated-temp";
 
-/// The longest emulated name (bytes): Oracle's limit before 12.2.
-const MAX_EMULATED_NAME: usize = 30;
+/// Stands in for a global temp name's `##` between [`rewrite`] and [`restore_global`] on
+/// emulating targets, so polyglot's T-SQL temp-table rewrite leaves the name alone.
+pub(crate) const GLOBAL_MARK: &str = "ohdsi_global_temp__";
 
-/// The emulated table name for temp table `name` (without its `#`): `<session id><name>`, as
-/// SqlRender writes it, when that fits in [`MAX_EMULATED_NAME`] bytes. A longer one keeps as
-/// much of `name` as fits before `_` and 8 hex digits of a 32-bit FNV-1a hash of the whole
-/// name (lower-cased: unquoted names are case-insensitive), so it stays the same in every
-/// statement and two long names that share a start still differ.
+/// The emulated table name for temp table `name` (without its `#`): SqlRender's `#` →
+/// `%session_id%` (`replacementPatterns.csv`), unshortened.
 pub(crate) fn emulated_name(session: &str, name: &str) -> String {
-    let full = format!("{session}{name}");
-    if full.len() <= MAX_EMULATED_NAME {
-        return full;
-    }
-    let hash = name.to_lowercase().bytes().fold(0x811c_9dc5_u32, |h, b| {
-        (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
-    });
-    let suffix = format!("_{hash:08x}");
-    let room = MAX_EMULATED_NAME.saturating_sub(session.len() + suffix.len());
-    let mut kept = String::new();
-    for c in name.chars() {
-        if kept.len() + c.len_utf8() > room {
-            break;
-        }
-        kept.push(c);
-    }
-    format!("{session}{kept}{suffix}")
+    format!("{session}{name}")
 }
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
@@ -99,27 +86,49 @@ fn emulate(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression
     let ident = |i: &mut Identifier| {
         if is_local_temp(i) {
             i.name = emulated_name(session, &i.name[1..]);
+        } else if is_temp(i) {
+            i.name = format!("{GLOBAL_MARK}{}", &i.name[2..]);
         }
     };
     let table = |t: &mut TableRef| {
-        if is_local_temp(&t.name) {
-            ident(&mut t.name);
-            if t.schema.is_none() {
-                t.schema = schema.map(Identifier::new);
-            }
+        if is_local_temp(&t.name) && t.schema.is_none() {
+            t.schema = schema.map(Identifier::new);
         }
+        ident(&mut t.name);
     };
     let stage = |s: &mut String| {
         if let Some(dot) = s.rfind('.') {
             let name = &s[dot + 1..];
-            if name.starts_with('#') && !name.starts_with("##") {
-                let emulated = emulated_name(session, &name[1..]);
-                s.truncate(dot + 1);
-                s.push_str(&emulated);
-            }
+            let renamed = if let Some(global) = name.strip_prefix("##") {
+                format!("{GLOBAL_MARK}{global}")
+            } else if let Some(local) = name.strip_prefix('#') {
+                emulated_name(session, local)
+            } else {
+                return;
+            };
+            s.truncate(dot + 1);
+            s.push_str(&renamed);
         }
     };
     rename_tables(e, &table, &ident, &stage)
+}
+
+/// Target side, on emulating targets: [`GLOBAL_MARK`]`t` → `##t` (see the module docs).
+pub(crate) fn restore_global(
+    e: Expression,
+    _ctx: &TransformCtx,
+) -> polyglot_sql::Result<Expression> {
+    let ident = |i: &mut Identifier| {
+        if let Some(rest) = i.name.strip_prefix(GLOBAL_MARK) {
+            i.name = format!("##{rest}");
+        }
+    };
+    let stage = |s: &mut String| {
+        if let Some(at) = s.find(GLOBAL_MARK) {
+            s.replace_range(at..at + GLOBAL_MARK.len(), "##");
+        }
+    };
+    rename(e, &ident, &stage)
 }
 
 /// A local temp name (`#t`, not a global `##t`).

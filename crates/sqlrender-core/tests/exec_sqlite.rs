@@ -271,7 +271,12 @@ fn date_columns_accept_only_whole_seconds() {
 /// date syntax is left as written.
 #[test]
 fn extended_leaves_date_syntax_as_written() {
-    for name in ["obs_periods", "visit_windows", "drug_totals"] {
+    for name in [
+        "obs_periods",
+        "visit_windows",
+        "drug_totals",
+        "dateadd_month_end",
+    ] {
         let sql = prepare(&load_script(name), TargetDialect::SqliteExtended, "main").join(";\n");
         assert!(
             sql.contains("DATEDIFF(") || sql.contains("DATEADD("),
@@ -364,7 +369,7 @@ macro_rules! exec_date_tests {
 }
 
 exec_tests!(concept_labels);
-exec_date_tests!(obs_periods, visit_windows, drug_totals);
+exec_date_tests!(obs_periods, visit_windows, drug_totals, dateadd_month_end);
 
 mod datediff_month_boundary {
     use super::*;

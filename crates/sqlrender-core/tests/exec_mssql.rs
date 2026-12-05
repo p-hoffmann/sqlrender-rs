@@ -178,6 +178,7 @@ exec_tests!(
     concept_labels,
     visit_windows,
     drug_totals,
+    dateadd_month_end,
     datediff_month_boundary
 );
 

@@ -7,9 +7,8 @@
 //!
 //! **Temp tables** are emulated (`TempStrategy::Emulated`, see `temp_tables`): `#name` →
 //! `<schema>.<session id>name`, and `CREATE TABLE #t` first drops any table of that name
-//! ([`statements`]). Oracle (before 12.2) limits a name to 30 bytes; SqlRender does not
-//! shorten names (its `check` only warns), so an emulated name over 30 bytes is shortened
-//! here, deterministically (see `temp_tables::emulated_name`).
+//! ([`statements`]). Names are SqlRender's exactly, never shortened (see `temp_tables`); a
+//! global temp name (`##t`) stays as written.
 //!
 //! **Functions and types** ([`rewrite`], source side), as SqlRender writes them:
 //!
@@ -48,8 +47,14 @@
 //! | `a.dbo.t` | `a.t` |
 //!
 //! Types keep their written spelling (polyglot's Oracle pass respells most of them), except
-//! `DATETIME` / `DATETIME2` → `TIMESTAMP`, `BIGINT` → `NUMBER(19)` and `[N]VARCHAR(MAX)` →
-//! `VARCHAR2(1024)` (SqlRender's rules). A column's `NOT NULL DEFAULT x` becomes
+//! `DATETIME` / `DATETIME2` → `TIMESTAMP`, `BIGINT` → `NUMBER(19)` and `VARCHAR(MAX)` →
+//! `VARCHAR2(1024)` (SqlRender's rules). `NVARCHAR(MAX)` and `TEXT` → `VARCHAR2(1024)` too,
+//! beyond SqlRender: its row matches `VARCHAR(MAX)` as a whole token, so it leaves those two as
+//! written, which Oracle rejects (it has no `(MAX)` length and no `TEXT` type). `VARCHAR2`,
+//! not `NVARCHAR2`: `NVARCHAR2(1024)` is 2048 bytes in the default AL16UTF16 national
+//! character set, over the 2000-byte limit under `MAX_STRING_SIZE=STANDARD`. As with
+//! SqlRender's `VARCHAR(MAX)`, a longer value fails on insert (ORA-12899), but
+//! `CAST(x AS VARCHAR2(1024))` silently truncates it. A column's `NOT NULL DEFAULT x` becomes
 //! `DEFAULT x NOT NULL` (Oracle wants the default first).
 //!
 //! **Queries** ([`rewrite`]):
@@ -1015,8 +1020,10 @@ mod tests {
         assert_eq!(ora("SELECT a FROM c##blah.t;"), "SELECT a FROM c##blah.t;");
     }
 
-    /// A 28-character temp name is 36 bytes with the session prefix: it is shortened to 30
-    /// bytes, the same in every statement of the script.
+    /// A 28-character temp name is 36 bytes with the session prefix. SqlRender does not shorten
+    /// it: `#` → `%temp_prefix%%session_id%` (`replacementPatterns.csv`) with `%temp_prefix%` =
+    /// `<temp emulation schema>.` (`SqlTranslate.translateSqlWithPath`), and a column qualifier
+    /// `#t.a` → `%session_id%t.a`; so neither does the translation, in any statement.
     #[test]
     fn oracle_long_temp_name_stable() {
         let name = "cohort_inclusion_stats_temp1";
@@ -1026,24 +1033,149 @@ mod tests {
              SELECT #{name}.a FROM #{name};"
         );
         let out = ora_schema(&sql, "scratch", "abcdefgh");
-        let short = super::super::temp_tables::emulated_name("abcdefgh", name);
-        assert!(short.len() <= 30, "{short}");
-        assert!(short.starts_with("abcdefgh"), "{short}");
-        // The drop block's TRUNCATE and DROP, the CREATE, the INSERT and the FROM.
-        assert_eq!(out.matches(&format!("scratch.{short}")).count(), 5, "{out}");
-        assert!(
-            out.contains(&format!("SELECT {short}.a FROM scratch.{short}")),
-            "{out}"
+        // SqlRender's names: the table and the column qualifier.
+        let table = "scratch.abcdefghcohort_inclusion_stats_temp1";
+        let qualifier = "abcdefghcohort_inclusion_stats_temp1";
+        let drop = format!(
+            "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE {table}';\n  \
+             EXECUTE IMMEDIATE 'DROP TABLE {table}';\nEXCEPTION\n  WHEN OTHERS THEN\n    \
+             IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;"
         );
-        assert!(!out.contains(name), "{out}");
-        // Another long name with the same start gets another name.
-        let other =
-            super::super::temp_tables::emulated_name("abcdefgh", "cohort_inclusion_stats_temp2");
-        assert_ne!(short, other);
-        // A name that fits stays as SqlRender writes it.
         assert_eq!(
-            super::super::temp_tables::emulated_name("abcdefgh", "exactly_twenty_two_chr"),
-            "abcdefghexactly_twenty_two_chr"
+            out,
+            format!(
+                "{drop}\nCREATE TABLE {table} (a INT);\n\
+                 INSERT INTO {table} (a) SELECT a FROM t;\n\
+                 SELECT {qualifier}.a FROM {table};"
+            )
+        );
+    }
+
+    /// A global temp name (`##t`) is not emulated and keeps its `##` everywhere, as SqlRender's
+    /// oracle rows protect it (`##` → `<hash><hash>` → `##`).
+    #[test]
+    fn oracle_global_temp_keeps_hashes() {
+        assert_eq!(
+            ora_schema("SELECT ##glob.a FROM ##glob;", "ts", "h8ki4oq7"),
+            "SELECT ##glob.a FROM ##glob;"
+        );
+        assert_eq!(
+            ora_schema("CREATE TABLE ##g2 (a INT);", "ts", "h8ki4oq7"),
+            "CREATE TABLE ##g2 (a INT);"
+        );
+        assert_eq!(
+            ora_schema(
+                "SELECT #t.a, ##g.b FROM #t JOIN ##g ON #t.a = ##g.a;",
+                "ts",
+                "h8ki4oq7"
+            ),
+            "SELECT h8ki4oq7t.a, ##g.b FROM ts.h8ki4oq7t JOIN ##g ON h8ki4oq7t.a = ##g.a;"
+        );
+        assert_eq!(
+            ora("SELECT * FROM @schema.##g3;"),
+            "SELECT * FROM @schema.##g3;"
+        );
+    }
+
+    // Rules beyond SqlRender (see the module docs): each one keeps the output valid on Oracle.
+
+    /// Quotes inside the text of an `EXECUTE IMMEDIATE` are doubled (SqlRender copies them as
+    /// they are, which ends the string early).
+    #[test]
+    fn oracle_block_doubles_quotes() {
+        assert_eq!(
+            ora("IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (a VARCHAR(10) DEFAULT 'x');"),
+            "BEGIN\n  EXECUTE IMMEDIATE 'CREATE TABLE t (a VARCHAR(10) DEFAULT ''x'')';\n\
+             EXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -955 THEN\n      RAISE;\n    \
+             END IF;\nEND;"
+        );
+        assert_eq!(
+            ora("CREATE UNIQUE INDEX i ON t (a) WHERE b = 'y';"),
+            "BEGIN\n  EXECUTE IMMEDIATE 'CREATE UNIQUE INDEX i ON t(CASE WHEN b = ''y'' THEN a END)';\n\
+             EXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -1408 THEN\n      RAISE;\n    \
+             END IF;\nEND;"
+        );
+    }
+
+    /// `CREATE INDEX … WHERE` for any number of columns (SqlRender's pattern has exactly two).
+    #[test]
+    fn oracle_index_where_any_column_count() {
+        assert_eq!(
+            ora("CREATE INDEX i ON t (a) WHERE c > 0;"),
+            "CREATE INDEX i ON t(CASE WHEN c > 0 THEN a END);"
+        );
+        assert_eq!(
+            ora("CREATE INDEX i ON t (a, b, c) WHERE c > 0;"),
+            "CREATE INDEX i ON t(CASE WHEN c > 0 THEN a END, CASE WHEN c > 0 THEN b END, \
+             CASE WHEN c > 0 THEN c END);"
+        );
+    }
+
+    /// A `VALUES` table with any alias (SqlRender's pattern needs dbplyr's `drvd`).
+    #[test]
+    fn oracle_values_any_alias() {
+        assert_eq!(
+            ora("SELECT x, y FROM (VALUES (1, 'a'), (2, 'b')) AS v(x, y);"),
+            "SELECT x, y FROM (SELECT NULL AS x, NULL AS y FROM DUAL WHERE (0 = 1) UNION ALL \
+             SELECT 1, 'a' FROM DUAL UNION ALL SELECT 2, 'b' FROM DUAL) v;"
+        );
+    }
+
+    /// No `AS` before the alias of a parameter-led table name (Oracle rejects `AS` there).
+    #[test]
+    fn oracle_stage_alias_without_as() {
+        assert_eq!(
+            ora("SELECT * FROM @schema.t AS x WHERE x.a = 1;"),
+            "SELECT * FROM @schema.t x WHERE x.a = 1;"
+        );
+    }
+
+    /// `DROP TABLE IF EXISTS`, `SELECT … INTO` and `CREATE TABLE #t` without the `;` that
+    /// SqlRender's patterns need (Oracle before 23ai has no `IF EXISTS`, and no `SELECT … INTO`
+    /// that makes a table).
+    #[test]
+    fn oracle_unterminated_statements() {
+        let drop = |t: &str| {
+            format!(
+                "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE {t}';\n  \
+                 EXECUTE IMMEDIATE 'DROP TABLE {t}';\nEXCEPTION\n  WHEN OTHERS THEN\n    \
+                 IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;"
+            )
+        };
+        assert_eq!(ora("DROP TABLE IF EXISTS t"), drop("t"));
+        assert_eq!(
+            ora("SELECT a INTO t FROM s"),
+            "CREATE TABLE t AS SELECT a FROM s"
+        );
+        assert_eq!(
+            ora("SELECT a INTO #t FROM s"),
+            format!(
+                "{}\nCREATE TABLE abcdefght AS SELECT a FROM s",
+                drop("abcdefght")
+            )
+        );
+        assert_eq!(
+            ora("CREATE TABLE #t (a INT)"),
+            format!("{}\nCREATE TABLE abcdefght (a INT)", drop("abcdefght"))
+        );
+    }
+
+    /// `FROM DUAL` on every `SELECT` without `FROM`, also unterminated and nested ones
+    /// (SqlRender adds it only before `;`, `)` or `UNION`).
+    #[test]
+    fn oracle_from_dual_everywhere() {
+        assert_eq!(ora("SELECT 1"), "SELECT 1 FROM DUAL");
+        assert_eq!(
+            ora("SELECT 1 UNION ALL SELECT 2"),
+            "SELECT 1 FROM DUAL UNION ALL SELECT 2 FROM DUAL"
+        );
+        assert_eq!(
+            ora("SELECT a FROM t WHERE a IN (SELECT 1)"),
+            "SELECT a FROM t WHERE a IN (SELECT 1 FROM DUAL)"
+        );
+        assert_eq!(
+            ora("SELECT (SELECT MAX(a)) AS m"),
+            "SELECT (SELECT MAX(a) FROM DUAL) m FROM DUAL"
         );
     }
 

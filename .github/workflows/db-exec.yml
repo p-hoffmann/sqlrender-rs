@@ -90,6 +90,7 @@ jobs:
         with:
           toolchain: 1.93.0
       - uses: Swatinem/rust-cache@v2
-      # `--include-ignored` runs the tests that need ORACLE_URL; datediff_month_boundary stays
-      # skipped (ignored by design: DATEDIFF(month) is MONTHS_BETWEEN, as in SqlRender).
-      - run: cargo test -p sqlrender-core --test exec_oracle -- --include-ignored --skip datediff_month_boundary
+      # `--include-ignored` runs the tests that need ORACLE_URL; datediff_month_boundary and
+      # dateadd_month_end stay skipped (ignored by design: DATEDIFF(month) is MONTHS_BETWEEN and
+      # DATEADD(month) is ADD_MONTHS, as in SqlRender).
+      - run: cargo test -p sqlrender-core --test exec_oracle -- --include-ignored --skip datediff_month_boundary --skip dateadd_month_end

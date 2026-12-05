@@ -19,6 +19,9 @@
 //!
 //! `datediff_month_boundary` stays ignored: SqlRender writes `DATEDIFF(month, …)` as
 //! `MONTHS_BETWEEN`, not SQL Server's month-boundary count (the same parity gap as PostgreSQL's).
+//! `dateadd_month_end` stays ignored too: SqlRender writes `DATEADD(month, …)` as `ADD_MONTHS`,
+//! which maps a month's last day to the next month's last day (2019-11-30 -> 2019-12-31) where
+//! SQL Server keeps the day (2019-12-30).
 
 mod common;
 use common::exec::{assert_result, date_columns, load_script, prepare_oracle};
@@ -225,6 +228,12 @@ exec_tests!(obs_periods, concept_labels, visit_windows, drug_totals);
 #[ignore = "DATEDIFF(month): MONTHS_BETWEEN (SqlRender parity) vs SQL Server boundary counting"]
 fn datediff_month_boundary() {
     run("datediff_month_boundary");
+}
+
+#[test]
+#[ignore = "DATEADD(month): ADD_MONTHS maps month-end to month-end (SqlRender parity)"]
+fn dateadd_month_end() {
+    run("dateadd_month_end");
 }
 
 /// The URL parsing and cell conversions, without a server.

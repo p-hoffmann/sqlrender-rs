@@ -1,6 +1,7 @@
 -- NOTE: no visit starts on the last day of a month. DATEADD(month) is translated like SqlRender does,
 -- which is ADD_MONTHS on Oracle: it maps a month's last day to the next month's last day
--- (2019-11-30 -> 2019-12-31), where SQL Server keeps the day (2019-12-30).
+-- (2019-11-30 -> 2019-12-31), where SQL Server keeps the day (2019-12-30). That gap is pinned by
+-- dateadd_month_end, which runs on every other target and is ignored on Oracle.
 DROP TABLE IF EXISTS @cdm_database_schema.ex3_visit;
 
 CREATE TABLE @cdm_database_schema.ex3_visit (

@@ -49,6 +49,7 @@ pub(crate) const MARKERS: &[&str] = &[
     snowflake::EXTRACT_MARK,
     oracle::FROM_SELECT_INTO,
     temp_tables::EMULATED_TEMP,
+    temp_tables::GLOBAL_MARK,
 ];
 
 #[cfg(test)]
