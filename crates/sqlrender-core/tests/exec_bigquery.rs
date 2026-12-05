@@ -17,7 +17,7 @@
 //!
 //! **Statements.** Each statement is one `jobs.query` call; the result is the last one that
 //! returns rows. SqlRender's comments for indexes and `UPDATE STATISTICS` are left out (see
-//! `common::exec::prepare_oracle`).
+//! `common::exec::prepare_statements`).
 //!
 //! **Cells.** `jobs.query` returns every cell as a string (`null` for NULL): integers in
 //! decimal, dates `YYYY-MM-DD`.
@@ -33,7 +33,7 @@
 //! translation is not changed for it.
 
 mod common;
-use common::exec::{assert_result, load_script, prepare_oracle};
+use common::exec::{assert_result, load_script, prepare_statements};
 use serde_json::{json, Value};
 use sqlrender_core::{generate_session_id, translate, TargetDialect, TranslateOptions};
 
@@ -149,7 +149,7 @@ fn run(name: &str) {
         .with_temp_emulation_schema(dataset.0.clone())
         .with_session_id(session);
     let script = load_script(name);
-    let stmts = prepare_oracle(&script, TargetDialect::BigQuery, &dataset.0, &opts);
+    let stmts = prepare_statements(&script, TargetDialect::BigQuery, &dataset.0, &opts);
     let mut actual = Vec::new();
     for s in &stmts {
         match query(&dataset.0, s) {

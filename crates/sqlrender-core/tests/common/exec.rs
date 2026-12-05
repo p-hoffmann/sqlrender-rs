@@ -96,12 +96,12 @@ pub fn prepare(script: &Script, target: TargetDialect, schema: &str) -> Vec<Stri
         .collect()
 }
 
-/// [`prepare`] with translation options, for Oracle, Spark and BigQuery: a PL/SQL block keeps
-/// the `;` after its `END` (PL/SQL needs it; `split_sql` keeps it, as SqlRender's `splitSql`
-/// does), any other statement loses its `;`, and comment lines (the `--HINT` lines, SqlRender's
+/// [`prepare`] with translation options, for Oracle, Spark, Hive, BigQuery and IRIS: a PL/SQL
+/// block keeps the `;` after its `END` (PL/SQL needs it; `split_sql` keeps it, as SqlRender's
+/// `splitSql` does), any other statement loses its `;`, and comment lines (the `--HINT` lines, SqlRender's
 /// comments for `UPDATE STATISTICS` and for Spark's and BigQuery's indexes) are left out, so a
 /// statement starts with its keyword and a comment alone is no statement.
-pub fn prepare_oracle(
+pub fn prepare_statements(
     script: &Script,
     target: TargetDialect,
     schema: &str,

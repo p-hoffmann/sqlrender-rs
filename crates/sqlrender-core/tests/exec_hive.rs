@@ -25,7 +25,7 @@
 
 mod common;
 use common::cli_exec::{result_lines, run_script, with_result_marker, RESULT_MARKER};
-use common::exec::{assert_result, load_script, prepare_oracle};
+use common::exec::{assert_result, load_script, prepare_statements};
 use sqlrender_core::{generate_session_id, translate, TargetDialect, TranslateOptions};
 use std::sync::Mutex;
 
@@ -85,7 +85,7 @@ fn result(name: &str) -> Result<Vec<Vec<Option<String>>>, String> {
     let db = format!("sqlrender_{session}");
     let opts = TranslateOptions::new().with_session_id(session);
     let script = load_script(name);
-    let stmts = prepare_oracle(&script, TargetDialect::Hive, &db, &opts);
+    let stmts = prepare_statements(&script, TargetDialect::Hive, &db, &opts);
     let rows = run_in(&db, &stmts)?;
     Ok(rows
         .iter()

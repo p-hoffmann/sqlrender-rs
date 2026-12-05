@@ -6,7 +6,7 @@
 //! name of a running `intersystems/iris-community` container, e.g.
 //!
 //! ```text
-//! docker run -d --name iris intersystems/iris-community:latest-em
+//! docker run -d --name iris intersystems/iris-community:2026.1
 //! IRIS_CONTAINER=iris cargo test -p sqlrender-core --test exec_iris -- --include-ignored
 //! ```
 //!
@@ -22,7 +22,7 @@
 
 mod common;
 use common::cli_exec::{result_lines, run_script, RESULT_MARKER};
-use common::exec::{assert_result, load_script, prepare_oracle};
+use common::exec::{assert_result, load_script, prepare_statements};
 use sqlrender_core::{generate_session_id, translate, TargetDialect, TranslateOptions};
 use std::sync::Mutex;
 
@@ -120,7 +120,7 @@ fn options(schema: &str) -> TranslateOptions {
 fn result(name: &str) -> Result<Vec<Vec<Option<String>>>, String> {
     let schema = format!("sqlrender_{}", generate_session_id());
     let script = load_script(name);
-    let stmts = prepare_oracle(&script, TargetDialect::Iris, &schema, &options(&schema));
+    let stmts = prepare_statements(&script, TargetDialect::Iris, &schema, &options(&schema));
     let rows = run_in(&schema, &stmts)?;
     Ok(rows
         .iter()

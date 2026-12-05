@@ -28,7 +28,7 @@
 
 mod common;
 use common::cli_exec::{result_lines, run_script, with_result_marker, RESULT_MARKER};
-use common::exec::{assert_result, load_script, prepare_oracle};
+use common::exec::{assert_result, load_script, prepare_statements};
 use sqlrender_core::{generate_session_id, TargetDialect, TranslateOptions};
 use std::sync::Mutex;
 
@@ -72,7 +72,12 @@ fn run(name: &str) {
         .with_session_id(session.clone());
     let script = load_script(name);
     let mut stmts = vec![format!("CREATE DATABASE IF NOT EXISTS {SCHEMA}")];
-    stmts.extend(prepare_oracle(&script, TargetDialect::Spark, SCHEMA, &opts));
+    stmts.extend(prepare_statements(
+        &script,
+        TargetDialect::Spark,
+        SCHEMA,
+        &opts,
+    ));
     let sql = with_result_marker(&stmts);
     let dir = format!("/tmp/sqlrender-exec/{name}-{session}");
     let result = {

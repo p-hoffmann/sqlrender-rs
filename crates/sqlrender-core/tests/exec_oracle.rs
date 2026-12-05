@@ -26,7 +26,7 @@
 //! SQL Server keeps the day (2019-12-30).
 
 mod common;
-use common::exec::{assert_result, date_columns, load_script, prepare_oracle};
+use common::exec::{assert_result, date_columns, load_script, prepare_statements};
 use oracle_rs::{Config, Connection, Value};
 use sqlrender_core::{generate_session_id, TargetDialect, TranslateOptions};
 
@@ -103,7 +103,7 @@ async fn exec(name: &str) {
         .with_temp_emulation_schema(schema.clone())
         .with_session_id(session.clone());
     let script = load_script(name);
-    let stmts = prepare_oracle(&script, TargetDialect::Oracle, &schema, &opts);
+    let stmts = prepare_statements(&script, TargetDialect::Oracle, &schema, &opts);
     let conn = Connection::connect_with_config(config)
         .await
         .expect("connect to ORACLE_URL");
