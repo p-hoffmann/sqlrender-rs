@@ -6,8 +6,11 @@
 //!
 //! The rows of [`EXPECTED`] are SqlRender's rules for the target (redshift: its date part
 //! spellings and `CAST(n as int)`; oracle, postgresql, duckdb, sqlite: the year, month, day,
-//! hour, minute and second rules) or `CONVERT` formats checked against the target's format
-//! grammar (date-only styles 101–105, 110 and SqlRender's 112).
+//! hour, minute and second rules), `CONVERT` formats checked against the target's format
+//! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
+//! `DATEDIFF(hour | minute | second)`, SqlRender `develop`'s rule (OHDSI/SqlRender PR #414,
+//! SQL Server's boundary count, checked on Oracle against SQL Server in
+//! `fixtures/exec/datediff_time_units.sql`), also for the abbreviations; `main`'s is wrong.
 //!
 //! `DATE_COVERAGE_DUMP=<file>` writes every input and output to `<file>` (to review a change).
 
@@ -830,19 +833,19 @@ const EXPECTED: &[Row] = &[
         targets: &["oracle"],
         call: "SELECT DATEDIFF({}, a, b) FROM t",
         args: &["hour", "hh"],
-        out: "SELECT EXTRACT(HOUR FROM (b - a)) FROM t",
+        out: "SELECT ROUND((TRUNC(CAST(b AS DATE), 'HH24') - TRUNC(CAST(a AS DATE), 'HH24')) * 24) FROM t",
     },
     Row {
         targets: &["oracle"],
         call: "SELECT DATEDIFF({}, a, b) FROM t",
         args: &["minute", "mi", "n"],
-        out: "SELECT EXTRACT(MINUTE FROM (b - a)) FROM t",
+        out: "SELECT ROUND((TRUNC(CAST(b AS DATE), 'MI') - TRUNC(CAST(a AS DATE), 'MI')) * 1440) FROM t",
     },
     Row {
         targets: &["oracle"],
         call: "SELECT DATEDIFF({}, a, b) FROM t",
         args: &["second", "ss", "s"],
-        out: "SELECT EXTRACT(SECOND FROM (b - a)) FROM t",
+        out: "SELECT ROUND((CAST(b AS DATE) - CAST(a AS DATE)) * 86400) FROM t",
     },
     Row {
         targets: &["postgresql"],

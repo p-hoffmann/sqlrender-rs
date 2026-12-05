@@ -30,8 +30,8 @@ is summarised below the table:
 | sqlite extended | 16 / 21 | 33 / 33 |
 | redshift | 90 / 187 | 118 / 136 |
 | snowflake | 21 / 31 | 44 / 50 |
-| oracle | 66 / 84 | 82 / 100 |
-| **total** | **326 / 509** | **579 / 715** |
+| oracle | 63 / 84 | 79 / 100 |
+| **total** | **323 / 509** | **576 / 715** |
 
 - `fixtures/sqlrender/translate.json`: SqlRender's own R test suite, recorded through SqlRender.
 - `fixtures/sqlrender/patterns.json`: one case per instantiable row of SqlRender's rule set
@@ -43,9 +43,21 @@ is summarised below the table:
   replayed through `transpile`; 926 of the 1115 pairs in the blocking scope match.
 
 Every case that does not match is listed with its reason. In
-`fixtures/sqlrender/known_failures.toml` nearly all are accepted differences (keyword case,
-whitespace, quoting) or invalid input in the fixtures; `fixtures/sqlglot/known_failures.toml`
-lists where polyglot's output differs from sqlglot's.
+`fixtures/sqlrender/known_failures.toml` each reason has one of four kinds: `upstream:` (our
+output is wrong or missing), `invalid input:` (the fixture is not valid SQL), `accepted
+difference:` (the same statement, spelled differently: keyword case, whitespace, quoting) and
+`deliberate difference:` (the recorded SqlRender output is wrong and we write a correct one).
+Nearly all are accepted differences or invalid input. Only `upstream:` counts toward the gate:
+at most 5% of each supported target's cases in each suite (the golden tests check it).
+
+The deliberate differences are Oracle's `DATEDIFF(hour | minute | second)`. SqlRender `main`,
+which recorded the fixtures, writes `EXTRACT(HOUR FROM (e - s))`, which reads one field of the
+interval (30 hours apart gives 6) and fails on `DATE`s. We write SqlRender `develop`'s fix
+(OHDSI/SqlRender PR #414), SQL Server's boundary count, e.g.
+`ROUND((TRUNC(CAST(e AS DATE), 'HH24') - TRUNC(CAST(s AS DATE), 'HH24')) * 24)`, also for the
+abbreviations, checked on Oracle against SQL Server (`fixtures/exec/datediff_time_units.sql`).
+
+`fixtures/sqlglot/known_failures.toml` lists where polyglot's output differs from sqlglot's.
 Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server and Oracle.
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that

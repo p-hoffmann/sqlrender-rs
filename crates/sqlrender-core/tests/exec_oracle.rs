@@ -12,7 +12,9 @@
 //!
 //! **Dates.** The corpus writes date values as `'YYYY-MM-DD'` strings, which Oracle converts by
 //! the session's `NLS_DATE_FORMAT` (SQL Server reads that form whatever its settings); the
-//! session sets it to `YYYY-MM-DD`, as an OHDSI Oracle connection would. Result columns holding
+//! session sets it to `YYYY-MM-DD`, as an OHDSI Oracle connection would. Date-time values are
+//! written `'YYYY-MM-DD hh:mm:ss[.fff]'` and read by `NLS_TIMESTAMP_FORMAT`, which the session
+//! sets to `YYYY-MM-DD HH24:MI:SS.FF` (the fraction may be left out). Result columns holding
 //! dates are declared per script (`common::exec::date_columns`): a cell of a declared column must
 //! be a `DATE` or `TIMESTAMP` and is compared as `YYYY-MM-DD[ hh:mm:ss]`; a date cell in an
 //! undeclared column, or a non-date cell in a declared one, is shown marked and fails.
@@ -106,7 +108,7 @@ async fn exec(name: &str) {
         .await
         .expect("connect to ORACLE_URL");
     set_nls(&conn, "NLS_DATE_FORMAT", "YYYY-MM-DD").await;
-    set_nls(&conn, "NLS_TIMESTAMP_FORMAT", "YYYY-MM-DD HH24:MI:SS").await;
+    set_nls(&conn, "NLS_TIMESTAMP_FORMAT", "YYYY-MM-DD HH24:MI:SS.FF").await;
     let dates = date_columns(name);
     let mut actual: Vec<Vec<Option<String>>> = Vec::new();
     for s in &stmts {
@@ -222,7 +224,13 @@ macro_rules! exec_tests {
     )*};
 }
 
-exec_tests!(obs_periods, concept_labels, visit_windows, drug_totals);
+exec_tests!(
+    obs_periods,
+    concept_labels,
+    visit_windows,
+    drug_totals,
+    datediff_time_units
+);
 
 #[test]
 #[ignore = "DATEDIFF(month): MONTHS_BETWEEN (SqlRender parity) vs SQL Server boundary counting"]

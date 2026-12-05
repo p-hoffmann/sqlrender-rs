@@ -1,5 +1,5 @@
 mod common;
-use common::{fixtures_dir, ignore_spaces, ratchet};
+use common::{fixtures_dir, ignore_spaces, ratchet_gated};
 use serde::Deserialize;
 use sqlrender_core::{supported_dialects, translate, TargetDialect, TranslateOptions};
 
@@ -41,12 +41,15 @@ fn golden_patterns() {
                 c.id, c.sql, c.expected, got
             );
         }
-        results.push((c.id.clone(), ok));
+        results.push((c.id.clone(), c.dialect.clone(), ok));
     }
     assert!(!results.is_empty());
-    ratchet(
+    let gate = ratchet_gated(
         "patterns",
         &results,
         &fixtures_dir().join("sqlrender/known_failures.toml"),
     );
+    for (dialect, counted, cases) in gate {
+        eprintln!("gate [patterns] {dialect}: {counted} / {cases} counted");
+    }
 }

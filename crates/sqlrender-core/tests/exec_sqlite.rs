@@ -13,7 +13,9 @@
 //! representation. The scripts insert date literals, which SQLite keeps as text, so the harness
 //! stores them as DatabaseConnector would: after each `INSERT`, a text value in a column
 //! declared `DATE` becomes its seconds since 1970 (a seeding step of the test, not a
-//! translation rule). Result columns holding dates are declared per script
+//! translation rule). A `DATETIME` column is translated as `REAL` (SqlRender's rule): a text
+//! value there becomes its seconds since 1970 too, fraction of a second (to the millisecond)
+//! kept, as DatabaseConnector stores a date-time. Result columns holding dates are declared per script
 //! (`common::exec::date_columns`); a cell there must be a whole number of seconds and is
 //! compared as the date it encodes. Any other value (text, a fraction of a second) is shown
 //! marked and fails the comparison.
@@ -60,7 +62,9 @@ fn date_cell(v: &Value) -> Option<String> {
 }
 
 /// DatabaseConnector's `sqlite` storage of dates: every text value in a `DATE` column of a
-/// table as seconds since 1970.
+/// table as seconds since 1970, and in a `REAL` column (a translated `DATETIME`) as seconds
+/// since 1970 to the millisecond. `REAL` affinity has already made numeric text a number, so
+/// any text left there must be a date-time.
 fn store_dates_as_seconds(conn: &Connection) {
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
@@ -78,9 +82,14 @@ fn store_dates_as_seconds(conn: &Connection) {
             .collect::<Result<_, _>>()
             .unwrap();
         for (column, ty) in columns {
-            if !ty.eq_ignore_ascii_case("DATE") {
+            let seconds = if ty.eq_ignore_ascii_case("DATE") {
+                format!("CAST(STRFTIME('%s', \"{column}\") AS REAL)")
+            } else if ty.eq_ignore_ascii_case("REAL") {
+                // JULIANDAY keeps the fraction; its double is exact to well under 1 ms.
+                format!("ROUND((JULIANDAY(\"{column}\") - 2440587.5) * 86400.0, 3)")
+            } else {
                 continue;
-            }
+            };
             let text = format!("typeof(\"{column}\") = 'text'");
             let bad: i64 = conn
                 .query_row(
@@ -94,10 +103,7 @@ fn store_dates_as_seconds(conn: &Connection) {
                 .unwrap();
             assert_eq!(bad, 0, "{table}.{column}: a text value that is not a date");
             conn.execute(
-                &format!(
-                    "UPDATE \"{table}\" SET \"{column}\" = \
-                     CAST(STRFTIME('%s', \"{column}\") AS REAL) WHERE {text}"
-                ),
+                &format!("UPDATE \"{table}\" SET \"{column}\" = {seconds} WHERE {text}"),
                 [],
             )
             .unwrap();
@@ -369,7 +375,13 @@ macro_rules! exec_date_tests {
 }
 
 exec_tests!(concept_labels);
-exec_date_tests!(obs_periods, visit_windows, drug_totals, dateadd_month_end);
+exec_date_tests!(
+    obs_periods,
+    visit_windows,
+    drug_totals,
+    dateadd_month_end,
+    datediff_time_units
+);
 
 mod datediff_month_boundary {
     use super::*;

@@ -1,5 +1,5 @@
 mod common;
-use common::{ignore_spaces, ratchet};
+use common::{ignore_spaces, ratchet, ratchet_gated};
 use std::path::PathBuf;
 
 fn tmp(name: &str, body: Option<&str>) -> PathBuf {
@@ -67,4 +67,50 @@ fn ignore_spaces_semantics() {
     // not trimmed, case-sensitive, other chars untouched
     assert!(!ignore_spaces("a", "A"));
     assert!(!ignore_spaces("a=b", "a = b"));
+}
+
+fn g(id: &str, dialect: &str, ok: bool) -> (String, String, bool) {
+    (id.to_string(), dialect.to_string(), ok)
+}
+
+#[test]
+#[should_panic(expected = "must start with one of")]
+fn unprefixed_reason_panics() {
+    let p = tmp(
+        "unprefixed",
+        Some("[s]\n\"a\" = { reason = \"because\" }\n"),
+    );
+    ratchet_gated("s", &[g("a", "d", false)], &p);
+}
+
+#[test]
+fn only_upstream_counts_toward_the_gate() {
+    let body = "[s]\n\
+        \"a\" = { reason = \"upstream: x\" }\n\
+        \"b\" = { reason = \"deliberate difference: x\" }\n\
+        \"c\" = { reason = \"accepted difference: x\" }\n\
+        \"d\" = { reason = \"invalid input: x\" }\n";
+    let p = tmp("gate", Some(body));
+    let mut results = vec![
+        g("a", "d1", false),
+        g("b", "d1", false),
+        g("c", "d1", false),
+        g("d", "d1", false),
+    ];
+    results.extend((0..16).map(|i| g(&format!("ok{i}"), "d1", true)));
+    // 1 counted of 20 cases: exactly 5%.
+    let counts = ratchet_gated("s", &results, &p);
+    assert_eq!(counts, vec![("d1".to_string(), 1, 20)]);
+}
+
+#[test]
+#[should_panic(expected = "gate")]
+fn gate_over_five_percent_panics() {
+    let p = tmp(
+        "gateover",
+        Some("[s]\n\"a\" = { reason = \"upstream: x\" }\n"),
+    );
+    let mut results = vec![g("a", "d1", false)];
+    results.extend((0..18).map(|i| g(&format!("ok{i}"), "d1", true)));
+    ratchet_gated("s", &results, &p);
 }

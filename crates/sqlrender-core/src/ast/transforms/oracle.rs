@@ -16,7 +16,7 @@
 //! |---|---|
 //! | `DATEADD(second\|minute\|hour\|day, n, d)` | `(d + NUMTODSINTERVAL(n, 'second'))`, … |
 //! | `DATEADD(month, n, d)` / `DATEADD(year, n, d)` | `ADD_MONTHS(d, n)` / `ADD_MONTHS(d, 12 * n)` |
-//! | `DATEDIFF(second\|minute\|hour, s, e)` | `EXTRACT(SECOND FROM (e - s))`, … |
+//! | `DATEDIFF(hour\|minute\|second, s, e)` | `ROUND((TRUNC(CAST(e AS DATE), 'HH24') - TRUNC(CAST(s AS DATE), 'HH24')) * 24)`, `… 'MI') … * 1440)`, `ROUND((CAST(e AS DATE) - CAST(s AS DATE)) * 86400)`: SQL Server's boundary count, SqlRender `develop`'s rule (see [`date_diff`]) |
 //! | `DATEDIFF(day, s, e)` | `CEIL(CAST(e AS DATE) - CAST(s AS DATE))` |
 //! | `DATEDIFF(month, s, e)` | `MONTHS_BETWEEN(CAST(e AS DATE), CAST(s AS DATE))` |
 //! | `DATEDIFF(year, s, e)` | `(EXTRACT(YEAR FROM CAST(e AS DATE)) - EXTRACT(YEAR FROM CAST(s AS DATE)))` |
@@ -521,10 +521,34 @@ fn date_add(part: Part, n: Expression, d: Expression) -> Expression {
 }
 
 /// `DATEDIFF(part, start, end)`.
+///
+/// Hour, minute and second are SQL Server's count of the part's boundaries crossed, exactly as
+/// SqlRender's `develop` writes them (OHDSI/SqlRender PR #414). SqlRender `main`, which recorded
+/// the fixtures, writes `EXTRACT(HOUR FROM (e - s))`, which on two `TIMESTAMP`s reads one field
+/// of the `INTERVAL DAY TO SECOND` (30 hours apart gives 6) and on two `DATE`s is an error; the
+/// golden cases for it are `deliberate difference` known failures. `develop` has rules for the
+/// full words only; the abbreviations (`hh`, `mi`, `n`, `ss`, `s`) get the same SQL here. Both
+/// ends become `DATE`s (`CAST` to `DATE` drops a `TIMESTAMP`'s fractional seconds), are
+/// truncated to the part (`TRUNC(…, 'HH24')`, `TRUNC(…, 'MI')`; a `DATE` already counts
+/// whole seconds), and their difference in days is scaled to the part (× 24, × 1440,
+/// × 86400) and rounded, since a day fraction such as 1/24 is not exact in `NUMBER`.
 fn date_diff(part: Part, start: Expression, end: Expression) -> Expression {
     let as_date = |e: Expression| cast(e, DataType::Date);
+    let boundaries = |e: Expression| match part {
+        Part::Hour => call("TRUNC", vec![as_date(e), string("HH24")]),
+        Part::Minute => call("TRUNC", vec![as_date(e), string("MI")]),
+        _ => as_date(e),
+    };
     match part {
-        Part::Second | Part::Minute | Part::Hour => extract(part.field(), paren(sub(end, start))),
+        Part::Second | Part::Minute | Part::Hour => {
+            let per_day = match part {
+                Part::Hour => 24,
+                Part::Minute => 1440,
+                _ => 86_400,
+            };
+            let days = paren(sub(boundaries(end), boundaries(start)));
+            call("ROUND", vec![mul(days, number(per_day))])
+        }
         Part::Day => call("CEIL", vec![sub(as_date(end), as_date(start))]),
         Part::Month => call("MONTHS_BETWEEN", vec![as_date(end), as_date(start)]),
         Part::Year => paren(sub(

@@ -2,8 +2,9 @@
 //!
 //! The rule: `DATEADD`, `DATEDIFF`, `DATEDIFF_BIG`, `DATEPART` and `CONVERT(<string or date
 //! type>, x, style)` are translated on a target only where its output is pinned by a test as
-//! correct (SqlRender's rule for the target, or a format checked against the target's
-//! grammar). Everywhere else the call stays exactly as written, so it fails when run instead
+//! correct (SqlRender's rule for the target, a format checked against the target's grammar,
+//! or, for Oracle's `DATEDIFF(hour | minute | second)`, SqlRender `develop`'s boundary count,
+//! checked on Oracle against SQL Server, where `main`'s rule is wrong). Everywhere else the call stays exactly as written, so it fails when run instead
 //! of giving a wrong result. `tests/date_coverage.rs` checks every date part and abbreviation
 //! and every `CONVERT` style polyglot knows on every target against that rule.
 //!

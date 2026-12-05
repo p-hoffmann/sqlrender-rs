@@ -179,7 +179,8 @@ exec_tests!(
     visit_windows,
     drug_totals,
     dateadd_month_end,
-    datediff_month_boundary
+    datediff_month_boundary,
+    datediff_time_units
 );
 
 /// The cell conversions, without a server.

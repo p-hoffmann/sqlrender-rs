@@ -61,3 +61,10 @@ exec_tests!(
 fn datediff_month_boundary() {
     run("datediff_month_boundary");
 }
+
+#[test]
+#[ignore = "DATEDIFF(hour|minute|second): EPOCH / 3600 (SqlRender parity) is fractional elapsed time, \
+            not SQL Server's boundary count, and fails on DATE values"]
+fn datediff_time_units() {
+    run("datediff_time_units");
+}

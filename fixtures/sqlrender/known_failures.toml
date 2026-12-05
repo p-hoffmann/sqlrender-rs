@@ -1,5 +1,13 @@
 # Known failures, ratcheted by tests/golden_translate.rs ([translate]) and tests/golden_patterns.rs ([patterns]).
-# Every reason is `upstream: ...`, `invalid input: ...` or `accepted difference: ...`.
+# Every reason starts with one of four prefixes (tests/common checks it):
+# - `upstream: ...`: our output is wrong or missing because of a gap here or in polyglot. Only
+#   these count toward the gate (at most 5% of a supported target's cases in each suite).
+# - `invalid input: ...`: the fixture's input is not valid SQL.
+# - `accepted difference: ...`: our output means the same as SqlRender's, spelled differently.
+# - `deliberate difference: ...`: the recorded SqlRender output is wrong (it runs and gives a
+#   wrong result, or fails), and we write a different, correct translation on purpose (where
+#   upstream has since fixed it, its fixed output). The reason says why SqlRender's output is
+#   wrong and how ours was checked.
 
 [translate]
 "test-translate-duckdb:6" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
@@ -178,6 +186,9 @@
 "test-translate-snowflake:25" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing (`(  VALUES` becomes `(VALUES`); SqlRender keeps the input's layout" }
 
 # oracle (Task 7).
+"test-translate-oracle:2" = { reason = "deliberate difference: SqlRender `main` (which recorded this fixture) writes `DATEDIFF(second, s, e)` as a component-only `EXTRACT(SECOND FROM (e - s))`, which is wrong: on TIMESTAMPs `e - s` is an INTERVAL DAY TO SECOND and EXTRACT reads only its second field (0 to 59.999: 10:00:00 to 10:02:00 gives 0, not 120), and on DATEs it is an error. Upstream PR #414 (OHDSI/SqlRender, merged to `develop` 2026-11-26) fixed it; we write `develop`'s output, SQL Server's count of second boundaries crossed, checked on Oracle against SQL Server (fixtures/exec/datediff_time_units.sql)" }
+"test-translate-oracle:3" = { reason = "deliberate difference: SqlRender `main` (which recorded this fixture) writes `DATEDIFF(minute, s, e)` as a component-only `EXTRACT(MINUTE FROM (e - s))`, which is wrong: on TIMESTAMPs `e - s` is an INTERVAL DAY TO SECOND and EXTRACT reads only its minute field (0 to 59: 10:00 to 12:00 gives 0, not 120), and on DATEs it is an error. Upstream PR #414 (OHDSI/SqlRender, merged to `develop` 2026-11-26) fixed it; we write `develop`'s output, SQL Server's count of minute boundaries crossed, checked on Oracle against SQL Server (fixtures/exec/datediff_time_units.sql)" }
+"test-translate-oracle:4" = { reason = "deliberate difference: SqlRender `main` (which recorded this fixture) writes `DATEDIFF(hour, s, e)` as a component-only `EXTRACT(HOUR FROM (e - s))`, which is wrong: on TIMESTAMPs `e - s` is an INTERVAL DAY TO SECOND and EXTRACT reads only its hour field (0 to 23: 30 hours apart gives 6, not 30), and on DATEs it is an error. Upstream PR #414 (OHDSI/SqlRender, merged to `develop` 2026-11-26) fixed it; we write `develop`'s output, SQL Server's count of hour boundaries crossed, checked on Oracle against SQL Server (fixtures/exec/datediff_time_units.sql)" }
 "test-translate-oracle:20" = { reason = "accepted difference: keyword case (`distinct`, `cast`, `as`, `varchar` written upper case) and whitespace (no space before the final `;`, `observation_period ;` → `observation_period;`); same statement" }
 "test-translate-oracle:22" = { reason = "accepted difference: keyword case (`varchar`, `as` written upper case) and spacing around `,` and `||`; same statement" }
 "test-translate-oracle:24" = { reason = "invalid input: `UNION 2` has no query after `UNION`" }
@@ -326,6 +337,9 @@
 "snowflake:1408" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
 
 # oracle (Task 7).
+"oracle:34" = { reason = "deliberate difference: SqlRender `main` (which recorded this fixture) writes `DATEDIFF(second, s, e)` as a component-only `EXTRACT(SECOND FROM (e - s))`, which is wrong: on TIMESTAMPs `e - s` is an INTERVAL DAY TO SECOND and EXTRACT reads only its second field (0 to 59.999: 10:00:00 to 10:02:00 gives 0, not 120), and on DATEs it is an error. Upstream PR #414 (OHDSI/SqlRender, merged to `develop` 2026-11-26) fixed it; we write `develop`'s output, SQL Server's count of second boundaries crossed, checked on Oracle against SQL Server (fixtures/exec/datediff_time_units.sql)" }
+"oracle:35" = { reason = "deliberate difference: SqlRender `main` (which recorded this fixture) writes `DATEDIFF(minute, s, e)` as a component-only `EXTRACT(MINUTE FROM (e - s))`, which is wrong: on TIMESTAMPs `e - s` is an INTERVAL DAY TO SECOND and EXTRACT reads only its minute field (0 to 59: 10:00 to 12:00 gives 0, not 120), and on DATEs it is an error. Upstream PR #414 (OHDSI/SqlRender, merged to `develop` 2026-11-26) fixed it; we write `develop`'s output, SQL Server's count of minute boundaries crossed, checked on Oracle against SQL Server (fixtures/exec/datediff_time_units.sql)" }
+"oracle:36" = { reason = "deliberate difference: SqlRender `main` (which recorded this fixture) writes `DATEDIFF(hour, s, e)` as a component-only `EXTRACT(HOUR FROM (e - s))`, which is wrong: on TIMESTAMPs `e - s` is an INTERVAL DAY TO SECOND and EXTRACT reads only its hour field (0 to 23: 30 hours apart gives 6, not 30), and on DATEs it is an error. Upstream PR #414 (OHDSI/SqlRender, merged to `develop` 2026-11-26) fixed it; we write `develop`'s output, SQL Server's count of hour boundaries crossed, checked on Oracle against SQL Server (fixtures/exec/datediff_time_units.sql)" }
 "oracle:78" = { reason = "invalid input: `WHERE c2` has a column, not a condition (polyglot writes Oracle's `c2 <> 0` for it)" }
 "oracle:80" = { reason = "invalid input: `UNION` with no query after it" }
 "oracle:83" = { reason = "invalid input: `UNION` with no query after it" }
