@@ -23,6 +23,7 @@
 //! | `EOMONTH(d)` | `STRFTIME('%s', DATETIME(d, 'unixepoch', 'start of month', '+1 month', '-1 day'))` |
 //! | `GETDATE()` | `STRFTIME('%s','now')` |
 //! | `CONVERT(VARCHAR, d, 112)` | `CAST(STRFTIME('%Y%m%d', d) AS REAL)` |
+//! | `CONVERT(type, d, <other style>)` | as written (SqlRender has no rule; it fails when run) |
 //! | `DATETIME`, `DATETIME2` | `REAL` |
 //!
 //! A `'YYYYMMDD'` string literal where SqlRender's rules would read it with `'unixepoch'` is
@@ -500,9 +501,11 @@ impl Fns<'_> {
                 | "EOMONTH" | "GETDATE",
                 _,
             ) if !self.dates() => pin_to_target(&mut f, self.0.target),
-            // `CONVERT(type, d, style)`, type included: polyglot would format `d` with
-            // `STRFTIME`, which reads RSQLite's extended dates (days since 1970) as Julian days.
-            ("CONVERT", 3) if !self.dates() => {
+            // `CONVERT(type, d, style)`, type included, on `sqlite extended` and for every style
+            // but 112 (SqlRender's rule, above) on `sqlite`: polyglot would format `d` with
+            // `STRFTIME`, which reads RSQLite's dates (seconds or days since 1970) as Julian
+            // days. SqlRender has no rule for them; as written, they fail when run.
+            ("CONVERT", 3) => {
                 if let Expression::DataType(t) = &f.args[0] {
                     if let Ok(this) = polyglot_sql::generate_data_type(t, DialectType::TSQL) {
                         f.args[0] = Expression::Var(Box::new(Var { this }));

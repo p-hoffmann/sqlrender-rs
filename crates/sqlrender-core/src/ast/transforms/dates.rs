@@ -478,8 +478,8 @@ mod tests {
 
 /// `CONVERT(VARCHAR, d, <style>)` on every target, pinned. 112 is SqlRender's own style (its
 /// rules, per target). Other styles are beyond SqlRender: polyglot formats the date styles it
-/// knows (120) and casts the rest (23), and sql server, pdw, synapse and sqlite extended keep
-/// the call as written. A change in the polyglot fork's CONVERT handling shows up here.
+/// knows (120) and casts the rest (23), and sql server, pdw, synapse, sqlite and sqlite
+/// extended keep the call as written. A change in the polyglot fork's CONVERT handling shows up here.
 #[cfg(test)]
 mod convert_styles {
     use crate::ast::transforms::test_util::tr;
@@ -546,13 +546,15 @@ mod convert_styles {
 
     #[test]
     fn sqlite() {
-        // As SqlRender's 112 rule, without `'unixepoch'` (see the sqlite module docs).
+        // 112: SqlRender's rule, without `'unixepoch'` (see the sqlite module docs). Other
+        // styles have no SqlRender rule and stay as written, so they fail when run instead of
+        // reading seconds as Julian days.
         check(
             Sqlite,
             [
                 "SELECT CAST(STRFTIME('%Y%m%d', d) AS REAL)",
-                "SELECT CAST(STRFTIME('%Y-%m-%d %H:%M:%S', d) AS TEXT)",
-                "SELECT CAST(d AS TEXT)",
+                "SELECT CONVERT(VARCHAR, d, 120)",
+                "SELECT CONVERT(VARCHAR, d, 23)",
             ],
         );
     }
