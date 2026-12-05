@@ -77,13 +77,13 @@ use super::build::{cast, named_type, number, paren, string, string_value, target
 use super::concat::{concatenation, is_concatenation};
 use super::functions::case;
 use super::hints::{distribution, Distribution};
+use super::shared::{command, remove_property, table_name, writer};
 use super::temp_tables::{drop_if_exists, EMULATED_TEMP};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::expressions::{
-    Alias, AlterTable, AlterTableAction, BinaryOp, Cast, ColumnConstraint, Command, ConstraintType,
-    CreateTable, Cte, DataType, Function, IsNull, Join, JoinKind, Literal, Raw, Select, TableRef,
-    Var, With,
+    Alias, AlterTable, AlterTableAction, BinaryOp, Cast, ColumnConstraint, ConstraintType,
+    CreateTable, Cte, DataType, Function, IsNull, Join, JoinKind, Literal, Raw, Select, Var, With,
 };
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, Expression};
@@ -513,6 +513,7 @@ fn is_pinned(c: &Cast) -> bool {
 }
 
 /// `FROM a, b` → `FROM a` with an implicit join `, b`, which the generator prints as written.
+/// Used by spark and impala.
 pub(super) fn comma_joins(s: &mut Select) {
     let Some(from) = s.from.as_mut() else { return };
     if from.expressions.len() < 2 {
@@ -542,22 +543,6 @@ fn date_cast(x: &str) -> String {
         "IF(try_cast({x} AS DATE) IS NULL, to_date(cast({x} AS STRING), 'yyyyMMdd'), \
          try_cast({x} AS DATE))"
     )
-}
-
-pub(super) fn writer(ctx: &TransformCtx) -> polyglot_sql::Result<Dialect> {
-    let name = crate::ast::polyglot_target(ctx.target, true);
-    Dialect::get_by_name(name)
-        .ok_or_else(|| polyglot_sql::Error::Internal(format!("dialect {name} is not registered")))
-}
-
-pub(super) fn table_name(t: &TableRef, d: &Dialect) -> polyglot_sql::Result<String> {
-    let mut t = t.clone();
-    t.alias = None;
-    d.generate(&Expression::Table(Box::new(t)))
-}
-
-pub(super) fn command(this: String) -> polyglot_sql::Result<Expression> {
-    Ok(Expression::Command(Box::new(Command { this })))
 }
 
 /// Last target pass: the statement-level rules (see the module docs). A statement SqlRender
@@ -606,7 +591,7 @@ fn create_table(
     ctx: &TransformCtx,
     d: &Dialect,
 ) -> polyglot_sql::Result<String> {
-    let temp = take_property(&mut ct, EMULATED_TEMP);
+    let temp = remove_property(&mut ct, EMULATED_TEMP);
     let name = table_name(&ct.name, d)?;
     let key = match distribution(&ctx.hints) {
         Some(Distribution::Key(k)) => Some(k),
@@ -792,26 +777,6 @@ fn alter_table(a: AlterTable, d: &Dialect) -> polyglot_sql::Result<Expression> {
          'supported');\nALTER TABLE {table} ALTER COLUMN {name} SET DEFAULT {}",
         d.generate(&default)?
     ))
-}
-
-/// Removes the table property `name`, which polyglot's tsql → Spark pass moves from
-/// `with_properties` into a `TBLPROPERTIES` list (`properties`); whether it was there.
-pub(super) fn take_property(ct: &mut CreateTable, name: &str) -> bool {
-    let before = ct.with_properties.len();
-    ct.with_properties.retain(|(k, _)| k != name);
-    let mut found = ct.with_properties.len() != before;
-    let is_name =
-        |e: &Expression| matches!(e, Expression::Eq(op) if string_value(&op.left) == Some(name));
-    for p in &mut ct.properties {
-        if let Expression::Properties(list) = p {
-            let n = list.expressions.len();
-            list.expressions.retain(|e| !is_name(e));
-            found |= list.expressions.len() != n;
-        }
-    }
-    ct.properties
-        .retain(|p| !matches!(p, Expression::Properties(list) if list.expressions.is_empty()));
-    found
 }
 
 #[cfg(test)]

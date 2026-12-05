@@ -94,7 +94,7 @@ use super::concat::{concatenation, is_concatenation};
 use super::functions::case;
 use super::hints::DISTRIBUTION;
 use super::impala::{respelled, types_as_written};
-use super::spark::{command, table_name, writer};
+use super::shared::{command, has_with, table_name, take_with_property, writer};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::expressions::{
@@ -638,7 +638,7 @@ fn statement(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
 
 /// An `ALTER TABLE`, its types as written. Several added columns share one `ADD`, as
 /// SqlRender keeps T-SQL's `ADD a INT, b INT` (polyglot's PostgreSQL generator writes an
-/// `ADD` for each).
+/// `ADD` for each). Used by netezza and iris.
 pub(super) fn alter_table(a: AlterTable, d: &Dialect) -> polyglot_sql::Result<Expression> {
     let adds_only = a.actions.len() > 1
         && a.actions
@@ -679,18 +679,10 @@ fn distribute_on(property: &str) -> String {
     }
 }
 
-pub(super) fn take_property(ct: &mut CreateTable, name: &str) -> Option<String> {
-    let i = ct
-        .with_properties
-        .iter()
-        .position(|(k, _)| k.eq_ignore_ascii_case(name))?;
-    Some(ct.with_properties.remove(i).1)
-}
-
 /// A `CREATE TABLE` with a column list or a query (see the module docs).
 fn create_table(mut ct: CreateTable, d: &Dialect) -> polyglot_sql::Result<String> {
-    let hinted = take_property(&mut ct, DISTRIBUTION).map(|p| distribute_on(&p));
-    let from_object_id = take_property(&mut ct, FROM_OBJECT_ID).is_some();
+    let hinted = take_with_property(&mut ct, DISTRIBUTION).map(|p| distribute_on(&p));
+    let from_object_id = take_with_property(&mut ct, FROM_OBJECT_ID).is_some();
     let temp = if ct.temporary { "TEMP " } else { "" };
     let text = match ct.as_select.take() {
         Some(query) => {
@@ -726,16 +718,6 @@ fn create_table(mut ct: CreateTable, d: &Dialect) -> polyglot_sql::Result<String
 fn has_from(q: &Expression) -> bool {
     let mut q = q.clone();
     super::statements::leftmost_select(&mut q).is_some_and(|s| s.from.is_some())
-}
-
-pub(super) fn has_with(q: &Expression) -> bool {
-    match q {
-        Expression::Select(s) => s.with.is_some(),
-        Expression::Union(u) => u.with.is_some(),
-        Expression::Intersect(i) => i.with.is_some(),
-        Expression::Except(x) => x.with.is_some(),
-        _ => false,
-    }
 }
 
 /// `DROP TABLE t IF EXISTS`, Netezza's order.

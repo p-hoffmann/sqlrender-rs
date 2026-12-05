@@ -90,8 +90,8 @@ use super::build::{cast, named_type, number, paren, pin_to_target, string, targe
 use super::concat::concatenation;
 use super::functions::case;
 use super::impala::{respelled, types_as_written};
-use super::netezza::{alter_table, has_with, take_property};
-use super::spark::{command, table_name, writer};
+use super::netezza::alter_table;
+use super::shared::{command, has_with, table_name, take_with_property, writer};
 use super::statements::{into_as_create_table, leftmost_select};
 use super::temp_tables::{is_temp, EMULATED_TEMP};
 use crate::ast::TransformCtx;
@@ -894,7 +894,7 @@ fn alter_column_type(
 /// `GLOBAL TEMPORARY`, a leftover table of its name dropped first; the parentheses around a
 /// query with an `ORDER BY` go; column types as written.
 fn create_table(mut ct: CreateTable, d: &Dialect) -> polyglot_sql::Result<Expression> {
-    let temp = take_property(&mut ct, EMULATED_TEMP).is_some();
+    let temp = take_with_property(&mut ct, EMULATED_TEMP).is_some();
     if ct.as_select_parenthesized && ct.as_select.as_ref().is_some_and(has_order_by) {
         ct.as_select_parenthesized = false;
     }

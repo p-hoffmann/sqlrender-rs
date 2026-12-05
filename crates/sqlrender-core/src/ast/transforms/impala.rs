@@ -77,7 +77,7 @@ use super::build::{
     cast, mul, named_type, number, paren, pin_to_target, string, string_value, sub, target_func,
 };
 use super::functions::case;
-use super::spark::{command, table_name, writer};
+use super::shared::{command, has_with, remove_property, table_name, writer};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::expressions::{
@@ -690,7 +690,7 @@ pub(crate) fn statements(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Res
     match e {
         // A column list with a query is not T-SQL; it stays as written.
         Expression::CreateTable(mut ct) if ct.as_select.is_some() && ct.columns.is_empty() => {
-            super::spark::take_property(&mut ct, super::temp_tables::EMULATED_TEMP);
+            remove_property(&mut ct, super::temp_tables::EMULATED_TEMP);
             command(create_table_as(*ct, &d)?)
         }
         Expression::AlterTable(a) if alter_column(&a).is_some() => {
@@ -750,7 +750,7 @@ fn alter_column(a: &AlterTable) -> Option<(&Identifier, &DataType, Option<bool>)
 }
 
 /// Whether polyglot's Hive generator prints the type `t` (as [`impala_type`] wrote it)
-/// differently.
+/// differently. Used by impala, netezza and iris.
 pub(super) fn respelled(t: &DataType, d: &Dialect) -> polyglot_sql::Result<bool> {
     Ok(match t {
         DataType::Custom { name } => d.generate(&Expression::DataType(t.clone()))? != *name,
@@ -759,10 +759,11 @@ pub(super) fn respelled(t: &DataType, d: &Dialect) -> polyglot_sql::Result<bool>
 }
 
 /// Placeholder type name for [`types_as_written`]; printed as is by the generator.
-pub(super) const TYPE_PLACEHOLDER: &str = "ohdsi_impala_type_";
+pub(super) const TYPE_PLACEHOLDER: &str = "ohdsi_type_";
 
 /// A `CREATE TABLE` or `ALTER TABLE` whose column types the generator would respell (see
 /// [`respelled`]), printed with each such type as written; any other statement unchanged.
+/// Used by impala, netezza and iris.
 pub(super) fn types_as_written(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
     let names = std::cell::RefCell::new(Vec::<String>::new());
     let failed = std::cell::Cell::new(None);
@@ -859,16 +860,6 @@ fn create_table_as(
         format!("CREATE TABLE {name} STORED AS PARQUET AS\n")
     };
     Ok(format!("{head}{body};\nCOMPUTE STATS {name}"))
-}
-
-fn has_with(q: &Expression) -> bool {
-    match q {
-        Expression::Select(s) => s.with.is_some(),
-        Expression::Union(u) => u.with.is_some(),
-        Expression::Intersect(i) => i.with.is_some(),
-        Expression::Except(x) => x.with.is_some(),
-        _ => false,
-    }
 }
 
 /// A `DELETE FROM t [WHERE c]` with nothing else, the shape SqlRender's rows read.

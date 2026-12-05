@@ -28,6 +28,7 @@ pub(super) mod netezza;
 pub(super) mod oracle;
 pub(super) mod redshift;
 pub(super) mod set_ops;
+mod shared;
 pub(super) mod snowflake;
 pub(super) mod spark;
 pub(super) mod spelling;

@@ -84,7 +84,7 @@ use super::build::{
     cast, mul, named_type, number, paren, pin_to_target, string, string_value, sub, target_func,
 };
 use super::functions::case;
-use super::spark::{command, table_name, writer};
+use super::shared::{command, table_name, writer};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::expressions::{
@@ -467,7 +467,8 @@ fn drops_nullability(t: &DataType) -> bool {
 }
 
 /// SqlRender's `SELECT DISTINCT @a FROM @b INTERSECT SELECT DISTINCT @a FROM @c` row: the same
-/// plain columns selected `DISTINCT` on both sides. Any other `INTERSECT` stays one.
+/// plain columns selected `DISTINCT` on both sides. Any other `INTERSECT` stays one. Used by hive
+/// and impala.
 pub(super) fn intersect(mut i: Intersect) -> polyglot_sql::Result<Expression> {
     let columns = |e: &Expression| -> Option<Vec<String>> {
         let Expression::Select(s) = e else {
@@ -632,7 +633,8 @@ fn create_table_as(mut ct: CreateTable, d: &Dialect) -> polyglot_sql::Result<Str
     ))
 }
 
-/// `query` as `SELECT\n<list>\nFROM\n<rest>` (SqlRender's `SELECT … INTO` rows).
+/// `query` as `SELECT\n<list>\nFROM\n<rest>` (SqlRender's `SELECT … INTO` rows). Used by hive,
+/// impala and netezza.
 pub(super) fn layout(query: &Expression, d: &Dialect) -> polyglot_sql::Result<String> {
     let body = super::tsql::select_layout(query, d)?;
     // Without a `FROM`, SqlRender's `SELECT @a INTO @b;` row still breaks the line after

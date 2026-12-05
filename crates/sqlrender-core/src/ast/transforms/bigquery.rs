@@ -92,7 +92,7 @@
 
 use super::build::{number, string_value, target_func};
 use super::concat::is_concatenation;
-use super::spark::{command, table_name, take_property, writer};
+use super::shared::{command, remove_property, table_name, writer};
 use super::temp_tables::{drop_if_exists, rename_tables, EMULATED_TEMP};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
@@ -992,7 +992,7 @@ pub(crate) fn statements(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Res
     let d = writer(ctx)?;
     match e {
         Expression::CreateTable(mut ct) => {
-            let temp = take_property(&mut ct, EMULATED_TEMP);
+            let temp = remove_property(&mut ct, EMULATED_TEMP);
             if !temp && ct.as_select.is_none() {
                 return Ok(Expression::CreateTable(ct));
             }
