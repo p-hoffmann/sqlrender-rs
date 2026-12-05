@@ -48,6 +48,13 @@
 //! - `transpile` skips the read dialect's transform, and so the source hook, when the write
 //!   dialect has the same base type: for T-SQL → T-SQL (the sql server family) only the
 //!   target hook runs, so that profile runs its source rewrites as pre-target transforms.
+//! - The pre-target transforms run first in the target hook, before the built-in target
+//!   transform: they see the tree after polyglot's tsql → target pass and can undo what it
+//!   did (`spelling::strip_added_null_ordering`, `snowflake::pinned_casts`).
+//! - polyglot's T-SQL parsing and normalization canonicalize date parts before any of our
+//!   passes run (`DATEPART(w, …)` becomes `WEEK`, `DATEADD(dy, …)` becomes `DAY`), so
+//!   `date_guard` marks every `DATEADD` / `DATEDIFF` / `DATEDIFF_BIG` / `DATEPART` call in the
+//!   text first (the `ohdsi_written_` name prefix) and reads the part as written.
 //! - `Dialect::get(base).transform` is the built-in dialect's whole transform, so calling it
 //!   from our `preprocess_fn` keeps every polyglot rewrite (`transform_fn(Ok)` disables the
 //!   second run).
@@ -65,11 +72,29 @@
 //!   that hands `ORDER BY` items to the closure as `Expression::Ordered`
 //!   (`transforms::containers`, `transforms::concat`, `transforms::spelling`).
 //!
-//! **Markers carried through polyglot's passes** (all removed before generation)
-//! - `inferred_type` is metadata polyglot's transforms copy along and its generator ignores.
-//!   It carries a `DataType::Custom { name: "ohdsi:concat" }` tag on an `Add` that is a string
-//!   concatenation (`transforms::concat`), and the pinned type name of a cast we build
-//!   (`build::cast`, restored by `transforms::spelling`).
+//! **Markers carried through polyglot's passes** (all removed before generation; every one is
+//! listed in `transforms::MARKERS`, which a unit test checks against the source and
+//! `tests/leak.rs` against the output)
+//! - `inferred_type` is metadata its generator ignores. Most of polyglot's transforms keep it
+//!   on a node they leave in place; it carries a `DataType::Custom { name: "ohdsi:concat" }`
+//!   tag on an `Add` that is a string concatenation (`transforms::concat`), and the pinned
+//!   type name of a cast we build (`build::cast`, restored by `transforms::spelling`). Not
+//!   every pass keeps the pin: polyglot's tsql → Snowflake pass rebuilds a cast's type (a
+//!   named `REAL` becomes `DOUBLE`), so the Snowflake profile writes the pin back into the cast
+//!   as a pre-target transform (`snowflake::pinned_casts`).
+//! - Table properties on a `CreateTable`, which polyglot's passes keep and the target's
+//!   statement pass removes: `ohdsi:select-into` / `ohdsi:oracle-select-into` (made from
+//!   `SELECT … INTO`, laid out as SqlRender writes it), `ohdsi:default-distribution` (an
+//!   inferred distribution a hint overrides), `ohdsi:emulated-temp` (an emulated temp table,
+//!   dropped first), and the hint properties `DISTRIBUTION` / `SORTKEY` (`transforms::hints`).
+//! - Name prefixes: `ohdsi_temp__` stands in for a Redshift temp table's `#` and
+//!   `ohdsi_global_temp__` for a global temp name's `##` on emulating targets (polyglot strips
+//!   both); `ohdsi_written_` marks a date call kept for `date_guard` (text, before parsing).
+//! - Function names: `ohdsi:call:NAME` is a call printed verbatim as `NAME(args)`
+//!   (`build::verbatim`), `ohdsi:cast:TYPE` Redshift's `CAST(arg as TYPE)`,
+//!   `ohdsi:extract:PART` Snowflake's `EXTRACT(PART FROM arg)`, `ohdsi:xor` Redshift's `a # b`.
+//! - A trailing comment `ohdsi:shielded-at` on an identifier made from a quoted `@` column
+//!   (`spelling::shield_quoted_at_columns`).
 //! - A `Paren` whose only trailing comment is `ohdsi:written-nulls` wraps an ordered
 //!   expression whose null ordering was written in the source (`transforms::spelling`).
 //!   polyglot's passes keep a `Paren`'s comments; only that pass adds or strips null
@@ -91,9 +116,18 @@
 //!   not (`spelling::shield_quoted_at_columns`).
 //! - `CreateIndex.clustered` holds T-SQL's `CLUSTERED` / `NONCLUSTERED` as written, and the
 //!   generator prints it for every target (`transforms::statements`).
+//! - The fork's T-SQL parser reads `IF OBJECT_ID(…) IS NOT NULL [BEGIN] DROP TABLE t [; END]`
+//!   as a `DropTable` with `if_exists` and `object_id_args` (the `OBJECT_ID` arguments as
+//!   written, for the T-SQL round trip), and `IF OBJECT_ID(…) IS NULL [BEGIN] CREATE TABLE t …
+//!   [; END]` as a `CreateTable` with `if_not_exists`; a `BEGIN … END` block matches only when
+//!   it holds just that statement. Any other `IF <condition> <statement>` is a `Command`, which
+//!   no tree hook sees: the T-SQL family passes it through (`tsql::conditional`), Oracle
+//!   rewrites the `IS NULL CREATE TABLE` form as text first (`oracle::conditional`), and every
+//!   other target rejects it (`statements::untranslatable_if`).
 //!
-//! **Generator settings** of the OHDSI write dialects: `normalize_functions` and DuckDB's
-//! `alter_table_include_column_keyword` (`ohdsi_dialect::writer_settings`).
+//! **Generator settings** of the OHDSI write dialects: `normalize_functions`, and
+//! `alter_table_include_column_keyword` off for DuckDB and SQLite
+//! (`ohdsi_dialect::writer_settings`).
 
 mod ohdsi_dialect;
 pub(crate) mod profile;

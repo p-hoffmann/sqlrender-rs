@@ -134,7 +134,7 @@ const TABLE_EXISTS: i32 = -955;
 // ---------------------------------------------------------------------------------------------
 // Text, before parsing
 
-/// `IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (…)`, which polyglot 0.14.4 does not parse:
+/// `IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (…)`, caught as text before parsing:
 /// the `CREATE TABLE` is translated by `translate` and run in a block that ignores ORA-00955
 /// (the table exists), as SqlRender writes it. `None`: not this statement, or not Oracle.
 ///
