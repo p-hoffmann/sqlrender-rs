@@ -647,6 +647,16 @@ fn create_table(
                         date_cast("NULL")
                     } else {
                         let ty = d.generate(&Expression::DataType(c.data_type.clone()))?;
+                        if ty.trim().is_empty() {
+                            // SqlRender fails here too; `CAST(NULL AS )` would fail on Spark.
+                            return Err(polyglot_sql::Error::Unsupported {
+                                feature: format!(
+                                    "a CREATE TABLE column without a type ({})",
+                                    c.name.name
+                                ),
+                                dialect: "spark".into(),
+                            });
+                        }
                         format!("CAST(NULL AS {})", column_type(&ty))
                     };
                     let col = d.generate(&Expression::Identifier(c.name.clone()))?;
@@ -816,6 +826,21 @@ mod tests {
             "CREATE TABLE IF NOT EXISTS abcdefght LIKE s;"
         );
         assert_eq!(spark("CREATE TABLE p LIKE s;"), "CREATE TABLE p LIKE s;");
+    }
+
+    /// A column without a type has no `CAST(NULL AS <type>)`: an error, as in SqlRender 1.20.0
+    /// (an `ArrayIndexOutOfBoundsException`), not `CAST(NULL AS )`.
+    #[test]
+    fn typeless_column_is_an_error() {
+        let opts = crate::TranslateOptions::new().with_session_id("abcdefgh");
+        assert_eq!(
+            crate::translate("CREATE TABLE #t (c1);", TargetDialect::Spark, &opts),
+            Err(crate::TranslateError::Engine(
+                "Unsupported: a CREATE TABLE column without a type (c1) is not supported in \
+                 spark"
+                    .into()
+            ))
+        );
     }
 
     /// A global temp name (`##g`) is emulated, each `#` becoming the session id, as SqlRender

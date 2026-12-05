@@ -528,7 +528,6 @@
 
 # spark (M3 Task 1).
 "spark:1118" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
-"spark:1127" = { reason = "invalid input: column definition `c1` has no type" }
 "spark:1129" = { reason = "invalid input: `CREATE TABLE #c1` without a column list" }
 "spark:1134" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
 "spark:1135" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }

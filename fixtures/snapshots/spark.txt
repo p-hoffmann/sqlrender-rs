@@ -2621,25 +2621,12 @@ other_table;
 --HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(INTERLEAVED:start_date)
 CREATE TABLE cdm.my_table (row_id INT, start_date);
 ---
---HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(INTERLEAVED:start_date)
-CREATE TABLE cdm.my_table
-USING DELTA
-AS
-SELECT
-CAST(NULL AS int) AS row_id,
-	CAST(NULL AS ) AS start_date WHERE 1 = 0;
-OPTIMIZE cdm.my_table ZORDER BY row_id;
+ERROR: engine error: Unsupported: a CREATE TABLE column without a type (start_date) is not supported in spark
 === test-translate-redshift:149
 --HINT SORT_ON_KEY(INTERLEAVED:start_date)
 CREATE TABLE cdm.my_table (row_id INT, start_date);
 ---
---HINT SORT_ON_KEY(INTERLEAVED:start_date)
-CREATE TABLE cdm.my_table
-USING DELTA
-AS
-SELECT
-CAST(NULL AS int) AS row_id,
-	CAST(NULL AS ) AS start_date WHERE 1 = 0;
+ERROR: engine error: Unsupported: a CREATE TABLE column without a type (start_date) is not supported in spark
 === test-translate-redshift:150
 select CONVERT(DATE, start_date) from my_table;
 ---
@@ -3500,11 +3487,7 @@ SELECT DISTINCT c1 LIMIT 1;
 === oracle:133 temp_emulation_schema=temp_schema
 IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);
 ---
-CREATE TABLE IF NOT EXISTS c2
-USING DELTA
-AS
-SELECT
-CAST(NULL AS ) AS c1 WHERE 1 = 0;
+ERROR: engine error: Unsupported: a CREATE TABLE column without a type (c1) is not supported in spark
 === oracle:134 temp_emulation_schema=temp_schema
 IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE #c1;
 ---
@@ -3584,12 +3567,7 @@ DROP TABLE IF EXISTS c1;
 === postgresql:228 temp_emulation_schema=temp_schema
 CREATE TABLE #c2 (c1);
 ---
-DROP TABLE IF EXISTS temp_schema.abcdefghc2;
-CREATE TABLE temp_schema.abcdefghc2
-USING DELTA
-AS
-SELECT
-CAST(NULL AS ) AS c1 WHERE 1 = 0;
+ERROR: engine error: Unsupported: a CREATE TABLE column without a type (c1) is not supported in spark
 === postgresql:229 temp_emulation_schema=temp_schema
 CREATE CLUSTERED INDEX c1 ON c3 (c2);
 ---
@@ -3924,11 +3902,7 @@ ERROR: parse error in statement 1: Parse error at line 1, column 35: Expected RP
 === redshift:392 temp_emulation_schema=temp_schema
 CREATE TABLE t1 (c1);
 ---
-CREATE TABLE t1
-USING DELTA
-AS
-SELECT
-CAST(NULL AS ) AS c1 WHERE 1 = 0;
+ERROR: engine error: Unsupported: a CREATE TABLE column without a type (c1) is not supported in spark
 === redshift:398 temp_emulation_schema=temp_schema
 WITH c1 INSERT INTO t1 SELECT c2;
 ---
@@ -4103,12 +4077,7 @@ ERROR: parse error in statement 1: Parse error at line 1, column 45: Expected Se
 === pdw:498 temp_emulation_schema=temp_schema
 CREATE TABLE #c3 (c2) WITH (DISTRIBUTION = c1);
 ---
-DROP TABLE IF EXISTS temp_schema.abcdefghc3;
-CREATE TABLE temp_schema.abcdefghc3
-USING DELTA
-AS
-SELECT
-CAST(NULL AS ) AS c2 WHERE 1 = 0;
+ERROR: engine error: Unsupported: a CREATE TABLE column without a type (c2) is not supported in spark
 === pdw:502 temp_emulation_schema=temp_schema
 TRUNCATE TABLE;
 ---
@@ -4519,11 +4488,7 @@ SELECT CAST(c1 AS INT) FROM t1;
 === synapse:1451 temp_emulation_schema=temp_schema
 CREATE TABLE IF NOT EXISTS t1 (c1);
 ---
-CREATE TABLE IF NOT EXISTS t1
-USING DELTA
-AS
-SELECT
-CAST(NULL AS ) AS c1 WHERE 1 = 0;
+ERROR: engine error: Unsupported: a CREATE TABLE column without a type (c1) is not supported in spark
 === iris:1484 temp_emulation_schema=temp_schema
 WITH c3 CREATE TABLE #c2 AS c1;
 ---

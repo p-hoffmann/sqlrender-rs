@@ -658,6 +658,28 @@ mod tests {
         assert_eq!(tr(sql, TargetDialect::PostgreSql), pg);
         assert_eq!(tr(sql, TargetDialect::Spark), spark);
         assert_eq!(tr(sql, TargetDialect::DuckDb), first);
+        // BigQuery between two other targets: its lower-casing (which skips string literals),
+        // its emulated temp table and its `DATEADD` rule stay with bigquery, and the other
+        // targets keep their case.
+        let sql = "SELECT DATEADD(day, 1, D), 'Ab' AS X FROM #t";
+        let bigquery = tr(sql, TargetDialect::BigQuery);
+        assert_eq!(
+            bigquery,
+            "select DATE_ADD(IF(SAFE_CAST(d  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', \
+             cast(d  AS STRING)),SAFE_CAST(d  AS DATE)), INTERVAL 1 DAY), 'Ab' as x \
+             from abcdefght"
+        );
+        let duckdb = tr(sql, TargetDialect::DuckDb);
+        assert_eq!(
+            duckdb,
+            "SELECT (D + TO_DAYS(CAST(1 AS INTEGER))), 'Ab' AS X FROM t"
+        );
+        let spark = tr(sql, TargetDialect::Spark);
+        assert_eq!(spark, "SELECT DATEADD(day, 1, D), 'Ab' AS X FROM abcdefght");
+        assert_eq!(tr(sql, TargetDialect::BigQuery), bigquery);
+        assert_eq!(tr(sql, TargetDialect::DuckDb), duckdb);
+        assert_eq!(tr(sql, TargetDialect::Spark), spark);
+        assert_eq!(tr(sql, TargetDialect::BigQuery), bigquery);
     }
 
     /// SqlRender 1.20.0's spark output without a temp emulation schema (session `abcdefgh`),

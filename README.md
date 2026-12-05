@@ -32,13 +32,13 @@ is summarised below the table:
 | redshift | 90 / 187 | 118 / 136 |
 | snowflake | 26 / 36 | 56 / 62 |
 | oracle | 66 / 84 | 82 / 100 |
-| spark | 44 / 83 | 41 / 50 |
+| spark | 44 / 83 | 42 / 50 |
 | bigquery | 62 / 89 | 65 / 92 |
 | hive | 25 / 89 | 58 / 77 |
 | impala | 29 / 38 | 63 / 66 |
 | netezza | 28 / 36 | 68 / 72 |
 | iris | 28 / 41 | 31 / 62 |
-| **total** | **547 / 890** | **917 / 1146** |
+| **total** | **547 / 890** | **918 / 1146** |
 
 Both SqlRender suites are recorded from SqlRender 1.20.0 (commit `0a35655`, `main` and
 `develop`). That release has no `trexdb` dialect, so it was recorded with the `trexdb` dialect
