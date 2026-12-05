@@ -20,9 +20,10 @@
 //!
 //! [`check`] runs first and rejects input that is not a translatable statement (see there).
 //!
-//! `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t` → `DROP TABLE IF EXISTS t` is polyglot's
-//! own tsql rewrite. `IF OBJECT_ID(...) IS NULL CREATE TABLE ...` does not parse in polyglot
-//! 0.14.4 (upstream track).
+//! `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t` → `DROP TABLE IF EXISTS t` and
+//! `IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t …` → `CREATE TABLE IF NOT EXISTS t …` are
+//! polyglot's own tsql rewrites (the second one from the polyglot fork pinned in the workspace
+//! `Cargo.toml`).
 
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
@@ -538,10 +539,13 @@ mod tests {
 
     /// Needs the polyglot fork: polyglot 0.14.4 cannot parse `IF ... IS NULL CREATE TABLE`.
     #[test]
-    #[ignore = "upstream: pending fork - tsql parser IF OBJECT_ID IS NULL CREATE"]
     fn if_object_id_null_create_becomes_create_if_not_exists() {
         assert_eq!(
             duck("IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (a INT)"),
+            "CREATE TABLE IF NOT EXISTS t (a INT)"
+        );
+        assert_eq!(
+            pg("IF OBJECT_ID('t','U') IS NULL BEGIN CREATE TABLE t (a INT); END"),
             "CREATE TABLE IF NOT EXISTS t (a INT)"
         );
     }

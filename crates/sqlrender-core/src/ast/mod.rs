@@ -35,7 +35,8 @@
 //! # The polyglot contract
 //!
 //! The pipeline relies on polyglot-sql behaviour that is not part of its documented API.
-//! polyglot is pinned to an exact version (`=0.14.4`); before upgrading, re-check every item
+//! polyglot is pinned to an exact version (`=0.14.4`), built from the patch-queue fork
+//! (`[patch.crates-io]` in the workspace `Cargo.toml`); before upgrading, re-check every item
 //! below. The unit tests named after each rule, the golden fixtures and `tests/leak.rs` (no
 //! marker and no `#temp` name in the output of a mixed corpus) catch most breakage.
 //!

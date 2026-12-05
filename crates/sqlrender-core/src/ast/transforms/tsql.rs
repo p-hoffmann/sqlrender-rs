@@ -40,9 +40,9 @@
 //!   `IF XACT_STATE() = 1 COMMIT;` (PDW cannot run DDL inside a transaction).
 //!
 //! **Every member**:
-//! - `IF <condition> <statement>`, which polyglot parses only for `IF OBJECT_ID(…) IS NOT NULL
-//!   DROP TABLE`, passes through: the condition as written, the statement translated
-//!   ([`conditional`]).
+//! - `IF <condition> <statement>` (other than `IF OBJECT_ID(…) IS NOT NULL DROP TABLE`, which
+//!   polyglot reads as a `DROP TABLE`) passes through: the condition as written, the statement
+//!   translated ([`conditional`]).
 //! - `INT` and `TEXT` stay as written ([`spelling`], [`rewrite`]); polyglot's T-SQL generator
 //!   prints `INTEGER` and `VARCHAR(MAX)`. `COMMIT` stays `COMMIT` ([`statements`]).
 //! - A written `CREATE TABLE … AS` stays on PDW and Synapse, where it is native; on SQL
@@ -582,7 +582,9 @@ const STATEMENT_WORDS: [&str; 20] = [
 /// polyglot 0.14.4 parses `IF OBJECT_ID(…) IS NOT NULL DROP TABLE …` as a `DROP TABLE` (see
 /// [`statements`]); that one is translated as usual. Any other `IF` polyglot parses is an
 /// opaque node the passes cannot see into, whose generator also drops the condition's
-/// parentheses, so it is split here as well. `None`: translate as usual.
+/// parentheses, so it is split here as well. That includes `IF OBJECT_ID(…) IS NULL CREATE
+/// TABLE …`, which the polyglot fork parses as a `CREATE TABLE IF NOT EXISTS`: split, the
+/// guard stays exactly as written. `None`: translate as usual.
 pub(crate) fn conditional<E>(
     stmt: &str,
     ctx: &TransformCtx,

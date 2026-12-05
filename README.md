@@ -8,16 +8,47 @@ not SqlRender's regex replacement patterns.
 - `crates/sqlrender-core`: the library (`render`, `split_sql`, `translate`, `transpile`).
 - `crates/sqlrender-cli`: a command-line front end.
 
-## Status (milestone 1)
+## Status (milestone 2)
 
-Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`) and `postgresql`.
+Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `postgresql`,
+`sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake` and
+`oracle`.
 
-**Caveat:** these targets are validated against SqlRender's own test suite fixtures
-(`fixtures/sqlrender`, recorded from SqlRender's R tests), plus executing translated SQL on
-DuckDB and PostgreSQL. They are not yet checked against SqlRender's full rule set
-(`inst/csv/replacementPatterns.csv`). SQL that relies on a pattern no test covers may
-translate differently from SqlRender, or fail. A corpus derived from every pattern is planned
-for milestone 2. Known differences are listed in `fixtures/sqlrender/known_failures.toml`.
+Every target is checked against three golden suites (counts: cases whose output matches
+exactly, up to SqlRender's whitespace rules):
+
+| target | SqlRender test suite (`translate.json`) | pattern corpus (`patterns.json`) |
+|---|---|---|
+| duckdb | 34 / 47 | 62 / 78 |
+| trexdb | 1 / 1 | 62 / 78 |
+| postgresql | 31 / 45 | 58 / 74 |
+| sql server | 6 / 6 | 16 / 31 |
+| pdw | 14 / 27 | 14 / 29 |
+| synapse | 6 / 7 | 14 / 29 |
+| sqlite | 41 / 53 | 76 / 77 |
+| sqlite extended | 16 / 21 | 33 / 33 |
+| redshift | 90 / 187 | 118 / 136 |
+| snowflake | 21 / 31 | 44 / 50 |
+| oracle | 66 / 84 | 82 / 100 |
+| **total** | **326 / 509** | **579 / 715** |
+
+- `fixtures/sqlrender/translate.json`: SqlRender's own R test suite, recorded through SqlRender.
+- `fixtures/sqlrender/patterns.json`: one case per instantiable row of SqlRender's rule set
+  (`inst/csv/replacementPatterns.csv`), recorded through SqlRender. It samples the rules, it
+  does not cover them all: rows that are fragments, markers or regex-only could not be
+  instantiated, and each row is exercised with one input. SQL that relies on a rule outside the
+  sample may still translate differently from SqlRender, or fail.
+- `fixtures/sqlglot/tsql_vectors.json`: sqlglot's own T-SQL transpilation tests (v30.27.0),
+  replayed through `transpile`; 926 of the 1115 pairs in the blocking scope match.
+
+Every case that does not match is listed with its reason. In
+`fixtures/sqlrender/known_failures.toml` nearly all are accepted differences (keyword case,
+whitespace, quoting) or invalid input in the fixtures; `fixtures/sqlglot/known_failures.toml`
+lists where polyglot's output differs from sqlglot's.
+Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server and Oracle.
+
+polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
+carries fixes not yet released upstream.
 
 ## Development
 
