@@ -84,6 +84,13 @@ const PROBES: &[&str] = &[
     "SELECT * FROM @s.##g AS x",
     "SELECT x.a, y.b FROM @s.##g x JOIN @s.##h AS y ON x.a = y.a",
     "SELECT * FROM @s.#t x JOIN @s.##g y ON x.a = y.a",
+    // `IF`: translated (`IF OBJECT_ID …`), kept on the T-SQL family, an error elsewhere.
+    "IF (1=1) SELECT a INTO #t FROM b",
+    "IF DATEPART(w, @d) = 1 SELECT a INTO #t FROM b",
+    "IF OBJECT_ID('tempdb..##g', 'U') IS NOT NULL DROP TABLE ##g",
+    "IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t (a INT)",
+    // Date calls kept as written (their name is marked while polyglot parses them).
+    "SELECT DATEPART(w, a), DATEADD(dy, 1, b), DATEDIFF(wk, c, d) FROM #t",
 ];
 
 fn corpus() -> Vec<(String, TargetDialect)> {
@@ -340,6 +347,30 @@ fn quoted_at_columns_stay_columns() {
             assert!(quoted(&out, "@x") && quoted(&out, "@y"), "{ctx}");
             assert!(!out.to_ascii_uppercase().contains("ABS"), "{ctx}");
             assert_eq!(leaked_marker(&out), None, "{ctx}");
+        }
+    }
+}
+
+/// An `IF <condition> <statement>` that no rule translates is an error naming `IF` and the
+/// target on every target but the T-SQL family, which keeps it; the `IF OBJECT_ID …` forms
+/// SqlRender rewrites still translate everywhere.
+#[test]
+fn untranslatable_if_is_an_error() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    for t in supported_dialects() {
+        let got = translate("IF (1=1) SELECT a INTO #t FROM b;", *t, &opts);
+        if is_tsql(*t) {
+            assert!(got.is_ok(), "{}: {got:?}", t.name());
+        } else {
+            let err = got.expect_err(t.name()).to_string();
+            assert!(err.contains("`IF") && err.contains(t.name()), "{err}");
+        }
+        for sql in [
+            "IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t;",
+            "IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (a INT);",
+        ] {
+            let out = translate(sql, *t, &opts);
+            assert!(out.is_ok(), "{}: {sql}: {out:?}", t.name());
         }
     }
 }

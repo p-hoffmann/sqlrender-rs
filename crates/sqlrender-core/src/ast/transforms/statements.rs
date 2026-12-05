@@ -90,6 +90,45 @@ pub(crate) fn check(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<
     Ok(e)
 }
 
+/// Every target but the T-SQL family: why an `IF <condition> <statement>` cannot be
+/// translated, if it cannot. The only `IF`s translated there are SqlRender's: `IF
+/// OBJECT_ID(…) IS NOT NULL DROP TABLE …` and `IF OBJECT_ID(…) IS NULL CREATE TABLE …`, which
+/// polyglot parses as `DROP TABLE IF EXISTS` / `CREATE TABLE IF NOT EXISTS` (Oracle's are
+/// `oracle::conditional`'s). Any other `IF` polyglot keeps as raw text (a `Command`), which
+/// would reach the output untranslated. `None`: not such an `IF` (a syntax error is reported
+/// as usual).
+pub(crate) fn untranslatable_if(stmt: &str, ctx: &TransformCtx) -> Option<String> {
+    if matches!(
+        ctx.target,
+        TargetDialect::SqlServer | TargetDialect::Pdw | TargetDialect::Synapse
+    ) {
+        return None;
+    }
+    let tokens = crate::tokenize::tokenize_sql(stmt);
+    if !tokens
+        .first()
+        .is_some_and(|t| t.text.eq_ignore_ascii_case("IF") && !t.in_quotes)
+    {
+        return None;
+    }
+    match crate::ast::parse(stmt, "ohdsi") {
+        Ok(parsed)
+            if matches!(
+                parsed.as_slice(),
+                [Expression::DropTable(_) | Expression::CreateTable(_)]
+            ) =>
+        {
+            None
+        }
+        Err(_) => None,
+        Ok(_) => Some(format!(
+            "`IF <condition> <statement>` cannot be translated for {}: only `IF OBJECT_ID(…) \
+             IS NOT NULL DROP TABLE …` and `IF OBJECT_ID(…) IS NULL CREATE TABLE …` are",
+            ctx.target.name()
+        )),
+    }
+}
+
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let snowflake = ctx.target == TargetDialect::Snowflake;
     let oracle = ctx.target == TargetDialect::Oracle;

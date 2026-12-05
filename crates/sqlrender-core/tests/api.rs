@@ -332,3 +332,39 @@ fn snowflake_drops_a_statement_with_its_semicolon() {
         "CREATE TABLE t (a INT);"
     );
 }
+
+/// `IF <condition> <statement>` without a rule is an error (not untranslated T-SQL) on every
+/// target but the T-SQL family, also through `translate_single_statement` and `transpile`.
+#[test]
+fn untranslatable_if_errors_through_every_entry_point() {
+    let sql = "IF (1=1) SELECT a INTO #t FROM b";
+    for t in [
+        TargetDialect::DuckDb,
+        TargetDialect::PostgreSql,
+        TargetDialect::Sqlite,
+        TargetDialect::Redshift,
+        TargetDialect::Snowflake,
+        TargetDialect::Oracle,
+    ] {
+        let opts = TranslateOptions::default();
+        for got in [
+            translate(sql, t, &opts),
+            translate_single_statement(sql, t, &opts),
+        ] {
+            match got {
+                Err(TranslateError::Parse { message, .. }) => {
+                    assert!(
+                        message.contains("IF") && message.contains(t.name()),
+                        "{message}"
+                    )
+                }
+                other => panic!("{}: expected an error, got {other:?}", t.name()),
+            }
+        }
+        assert!(sqlrender_core::transpile(sql, "ohdsi", t.name()).is_err());
+    }
+    assert_eq!(
+        translate(sql, TargetDialect::SqlServer, &TranslateOptions::default()).unwrap(),
+        sql
+    );
+}

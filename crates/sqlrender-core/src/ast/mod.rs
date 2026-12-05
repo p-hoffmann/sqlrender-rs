@@ -279,6 +279,9 @@ pub(crate) fn translate_statement_with(
         if let Some(out) = transforms::oracle::conditional(stmt, ctx, body) {
             return out;
         }
+        if let Some(message) = transforms::statements::untranslatable_if(stmt, ctx) {
+            return Err(TranslateError::Parse { statement, message });
+        }
         if let Some(x) = transforms::expand::expand(stmt, ctx) {
             let out = x
                 .parts
