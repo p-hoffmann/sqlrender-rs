@@ -51,14 +51,29 @@ fn join(out: &[Translated], terminated: bool) -> String {
 
 /// The translation of each statement of `sql` (split, hints, expansion, AST translation),
 /// without the statements the target drops, and whether the last input statement ended in
-/// `;`. Used by [`crate::transpile()`]`(sql, "ohdsi", …)`.
+/// `;`. Each string is what [`translate_single_statement`] gives for that statement: no
+/// trailing `;`, except after an Oracle PL/SQL block's `END`. Used by
+/// [`crate::transpile()`]`(sql, "ohdsi", …)`.
 pub(crate) fn translate_statements(
     sql: &str,
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<(Vec<String>, bool), TranslateError> {
     let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
-    Ok((out.into_iter().flatten().collect(), terminated))
+    let out = out
+        .into_iter()
+        .flatten()
+        .map(|s| block_terminated(s, target))
+        .collect();
+    Ok((out, terminated))
+}
+
+/// `s` with the `;` a PL/SQL block's `END` needs on Oracle (SqlRender's `splitSql` keeps it).
+fn block_terminated(mut s: String, target: TargetDialect) -> String {
+    if target == TargetDialect::Oracle && crate::ast::ends_in_plsql_block(&s) {
+        s.push(';');
+    }
+    s
 }
 
 fn statements_with(
@@ -74,7 +89,9 @@ fn statements_with(
     Ok((out, terminated))
 }
 
-/// Like [`translate`] for exactly one statement; the result has no trailing `;`.
+/// Like [`translate`] for exactly one statement; the result has no trailing `;`, except that
+/// an Oracle PL/SQL block keeps the `;` after its `END` (as SqlRender's `splitSql` does). A
+/// statement the target drops entirely (such as Snowflake's `UPDATE STATISTICS`) gives `""`.
 pub fn translate_single_statement(
     sql: &str,
     target: TargetDialect,
@@ -90,12 +107,8 @@ pub fn translate_single_statement(
     match parts.first() {
         // A dropped statement is empty here: there is no `;` to leave out.
         Some((stmt, terminated)) => {
-            let mut out = translate_one(stmt, *terminated, &ctx, 1)?.unwrap_or_default();
-            // SqlRender's `splitSql` keeps the `;` after a PL/SQL block's `END`.
-            if target == TargetDialect::Oracle && crate::ast::ends_in_plsql_block(&out) {
-                out.push(';');
-            }
-            Ok(out)
+            let out = translate_one(stmt, *terminated, &ctx, 1)?.unwrap_or_default();
+            Ok(block_terminated(out, target))
         }
         None => Ok(String::new()),
     }
