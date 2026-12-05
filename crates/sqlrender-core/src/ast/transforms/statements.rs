@@ -129,6 +129,45 @@ pub(crate) fn untranslatable_if(stmt: &str, ctx: &TransformCtx) -> Option<String
     }
 }
 
+/// Source side, every target but the T-SQL family: SqlRender's `.dbo.` → `.` (`cdm.dbo.person`
+/// → `cdm.person`; `dbo` is SQL Server's default schema, the targets read the database name as
+/// the schema). Applies to every table reference, written or parameter-led.
+pub(crate) fn drop_dbo(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    let table = |t: &mut TableRef| {
+        if t.catalog.is_some()
+            && t.schema
+                .as_ref()
+                .is_some_and(|s| !s.quoted && s.name.eq_ignore_ascii_case("dbo"))
+        {
+            t.schema = t.catalog.take();
+        }
+    };
+    let stage = |s: &mut String| {
+        while let Some(at) = s.to_ascii_lowercase().find(".dbo.") {
+            s.replace_range(at..at + 5, ".");
+        }
+    };
+    let e = super::temp_tables::rename_tables(e, &table, &|_| {}, &stage)?;
+    // A column with its table's database: `cdm.dbo.person.year_of_birth` (polyglot reads
+    // `cdm.dbo` as a column with `.person` and `.year_of_birth` accessed on it).
+    transform_all(e, &|n| match n {
+        Expression::Dot(d) => match d.this {
+            Expression::Column(mut c)
+                if c.table.is_some()
+                    && !c.name.quoted
+                    && c.name.name.eq_ignore_ascii_case("dbo") =>
+            {
+                c.name = d.field;
+                Ok(Expression::Column(c))
+            }
+            this => Ok(Expression::Dot(Box::new(
+                polyglot_sql::expressions::DotAccess { this, ..*d },
+            ))),
+        },
+        other => Ok(other),
+    })
+}
+
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let snowflake = ctx.target == TargetDialect::Snowflake;
     let oracle = ctx.target == TargetDialect::Oracle;
@@ -612,5 +651,55 @@ mod tests {
             duck("CREATE TABLE t (id INT, CONSTRAINT xpk PRIMARY KEY NONCLUSTERED (id))"),
             "CREATE TABLE t (id INT, CONSTRAINT xpk PRIMARY KEY (id))"
         );
+    }
+}
+
+#[cfg(test)]
+mod dbo_tests {
+    use crate::ast::transforms::test_util::tr;
+    use crate::dialect::TargetDialect::*;
+
+    /// SqlRender's `.dbo.` → `.` (`replacementPatterns.csv` rows 228, 386, 925, 1222, 1320,
+    /// 1582; snowflake 1396, oracle 106), for every kind of table reference; the T-SQL family
+    /// keeps `dbo`.
+    #[test]
+    fn dbo_schema_is_dropped() {
+        let sql = "SELECT p.a, cdm.dbo.person.b FROM cdm.dbo.person p JOIN @s.dbo.o ON 1 = 1";
+        for t in [
+            DuckDb,
+            TrexDb,
+            PostgreSql,
+            Redshift,
+            Sqlite,
+            SqliteExtended,
+            Snowflake,
+        ] {
+            assert_eq!(
+                tr(sql, t),
+                "SELECT p.a, cdm.person.b FROM cdm.person AS p JOIN @s.o ON 1 = 1",
+                "{t:?}"
+            );
+            assert_eq!(
+                tr("INSERT INTO r.dbo.x SELECT 1; DROP TABLE r.dbo.x", t),
+                "INSERT INTO r.x SELECT 1;\nDROP TABLE r.x",
+                "{t:?}"
+            );
+        }
+        assert_eq!(
+            tr(sql, Oracle),
+            "SELECT p.a, cdm.person.b FROM cdm.person p JOIN @s.o ON 1 = 1"
+        );
+        // Only a `dbo` schema under a database: `dbo.t` and a quoted `[dbo]` stay.
+        assert_eq!(
+            tr("SELECT a FROM dbo.t, x.[dbo].u", DuckDb),
+            "SELECT a FROM dbo.t, x.\"dbo\".u"
+        );
+        for t in [SqlServer, Pdw, Synapse] {
+            assert_eq!(
+                tr(sql, t),
+                "SELECT p.a, cdm.dbo.person.b FROM cdm.dbo.person AS p JOIN @s.dbo.o ON 1 = 1",
+                "{t:?}"
+            );
+        }
     }
 }

@@ -45,6 +45,7 @@ pub(crate) struct TargetProfile {
 const M1_SOURCE: &[Transform] = &[
     statements::check,
     date_guard::guard,
+    statements::drop_dbo,
     containers::hoist,
     spelling::mark,
     statements::rewrite,
@@ -136,6 +137,7 @@ static SQLITE: TargetProfile = TargetProfile {
     source: &[
         statements::check,
         date_guard::guard,
+        statements::drop_dbo,
         containers::hoist,
         spelling::mark,
         sqlite::select_into,
@@ -174,6 +176,7 @@ static REDSHIFT: TargetProfile = TargetProfile {
     source: &[
         statements::check,
         date_guard::guard,
+        statements::drop_dbo,
         containers::hoist,
         spelling::mark,
         redshift::select_into,
@@ -210,6 +213,7 @@ static SNOWFLAKE: TargetProfile = TargetProfile {
     source: &[
         statements::check,
         date_guard::guard,
+        statements::drop_dbo,
         containers::hoist,
         spelling::mark,
         snowflake::select_into,
@@ -245,6 +249,7 @@ static ORACLE: TargetProfile = TargetProfile {
     source: &[
         statements::check,
         date_guard::guard,
+        statements::drop_dbo,
         containers::hoist,
         spelling::mark,
         oracle::select_into,

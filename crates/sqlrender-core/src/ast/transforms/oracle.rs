@@ -308,10 +308,6 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 qualify_star(&mut s);
                 Expression::Select(s)
             }
-            Expression::Table(mut t) => {
-                dbo(&mut t);
-                Expression::Table(t)
-            }
             other => other,
         })
     })?;
@@ -645,17 +641,6 @@ fn default_first(order: &mut [ConstraintType]) {
 
 fn is_number(e: &Expression, n: &str) -> bool {
     matches!(e, Expression::Literal(l) if matches!(l.as_ref(), Literal::Number(v) if v == n))
-}
-
-/// `a.dbo.t` → `a.t` (SqlRender's `.dbo.` → `.`).
-fn dbo(t: &mut TableRef) {
-    if t.catalog.is_some()
-        && t.schema
-            .as_ref()
-            .is_some_and(|s| !s.quoted && s.name.eq_ignore_ascii_case("dbo"))
-    {
-        t.schema = t.catalog.take();
-    }
 }
 
 /// `SELECT *, a FROM t` → `SELECT t.*, a FROM t`: a bare `*` next to other columns, with one

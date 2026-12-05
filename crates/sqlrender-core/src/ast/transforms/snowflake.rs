@@ -135,7 +135,8 @@ fn has_with(q: &Expression) -> bool {
     }
 }
 
-/// `#name` → `<schema>.<session id>name`; a `CREATE TABLE #t` is temporary; `a.dbo.t` → `a.t`.
+/// `#name` → `<schema>.<session id>name`; a `CREATE TABLE #t` is temporary (`a.dbo.t` → `a.t`
+/// is `statements::drop_dbo`).
 pub(crate) fn temp_tables(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     // Mark temp targets first, while the `#` is still there (`select_into` decided its own).
     let e = transform_all(e, &|n| match n {
@@ -158,14 +159,6 @@ pub(crate) fn temp_tables(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Re
             if t.schema.is_none() {
                 t.schema = schema.map(Identifier::new);
             }
-        }
-        // SqlRender's `.dbo.` → `.`.
-        if t.catalog.is_some()
-            && t.schema
-                .as_ref()
-                .is_some_and(|s| !s.quoted && s.name.eq_ignore_ascii_case("dbo"))
-        {
-            t.schema = t.catalog.take();
         }
     };
     let stage = |s: &mut String| {
