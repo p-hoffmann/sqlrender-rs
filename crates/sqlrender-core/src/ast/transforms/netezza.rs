@@ -51,6 +51,8 @@
 //! **Statements** ([`statements`], target side, last), in SqlRender's layout:
 //! - `[WITH …] SELECT … INTO [#]t …` → `CREATE [TEMP] TABLE t\nAS\n[WITH …] SELECT\n…\nFROM\n…`.
 //! - `CREATE TABLE #t (…)` → `CREATE TEMP TABLE t (…)`.
+//! - `CREATE TABLE #t LIKE s` → `CREATE TEMP TABLE t (LIKE s)`, beyond SqlRender, which writes a
+//!   permanent `CREATE TABLE t LIKE s`.
 //! - `--HINT DISTRIBUTE_ON_KEY(k)` / `--HINT DISTRIBUTE_ON_RANDOM` before a `CREATE TABLE`
 //!   (also from `SELECT … INTO`) → `\nDISTRIBUTE ON (k)` / `\nDISTRIBUTE ON RANDOM` after it
 //!   (`hints::place`); `SORT_ON_KEY` has no netezza row.
@@ -626,10 +628,15 @@ fn statement(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
         Expression::CreateTable(ct) if ct.as_select.is_some() || !ct.columns.is_empty() => {
             command(create_table(*ct, d)?)
         }
-        // Any other `CREATE TABLE` (`LIKE`): as written, without the markers.
+        // Any other `CREATE TABLE` (`LIKE`): as written, without the markers, and `TEMP` as
+        // in SqlRender's other temp tables.
         Expression::CreateTable(mut ct) => {
             take_with_property(&mut ct, FROM_OBJECT_ID);
-            Ok(Expression::CreateTable(ct))
+            let sql = d.generate(&Expression::CreateTable(ct))?;
+            match sql.strip_prefix("CREATE TEMPORARY TABLE ") {
+                Some(rest) => command(format!("CREATE TEMP TABLE {rest}")),
+                None => command(sql),
+            }
         }
         Expression::AlterTable(a) => alter_table(*a, d),
         Expression::DropTable(x) if x.if_exists => command(drop_table(*x, d)?),
@@ -789,11 +796,11 @@ mod tests {
     fn create_table_like() {
         assert_eq!(
             nz("CREATE TABLE #t LIKE s;"),
-            "CREATE TEMPORARY TABLE t (LIKE s);"
+            "CREATE TEMP TABLE t (LIKE s);"
         );
         assert_eq!(
             nz("IF OBJECT_ID('tempdb..#t','U') IS NULL CREATE TABLE #t LIKE s;"),
-            "CREATE TEMPORARY TABLE IF NOT EXISTS t (LIKE s);"
+            "CREATE TEMP TABLE IF NOT EXISTS t (LIKE s);"
         );
     }
 

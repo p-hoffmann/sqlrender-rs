@@ -257,6 +257,20 @@ fn differences_from_sqlrender() {
         "CREATE TABLE t (a INT)",
         "ALTER TABLE t ADD COLUMNS (c INT NOT NULL)"
     ]));
+    // Beyond SqlRender, which keeps `NOT NULL` for types outside its rows: dropped on every
+    // added column.
+    let mut stmts = hive(
+        "CREATE TABLE t (a INT); \
+         ALTER TABLE t ADD c DECIMAL(10,2) NOT NULL, d NVARCHAR(10) NOT NULL;",
+    );
+    stmts.extend(hive(
+        "INSERT INTO t VALUES (1, 2.5, 'x'); SELECT a, c, d FROM t;",
+    ));
+    assert_eq!(rows(&stmts), vec![vec![some("1"), some("2.50"), some("x")]]);
+    assert!(fails(&[
+        "CREATE TABLE t (a INT)",
+        "ALTER TABLE t ADD COLUMNS (c DECIMAL(10, 2) NOT NULL)"
+    ]));
 
     // A global temp table `##g` is `g` everywhere; SqlRender keeps `##g` after its CREATE.
     let stmts = hive(

@@ -75,7 +75,8 @@
 //! - `CREATE INDEX …`, `DROP INDEX …` → `-- hive does not support indexes`.
 //! - `UPDATE STATISTICS t` → `-- hive does not support COMPUTE STATS`.
 //! - `ALTER TABLE t ADD a <type>[, …]` → `ALTER TABLE t ADD COLUMNS (a <type>[, …])`, beyond
-//!   SqlRender, which keeps `ADD a <type>`: Hive adds columns only with `ADD COLUMNS (…)`.
+//!   SqlRender, which keeps `ADD a <type>`: Hive adds columns only with `ADD COLUMNS (…)`. Every
+//!   added column loses its `NOT NULL` / `NULL`, which Hive rejects there.
 //!
 //! SqlRender's statement patterns end in `;`, so it leaves an unterminated `SELECT … INTO` as
 //! written, which Hive rejects; here it gets the same translation as a terminated one.
@@ -410,11 +411,7 @@ fn hive_type(t: &mut DataType) {
 /// [`drops_nullability`]) and the `DEFAULT unix_timestamp()` rows.
 fn column(col: &mut ColumnDef) {
     if drops_nullability(&col.data_type) {
-        col.nullable = None;
-        col.constraints
-            .retain(|k| !matches!(k, ColumnConstraint::NotNull | ColumnConstraint::Null));
-        col.constraint_order
-            .retain(|k| !matches!(k, ConstraintType::NotNull | ConstraintType::Null));
+        drop_nullability(col);
     }
     hive_type(&mut col.data_type);
     let is_now = |e: &Expression| is_call(e, "unix_timestamp", 0);
@@ -432,6 +429,15 @@ fn column(col: &mut ColumnDef) {
         col.constraint_order
             .retain(|c| !matches!(c, ConstraintType::Default));
     }
+}
+
+/// Removes a column's `NOT NULL` / `NULL`.
+fn drop_nullability(col: &mut ColumnDef) {
+    col.nullable = None;
+    col.constraints
+        .retain(|k| !matches!(k, ColumnConstraint::NotNull | ColumnConstraint::Null));
+    col.constraint_order
+        .retain(|k| !matches!(k, ConstraintType::NotNull | ConstraintType::Null));
 }
 
 /// Whether SqlRender's `<type> NOT NULL` / `<type> NULL` rows drop a column's nullability:
@@ -577,7 +583,11 @@ pub(crate) fn statements(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Res
             let columns = std::mem::take(&mut a.actions)
                 .into_iter()
                 .filter_map(|x| match x {
-                    AlterTableAction::AddColumn { column, .. } => Some(column),
+                    // Hive rejects `NOT NULL` and `NULL` on every column of `ADD COLUMNS (…)`.
+                    AlterTableAction::AddColumn { mut column, .. } => {
+                        drop_nullability(&mut column);
+                        Some(column)
+                    }
                     _ => None,
                 })
                 .collect();
@@ -802,9 +812,28 @@ mod tests {
             hive("ALTER TABLE t ADD a VARCHAR(10) NOT NULL, b DATE NULL;"),
             "ALTER TABLE t ADD COLUMNS (a VARCHAR(10), b TIMESTAMP);"
         );
+        // Beyond SqlRender, which keeps `NOT NULL` for types outside its rows, Hive rejects any
+        // nullability in `ADD COLUMNS (…)`, so it is dropped on every added column.
+        assert_eq!(
+            hive(
+                "ALTER TABLE t ADD c DECIMAL(10,2) NOT NULL, d NVARCHAR(10) NOT NULL, \
+                 e VARCHAR NOT NULL, f TEXT NULL, g VARCHAR(MAX) NOT NULL;"
+            ),
+            "ALTER TABLE t ADD COLUMNS (c DECIMAL(10, 2), d VARCHAR(10), e STRING, f STRING, \
+             g STRING);"
+        );
         assert_eq!(
             hive("ALTER TABLE t ADD c DATETIME NOT NULL DEFAULT GETDATE();"),
             "ALTER TABLE t ADD COLUMNS (c TIMESTAMP);"
+        );
+    }
+
+    /// `CREATE TABLE #t LIKE s` stays temporary (SqlRender: a permanent `CREATE TABLE t LIKE s`).
+    #[test]
+    fn create_table_like() {
+        assert_eq!(
+            hive("CREATE TABLE #t LIKE s;"),
+            "CREATE TEMPORARY TABLE t LIKE s;"
         );
     }
 
@@ -837,13 +866,16 @@ mod tests {
         );
     }
 
-    /// `+` on strings is `||`; parameters stay `@p` (polyglot's Hive writes `${p}`).
+    /// `+` on strings is `||`; parameters stay `@p` (polyglot's Hive writes `${p}`). `+` between
+    /// two columns stays `+`, as in SqlRender: without column types it cannot be told from
+    /// addition (a known limitation; two string columns give `NULL` on Hive).
     #[test]
     fn concat_and_parameters() {
         assert_eq!(
             hive("SELECT 'a' + b, @p, a FROM t WHERE x = @y;"),
             "SELECT 'a' || b, @p, a FROM t WHERE x = @y;"
         );
+        assert_eq!(hive("SELECT a + b FROM t;"), "SELECT a + b FROM t;");
     }
 
     #[test]
