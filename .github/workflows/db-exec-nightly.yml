@@ -1,10 +1,18 @@
 name: db-exec-nightly
 # Execution tests whose database runs in a container with a command-line client only (no Rust
 # driver), one job per dialect. Too slow for every PR: each script starts a JVM.
+# Also on a pull request that changes this workflow or the tests it runs, so a change to
+# them is checked before it merges.
 on:
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/db-exec-nightly.yml
+      - crates/sqlrender-core/tests/exec_spark.rs
+      - crates/sqlrender-core/tests/exec_hive.rs
+      - crates/sqlrender-core/tests/common/cli_exec.rs
 
 env:
   CARGO_BUILD_JOBS: 4

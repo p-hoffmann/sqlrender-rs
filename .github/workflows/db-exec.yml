@@ -115,6 +115,15 @@ jobs:
         with:
           toolchain: 1.93.0
       - uses: Swatinem/rust-cache@v2
+      # Wait for the emulator to answer its REST API (the image has no curl or wget for a
+      # `--health-cmd`).
+      - run: |
+          for i in $(seq 60); do
+            curl -sf "$BIGQUERY_EMULATOR_URL/bigquery/v2/projects/test/datasets" >/dev/null && exit 0
+            sleep 2
+          done
+          echo "BigQuery emulator did not become ready"
+          exit 1
       # `--include-ignored` runs the tests that need BIGQUERY_EMULATOR_URL; datediff_month_boundary
       # and datediff_time_units stay skipped (ignored by design: SqlRender's DATEDIFF(month) counts
       # whole months, and the time-unit abbreviations are kept as written).
