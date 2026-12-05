@@ -65,8 +65,7 @@
 //! - A name that is a PostgreSQL reserved word (`user`, `column`) stays unquoted, as SqlRender
 //!   keeps it; polyglot's PostgreSQL generator quotes it, which on Netezza (unquoted names
 //!   fold to upper case) names another table or column ([`unquote_reserved`]).
-//! - `ALTER TABLE t ADD a INT` keeps SqlRender's spelling (no `COLUMN`); with several columns
-//!   each gets its `ADD` (`ADD a INT, ADD b INT`; SqlRender: `ADD a INT, b INT`).
+//! - `ALTER TABLE t ADD a INT, b INT` keeps SqlRender's spelling (no `COLUMN`, one `ADD`).
 //!
 //! **Beyond SqlRender**, each where SqlRender's text would be invalid on Netezza or would lose
 //! what the T-SQL means (pinned by the tests below):
@@ -99,8 +98,8 @@ use super::spark::{command, table_name, writer};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use polyglot_sql::expressions::{
-    AlterTableAction, CreateTable, DataType, DropTable, Function, Identifier, Interval, Literal,
-    Raw,
+    AlterTable, AlterTableAction, CreateTable, DataType, DropTable, Function, Identifier, Interval,
+    Literal, Raw,
 };
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, DialectType, Expression};
@@ -109,6 +108,11 @@ const NETEZZA: TargetDialect = TargetDialect::Netezza;
 
 /// What SqlRender writes for `CREATE INDEX` and `DROP INDEX`.
 const NO_INDEXES: &str = "-- netezza does not support indexes";
+
+/// Table property marking a `CREATE TABLE IF NOT EXISTS` made from `IF OBJECT_ID(…) IS NULL
+/// CREATE TABLE …` (SqlRender's row adds `DISTRIBUTE ON RANDOM` to that form only);
+/// [`statements`] removes it.
+pub(super) const FROM_OBJECT_ID: &str = "ohdsi:netezza-object-id";
 
 /// The pinned call [`spelling`] writes as SqlRender's `ISNUMERIC` text.
 const ISNUMERIC: &str = "ISNUMERIC";
@@ -183,6 +187,10 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
                 c.columns
                     .iter_mut()
                     .for_each(|col| netezza_type(&mut col.data_type));
+                if c.if_not_exists && c.object_id_args.is_some() {
+                    c.with_properties
+                        .push((FROM_OBJECT_ID.to_string(), String::new()));
+                }
                 Expression::CreateTable(c)
             }
             Expression::AlterTable(mut a) => {
@@ -547,10 +555,15 @@ pub(crate) fn spelling(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Resul
 }
 
 /// `sql` with each name polyglot's PostgreSQL generator quoted because it is a PostgreSQL
-/// reserved word (`column`, `user`, `some`) unquoted again, as SqlRender keeps it, unless the
-/// statement `written` quotes that name somewhere (`"user"`, `[user]`). Quoted, it would name
-/// another table or column on Netezza, which folds unquoted names to upper case (`user` is
-/// `USER`, `"user"` is `user`).
+/// reserved word (`column`, `user`, `some`) unquoted again, as SqlRender keeps it. Quoted, it
+/// would name another table or column on Netezza, which folds unquoted names to upper case
+/// (`user` is `USER`, `"user"` is `user`).
+///
+/// Quoting is decided per name: polyglot keeps a quoted name's case and quotes it in the
+/// output too, so a quoted `"x"` in the output was quoted in the input exactly when the
+/// statement `written` quotes the name `x` (`"x"` or `[x]`, outside string literals and
+/// comments, compared case-sensitively). Only a statement that writes the same name both bare
+/// and quoted, in the same case (`user`, `[user]`), keeps both quoted.
 fn unquote_reserved(sql: &str, written: &str, d: &Dialect) -> polyglot_sql::Result<String> {
     let tokens = crate::tokenize::tokenize_sql(sql);
     let mut out = sql.to_string();
@@ -571,14 +584,19 @@ fn unquote_reserved(sql: &str, written: &str, d: &Dialect) -> polyglot_sql::Resu
     Ok(out)
 }
 
-/// Whether the T-SQL `sql` quotes the name `name` (`"name"` or `[name]`, any case).
+/// Whether the T-SQL `sql` quotes the name `name` (`"name"` or `[name]`, exactly that case),
+/// outside string literals and comments.
 fn quoted_in(sql: &str, name: &str) -> bool {
     let tokens = crate::tokenize::tokenize_sql(sql);
     tokens.windows(3).any(|w| {
-        matches!(
-            (w[0].text.as_str(), w[2].text.as_str()),
-            ("\"", "\"") | ("[", "]")
-        ) && w[1].text.eq_ignore_ascii_case(name)
+        !w[0].in_quotes
+            && matches!(
+                (w[0].text.as_str(), w[2].text.as_str()),
+                ("\"", "\"") | ("[", "]")
+            )
+            && w[1].start == w[0].end
+            && w[2].start == w[1].end
+            && w[1].text == name
     })
 }
 
@@ -605,7 +623,7 @@ fn statement(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
         Expression::CreateTable(ct) if ct.as_select.is_some() || !ct.columns.is_empty() => {
             command(create_table(*ct, d)?)
         }
-        e @ Expression::AlterTable(_) => types_as_written(e, d),
+        Expression::AlterTable(a) => alter_table(*a, d),
         Expression::DropTable(x) if x.if_exists => command(drop_table(*x, d)?),
         Expression::CreateIndex(c) if !c.unique => command(NO_INDEXES.to_string()),
         Expression::DropIndex(_) => command(NO_INDEXES.to_string()),
@@ -616,6 +634,38 @@ fn statement(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
         },
         other => Ok(other),
     }
+}
+
+/// An `ALTER TABLE`, its types as written. Several added columns share one `ADD`, as
+/// SqlRender keeps T-SQL's `ADD a INT, b INT` (polyglot's PostgreSQL generator writes an
+/// `ADD` for each).
+fn alter_table(a: AlterTable, d: &Dialect) -> polyglot_sql::Result<Expression> {
+    let adds_only = a.actions.len() > 1
+        && a.actions
+            .iter()
+            .all(|x| matches!(x, AlterTableAction::AddColumn { .. }));
+    if !adds_only {
+        return types_as_written(Expression::AlterTable(Box::new(a)), d);
+    }
+    let text = |x: &AlterTableAction| -> polyglot_sql::Result<String> {
+        let mut one = a.clone();
+        one.actions = vec![x.clone()];
+        Ok(
+            match types_as_written(Expression::AlterTable(Box::new(one)), d)? {
+                Expression::Command(c) => c.this,
+                other => d.generate(&other)?,
+            },
+        )
+    };
+    let head = format!("ALTER TABLE {} ADD ", table_name(&a.name, d)?);
+    let mut parts = Vec::new();
+    for x in &a.actions {
+        match text(x)?.strip_prefix(&head) {
+            Some(column) => parts.push(column.to_string()),
+            None => return types_as_written(Expression::AlterTable(Box::new(a)), d),
+        }
+    }
+    command(format!("{head}{}", parts.join(", ")))
 }
 
 /// A hinted `DISTRIBUTION` property (PDW's spelling, see `hints::place`) in Netezza's.
@@ -640,6 +690,7 @@ fn take_property(ct: &mut CreateTable, name: &str) -> Option<String> {
 /// A `CREATE TABLE` with a column list or a query (see the module docs).
 fn create_table(mut ct: CreateTable, d: &Dialect) -> polyglot_sql::Result<String> {
     let hinted = take_property(&mut ct, DISTRIBUTION).map(|p| distribute_on(&p));
+    let from_object_id = take_property(&mut ct, FROM_OBJECT_ID).is_some();
     let temp = if ct.temporary { "TEMP " } else { "" };
     let text = match ct.as_select.take() {
         Some(query) => {
@@ -652,7 +703,6 @@ fn create_table(mut ct: CreateTable, d: &Dialect) -> polyglot_sql::Result<String
             format!("CREATE {temp}TABLE {name}\nAS\n{body}")
         }
         None => {
-            let if_not_exists = ct.if_not_exists;
             let table = match types_as_written(Expression::CreateTable(Box::new(ct)), d)? {
                 Expression::Command(c) => c.this,
                 other => d.generate(&other)?,
@@ -661,7 +711,7 @@ fn create_table(mut ct: CreateTable, d: &Dialect) -> polyglot_sql::Result<String
                 Some(rest) => format!("CREATE TEMP TABLE {rest}"),
                 None => table,
             };
-            if if_not_exists && hinted.is_none() {
+            if from_object_id && hinted.is_none() {
                 return Ok(format!("{table} DISTRIBUTE ON RANDOM"));
             }
             table
@@ -810,6 +860,11 @@ mod tests {
             nz("IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (a INT);"),
             "CREATE TABLE IF NOT EXISTS t (a INT) DISTRIBUTE ON RANDOM;"
         );
+        // SqlRender's row is for the `IF OBJECT_ID` form only.
+        assert_eq!(
+            nz("CREATE TABLE IF NOT EXISTS t (a INT);"),
+            "CREATE TABLE IF NOT EXISTS t (a INT);"
+        );
         assert_eq!(
             nz("IF OBJECT_ID('a.b', 'U') IS NOT NULL DROP TABLE a.b;"),
             "DROP TABLE a.b IF EXISTS;"
@@ -932,6 +987,26 @@ mod tests {
         // A name the statement quotes stays quoted, everywhere in it; a quote in a string
         // stays.
         assert_eq!(nz("SELECT [user] FROM t;"), "SELECT \"user\" FROM t;");
+        // SqlRender 1.20.0: as written (`[User]`, which Netezza rejects; `"User"` is the
+        // same name). Quoted names are compared case-sensitively; quotes in a string
+        // literal are not names.
+        assert_eq!(
+            nz("SELECT user, [User] FROM t;"),
+            "SELECT user, \"User\" FROM t;"
+        );
+        assert_eq!(
+            nz("SELECT end, [End] FROM t;"),
+            "SELECT end, \"End\" FROM t;"
+        );
+        assert_eq!(
+            nz("SELECT user FROM t WHERE x = '\"user\"';"),
+            "SELECT user FROM t WHERE x = '\"user\"';"
+        );
+        assert_eq!(
+            nz("SELECT user FROM t WHERE x = '[user]';"),
+            "SELECT user FROM t WHERE x = '[user]';"
+        );
+        // The same name written bare and quoted in the same case: both stay quoted.
         assert_eq!(
             nz("SELECT user, [user] FROM t;"),
             "SELECT \"user\", \"user\" FROM t;"
@@ -967,7 +1042,7 @@ mod tests {
         );
         assert_eq!(
             nz("ALTER TABLE t ADD a FLOAT, b DATETIME;"),
-            "ALTER TABLE t ADD a FLOAT(6), ADD b TIMESTAMP;"
+            "ALTER TABLE t ADD a FLOAT(6), b TIMESTAMP;"
         );
         // Beyond SqlRender, which writes `FLOAT(6)(53)`.
         assert_eq!(

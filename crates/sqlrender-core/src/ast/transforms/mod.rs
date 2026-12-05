@@ -60,6 +60,7 @@ pub(crate) const MARKERS: &[&str] = &[
     bigquery::TEMPLATE,
     impala::VARBINARY,
     impala::TYPE_PLACEHOLDER,
+    netezza::FROM_OBJECT_ID,
 ];
 
 #[cfg(test)]
