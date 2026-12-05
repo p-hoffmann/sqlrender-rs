@@ -83,7 +83,7 @@
 "test-translate-redshift:86" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
 "test-translate-redshift:87" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
 "test-translate-redshift:88" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
-"test-translate-redshift:89" = { reason = "invalid input: `FLOAT(@s)` has an unrendered parameter as its precision, not parseable SQL" }
+"test-translate-redshift:89" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
 "test-translate-redshift:90" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
 "test-translate-redshift:91" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
 "test-translate-redshift:92" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }

@@ -172,7 +172,11 @@ static REDSHIFT: TargetProfile = TargetProfile {
     writer: "ohdsi-redshift",
     plain: "redshift",
     temp: TempStrategy::Native,
-    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
+    text: &[
+        date_guard::protect_date_calls,
+        tsql::dbplyr_aliases,
+        redshift::float_parameter,
+    ],
     source: &[
         statements::check,
         date_guard::guard,

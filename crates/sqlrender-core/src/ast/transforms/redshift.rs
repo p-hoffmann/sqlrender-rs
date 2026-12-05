@@ -34,7 +34,7 @@
 //!
 //! **Types**: `DATETIME`, `DATETIME2[(p)]`, `SMALLDATETIME` → `TIMESTAMP`; `DATETIMEOFFSET[(p)]`
 //! → `TIMESTAMPTZ`; `MONEY` / `SMALLMONEY` → `DECIMAL(19, 4)` / `DECIMAL(10, 4)`; `FLOAT(n)` →
-//! `FLOAT`; `UNIQUEIDENTIFIER` → `CHAR(36)`; `[N]TEXT` → `VARCHAR(MAX)`; `INT` stays `INT`.
+//! `FLOAT`, also `FLOAT(@p)` with an unrendered parameter (text, [`float_parameter`]); `UNIQUEIDENTIFIER` → `CHAR(36)`; `[N]TEXT` → `VARCHAR(MAX)`; `INT` stays `INT`.
 //! `(VALUES …) AS x(a, b)` → `(SELECT NULL AS a, NULL AS b WHERE (0 = 1) UNION ALL SELECT … UNION
 //! ALL SELECT …) AS values_table`.
 //!
@@ -104,6 +104,41 @@ const DATE_PATTERN: &str = r"^(\\d{4}[/\-]?[01]\\d[/\-]?[0123]\\d)([ T]([0-1][0-
 
 /// SqlRender's `ISNUMERIC` pattern, as its replacement writes it.
 const NUMBER_PATTERN: &str = r"^[\-\+]?(\\d*\\.)?\\d+([Ee][\-\+]?\\d+)?$";
+
+// ---------------------------------------------------------------------------------------------
+// Text, before parsing
+
+/// SqlRender's `FLOAT(@s)` → `FLOAT` for a precision that is an unrendered parameter
+/// (`FLOAT(@p)`), which does not parse; a number there is dropped on the tree (`FLOAT(n)` →
+/// `FLOAT`). `None`: unchanged.
+pub(crate) fn float_parameter(stmt: &str, _ctx: &TransformCtx) -> Option<String> {
+    if !stmt.contains('@') {
+        return None;
+    }
+    let tokens = crate::tokenize::tokenize_sql(stmt);
+    let spans: Vec<(usize, usize)> = tokens
+        .windows(4)
+        .enumerate()
+        .filter(|(i, w)| {
+            w[0].text.eq_ignore_ascii_case("FLOAT")
+                && !w[0].in_quotes
+                && (*i == 0 || !matches!(tokens[i - 1].text.as_str(), "." | "["))
+                && w[1].text == "("
+                && w[2].text.starts_with('@')
+                && !w[2].in_quotes
+                && w[3].text == ")"
+        })
+        .map(|(_, w)| (w[0].end, w[3].end))
+        .collect();
+    if spans.is_empty() {
+        return None;
+    }
+    let mut out = stmt.to_string();
+    for (from, to) in spans.into_iter().rev() {
+        out.replace_range(from..to, "");
+    }
+    Some(out)
+}
 
 // ---------------------------------------------------------------------------------------------
 // Source side
@@ -721,6 +756,23 @@ mod tests {
 
     fn rs(sql: &str) -> String {
         tr(sql, TargetDialect::Redshift)
+    }
+
+    /// SqlRender's `FLOAT(@s)` → `FLOAT` (csv row 436), also for an unrendered parameter.
+    #[test]
+    fn redshift_float_precision_parameter() {
+        assert_eq!(
+            rs("CREATE TABLE t (col FLOAT(@s) NOT NULL)"),
+            "CREATE TABLE t (col FLOAT NOT NULL)"
+        );
+        assert_eq!(
+            rs("SELECT CAST(a AS float( @p )), 'FLOAT(@s)' FROM t"),
+            "SELECT CAST(a AS FLOAT), 'FLOAT(@s)' FROM t"
+        );
+        assert_eq!(
+            rs("SELECT CAST(a AS FLOAT(53)) FROM t"),
+            "SELECT CAST(a AS FLOAT) FROM t"
+        );
     }
 
     #[test]
