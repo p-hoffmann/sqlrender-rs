@@ -6,7 +6,10 @@
 //!
 //! The rows of [`EXPECTED`] are SqlRender's rules for the target (redshift: its date part
 //! spellings and `CAST(n as int)`; snowflake: `DATEADD` / `DATEDIFF` with `m`, `qq`, `ww`, `n`,
-//! `ss`, `mcs` spelled out; oracle, postgresql, duckdb, sqlite: the year, month, day,
+//! `ss`, `mcs` spelled out; spark: `DATEADD` / `DATEDIFF` with `d`, `dd` (and `DATEADD` with
+//! `m`, `mm`, `yy`, `yyyy`) spelled out, `DATEPART` as `DATE_PART('<part>', …)` for the parts
+//! Spark reads with T-SQL's meaning, `CONVERT(VARCHAR, d, 112)` as `d`; oracle, postgresql,
+//! duckdb, sqlite: the year, month, day,
 //! hour, minute and second rules), `CONVERT` formats checked against the target's format
 //! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
 //! `DATEDIFF(hour | minute | second)`, SqlRender 1.20.0's rule (OHDSI/SqlRender PR #414,
@@ -1288,6 +1291,94 @@ const EXPECTED: &[Row] = &[
         call: "SELECT DATEDIFF({}, a, b) FROM t",
         args: &["mcs"],
         out: "SELECT DATEDIFF(microsecond, a, b) FROM t",
+    },
+    // SqlRender's spark rules: `DATEADD` spells out `d`, `dd`, `m`, `mm`, `yy`, `yyyy` (the
+    // other parts stay as written, Spark's `DATEADD` takes T-SQL's full names), `DATEDIFF`
+    // spells out `d` and `dd`, and `DATEPART` is `DATE_PART('<part>', …)`, here only for the
+    // words Spark's `DATE_PART` reads with T-SQL's meaning.
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["d", "dd"],
+        out: "SELECT DATEADD(day, 1, d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["m", "mm"],
+        out: "SELECT DATEADD(month, 1, d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["yy", "yyyy"],
+        out: "SELECT DATEADD(year, 1, d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["d", "dd"],
+        out: "SELECT datediff(day, a, b) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: "SELECT DATE_PART('year', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["quarter"],
+        out: "SELECT DATE_PART('quarter', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: "SELECT DATE_PART('month', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: "SELECT DATE_PART('day', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["d"],
+        out: "SELECT DATE_PART('d', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["hour"],
+        out: "SELECT DATE_PART('hour', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["minute"],
+        out: "SELECT DATE_PART('minute', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["second"],
+        out: "SELECT DATE_PART('second', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["s"],
+        out: "SELECT DATE_PART('s', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT CONVERT(VARCHAR, d, {}) FROM t",
+        args: &["112"],
+        out: "SELECT d FROM t",
     },
 ];
 

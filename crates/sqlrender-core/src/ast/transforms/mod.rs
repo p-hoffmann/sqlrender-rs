@@ -24,6 +24,7 @@ pub(super) mod oracle;
 pub(super) mod redshift;
 pub(super) mod set_ops;
 pub(super) mod snowflake;
+pub(super) mod spark;
 pub(super) mod spelling;
 pub(super) mod sqlite;
 pub(super) mod statements;

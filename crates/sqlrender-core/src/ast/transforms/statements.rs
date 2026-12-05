@@ -212,9 +212,11 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             Ok(Expression::CreateTable(c))
         }
         Expression::CreateIndex(mut c) => {
-            // PostgreSQL keeps `CLUSTERED` until the target side, where [`cluster`] reads it.
-            let keep = ctx.target == TargetDialect::PostgreSql
-                && c.clustered.as_deref() == Some(CLUSTERED);
+            // PostgreSQL keeps `CLUSTERED` until the target side, where [`cluster`] reads it;
+            // so does Spark, whose statement pass (`spark::statements`) reads it.
+            let keep = (ctx.target == TargetDialect::PostgreSql
+                && c.clustered.as_deref() == Some(CLUSTERED))
+                || ctx.target == TargetDialect::Spark;
             if !keep && matches!(c.clustered.as_deref(), Some(CLUSTERED | NONCLUSTERED)) {
                 c.clustered = None;
             }

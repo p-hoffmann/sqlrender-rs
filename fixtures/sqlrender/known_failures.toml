@@ -206,6 +206,48 @@
 "test-translate-oracle:78" = { reason = "accepted difference: whitespace only (`a>b` spaced `a > b`, and no space before the final `;`: `table ;` → `table;`)" }
 "test-translate-oracle:79" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing; SqlRender keeps the input's layout" }
 
+# spark (M3 Task 1).
+"test-translate-spark:2" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-spark:3" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-spark:22" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:23" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:24" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:25" = { reason = "accepted difference: keyword case (`select`, `cast`, `as` written upper case); same statement" }
+"test-translate-spark:26" = { reason = "accepted difference: keyword case (`select` written upper case, `cast` and `as` written upper case in every `cast(… as string)`); same statement" }
+"test-translate-spark:27" = { reason = "accepted difference: keyword case (`select` written upper case, `cast` and `as` written upper case in every `cast(… as string)`); same statement" }
+"test-translate-spark:28" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:29" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:30" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:31" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:32" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:33" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:34" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:35" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:36" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:37" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:38" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:39" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing around `*`; same statement" }
+"test-translate-spark:40" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:43" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-spark:44" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-spark:45" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-spark:48" = { reason = "invalid input: `PRIMARY KEY NONCLUSTERED` is a constraint fragment, not a statement or expression" }
+"test-translate-spark:50" = { reason = "invalid input: a bare type name (`DATETIME`) is not a statement or expression" }
+"test-translate-spark:51" = { reason = "invalid input: a bare type name (`DATETIME2`) is not a statement or expression" }
+"test-translate-spark:52" = { reason = "invalid input: a bare type name (`VARCHAR(MAX)`) is not a statement or expression" }
+"test-translate-spark:53" = { reason = "invalid input: a bare type name (`VARCHAR`) is not a statement or expression" }
+"test-translate-spark:54" = { reason = "invalid input: a bare type name (`VARCHAR(100)`) is not a statement or expression" }
+"test-translate-spark:55" = { reason = "accepted difference: keyword case (`select` written upper case) and whitespace (spacing before `;`, no space after the line break before `CREATE TABLE`); same statements" }
+"test-translate-spark:58" = { reason = "accepted difference: keyword case (`select`, `from`, `cross join` written upper case) and the optional `AS` written before each subquery alias; same statement" }
+"test-translate-spark:60" = { reason = "accepted difference: whitespace only (SqlRender keeps the line break before each CTE's closing `)` and the input's spacing); same statements" }
+"test-translate-spark:61" = { reason = "accepted difference: whitespace only (`a > b` vs `a>b`)" }
+"test-translate-spark:62" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-spark:63" = { reason = "accepted difference: keyword case (`select`, `from` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:64" = { reason = "accepted difference: keyword case (`select`, `from` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:67" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing; same statements" }
+"test-translate-spark:82" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing; same statements" }
+
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -353,3 +395,14 @@
 "oracle:155" = { reason = "invalid input: `WHERE` without a condition" }
 "oracle:156" = { reason = "invalid input: `ORDER BY` without an ordering" }
 "oracle:157" = { reason = "invalid input: `FETCH FIRST` without a row count" }
+
+# spark (M3 Task 1).
+"spark:1118" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+"spark:1127" = { reason = "invalid input: column definition `c1` has no type" }
+"spark:1129" = { reason = "invalid input: `CREATE TABLE #c1` without a column list" }
+"spark:1134" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"spark:1135" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"spark:1140" = { reason = "invalid input: `c1` is not a T-SQL date part" }
+"spark:1157" = { reason = "accepted difference: keyword case (`cast` and `as` written upper case in every `cast(… as string)`); same statement" }
+"spark:1158" = { reason = "accepted difference: keyword case (`cast` and `as` written upper case in every `cast(… as string)`); same statement" }
+"spark:1189" = { reason = "invalid input: `(c2)` is not a query (T-SQL has no parenthesised table name in FROM)" }

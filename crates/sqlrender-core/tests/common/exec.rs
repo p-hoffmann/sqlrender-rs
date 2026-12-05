@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 //! Shared helpers for the real-database execution tests (`exec_duckdb`, `exec_postgres`,
-//! `exec_sqlite`, `exec_mssql`, `exec_oracle`).
+//! `exec_sqlite`, `exec_mssql`, `exec_oracle`, `exec_spark`).
 //!
 //! Corpus: `fixtures/exec/<name>.sql` (T-SQL, OHDSI style, last statement is a `SELECT ... ORDER BY`)
 //! with `<name>.expected.csv` (header row + result rows, written by hand from SQL Server semantics).
@@ -96,10 +96,11 @@ pub fn prepare(script: &Script, target: TargetDialect, schema: &str) -> Vec<Stri
         .collect()
 }
 
-/// [`prepare`] with translation options, for Oracle: a PL/SQL block keeps the `;` after its
-/// `END` (PL/SQL needs it; `split_sql` keeps it, as SqlRender's `splitSql` does), any other
-/// statement loses its `;`, and comment lines (the `--HINT` lines, SqlRender's comment for
-/// `UPDATE STATISTICS`) are left out, so a statement starts with its keyword.
+/// [`prepare`] with translation options, for Oracle and Spark: a PL/SQL block keeps the `;`
+/// after its `END` (PL/SQL needs it; `split_sql` keeps it, as SqlRender's `splitSql` does), any
+/// other statement loses its `;`, and comment lines (the `--HINT` lines, SqlRender's comments
+/// for `UPDATE STATISTICS` and Spark's indexes) are left out, so a statement starts with its
+/// keyword and a comment alone is no statement.
 pub fn prepare_oracle(
     script: &Script,
     target: TargetDialect,

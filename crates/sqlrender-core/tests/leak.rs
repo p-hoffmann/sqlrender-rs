@@ -271,8 +271,11 @@ fn no_marker_or_temp_name_leaks() {
             continue;
         }
         let name = temp_name(&code_only(&out))
-            // Oracle keeps a global temp name (`##t`) as written, as SqlRender does.
-            .filter(|n| !(*target == TargetDialect::Oracle && n.starts_with("##")));
+            // Oracle and Spark keep a global temp name (`##t`) as written, as SqlRender does.
+            .filter(|n| {
+                !(matches!(target, TargetDialect::Oracle | TargetDialect::Spark)
+                    && n.starts_with("##"))
+            });
         if let Some(name) = name {
             leaks.push(format!(
                 "{}: temp name {name} in {out:?}\n  from {sql:?}",
@@ -313,6 +316,22 @@ fn realistic_script_translates_on_every_target() {
                 "{out}"
             );
             assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Spark {
+            // Emulated temp tables as Delta tables, dropped if they exist before they are
+            // created.
+            assert!(
+                out.contains("CREATE TABLE abcdefghcodesets\nUSING DELTA"),
+                "{out}"
+            );
+            assert!(
+                out.contains("DROP TABLE IF EXISTS abcdefghincluded_events"),
+                "{out}"
+            );
+            assert!(
+                out.contains("ANALYZE TABLE abcdefghincluded_events COMPUTE STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else if *t == TargetDialect::Snowflake {
             // Session-prefixed temp tables; SqlRender drops `UPDATE STATISTICS`.
             assert!(out.contains("CREATE TEMP TABLE abcdefghcodesets"), "{out}");
@@ -335,7 +354,9 @@ fn realistic_script_translates_on_every_target() {
 fn quoted_at_columns_stay_columns() {
     let opts = TranslateOptions::new().with_session_id("abcdefgh");
     let quoted = |out: &str, name: &str| {
-        out.contains(&format!("\"{name}\"")) || out.contains(&format!("[{name}]"))
+        out.contains(&format!("\"{name}\""))
+            || out.contains(&format!("[{name}]"))
+            || out.contains(&format!("`{name}`"))
     };
     for t in supported_dialects() {
         for sql in [

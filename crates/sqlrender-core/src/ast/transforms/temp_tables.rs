@@ -5,14 +5,15 @@
 //! the `#`: `#name` → `name`, with `CREATE TABLE #t` / `SELECT ... INTO #t` becoming
 //! temporary.
 //!
-//! **Emulated** (Oracle): temp tables are ordinary tables with a per-session name, SqlRender's
+//! **Emulated** (Oracle, Spark): temp tables are ordinary tables with a per-session name, SqlRender's
 //! `#` → `%temp_prefix%%session_id%` (`replacementPatterns.csv`, with `%temp_prefix%` the temp
 //! emulation schema and a `.`, or nothing; `SqlTranslate.translateSqlWithPath`):
 //! - a table `#t` → `<schema>.<session id>t` (`<session id>t` without a schema);
 //! - a column qualifier `#t.a` → `<session id>t.a` (SqlRender's `#@table.@field` row: the
 //!   qualifier names the table, not its schema);
 //! - `CREATE TABLE #t` (also from `SELECT … INTO #t`) is an ordinary `CREATE TABLE`, marked
-//!   [`EMULATED_TEMP`] so the target's statement pass drops a leftover table first;
+//!   [`EMULATED_TEMP`] so the target's statement pass drops a leftover table first, as the
+//!   profile's [`TempDrop`] says (Spark: [`drop_if_exists`]; Oracle: a PL/SQL block);
 //! - a global temp name (`##t`) stays as written everywhere (table, column qualifier, `CREATE
 //!   TABLE`), as SqlRender protects `##` (`replacementPatterns.csv` oracle rows `##` →
 //!   `<hash><hash>` before its `#` rules and back after them). polyglot's T-SQL → Oracle pass
@@ -27,7 +28,7 @@
 //! one made here in the same session are the same table. Oracle 12.2 and later allow 128-byte
 //! names; on older versions a name over 30 bytes fails there, as SqlRender's does.
 
-use crate::ast::profile::{profile, TempStrategy};
+use crate::ast::profile::{profile, TempDrop, TempStrategy};
 use crate::ast::TransformCtx;
 use polyglot_sql::expressions::{Identifier, TableRef};
 use polyglot_sql::traversal::transform_all;
@@ -48,8 +49,8 @@ pub(crate) fn emulated_name(session: &str, name: &str) -> String {
 }
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
-    if profile(ctx.target).is_some_and(|p| p.temp == TempStrategy::Emulated) {
-        return emulate(e, ctx);
+    if let Some(drop) = emulated(ctx) {
+        return emulate(e, ctx, drop);
     }
     // Children are rewritten before their parents, so mark temp targets in a first pass,
     // while the `#` is still there.
@@ -71,14 +72,30 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     rename(e, &strip, &strip_stage)
 }
 
+/// The target's [`TempDrop`] if it emulates temp tables.
+fn emulated(ctx: &TransformCtx) -> Option<TempDrop> {
+    match profile(ctx.target)?.temp {
+        TempStrategy::Emulated { drop } => Some(drop),
+        TempStrategy::Native => None,
+    }
+}
+
+/// `DROP TABLE IF EXISTS <name>` for a `CREATE TABLE` marked [`EMULATED_TEMP`] on a target
+/// whose drop is [`TempDrop::IfExists`] (see the module docs); `None` on other targets.
+pub(crate) fn drop_if_exists(name: &str, ctx: &TransformCtx) -> Option<String> {
+    (emulated(ctx)? == TempDrop::IfExists).then(|| format!("DROP TABLE IF EXISTS {name}"))
+}
+
 /// [`TempStrategy::Emulated`] (see the module docs).
-fn emulate(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+fn emulate(e: Expression, ctx: &TransformCtx, drop: TempDrop) -> polyglot_sql::Result<Expression> {
     // Mark temp targets first, while the `#` is still there.
     let e = transform_all(e, &|n| match n {
         Expression::CreateTable(mut c) if is_local_temp(&c.name.name) => {
             c.temporary = false;
-            c.with_properties
-                .push((EMULATED_TEMP.to_string(), String::new()));
+            if drop != TempDrop::Keep {
+                c.with_properties
+                    .push((EMULATED_TEMP.to_string(), String::new()));
+            }
             Ok(Expression::CreateTable(c))
         }
         other => Ok(other),
@@ -138,8 +155,7 @@ pub(crate) fn restore_global(
 /// so the marker cannot reach the output on any path. The marker is only ever made from a
 /// `##` name by [`rewrite`], so the text replacement restores exactly what it hid.
 pub(crate) fn unhide_global(sql: String, ctx: &TransformCtx) -> String {
-    let emulated = profile(ctx.target).is_some_and(|p| p.temp == TempStrategy::Emulated);
-    if emulated && sql.contains(GLOBAL_MARK) {
+    if emulated(ctx).is_some() && sql.contains(GLOBAL_MARK) {
         sql.replace(GLOBAL_MARK, "##")
     } else {
         sql

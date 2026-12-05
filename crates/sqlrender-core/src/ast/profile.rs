@@ -5,7 +5,7 @@
 
 use super::transforms::{
     concat, containers, date_guard, dates, functions, hints, oracle, redshift, set_ops, snowflake,
-    spelling, sqlite, statements, temp_tables, tsql, types,
+    spark, spelling, sqlite, statements, temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -16,8 +16,22 @@ use polyglot_sql::DialectType;
 pub(crate) enum TempStrategy {
     /// The target has session-scoped temp tables of its own.
     Native,
-    /// Temp tables become ordinary tables named `<schema>.<session_id><prefix><name>`.
-    Emulated,
+    /// Temp tables become ordinary tables named `<schema>.<session_id><name>`; `drop` says
+    /// what a temp table's `CREATE TABLE` does first about a leftover table of that name.
+    Emulated { drop: TempDrop },
+}
+
+/// What an emulated temp table's `CREATE TABLE` does first (SqlRender's `CREATE TABLE #@table`
+/// rows): the table may be left over from an earlier session with the same id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TempDrop {
+    /// Nothing: an existing table makes the `CREATE TABLE` fail.
+    Keep,
+    /// `DROP TABLE IF EXISTS <name>;` before it (spark, bigquery), see
+    /// [`temp_tables::drop_if_exists`].
+    IfExists,
+    /// The target's statement pass writes its own drop (Oracle's PL/SQL block).
+    Target,
 }
 
 /// Everything the pipeline needs to know about one target.
@@ -248,7 +262,9 @@ static ORACLE: TargetProfile = TargetProfile {
     base: DialectType::Oracle,
     writer: "ohdsi-oracle",
     plain: "oracle",
-    temp: TempStrategy::Emulated,
+    temp: TempStrategy::Emulated {
+        drop: TempDrop::Target,
+    },
     text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
         statements::check,
@@ -277,8 +293,50 @@ static ORACLE: TargetProfile = TargetProfile {
     ],
 };
 
+/// Spark (Databricks): SqlRender's Spark rules (see `transforms::spark`) with the shared
+/// passes where they agree. Temp tables are emulated (`<schema>.<session id>name`, see
+/// `transforms::temp_tables`), on Delta tables; CTEs stay after `INSERT INTO` (no `unhoist`).
+static SPARK: TargetProfile = TargetProfile {
+    base: DialectType::Spark,
+    writer: "ohdsi-spark",
+    plain: "spark",
+    temp: TempStrategy::Emulated {
+        drop: TempDrop::IfExists,
+    },
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
+    source: &[
+        statements::check,
+        date_guard::guard,
+        statements::drop_dbo,
+        containers::hoist,
+        spelling::mark,
+        statements::rewrite,
+        temp_tables::rewrite,
+        concat::mark,
+        spark::rewrite,
+        set_ops::balance,
+        // In the source pass: polyglot's T-SQL to Spark normalisation, which runs before
+        // the pre-target pass, makes every `@x` column a `${x}` parameter.
+        spelling::shield_quoted_at_columns,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering],
+    target: &[
+        concat::rewrite,
+        spelling::rewrite,
+        spelling::unmark,
+        temp_tables::restore_global,
+        set_ops::flatten,
+        // Before any pass that prints part of the tree as text.
+        concat::replace_with_concat,
+        date_guard::as_written,
+        spark::spelling,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        spark::statements,
+    ],
+};
+
 /// Every profile once, e.g. to register each write dialect.
-pub(crate) static PROFILES: [&TargetProfile; 7] = [
+pub(crate) static PROFILES: [&TargetProfile; 8] = [
     &DUCKDB,
     &POSTGRESQL,
     &SQLSERVER,
@@ -286,6 +344,7 @@ pub(crate) static PROFILES: [&TargetProfile; 7] = [
     &REDSHIFT,
     &SNOWFLAKE,
     &ORACLE,
+    &SPARK,
 ];
 
 /// The profile for `t`; `None` for a target that has none yet.
@@ -299,7 +358,8 @@ pub(crate) fn profile(t: TargetDialect) -> Option<&'static TargetProfile> {
         T::Redshift => Some(&REDSHIFT),
         T::Snowflake => Some(&SNOWFLAKE),
         T::Oracle => Some(&ORACLE),
-        T::Impala | T::Netezza | T::BigQuery | T::Spark | T::Hive | T::Iris => None,
+        T::Spark => Some(&SPARK),
+        T::Impala | T::Netezza | T::BigQuery | T::Hive | T::Iris => None,
     }
 }
 
@@ -335,6 +395,46 @@ mod tests {
         let third = tr(sql, TargetDialect::DuckDb);
         assert_eq!(first, third);
         assert_ne!(first, pg);
+        // Spark between two other targets: its emulated temp table and its `DATEADD` rule
+        // stay with spark, and neither target's rules reach spark.
+        let spark = tr(sql, TargetDialect::Spark);
+        assert_eq!(spark, "SELECT DATEADD(day, 1, d) FROM abcdefght");
+        assert_eq!(tr(sql, TargetDialect::PostgreSql), pg);
+        assert_eq!(tr(sql, TargetDialect::Spark), spark);
+        assert_eq!(tr(sql, TargetDialect::DuckDb), first);
+    }
+
+    /// SqlRender 1.20.0's spark output without a temp emulation schema (session `abcdefgh`),
+    /// up to spaces at line ends: the emulated name has no schema, a leftover table is dropped
+    /// first, and the table is a Delta table made by `CREATE TABLE … AS`.
+    #[test]
+    fn emulated_temp_without_schema_m3() {
+        let spark = |sql| tr(sql, TargetDialect::Spark);
+        assert_eq!(
+            spark("SELECT #t.a FROM #t JOIN s.p ON #t.a = p.a"),
+            "SELECT abcdefght.a FROM abcdefght JOIN s.p ON abcdefght.a = p.a"
+        );
+        assert_eq!(
+            spark("CREATE TABLE #t (a INT);"),
+            "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght\nUSING DELTA\nAS\nSELECT\n\
+             CAST(NULL AS int) AS a WHERE 1 = 0;"
+        );
+        assert_eq!(
+            spark("SELECT a INTO #t FROM s;"),
+            "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght\nUSING DELTA\nAS\nSELECT\na\n\
+             FROM\ns;"
+        );
+        assert_eq!(
+            spark("SELECT * FROM @schema.#t;"),
+            "SELECT * FROM @schema.abcdefght;"
+        );
+        assert_eq!(spark("DROP TABLE #t;"), "DROP TABLE abcdefght;");
+        assert_eq!(
+            profile(TargetDialect::Spark).unwrap().temp,
+            TempStrategy::Emulated {
+                drop: TempDrop::IfExists
+            }
+        );
     }
 
     #[test]
@@ -385,13 +485,14 @@ mod tests {
         }
         assert_eq!(
             profile(TargetDialect::Oracle).unwrap().temp,
-            TempStrategy::Emulated
+            TempStrategy::Emulated {
+                drop: TempDrop::Target
+            }
         );
         for t in [
             TargetDialect::Impala,
             TargetDialect::Netezza,
             TargetDialect::BigQuery,
-            TargetDialect::Spark,
             TargetDialect::Hive,
             TargetDialect::Iris,
         ] {

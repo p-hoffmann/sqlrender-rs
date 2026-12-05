@@ -11,8 +11,8 @@ not SqlRender's regex replacement patterns.
 ## Status (milestone 2)
 
 Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `postgresql`,
-`sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake` and
-`oracle`.
+`sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake`,
+`oracle` and `spark`.
 
 Translation is checked by three golden suites. Two of them are per target (counts: cases
 whose output matches exactly, up to SqlRender's whitespace rules); the third, sqlglot's pairs,
@@ -31,7 +31,8 @@ is summarised below the table:
 | redshift | 90 / 187 | 118 / 136 |
 | snowflake | 26 / 36 | 56 / 62 |
 | oracle | 66 / 84 | 82 / 100 |
-| **total** | **331 / 514** | **591 / 727** |
+| spark | 44 / 83 | 41 / 50 |
+| **total** | **375 / 597** | **632 / 777** |
 
 Both SqlRender suites are recorded from SqlRender 1.20.0 (commit `0a35655`, `main` and
 `develop`). That release has no `trexdb` dialect, so it was recorded with the `trexdb` dialect
@@ -64,7 +65,8 @@ Oracle against SQL Server (`fixtures/exec/datediff_time_units.sql`). We also wri
 abbreviations (`hh`, `mi`, `n`, `ss`, `s`), which SqlRender keeps as written.
 
 `fixtures/sqlglot/known_failures.toml` lists where polyglot's output differs from sqlglot's.
-Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server and Oracle.
+Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server and Oracle, and,
+nightly, on Spark with Delta Lake (`spark-sql` in a container).
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.

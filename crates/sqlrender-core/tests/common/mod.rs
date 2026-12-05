@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+pub mod cli_exec;
 pub mod exec;
 
 use serde::de::DeserializeOwned;

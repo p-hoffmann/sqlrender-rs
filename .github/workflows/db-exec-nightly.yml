@@ -1,0 +1,29 @@
+name: db-exec-nightly
+# Execution tests whose database runs in a container with a command-line client only (no Rust
+# driver), one job per dialect. Too slow for every PR: each script starts a JVM.
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_BUILD_JOBS: 4
+
+jobs:
+  spark:
+    runs-on: ubuntu-latest
+    env:
+      SPARK_CONTAINER: spark
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - run: docker run -d --name spark apache/spark:3.5.3 sleep infinity
+      # `--include-ignored` runs the tests that need SPARK_CONTAINER; obs_periods,
+      # datediff_month_boundary and datediff_time_units stay skipped (ignored by design:
+      # DATEDIFF is kept as written, as in SqlRender, and Spark counts whole units elapsed).
+      - run: cargo test -p sqlrender-core --test exec_spark -- --include-ignored --skip obs_periods --skip datediff_month_boundary --skip datediff_time_units
+      - if: always()
+        run: docker rm -f spark

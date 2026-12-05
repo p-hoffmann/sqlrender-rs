@@ -88,13 +88,19 @@ fn varchar_max(t: &mut DataType) {
 }
 
 fn ctes(with: &mut Option<With>) {
+    cte_literals_as(with, "TEXT");
+}
+
+/// String literals selected as columns of the CTEs of `with` become `CAST('…' AS <ty>)`
+/// (SqlRender's `WITH @cte AS (SELECT @s1 '@literal' @s2)` rows).
+pub(super) fn cte_literals_as(with: &mut Option<With>, ty: &str) {
     for cte in with.iter_mut().flat_map(|w| w.ctes.iter_mut()) {
-        literal_columns_as_text(&mut cte.this);
+        literal_columns_as(&mut cte.this, ty);
     }
 }
 
 /// String literals selected as columns of `query` (every branch of a set operation).
-fn literal_columns_as_text(query: &mut Expression) {
+fn literal_columns_as(query: &mut Expression, ty: &str) {
     match query {
         Expression::Select(s) => {
             for item in &mut s.expressions {
@@ -104,23 +110,23 @@ fn literal_columns_as_text(query: &mut Expression) {
                 };
                 if string_value(slot).is_some() {
                     let lit = std::mem::replace(slot, Expression::Null(Null));
-                    *slot = cast(lit, named_type("TEXT"));
+                    *slot = cast(lit, named_type(ty));
                 }
             }
         }
         Expression::Union(u) => {
-            literal_columns_as_text(&mut u.left);
-            literal_columns_as_text(&mut u.right);
+            literal_columns_as(&mut u.left, ty);
+            literal_columns_as(&mut u.right, ty);
         }
         Expression::Intersect(i) => {
-            literal_columns_as_text(&mut i.left);
-            literal_columns_as_text(&mut i.right);
+            literal_columns_as(&mut i.left, ty);
+            literal_columns_as(&mut i.right, ty);
         }
         Expression::Except(e) => {
-            literal_columns_as_text(&mut e.left);
-            literal_columns_as_text(&mut e.right);
+            literal_columns_as(&mut e.left, ty);
+            literal_columns_as(&mut e.right, ty);
         }
-        Expression::Paren(p) => literal_columns_as_text(&mut p.this),
+        Expression::Paren(p) => literal_columns_as(&mut p.this, ty),
         _ => {}
     }
 }

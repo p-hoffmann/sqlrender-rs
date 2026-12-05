@@ -15,6 +15,7 @@
 //! | duckdb, trexdb, postgresql, sqlite, oracle | `DATEADD` / `DATEDIFF`: year, month, day, hour, minute, second; `DATEPART`: year, month, day; `CONVERT(<string>, d, 112)` | the other parts and styles |
 //! | duckdb, trexdb, postgresql, oracle | also `CONVERT(<string>, d, 101 \| 102 \| 103 \| 104 \| 105 \| 110)` (date-only formats) | |
 //! | redshift | every part (SqlRender's Redshift rules spell out the abbreviations); `CONVERT` as duckdb | |
+//! | spark | `DATEADD`: every part, `d`, `dd`, `m`, `mm`, `yy`, `yyyy` spelled out (SqlRender's rules); `DATEDIFF(d \| dd, …)` as `datediff(day, …)`; `DATEPART`: year, quarter, month, day, hour, minute, second, `d`, `s` as `DATE_PART('<part>', …)`; `CONVERT(VARCHAR, d, 112)` as `d` | the other `DATEADD` parts (Spark has `DATEADD` with T-SQL's full names), `DATEDIFF`s and `DATEPART`s |
 //! | snowflake | `DATEPART`: year, month, day; `CONVERT` as duckdb; `DATEADD` / `DATEDIFF` with `m`, `qq`, `ww`, `n`, `ss`, `mcs` keep their call, the date part spelled out (SqlRender's rules) | the other `DATEADD`s, `DATEDIFF`s and `DATEPART`s (Snowflake has them, as SqlRender assumes) |
 //!
 //! A date part is read with T-SQL's meaning (`w` and `dw` are the weekday, `y` and `dy` the day
@@ -42,7 +43,7 @@ use super::build::{date_part_word, verbatim, verbatim_text, VERBATIM};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
 use crate::tokenize::tokenize_sql;
-use polyglot_sql::expressions::{Literal, Raw, Var};
+use polyglot_sql::expressions::{DataType, Literal, Raw, Var};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, DialectType, Expression};
 
@@ -222,9 +223,26 @@ fn date_verdict(target: TargetDialect, func: Func, word: &str) -> Verdict {
                 _ => translate_if(func == Func::Part && SQLRENDER_DATEPART.contains(&part)),
             }
         }
+        // SqlRender's spark rules: `DATEADD` with any date part (they respell `d`, `dd`, `m`,
+        // `mm`, `yy`, `yyyy`, cast a `_date` column's result and drop a count's `.0`, see
+        // `spark`), `DATEDIFF` with `d` and `dd`, and `DATEPART` for the words Spark's
+        // `DATE_PART` reads with T-SQL's meaning (`DATE_PART('m', …)` is the minute there, `'y'`
+        // the year, `'w'` and `'week'` the ISO week).
+        T::Spark => translate_if(match func {
+            Func::Add => true,
+            Func::Diff => matches!(word, "d" | "dd"),
+            Func::Part => SPARK_DATEPART.contains(&word),
+            Func::DiffBig => false,
+        }),
         _ => Verdict::AsWritten,
     }
 }
+
+/// The `DATEPART` words translated on spark (as written): T-SQL's full names that mean the
+/// same in Spark's `DATE_PART`, and `d` / `s`, which Spark reads as the day / second too.
+const SPARK_DATEPART: [&str; 9] = [
+    "year", "quarter", "month", "day", "hour", "minute", "second", "d", "s",
+];
 
 /// What a `CONVERT`'s target type is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,6 +287,10 @@ fn convert_verdict(target: TargetDialect, class: TypeClass, style: Option<&str>)
     let (TypeClass::String, Some(style)) = (class, style) else {
         return Verdict::AsWritten;
     };
+    if target == T::Spark {
+        // SqlRender's spark rule, `CONVERT(VARCHAR, d, 112)` → `d` (see `guard`).
+        return translate_if(style == "112");
+    }
     let formats = matches!(
         target,
         T::DuckDb | T::TrexDb | T::PostgreSql | T::Redshift | T::Snowflake | T::Oracle
@@ -312,18 +334,26 @@ pub(crate) fn guard(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<E
             if class == TypeClass::Other {
                 return Ok(Expression::Function(f));
             }
-            return Ok(
-                match convert_verdict(target, class, number_text(&f.args[2])) {
-                    Verdict::Translate => Expression::Function(f),
-                    _ => {
-                        let mut args = std::mem::take(&mut f.args);
-                        if let Some(this) = tsql_type(&args[0]) {
-                            args[0] = Expression::Var(Box::new(Var { this }));
-                        }
-                        verbatim(target, &f.name, args)
-                    }
-                },
+            // Spark: SqlRender's rule is for a `VARCHAR` without a length only.
+            let plain_varchar = matches!(
+                &f.args[0],
+                Expression::DataType(DataType::VarChar { length: None, .. })
             );
+            let verdict = if target == TargetDialect::Spark && !plain_varchar {
+                Verdict::AsWritten
+            } else {
+                convert_verdict(target, class, number_text(&f.args[2]))
+            };
+            return Ok(match verdict {
+                Verdict::Translate => Expression::Function(f),
+                _ => {
+                    let mut args = std::mem::take(&mut f.args);
+                    if let Some(this) = tsql_type(&args[0]) {
+                        args[0] = Expression::Var(Box::new(Var { this }));
+                    }
+                    verbatim(target, &f.name, args)
+                }
+            });
         }
         // The name as written, without the mark (see the module docs).
         let written = match f.name.get(..WRITTEN_MARK.len()) {
@@ -361,7 +391,9 @@ pub(crate) fn guard(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<E
                 // for SqlRender's rules).
                 let word = word.unwrap_or_default();
                 let part = match func {
-                    Func::Part if target != TargetDialect::Redshift => {
+                    Func::Part
+                        if !matches!(target, TargetDialect::Redshift | TargetDialect::Spark) =>
+                    {
                         tsql_part(&word).unwrap_or_default().to_string()
                     }
                     _ => written_word(&args[0])
