@@ -83,7 +83,8 @@
 //!   t` → `DROP INDEX i`.
 //! - `CREATE UNIQUE [CLUSTERED] INDEX i ON t (c);` → a block creating it, ignoring ORA-01408.
 //! - `IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (…)` → a block creating it, ignoring
-//!   ORA-00955 ([`conditional`]).
+//!   ORA-00955 ([`conditional`]); for a temp table (`'tempdb..#t'`) the same, on the emulated
+//!   name, without the drop (an existing table is kept; SqlRender writes invalid SQL here).
 //! - `INSERT INTO t (…) VALUES (…), (…)` → `INSERT ALL INTO t (…) VALUES (…) … SELECT * FROM DUAL`.
 //! - `WITH … INSERT INTO t SELECT …` → `INSERT INTO t WITH … SELECT …` (no `unhoist`).
 //! - `USE s` → `ALTER SESSION SET current_schema = s`; `UPDATE STATISTICS t` → a comment
@@ -135,9 +136,13 @@ const TABLE_EXISTS: i32 = -955;
 
 /// `IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (…)`, which polyglot 0.14.4 does not parse:
 /// the `CREATE TABLE` is translated by `translate` and run in a block that ignores ORA-00955
-/// (the table exists), as SqlRender writes it. A temp table's `CREATE TABLE` already drops the
-/// table first (see the module docs), so it is not wrapped. `None`: not this statement, or not
-/// Oracle.
+/// (the table exists), as SqlRender writes it. `None`: not this statement, or not Oracle.
+///
+/// For a temp table (`'tempdb..#t'`) the same block creates the emulated table, so an existing
+/// one is kept: the drop a temp table's `CREATE TABLE` otherwise starts with (see the module
+/// docs) is left out. SqlRender has no rule for this form: its `CREATE TABLE #t` rule fires
+/// first, so its own `IS NULL CREATE TABLE` rule no longer matches and it writes the `IF
+/// OBJECT_ID(…) IS NULL` prefix, which Oracle cannot run, in front of a drop and a create.
 pub(crate) fn conditional<E>(
     stmt: &str,
     ctx: &TransformCtx,
@@ -149,12 +154,24 @@ pub(crate) fn conditional<E>(
     let (table, body) = if_object_id_is_null(stmt)?;
     let temp = table.contains('#');
     Some(translate(body).map(|created| {
-        if temp {
-            created
+        let create = if temp {
+            without_temp_drop(&created)
         } else {
-            block(&[created], TABLE_EXISTS, ctx.terminated)
-        }
+            &created
+        };
+        block(&[create.to_string()], TABLE_EXISTS, ctx.terminated)
     }))
+}
+
+/// The `CREATE TABLE` of a temp table's translation, without the drop block before it
+/// ([`statements`] writes `<block>;\n<create>`).
+fn without_temp_drop(created: &str) -> &str {
+    if !created.starts_with("BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE ") {
+        return created;
+    }
+    created
+        .split_once("\nEND;\n")
+        .map_or(created, |(_, create)| create)
 }
 
 /// `IF OBJECT_ID('<t>', 'U') IS NULL CREATE TABLE …` as `<t>` and the `CREATE TABLE …` text.
@@ -1117,6 +1134,23 @@ mod tests {
              EXCEPTION\n  WHEN OTHERS THEN\n    IF SQLCODE != -1408 THEN\n      RAISE;\n    \
              END IF;\nEND;"
         );
+    }
+
+    /// `IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t` creates the emulated table
+    /// only if it is absent: no drop.
+    #[test]
+    fn oracle_temp_create_if_absent_keeps_the_table() {
+        let out = ora("IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t (x INT);");
+        assert!(!out.contains("DROP"), "{out}");
+        assert!(!out.contains("TRUNCATE"), "{out}");
+        assert!(
+            out.starts_with("BEGIN\n  EXECUTE IMMEDIATE 'CREATE TABLE "),
+            "{out}"
+        );
+        assert!(out.contains("t (x INT)';\nEXCEPTION"), "{out}");
+        assert!(out.contains("IF SQLCODE != -955 THEN"), "{out}");
+        assert!(out.ends_with("END;"), "{out}");
+        assert!(!out.contains('#'), "{out}");
     }
 
     /// `CREATE INDEX … WHERE` for any number of columns (SqlRender's pattern has exactly two).
