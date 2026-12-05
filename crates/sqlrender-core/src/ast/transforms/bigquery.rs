@@ -13,8 +13,9 @@
 //!
 //! **CTE column lists** ([`cte_aliases`], `bigQueryAliasCommonTableExpressions`): `WITH c (x,
 //! y) AS (SELECT a, b AS q …)` → `WITH c AS (SELECT a AS x, b AS y …)`; with a set operation,
-//! the first `SELECT` gets the aliases. A star list cannot carry them; the column list is then
-//! left to polyglot, which drops it (BigQuery has no CTE column lists).
+//! the first `SELECT` gets the aliases. A `*` gets one too, as in SqlRender (`SELECT * AS x`),
+//! which BigQuery rejects: dropping the list instead would silently bind the names to other
+//! columns.
 //!
 //! **Select-list references** ([`select_list_references`],
 //! `bigQueryConvertSelectListReferences`): in a `SELECT … FROM …` (and a set operation's
@@ -133,6 +134,14 @@ fn template(text: &str, args: Vec<Expression>) -> Expression {
 /// lower case).
 fn call(name: &str, args: Vec<Expression>) -> Expression {
     target_func(BQ, name, args)
+}
+
+/// `f` as a [`call`] named `name`, every other field (`DISTINCT`, …) kept.
+fn renamed(mut f: Function, name: &str) -> Expression {
+    f.name = name.to_string();
+    f.qualified_name.clear();
+    super::build::pin_to_target(&mut f, BQ);
+    Expression::Function(Box::new(f))
 }
 
 /// The text of a [`template`] call.
@@ -309,13 +318,6 @@ fn alias_cte(cte: &mut Cte) {
     let Some(select) = super::statements::leftmost_select(&mut cte.this) else {
         return;
     };
-    if select
-        .expressions
-        .iter()
-        .any(|x| matches!(x, Expression::Star(_)))
-    {
-        return;
-    }
     let columns = std::mem::take(&mut cte.columns);
     for (x, name) in select.expressions.iter_mut().zip(columns) {
         let this = match std::mem::replace(x, Expression::Null(polyglot_sql::expressions::Null)) {
@@ -591,9 +593,9 @@ fn function(f: Function) -> Expression {
     let name = f.name.to_ascii_uppercase();
     let a = &f.args;
     match (name.as_str(), a.len()) {
-        ("STDEV", 1) => call("STDDEV", f.args),
-        ("COUNT_BIG", 1) => call("COUNT", f.args),
-        ("ISNULL", 2) => call("IFNULL", f.args),
+        ("STDEV", 1) => renamed(f, "STDDEV"),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT"),
+        ("ISNULL", 2) => renamed(f, "IFNULL"),
         ("GETDATE", 0) => call("CURRENT_DATE", vec![]),
         ("NEWID", 0) => call("GENERATE_UUID", vec![]),
         ("HASHBYTES", 2) if string_value(&a[0]).is_some_and(|s| s.eq_ignore_ascii_case("MD5")) => {
@@ -612,7 +614,7 @@ fn function(f: Function) -> Expression {
                 template("SUBSTR({0},-({1}))", f.args)
             }
         }
-        ("DATEFROMPARTS", 3) => call("DATE", f.args),
+        ("DATEFROMPARTS", 3) => renamed(f, "DATE"),
         ("EOMONTH", 1) => template(
             "DATE_SUB(DATE_TRUNC(DATE_ADD({0}, INTERVAL 1 MONTH), MONTH), INTERVAL 1 DAY)",
             f.args,
@@ -951,16 +953,16 @@ pub(crate) fn spelling(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Resul
         })),
         // A [`call`]: its name as written.
         Expression::Function(f)
-            if f.source_dialect == Some(DialectType::BigQuery)
-                && !f.distinct
-                && !f.name.starts_with("ohdsi") =>
+            if f.source_dialect == Some(DialectType::BigQuery) && !f.name.starts_with("ohdsi") =>
         {
             let slots = (0..f.args.len())
                 .map(|i| format!("{{{i}}}"))
                 .collect::<Vec<_>>()
                 .join(", ");
+            // SqlRender lower-cases the `DISTINCT` it keeps (`COUNT(distinct a)`).
+            let distinct = if f.distinct { "distinct " } else { "" };
             Ok(Expression::Raw(Raw {
-                sql: template_text(&format!("{}({slots})", f.name), &f.args, &d)?,
+                sql: template_text(&format!("{}({distinct}{slots})", f.name), &f.args, &d)?,
             }))
         }
         Expression::Alias(a) if is_output_name(&a) => Ok(a.this),
@@ -1158,6 +1160,23 @@ mod tests {
         );
     }
 
+    /// SqlRender 1.20.0 (up to its spacing): a renamed aggregate keeps its `DISTINCT`.
+    #[test]
+    fn bigquery_renamed_aggregates_keep_distinct() {
+        assert_eq!(
+            bq("SELECT COUNT_BIG(DISTINCT person_id) FROM t;"),
+            "select COUNT(distinct person_id) from t;"
+        );
+        assert_eq!(
+            bq("SELECT STDEV(DISTINCT x) FROM t;"),
+            "select STDDEV(distinct x) from t;"
+        );
+        assert_eq!(
+            bq("SELECT COUNT_BIG(person_id), STDEV(x) FROM t;"),
+            "select COUNT(person_id), STDDEV(x) from t;"
+        );
+    }
+
     /// With temp emulation schema `tmp` SqlRender writes `tmp.abcdefghtmp.abcdefghg` for `##g`,
     /// which BigQuery reads as `project.dataset.table`; the schema is written once.
     #[test]
@@ -1210,6 +1229,12 @@ mod tests {
             bq("WITH data (a,b) AS (SELECT 1, 2 UNION ALL SELECT 3, 4) SELECT a,b INTO test FROM data;"),
             "CREATE TABLE test AS WITH data as (select 1 as a, 2 as b union all select 3, 4) \
              SELECT a, b FROM data;"
+        );
+        // A `*` takes the alias too (SqlRender: `with c as (select * as x from t) …`), which
+        // BigQuery rejects; the list is not dropped, `x` would bind to `t`'s own `x`.
+        assert_eq!(
+            bq("WITH C (X) AS (SELECT * FROM T) SELECT X FROM C;"),
+            "with c as (select * as x from t) select x from c;"
         );
     }
 }
