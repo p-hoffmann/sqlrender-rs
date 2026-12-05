@@ -74,8 +74,11 @@
 //!   here they get the same translation as terminated ones, so a temp table stays temporary.
 //! - With a distribution hint SqlRender's hint row runs before its `CREATE TABLE #@table`
 //!   row, so `CREATE TABLE #t (…)` becomes a permanent `CREATE TABLE t (…)`; here it stays
-//!   `CREATE TEMP TABLE t (…)` (the hint's distribution after it). Likewise `IF OBJECT_ID(…)
-//!   IS NULL CREATE TABLE #t` stays a temp table.
+//!   `CREATE TEMP TABLE t (…)` (the hint's distribution after it).
+//! - `IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t (…)` → `CREATE TEMP TABLE IF
+//!   NOT EXISTS t (…) DISTRIBUTE ON RANDOM`. SqlRender writes `IF OBJECT_ID('tempdb..#t',
+//!   'U') IS NULL CREATE TEMP TABLE t (…)`: still temporary, but Netezza has no `IF` statement,
+//!   so it is rejected.
 //! - A distribution hint only applies to a `CREATE TABLE` (Netezza's `DISTRIBUTE ON` is a
 //!   `CREATE TABLE` clause; SqlRender appends it to any statement).
 //! - `FLOAT(n)` is `FLOAT(6)` (SqlRender's `FLOAT` row writes `FLOAT(6)(n)`).
@@ -842,7 +845,8 @@ mod tests {
             nz("SELECT a INTO #t FROM b"),
             "CREATE TEMP TABLE t\nAS\nSELECT\na\nFROM\nb"
         );
-        // SqlRender: `CREATE TABLE IF NOT EXISTS t (a INT) DISTRIBUTE ON RANDOM;`.
+        // SqlRender: `IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TEMP TABLE t  (a INT);`,
+        // which Netezza rejects (it has no `IF`).
         assert_eq!(
             nz("IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t (a INT);"),
             "CREATE TEMP TABLE IF NOT EXISTS t (a INT) DISTRIBUTE ON RANDOM;"

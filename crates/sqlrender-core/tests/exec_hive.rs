@@ -278,6 +278,17 @@ fn differences_from_sqlrender() {
     assert_eq!(rows(&stmts), vec![vec![some("1"), some("2")]]);
     assert!(fails(&["CREATE TABLE t (b INT) PARTITIONED BY(b)"]));
 
+    // A backslash in a literal is doubled: Hive reads `\` as an escape (`'a\b'` is `a` and a
+    // backspace). SqlRender keeps it as written.
+    assert_eq!(
+        rows(&hive("SELECT 'a\\b' AS v, LEN('a\\b') AS n;")),
+        vec![vec![some("a\\b"), some("3")]]
+    );
+    assert_eq!(
+        rows(&["SELECT length('a\\b')".into()]),
+        vec![vec![some("2")]]
+    );
+
     // A CTE column list names the columns of the temp table the CTE becomes.
     let stmts = hive("WITH c (x) AS (SELECT 1) SELECT x INTO #t FROM c; SELECT x FROM #t;");
     assert_eq!(rows(&stmts), vec![vec![some("1")]]);

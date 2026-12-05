@@ -283,6 +283,29 @@ fn deliberate_differences() {
         vec![vec![s("1")]]
     );
 
+    // `NVARCHAR(n)` and `TEXT` are `STRING`; SqlRender keeps them.
+    assert!(rows(ds, "create table nv (a nvarchar(10))").is_err());
+    rows(
+        ds,
+        &ours("CREATE TABLE nv (a NVARCHAR(10), b TEXT); INSERT INTO nv VALUES ('x', 'y');"),
+    )
+    .unwrap();
+    assert_eq!(
+        rows(ds, &ours("SELECT a, b FROM nv;")).unwrap(),
+        vec![vec![s("x"), s("y")]]
+    );
+
+    // A backslash in a literal without a quote: BigQuery reads `\` as an escape, so it is
+    // doubled; SqlRender doubles it only in a literal holding a quote.
+    assert_eq!(
+        rows(ds, &ours("SELECT 'a\\b' AS v, LEN('a\\b') AS n;")).unwrap(),
+        vec![vec![s("a\\b"), s("3")]]
+    );
+    assert_eq!(
+        rows(ds, "select length('a\\bc') as n").unwrap(),
+        vec![vec![s("3")]]
+    );
+
     // A clustered index, which SqlRender keeps.
     assert!(rows(ds, "create clustered index i on cte (column1)").is_err());
     assert_eq!(

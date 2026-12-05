@@ -29,7 +29,7 @@
 mod common;
 use common::cli_exec::{result_lines, run_script, with_result_marker, RESULT_MARKER};
 use common::exec::{assert_result, load_script, prepare_statements};
-use sqlrender_core::{generate_session_id, TargetDialect, TranslateOptions};
+use sqlrender_core::{generate_session_id, translate, TargetDialect, TranslateOptions};
 use std::sync::Mutex;
 
 /// The Delta Lake release for Spark 3.5 (Scala 2.12).
@@ -129,6 +129,72 @@ fn datediff_month_boundary() {
             abbreviations; DATEDIFF(hour|minute|second) counts whole units elapsed, not boundaries"]
 fn datediff_time_units() {
     run("datediff_time_units");
+}
+
+/// The rows (header first) of the last statement of `tsql`, translated for spark (temp
+/// emulation schema [`SCHEMA`]) and run in a `spark-sql` of its own.
+fn rows(tsql: &str) -> Vec<Vec<Option<String>>> {
+    let session = generate_session_id();
+    let opts = TranslateOptions::new()
+        .with_temp_emulation_schema(SCHEMA)
+        .with_session_id(session.clone());
+    let out = translate(tsql, TargetDialect::Spark, &opts)
+        .unwrap_or_else(|e| panic!("translate {tsql}: {e}"));
+    let mut stmts = vec![
+        format!("CREATE DATABASE IF NOT EXISTS {SCHEMA}"),
+        format!("USE {SCHEMA}"),
+    ];
+    stmts.extend(
+        sqlrender_core::split::split_sql(&out)
+            .into_iter()
+            .map(|s| s.trim().trim_end_matches(';').to_string())
+            .filter(|s| !s.is_empty()),
+    );
+    let sql = with_result_marker(&stmts);
+    let dir = format!("/tmp/sqlrender-exec/rows-{session}");
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let result = run_script(&container(), &["sh", "-c", &cli(&dir)], &sql);
+    run_script(&container(), &["rm", "-rf", &dir], "")
+        .unwrap_or_else(|e| panic!("remove {dir}: {e}"));
+    result
+        .unwrap_or_else(|e| panic!("on spark: {e}\nscript:\n{sql}"))
+        .iter()
+        .map(|r| r.iter().map(|c| cell(c)).collect())
+        .collect()
+}
+
+/// Statements where the translation differs from SqlRender's or that are not in the scripts:
+/// - `CREATE TABLE #t LIKE s`: SqlRender's `DROP TABLE IF EXISTS` first, then the table (twice
+///   in a row);
+/// - a backslash in a string literal, which Spark reads as an escape (`'a\b'` is `a` and a
+///   backspace): SqlRender doubles it only in a literal holding a quote, here every literal;
+/// - `NVARCHAR(n)` / `TEXT` as `STRING` (SqlRender keeps them, Spark has neither);
+/// - a global temp name `##g` with a temp emulation schema, the schema written once (SqlRender
+///   writes `<schema>.<session><schema>.<session>g`, which Spark reads as a catalog).
+#[test]
+#[ignore = "needs SPARK_CONTAINER; run with --include-ignored"]
+fn statements() {
+    let like = "CREATE TABLE #t LIKE s;";
+    assert_eq!(
+        rows(&format!(
+            "CREATE TABLE s (a INT) ; {like} {like} INSERT INTO #t SELECT 1; \
+             SELECT a, 'a\\b' AS v, LENGTH('a\\b') AS n FROM #t;"
+        )),
+        vec![
+            vec![Some("a".into()), Some("v".into()), Some("n".into())],
+            vec![Some("1".into()), Some("a\\b".into()), Some("3".into())]
+        ]
+    );
+    assert_eq!(
+        rows(
+            "CREATE TABLE ##g (a NVARCHAR(10), b TEXT); INSERT INTO ##g SELECT 'x', 'y'; \
+             SELECT a, b FROM ##g;"
+        ),
+        vec![
+            vec![Some("a".into()), Some("b".into())],
+            vec![Some("x".into()), Some("y".into())]
+        ]
+    );
 }
 
 /// The script layout and output parsing, without a container.
