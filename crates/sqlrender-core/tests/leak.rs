@@ -89,6 +89,9 @@ const PROBES: &[&str] = &[
     "IF DATEPART(w, @d) = 1 SELECT a INTO #t FROM b",
     "IF OBJECT_ID('tempdb..##g', 'U') IS NOT NULL DROP TABLE ##g",
     "IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t (a INT)",
+    // `CREATE TABLE … LIKE`, which no statement pass rewrites (its markers must still go).
+    "CREATE TABLE #t LIKE s;",
+    "IF OBJECT_ID('tempdb..#t','U') IS NULL CREATE TABLE #t LIKE s;",
     // Date calls kept as written (their name is marked while polyglot parses them).
     "SELECT DATEPART(w, a), DATEADD(dy, 1, b), DATEDIFF(wk, c, d) FROM #t",
 ];
@@ -281,6 +284,23 @@ fn no_marker_or_temp_name_leaks() {
                 "{}: temp name {name} in {out:?}\n  from {sql:?}",
                 target.name()
             ));
+        }
+    }
+    // The probes again with a temp emulation schema, which the emulated targets write.
+    let opts = opts.with_temp_emulation_schema("ts");
+    for sql in PROBES {
+        for target in supported_dialects() {
+            if let Some(m) = translate(sql, *target, &opts)
+                .ok()
+                .and_then(|out| leaked_marker(&out).map(|m| (m, out)))
+            {
+                leaks.push(format!(
+                    "{} (schema ts): marker {} in {:?}\n  from {sql:?}",
+                    target.name(),
+                    m.0,
+                    m.1
+                ));
+            }
         }
     }
     assert!(leaks.is_empty(), "{}", leaks.join("\n"));

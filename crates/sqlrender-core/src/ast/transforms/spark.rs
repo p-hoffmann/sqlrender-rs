@@ -554,6 +554,19 @@ pub(crate) fn statements(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Res
         Expression::CreateTable(ct) if ct.as_select.is_some() || !ct.columns.is_empty() => {
             command(create_table(*ct, ctx, &d)?)
         }
+        // Any other `CREATE TABLE` (`LIKE`): as written, after SqlRender's `DROP TABLE IF EXISTS`
+        // for an emulated temp table.
+        Expression::CreateTable(mut ct) => {
+            if !remove_property(&mut ct, EMULATED_TEMP) || ct.if_not_exists {
+                return Ok(Expression::CreateTable(ct));
+            }
+            let name = table_name(&ct.name, &d)?;
+            let create = d.generate(&Expression::CreateTable(ct))?;
+            match drop_if_exists(&name, ctx) {
+                Some(drop) => command(format!("{drop};\n{create}")),
+                None => command(create),
+            }
+        }
         Expression::CreateIndex(ci) => match (ci.clustered.as_deref(), ci.unique) {
             (Some(CLUSTERED), false) => command(String::new()),
             (Some(CLUSTERED), true) => {
@@ -787,6 +800,22 @@ mod tests {
 
     fn spark(sql: &str) -> String {
         tr(sql, TargetDialect::Spark)
+    }
+
+    /// `CREATE TABLE … LIKE` of a temp table: SqlRender 1.20.0's `DROP TABLE IF EXISTS` first, and
+    /// no marker property. Its `IF OBJECT_ID … IS NULL` form becomes `IF NOT EXISTS`, as the
+    /// column-list form does.
+    #[test]
+    fn create_table_like() {
+        assert_eq!(
+            spark("CREATE TABLE #t LIKE s;"),
+            "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght LIKE s;"
+        );
+        assert_eq!(
+            spark("IF OBJECT_ID('tempdb..#t','U') IS NULL CREATE TABLE #t LIKE s;"),
+            "CREATE TABLE IF NOT EXISTS abcdefght LIKE s;"
+        );
+        assert_eq!(spark("CREATE TABLE p LIKE s;"), "CREATE TABLE p LIKE s;");
     }
 
     /// A global temp name (`##g`) is emulated, each `#` becoming the session id, as SqlRender

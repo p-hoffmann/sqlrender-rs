@@ -623,6 +623,11 @@ fn statement(e: Expression, d: &Dialect) -> polyglot_sql::Result<Expression> {
         Expression::CreateTable(ct) if ct.as_select.is_some() || !ct.columns.is_empty() => {
             command(create_table(*ct, d)?)
         }
+        // Any other `CREATE TABLE` (`LIKE`): as written, without the markers.
+        Expression::CreateTable(mut ct) => {
+            take_with_property(&mut ct, FROM_OBJECT_ID);
+            Ok(Expression::CreateTable(ct))
+        }
         Expression::AlterTable(a) => alter_table(*a, d),
         Expression::DropTable(x) if x.if_exists => command(drop_table(*x, d)?),
         Expression::CreateIndex(c) if !c.unique => command(NO_INDEXES.to_string()),
@@ -772,6 +777,20 @@ mod tests {
         assert_eq!(
             with_schema("SELECT a INTO ##g FROM s;"),
             "CREATE TEMP TABLE g\nAS\nSELECT\na\nFROM\ns;"
+        );
+    }
+
+    /// `CREATE TABLE … LIKE` keeps no marker property, also in its `IF OBJECT_ID … IS NULL`
+    /// form.
+    #[test]
+    fn create_table_like() {
+        assert_eq!(
+            nz("CREATE TABLE #t LIKE s;"),
+            "CREATE TEMPORARY TABLE t (LIKE s);"
+        );
+        assert_eq!(
+            nz("IF OBJECT_ID('tempdb..#t','U') IS NULL CREATE TABLE #t LIKE s;"),
+            "CREATE TEMPORARY TABLE IF NOT EXISTS t (LIKE s);"
         );
     }
 
