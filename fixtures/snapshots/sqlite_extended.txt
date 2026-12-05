@@ -1,0 +1,4240 @@
+=== test-translate-bigquery:1
+SELECT column FROM (SELECT column, ROW_NUMBER() OVER (ORDER BY HASHBYTES('MD5',CAST(person_id AS varchar))) tmp WHERE rn <= 1
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 126: Expected RParen, got end of input ('') near [rn <= 1]
+=== test-translate-bigquery:2
+SELECT ROW_NUMBER() OVER CONVERT(VARBINARY, val, 1) rn WHERE rn <= 1
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 34: Invalid expression / Unexpected token
+=== test-translate-bigquery:3
+SELECT X.Y, 'Mixed Case String' FROM "MixedCaseTableName.T" where x.z=@camelCaseVar GROUP BY X.Y
+---
+SELECT X.Y, 'Mixed Case String' FROM "MixedCaseTableName.T" WHERE x.z = @camelCaseVar GROUP BY X.Y
+=== test-translate-bigquery:4
+with cte(x, y, z) as (select c1, c2 as y, c3 as r from t) select x, y, z from cte;
+---
+WITH cte(x, y, z) AS (SELECT c1, c2 AS y, c3 AS r FROM t) SELECT x, y, z FROM cte;
+=== test-translate-bigquery:5
+WITH data(x) AS (SELECT (CAST(1 AS INT) x)) SELECT x INTO my_table FROM data;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 42: Expected RParen, got Var ('x') near [AS INT) x)) SELECT]
+=== test-translate-bigquery:6
+with cte1 as (select 2), cte(x, y, z) as (select c1, c2 as y, c3 as r from t) select x, y, z from cte;
+---
+WITH cte1 AS (SELECT 2 AS "2"), cte(x, y, z) AS (SELECT c1, c2 AS y, c3 AS r FROM t) SELECT x, y, z FROM cte;
+=== test-translate-bigquery:7
+with cte2 (column1, column2) as (select distinct c1.column1, c1.column2 from cte c1) select column1, column2 into cte2 from cte2
+---
+CREATE TABLE cte2
+AS
+WITH cte2(column1, column2) AS (SELECT DISTINCT c1.column1, c1.column2 FROM cte AS c1) SELECT
+column1, column2
+FROM
+cte2
+=== test-translate-bigquery:8
+select f(a), count(*) from t group by f(a);
+---
+SELECT f(a), count(*) FROM t GROUP BY f(a);
+=== test-translate-bigquery:9
+select 100, sum(x), cast(a+b as string) from t group by a+b;
+---
+SELECT 100, sum(x), CAST(a + b AS STRING) FROM t GROUP BY a + b;
+=== test-translate-bigquery:10
+select 100, sum(x), cast(a+b as string) from t group by t.a, t.b;
+---
+SELECT 100, sum(x), CAST(a + b AS STRING) FROM t GROUP BY t.a, t.b;
+=== test-translate-bigquery:11
+select 100, sum(x), concat('count = ', c) from t group by a+b;
+---
+SELECT 100, sum(x), 'count = ' || c FROM t GROUP BY a + b;
+=== test-translate-bigquery:12
+select f(a) from t group by f(a);
+---
+SELECT f(a) FROM t GROUP BY f(a);
+=== test-translate-bigquery:13
+select f(a) from t group by f(a) order by f(a);
+---
+SELECT f(a) FROM t GROUP BY f(a) ORDER BY f(a);
+=== test-translate-bigquery:14
+select * from (select 100, cast(a+b as string), max(x) from t group by a+b) dt;
+---
+SELECT * FROM (SELECT 100, CAST(a + b AS STRING), max(x) FROM t GROUP BY a + b) AS dt;
+=== test-translate-bigquery:15
+select 100, 200, cast(floor(date_diff(a, b, day)/30) string string), 300 from t group by floor(date_diff(a, b, day)/30);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 60: Expected As, got Var ('string') near [/30) string string),]
+=== test-translate-bigquery:16
+select cast(stratum_1 as integer) as concept_id, sum(count_value) as count_value  from heracles_results  where analysis_id in (123)  group by cast(stratum_1 as integer)  having sum(count_value) > 1;
+---
+SELECT CAST(stratum_1 AS INTEGER) AS concept_id, sum(count_value) AS count_value FROM heracles_results WHERE analysis_id IN (123) GROUP BY CAST(stratum_1 AS INTEGER) HAVING sum(count_value) > 1;
+=== test-translate-bigquery:17
+select concat(t.a, t.b) from t group by t.a, t.b;
+---
+SELECT t.a || t.b FROM t GROUP BY t.a, t.b;
+=== test-translate-bigquery:18
+select concat(t.a, t.b), x+y+z from t group by t.a, t.b, x+y+z;
+---
+SELECT t.a || t.b, x + y + z FROM t GROUP BY t.a, t.b, x + y + z;
+=== test-translate-bigquery:19
+SELECT DATEDIFF(dd,drug_era_start_date,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(dd, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-bigquery:20
+SELECT DATEDIFF(YEAR,drug_era_start_date,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(YEAR, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-bigquery:21
+SELECT DATEADD(dd,30,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(dd, 30, drug_era_end_date) FROM drug_era;
+=== test-translate-bigquery:22
+SELECT DATEADD(dd,30.0,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(dd, 30.0, drug_era_end_date) FROM drug_era;
+=== test-translate-bigquery:23
+SELECT DATEDIFF(hour, visit_start_datetime, visit_end_datetime) FROM visit_occurrence;
+---
+SELECT DATEDIFF(hour, visit_start_datetime, visit_end_datetime) FROM visit_occurrence;
+=== test-translate-bigquery:24
+SELECT DATEDIFF(minute, visit_start_datetime, visit_end_datetime) FROM visit_occurrence;
+---
+SELECT DATEDIFF(minute, visit_start_datetime, visit_end_datetime) FROM visit_occurrence;
+=== test-translate-bigquery:25
+SELECT DATEDIFF(second, visit_start_datetime, visit_end_datetime) FROM visit_occurrence;
+---
+SELECT DATEDIFF(second, visit_start_datetime, visit_end_datetime) FROM visit_occurrence;
+=== test-translate-bigquery:26
+SELECT DATEADD(hour, 2, visit_start_datetime) FROM visit_occurrence;
+---
+SELECT DATEADD(hour, 2, visit_start_datetime) FROM visit_occurrence;
+=== test-translate-bigquery:27
+SELECT DATEADD(minute, -30, visit_start_datetime) FROM visit_occurrence;
+---
+SELECT DATEADD(minute, -30, visit_start_datetime) FROM visit_occurrence;
+=== test-translate-bigquery:28
+SELECT DATEADD(second, 90.0, visit_start_datetime) FROM visit_occurrence;
+---
+SELECT DATEADD(second, 90.0, visit_start_datetime) FROM visit_occurrence;
+=== test-translate-bigquery:29
+GETDATE()
+---
+GETDATE()
+=== test-translate-bigquery:30
+stdev(x)
+---
+stdev(x)
+=== test-translate-bigquery:31
+len('abc')
+---
+LENGTH('abc')
+=== test-translate-bigquery:32
+COUNT_BIG(x)
+---
+COUNT(x)
+=== test-translate-bigquery:33
+select cast(x as varchar)
+---
+SELECT CAST(x AS TEXT)
+=== test-translate-bigquery:34
+select cast(x as:float)
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 18: Expected identifier, got "Colon"
+=== test-translate-bigquery:35
+IF OBJECT_ID('cohort', 'U') IS NOT NULL DROP TABLE cohort;
+---
+DROP TABLE IF EXISTS cohort;
+=== test-translate-bigquery:36
+CAST(x AS VARCHAR(255))
+---
+CAST(x AS TEXT)
+=== test-translate-bigquery:37
+select LEFT(a, 20), RIGHT(b, 30) FROM t;
+---
+SELECT SUBSTR(a, 1, 20), SUBSTR(b, -30) FROM t;
+=== test-translate-bigquery:38
+cast(a as float)
+---
+CAST(a AS REAL)
+=== test-translate-bigquery:39
+cast(a as bigint)
+---
+CAST(a AS BIGINT)
+=== test-translate-bigquery:40
+cast(a as int)
+---
+CAST(a AS INT)
+=== test-translate-bigquery:41
+date(d)
+---
+date(d)
+=== test-translate-bigquery:42
+cast(concat(a,b) as date)
+---
+CAST(a || b AS DATE)
+=== test-translate-bigquery:43
+cast(a as date)
+---
+CAST(a AS DATE)
+=== test-translate-bigquery:44
+year(d)
+---
+YEAR(d)
+=== test-translate-bigquery:45
+month(d)
+---
+MONTH(d)
+=== test-translate-bigquery:46
+day(d)
+---
+DAY(d)
+=== test-translate-bigquery:47
+select 1 as x union select 2;
+---
+SELECT 1 AS x UNION SELECT 2;
+=== test-translate-bigquery:48
+SELECT DISTINCT a FROM t INTERSECT SELECT DISTINCT a FROM s;
+---
+SELECT DISTINCT a FROM t INTERSECT SELECT DISTINCT a FROM s;
+=== test-translate-bigquery:49
+(SELECT DISTINCT a FROM t INTERSECT SELECT DISTINCT a FROM s)
+---
+(SELECT DISTINCT a FROM t INTERSECT SELECT DISTINCT a FROM s)
+=== test-translate-bigquery:50
+SELECT isnull(x,y) from t;
+---
+SELECT COALESCE(x, y) FROM t;
+=== test-translate-bigquery:51
+SELECT a as "b" from t;
+---
+SELECT a AS "b" FROM t;
+=== test-translate-bigquery:52
+select coalesce(x, 0), coalesce(12, y) from t
+---
+SELECT ISNULL(x, 0), ISNULL(12, y) FROM t
+=== test-translate-bigquery:53
+select cast(x as decimal(18,4)) from t
+---
+SELECT CAST(x AS DECIMAL(18, 4)) FROM t
+=== test-translate-bigquery:54
+select ISNUMERIC(a) from b
+---
+SELECT CASE WHEN TRIM(CAST(CAST(a AS numeric) AS char), '0.') = TRIM(CAST(a AS char), '0.') THEN 1 ELSE 0 END FROM b
+=== test-translate-bigquery:55
+select a FROM table WHERE ISNUMERIC(a) = 1
+---
+SELECT a FROM "table" WHERE CASE WHEN TRIM(CAST(CAST(a AS numeric) AS char), '0.') = TRIM(CAST(a AS char), '0.') THEN 1 ELSE 0 END = 1
+=== test-translate-bigquery:56
+select a FROM table WHERE ISNUMERIC(a) = 0
+---
+SELECT a FROM "table" WHERE CASE WHEN TRIM(CAST(CAST(a AS numeric) AS char), '0.') = TRIM(CAST(a AS char), '0.') THEN 1 ELSE 0 END = 0
+=== test-translate-bigquery:57
+CREATE INDEX idx_raw_4000 ON #raw_4000 (cohort_definition_id, subject_id, op_start_date);
+---
+CREATE INDEX idx_raw_4000 ON raw_4000(cohort_definition_id, subject_id, op_start_date);
+=== test-translate-bigquery:58
+DROP INDEX IF EXISTS idx_1 ON my_schema.my_table;
+---
+DROP INDEX IF EXISTS idx_1;
+=== test-translate-bigquery:59
+DROP INDEX idx_1 ON #my_temp;
+---
+DROP INDEX idx_1;
+=== test-translate-bigquery:60
+TRUNCATE TABLE cohort;
+---
+DELETE FROM cohort;
+=== test-translate-bigquery:61
+select DATEFROMPARTS(2019,1,30)
+---
+SELECT DATEFROMPARTS(2019, 1, 30)
+=== test-translate-bigquery:62
+select eomonth(payer_plan_period_start_date)
+---
+SELECT eomonth(payer_plan_period_start_date)
+=== test-translate-bigquery:63
+INSERT INTO t VALUES('some "string" ''with escape'' chars')
+---
+INSERT INTO t VALUES ('some "string" ''with escape'' chars')
+=== test-translate-bigquery:64
+WITH data (a,b) AS (SELECT 1, 2 UNION ALL SELECT 3, 4) SELECT a,b INTO test FROM data;
+---
+CREATE TABLE test
+AS
+WITH data(a, b) AS (SELECT 1, 2 UNION ALL SELECT 3, 4) SELECT
+a, b
+FROM
+data;
+=== test-translate-bigquery:65
+UPDATE STATISTICS results_schema.heracles_results;
+---
+ANALYZE results_schema.heracles_results;
+=== test-translate-bigquery:66
+SELECT row_number() over (order by cast(person_id % 123 as int))
+---
+SELECT ROW_NUMBER() OVER (ORDER BY CAST(person_id % 123 AS INT))
+=== test-translate-bigquery:67
+SELECT row_number() over (order by cast((person_id % 123) as int))
+---
+SELECT ROW_NUMBER() OVER (ORDER BY CAST((person_id % 123) AS INT))
+=== test-translate-bigquery:68
+SELECT  (CAST(person_id*month(cohort_start_date) AS BIGINT) % 123)*(CAST(year(cohort_start_date)*day(cohort_start_date) AS BIGINT) % 123)) FROM my_table;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 139: Invalid expression / Unexpected token
+=== test-translate-bigquery:69
+SELECT last_name + ', ' + first_name FROM my_table;
+---
+SELECT last_name || ', ' || first_name FROM my_table;
+=== test-translate-bigquery:70
+SELECT first_name + CAST(middle_initial AS VARCHAR) + last_name FROM my_table;
+---
+SELECT first_name || CAST(middle_initial AS TEXT) || last_name FROM my_table;
+=== test-translate-bigquery:71
+SELECT first_name + CAST(middle_initial AS VARCHAR(1)) + last_name FROM my_table;
+---
+SELECT first_name || CAST(middle_initial AS TEXT) || last_name FROM my_table;
+=== test-translate-bigquery:72
+SELECT subgroup_id, 'Persons aged ' + cast(age_low as varchar) + ' to ' + cast(age_high as varchar) + ' with gender = ' + gender_name FROM subgroups;
+---
+SELECT subgroup_id, 'Persons aged ' || CAST(age_low AS TEXT) || ' to ' || CAST(age_high AS TEXT) || ' with gender = ' || gender_name FROM subgroups;
+=== test-translate-bigquery:73
+DROP TABLE IF EXISTS test;
+---
+DROP TABLE IF EXISTS test;
+=== test-translate-bigquery:74
+CREATE TABLE test (x NUMERIC NULL, y NUMERIC NOT NULL);
+---
+CREATE TABLE test (x NUMERIC NULL, y NUMERIC NOT NULL);
+=== test-translate-bigquery:75
+SELECT *, NEWID() FROM my_table;
+---
+SELECT *, RANDOM() FROM my_table;
+=== test-translate-bigquery:76
+SELECT * FROM (SELECT *, ROW_NUMBER() OVER (ORDER BY RAND()) AS q01
+  FROM cdmv5.dbo.person) q01 WHERE (q01 <= 10)
+---
+SELECT * FROM (SELECT *, ROW_NUMBER() OVER (ORDER BY RANDOM()) AS q01 FROM cdmv5.person) AS q01 WHERE (q01 <= 10)
+=== test-translate-bigquery:77
+SELECT IIF(a>b, 1, b) AS max_val FROM table;
+---
+SELECT CASE WHEN a > b THEN 1 ELSE b END AS max_val FROM "table";
+=== test-translate-bigquery:78
+SELECT
+      TRY_CAST(name AS VARCHAR(MAX)) AS name,
+      TRY_CAST(speed AS FLOAT) AS speed
+    FROM (  VALUES ('A', 1.0), ('B', 2.0)) AS drvd(name, speed);
+---
+SELECT CAST(name AS TEXT) AS name, CAST(speed AS REAL) AS speed FROM (SELECT NULL AS name, NULL AS speed WHERE (0 = 1) UNION ALL VALUES ('A', 1.0), ('B', 2.0)) AS values_table;
+=== test-translate-bigquery:79 temp_emulation_schema=ts
+SELECT #tmp.name FROM #tmp;
+---
+SELECT tmp.name FROM temp.tmp;
+=== test-translate-bigquery:80
+SELECT * FROM table...1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 23: Expected identifier, got "Dot"
+=== test-translate-bigquery:81
+SELECT "a" from t;
+---
+SELECT "a" FROM t;
+=== test-translate-bigquery:82
+RIGHT('0' + CAST(p.month_of_birth AS VARCHAR), 2)
+---
+SUBSTR('0' || CAST(p.month_of_birth AS TEXT), -2)
+=== test-translate-bigquery:83 temp_emulation_schema=ts
+CREATE TABLE #temp (x INT);
+---
+CREATE TEMP TABLE "temp" (x INT);
+=== test-translate-bigquery:84 temp_emulation_schema=ts
+SELECT * INTO #temp FROM my_table;
+---
+CREATE TEMP TABLE "temp"
+AS
+SELECT
+*
+FROM
+my_table;
+ANALYZE "temp";
+=== test-translate-bigquery:85 temp_emulation_schema=ts
+CREATE TABLE IF NOT EXISTS #temp (x INT);
+---
+CREATE TEMP TABLE IF NOT EXISTS "temp" (x INT);
+=== test-translate-bigquery:86
+ALTER TABLE my_table ADD a INT;
+---
+ALTER TABLE my_table ADD a INT;
+=== test-translate-bigquery:87
+ALTER TABLE my_table ADD a INT, b INT, c VARCHAR(255);
+---
+ALTER TABLE my_table ADD a INT; ALTER TABLE my_table ADD b INT; ALTER TABLE my_table ADD c TEXT;
+=== test-translate-bigquery:88
+ALTER TABLE my_table ADD COLUMN a INT;
+---
+ALTER TABLE my_table ADD COLUMN a INT;
+=== test-translate-bigquery:89
+ALTER TABLE my_table ADD CONSTRAINT pk PRIMARY KEY (a) NOT ENFORCED;
+---
+ALTER TABLE my_table ADD CONSTRAINT pk PRIMARY KEY (a) NOT ENFORCED;
+=== test-translate-duckdb:1
+'x' + b ( 'x' + b)
+---
+'x' || b('x' || b)
+=== test-translate-duckdb:2
+a + ';b'
+---
+a || ';b'
+=== test-translate-duckdb:3
+a + ';('
+---
+a || ';('
+=== test-translate-duckdb:4
+DATEADD(mm,2,date)
+---
+DATEADD(mm, 2, date)
+=== test-translate-duckdb:5
+DATEADD(yy,2,date)
+---
+DATEADD(yy, 2, date)
+=== test-translate-duckdb:6
+WITH cte1 AS (SELECT a FROM b) SELECT c INTO d FROM cte1;
+---
+CREATE TABLE d
+AS
+WITH cte1 AS (SELECT a FROM b) SELECT
+c
+FROM
+cte1;
+=== test-translate-duckdb:7
+SELECT c INTO d;
+---
+CREATE TABLE d AS
+SELECT
+c;
+=== test-translate-duckdb:8
+WITH cte1 AS (SELECT a FROM b) INSERT INTO c (d int) SELECT e FROM cte1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 52: Expected RParen, got Var ('int') near [c (d int) SELECT e]
+=== test-translate-duckdb:9
+IF OBJECT_ID('cohort', 'U') IS NULL
+ CREATE TABLE cohort
+(cohort_definition_id INT);
+---
+CREATE TABLE IF NOT EXISTS cohort (cohort_definition_id INT);
+=== test-translate-duckdb:10
+SELECT column FROM (SELECT column, ROW_NUMBER() OVER (ORDER BY RAND()) AS rn FROM table) tmp WHERE rn <= 1
+---
+SELECT "column" FROM (SELECT "column", ROW_NUMBER() OVER (ORDER BY RANDOM()) AS rn FROM "table") AS tmp WHERE rn <= 1
+=== test-translate-duckdb:11
+SELECT * FROM #my_temp;
+---
+SELECT * FROM temp.my_temp;
+=== test-translate-duckdb:12
+SELECT TOP 10 * FROM my_table WHERE a = b;
+---
+SELECT * FROM my_table WHERE a = b LIMIT 10;
+=== test-translate-duckdb:13
+SELECT name FROM (SELECT TOP 1 name FROM my_table WHERE a = b);
+---
+SELECT name FROM (SELECT name FROM my_table WHERE a = b LIMIT 1);
+=== test-translate-duckdb:14
+SELECT CONVERT(VARCHAR,start_date,112) FROM table;
+---
+SELECT CONVERT(VARCHAR, start_date, 112) FROM "table";
+=== test-translate-duckdb:15
+CONVERT(DATE, '20000101');
+---
+CAST('20000101' AS DATE);
+=== test-translate-duckdb:16
+CAST('20000101' AS DATE);
+---
+CAST('20000101' AS DATE);
+=== test-translate-duckdb:17
+SELECT LOG(number, base) FROM table
+---
+SELECT (LOG(number) / LOG(base)) FROM "table"
+=== test-translate-duckdb:18
+SELECT CASE WHEN ISNUMERIC(a) = 1 THEN a ELSE b FROM c;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 53: Expected End, got From ('FROM') near [a ELSE b FROM c;]
+=== test-translate-duckdb:19
+SELECT a FROM table WHERE ISNUMERIC(a) = 1
+---
+SELECT a FROM "table" WHERE CASE WHEN TRIM(CAST(CAST(a AS numeric) AS char), '0.') = TRIM(CAST(a AS char), '0.') THEN 1 ELSE 0 END = 1
+=== test-translate-duckdb:21
+CREATE TABLE x (a DATETIME2, b DATETIME);
+---
+CREATE TABLE x (a TIMESTAMP, b DATETIME);
+=== test-translate-duckdb:23
+CREATE INDEX idx_1 ON main.person (person_id);
+---
+CREATE INDEX idx_1 ON person(person_id);
+=== test-translate-duckdb:24
+SELECT DATEDIFF(DAY, '20000131', '20000101');
+---
+SELECT DATEDIFF(DAY, '20000131', '20000101');
+=== test-translate-duckdb:25
+SELECT DATEDIFF(DAY, date1, date2);
+---
+SELECT DATEDIFF(DAY, date1, date2);
+=== test-translate-duckdb:26
+SELECT DATEDIFF(YEAR, '20010131', '20000101');
+---
+SELECT DATEDIFF(YEAR, '20010131', '20000101');
+=== test-translate-duckdb:27
+SELECT DATEDIFF(YEAR, date1, date2);
+---
+SELECT DATEDIFF(YEAR, date1, date2);
+=== test-translate-duckdb:28
+SELECT DATEDIFF(MONTH, '20000115', '20010116');
+---
+SELECT DATEDIFF(MONTH, '20000115', '20010116');
+=== test-translate-duckdb:29
+SELECT DATEDIFF(MONTH, date1, date2);
+---
+SELECT DATEDIFF(MONTH, date1, date2);
+=== test-translate-duckdb:33
+SELECT CEILING(0.1);
+---
+SELECT CEIL(0.1);
+=== test-translate-duckdb:36
+DATEADD(DAY, -2.0, date)
+---
+DATEADD(DAY, -2.0, date)
+=== test-translate-duckdb:37
+SELECT NEWID()
+---
+SELECT RANDOM()
+=== test-translate-duckdb:38
+CAST(CONCAT('2000', '0101') AS DATE);
+---
+CAST('2000' || '0101' AS DATE);
+=== test-translate-duckdb:41
+ALTER TABLE my_table ALTER COLUMN a BIGINT;
+---
+SELECT 0;
+=== test-translate-duckdb:43
+DROP INDEX IF EXISTS idx_1 ON my_table;
+---
+DROP INDEX IF EXISTS idx_1;
+=== test-translate-duckdb:44
+DROP INDEX IF EXISTS idx_1 ON #my_temp;
+---
+DROP INDEX IF EXISTS idx_1;
+=== test-translate-duckdb:45
+DROP INDEX idx_1 ON my_schema.my_table;
+---
+DROP INDEX idx_1;
+=== test-translate-duckdb:46
+DROP INDEX idx_1 ON my_table;
+---
+DROP INDEX idx_1;
+=== test-translate-hive:1
+SELECT DATEDIFF(Month,drug_era_start_date,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(Month, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-hive:2
+CREATE CLUSTERED INDEX idx_raw_4000 ON #raw_4000 (cohort_definition_id, subject_id, op_start_date);
+---
+CREATE INDEX idx_raw_4000 ON raw_4000(cohort_definition_id, subject_id, op_start_date);
+=== test-translate-hive:4
+CREATE INDEX idx_raw_4000 ON #raw_4000 (cohort_definition_id, subject_id, op_start_date) WHERE cohort_definition_id=1;
+---
+CREATE INDEX idx_raw_4000 ON raw_4000(cohort_definition_id, subject_id, op_start_date) WHERE cohort_definition_id = 1;
+=== test-translate-hive:7
+SELECT CHARINDEX('test','abctest') FROM table
+---
+SELECT INSTR('abctest', 'test') FROM "table"
+=== test-translate-hive:8
+SELECT COUNT_BIG('test') FROM table
+---
+SELECT COUNT('test') FROM "table"
+=== test-translate-hive:9
+SELECT LEFT('test',3)
+---
+SELECT SUBSTR('test', 1, 3)
+=== test-translate-hive:10
+SELECT RIGHT('test',3)
+---
+SELECT SUBSTR('test', -3)
+=== test-translate-hive:11
+SELECT LEN('test')
+---
+SELECT LENGTH('test')
+=== test-translate-hive:12
+SELECT LOG(10)
+---
+SELECT LOG(10)
+=== test-translate-hive:14
+SELECT ROUND('100.2564', 2)
+---
+SELECT ROUND(CAST('100.2564' AS REAL), 2)
+=== test-translate-hive:15
+SELECT SQUARE(2)
+---
+SELECT ((2) * (2))
+=== test-translate-hive:16
+SELECT STDEV(4)
+---
+SELECT STDEV(4)
+=== test-translate-hive:17
+SELECT VAR(4)
+---
+SELECT VARIANCE(4)
+=== test-translate-hive:18
+SELECT DATEADD(d,30,CAST(drug_era_end_date AS DATE)) FROM drug_era;
+---
+SELECT DATEADD(d, 30, CAST(drug_era_end_date AS DATE)) FROM drug_era;
+=== test-translate-hive:19
+SELECT DATEADD(month,3,CAST(drug_era_end_date AS DATE)) FROM drug_era;
+---
+SELECT DATEADD(month, 3, CAST(drug_era_end_date AS DATE)) FROM drug_era;
+=== test-translate-hive:20
+SELECT DATEFROMPARTS(1999,12,12);
+---
+SELECT DATEFROMPARTS(1999, 12, 12);
+=== test-translate-hive:21
+SELECT eomonth(drug_era_end_date);
+---
+SELECT eomonth(drug_era_end_date);
+=== test-translate-hive:22
+SELECT GETDATE();
+---
+SELECT GETDATE();
+=== test-translate-hive:23
+SELECT year(unix_timestamp());
+---
+SELECT YEAR(unix_timestamp());
+=== test-translate-hive:24
+IF OBJECT_ID('test.testing', 'U') IS NULL CREATE TABLE test.testing (id int);
+---
+CREATE TABLE IF NOT EXISTS test.testing (id INT);
+=== test-translate-hive:25
+IF OBJECT_ID('test.testing', 'U') IS NOT NULL DROP TABLE test.testing;
+---
+DROP TABLE IF EXISTS test.testing;
+=== test-translate-hive:26
+(SELECT test UNION SELECT ytest) ORDER BY
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 42: Unexpected token: By
+=== test-translate-hive:27
+HINT PARTITION(cohort_definition_id)
+IF OBJECT_ID('@results_schema.heracles_results_dist', 'U') IS NULL
+CREATE TABLE heracles_results_dist
+(
+cohort_definition_id int,
+analysis_id int,
+stratum_1 varchar(255),
+);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Invalid expression / Unexpected token
+=== test-translate-hive:28
+HINT PARTITION(cohort_definition_id)
+CREATE TABLE heracles_results_dist
+(
+cohort_definition_id int,
+analysis_id int,
+stratum_1 varchar(255),
+);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Invalid expression / Unexpected token
+=== test-translate-hive:29
+HINT BUCKET(analysis_id, 64)
+IF OBJECT_ID('@results_schema.heracles_results_dist', 'U') IS NULL
+CREATE TABLE heracles_results_dist
+(
+cohort_definition_id int,
+analysis_id int,
+stratum_1 varchar(255),
+);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 13: Invalid expression / Unexpected token
+=== test-translate-hive:30
+HINT BUCKET(analysis_id, 64)
+CREATE TABLE heracles_results_dist
+(
+cohort_definition_id int,
+analysis_id int,
+stratum_1 varchar(255),
+);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 13: Invalid expression / Unexpected token
+=== test-translate-hive:31
+.dbo.
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 2: Unexpected token: Dot
+=== test-translate-hive:32
+select statistic_value from achilles_results join (SELECT TOP 1 count as total_pts from achilles_results where analysis_id = 1) where analysis_id in (2002,2003)
+---
+SELECT statistic_value FROM achilles_results JOIN (SELECT count AS total_pts FROM achilles_results WHERE analysis_id = 1 LIMIT 1) WHERE analysis_id IN (2002, 2003)
+=== test-translate-hive:33
+(select statistic_value from achilles_results join (SELECT TOP 1 count as total_pts from achilles_results where analysis_id = 1) where analysis_id in (2002,2003))
+---
+(SELECT statistic_value FROM achilles_results JOIN (SELECT count AS total_pts FROM achilles_results WHERE analysis_id = 1 LIMIT 1) WHERE analysis_id IN (2002, 2003))
+=== test-translate-hive:34
+DATE
+---
+DATE
+=== test-translate-hive:35
+DATETIME
+---
+DATETIME
+=== test-translate-hive:36
+DATETIME2
+---
+DATETIME2
+=== test-translate-hive:37
+BIGINT NOT NULL
+---
+NOT BIGINT IS NULL
+=== test-translate-hive:38
+BOOLEAN NOT NULL
+---
+NOT BOOLEAN IS NULL
+=== test-translate-hive:39
+CHAR NOT NULL
+---
+NOT CHAR IS NULL
+=== test-translate-hive:40
+DECIMAL NOT NULL
+---
+NOT DECIMAL IS NULL
+=== test-translate-hive:41
+DOUBLE NOT NULL
+---
+NOT DOUBLE IS NULL
+=== test-translate-hive:42
+FLOAT NOT NULL
+---
+NOT FLOAT IS NULL
+=== test-translate-hive:43
+INT NOT NULL
+---
+NOT INT IS NULL
+=== test-translate-hive:44
+REAL NOT NULL
+---
+NOT REAL IS NULL
+=== test-translate-hive:45
+SMALLINT NOT NULL
+---
+NOT SMALLINT IS NULL
+=== test-translate-hive:46
+STRING NOT NULL
+---
+NOT STRING IS NULL
+=== test-translate-hive:47
+TIMESTAMP NOT NULL
+---
+NOT TIMESTAMP IS NULL
+=== test-translate-hive:48
+TINYINT NOT NULL
+---
+NOT TINYINT IS NULL
+=== test-translate-hive:49
+VARCHAR(10) NOT NULL
+---
+NOT VARCHAR(10) IS NULL
+=== test-translate-hive:50
+BIGINT NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Invalid expression / Unexpected token
+=== test-translate-hive:51
+BOOLEAN NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 13: Invalid expression / Unexpected token
+=== test-translate-hive:52
+CHAR NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 10: Invalid expression / Unexpected token
+=== test-translate-hive:53
+DECIMAL NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 13: Invalid expression / Unexpected token
+=== test-translate-hive:54
+DOUBLE NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Invalid expression / Unexpected token
+=== test-translate-hive:55
+FLOAT NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 11: Invalid expression / Unexpected token
+=== test-translate-hive:56
+INT NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 9: Invalid expression / Unexpected token
+=== test-translate-hive:58
+SMALLINT NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 14: Invalid expression / Unexpected token
+=== test-translate-hive:59
+STRING NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Invalid expression / Unexpected token
+=== test-translate-hive:60
+TIMESTAMP NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Invalid expression / Unexpected token
+=== test-translate-hive:61
+TINYINT NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 13: Invalid expression / Unexpected token
+=== test-translate-hive:62
+VARCHAR(10) NULL
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 17: Invalid expression / Unexpected token
+=== test-translate-hive:63
+CHAR,
+---
+CHAR
+=== test-translate-hive:64
+CHAR
++
+---
+ERROR: parse error in statement 1: Parse error at line 2, column 2: Unexpected token: Plus
+=== test-translate-hive:65
+CHAR)
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 6: Invalid expression / Unexpected token
+=== test-translate-hive:66
+CONSTRAINT test DEFAULT unix_timestamp()
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 24: Invalid expression / Unexpected token
+=== test-translate-hive:67
+DEFAULT unix_timestamp()
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 24: Invalid expression / Unexpected token
+=== test-translate-hive:69
+CAST(10 AS VARCHAR)
+---
+CAST(10 AS TEXT)
+=== test-translate-hive:70
+ISNULL(abc,gde)
+---
+COALESCE(abc, gde)
+=== test-translate-hive:71
+WITH cteRawData as (select coh_id FROM #raw_706),
+overallStats as (select coh_id from cteRawData),
+valueStats as (select total FROM (select coh_id FROM cteRawData GROUP BY coh_id) D)
+select o.coh_id, 706 as analysis_id into #results_dist_706 from valueStats s
+join overallStats o on s.coh_id = o.coh_id;
+---
+CREATE TEMP TABLE results_dist_706
+AS
+WITH cteRawData AS (SELECT coh_id FROM temp.raw_706), overallStats AS (SELECT coh_id FROM cteRawData), valueStats AS (SELECT total FROM (SELECT coh_id FROM cteRawData GROUP BY coh_id) AS D) SELECT
+o.coh_id, 706 AS analysis_id
+FROM
+valueStats AS s JOIN overallStats AS o ON s.coh_id = o.coh_id;
+ANALYZE results_dist_706;
+=== test-translate-hive:72
+select coh_id into #raw_706 from cteRawData;
+---
+CREATE TEMP TABLE raw_706
+AS
+SELECT
+coh_id
+FROM
+cteRawData;
+ANALYZE raw_706;
+=== test-translate-hive:73
+select coh_id into #raw_706;
+---
+CREATE TEMP TABLE raw_706
+AS
+SELECT
+coh_id;
+=== test-translate-hive:74
+CREATE TABLE #raw_706 (coh_id int)
+---
+CREATE TEMP TABLE raw_706 (coh_id INT)
+=== test-translate-hive:75
+CREATE TEMPORARY TABLE raw_707 as (select coh_id FROM #raw_706), overallStats (coh_id) as (select coh_id from cteRawData)
+;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 65: Invalid expression / Unexpected token
+=== test-translate-hive:76
+CREATE TEMPORARY TABLE raw_707 as (select coh_id FROM #raw_706), overallStats as (select coh_id from cteRawData)
+;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 65: Invalid expression / Unexpected token
+=== test-translate-hive:77
+DROP TABLE IF EXISTS test.testing (id int)
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 36: Invalid expression / Unexpected token
+=== test-translate-hive:78
+SELECT o.coh_id, 706 as analysis_id into results_dist_706 from valueStats;
+---
+CREATE TABLE results_dist_706 AS
+SELECT
+o.coh_id, 706 AS analysis_id
+FROM
+valueStats;
+=== test-translate-hive:82
+#
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 2: Unexpected token: Hash
+=== test-translate-hive:83
+(coh_id int, analysis_id int)  AS select o.coh_id, 706 as analysis_id FROM valueStats s
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Expected RParen, got Var ('int') near [(coh_id int, analysis_id int]
+=== test-translate-hive:84
+CREATE TABLE cteRawData (coh_id int) AS select coh_id FROM raw_706
+---
+CREATE TABLE cteRawData (coh_id INT) AS SELECT coh_id FROM raw_706
+=== test-translate-hive:85
+WHEN .123456 * 
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 13: Invalid expression / Unexpected token
+=== test-translate-hive:88
+as "test_variable"
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 19: Invalid expression / Unexpected token
+=== test-translate-hive:89
+SELECT AVG(CAST(CAST(CONVERT(VARBINARY, HASHBYTES('MD5',line), 1) AS INT) AS BIGINT)) as checksum
+---
+SELECT AVG(CAST(CAST(CONVERT(VARBINARY, MD5(line), 1) AS INT) AS BIGINT)) AS checksum
+=== test-translate-impala:7
+USE vocabulary;
+---
+SET search_path TO vocabulary;
+=== test-translate-impala:10
+SELECT DATEDIFF(month,drug_era_start_date,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(month, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-impala:12
+WITH cte1 AS (SELECT a FROM b) SELECT c FROM cte1;
+---
+WITH cte1 AS (SELECT a FROM b) SELECT c FROM cte1;
+=== test-translate-impala:17
+(SELECT a FROM b UNION SELECT a FROM c) ORDER BY a
+---
+(SELECT a FROM b UNION SELECT a FROM c) ORDER BY a
+=== test-translate-impala:18
+SELECT RIGHT(x,4);
+---
+SELECT SUBSTR(x, -4);
+=== test-translate-impala:19
+delete from ACHILLES_results;
+---
+DELETE FROM ACHILLES_results;
+=== test-translate-impala:20
+delete from ACHILLES_results where analysis_id IN (1, 2, 3);
+---
+DELETE FROM ACHILLES_results WHERE analysis_id IN (1, 2, 3);
+=== test-translate-impala:21
+select count(1) from omop_cdm.location;
+---
+SELECT count(1) FROM omop_cdm.location;
+=== test-translate-impala:23
+CREATE TABLE a (c1 BIGINT NOT NULL, c2 BOOLEAN NOT NULL, c3 CHAR NOT NULL, c4 DECIMAL NOT NULL, c5 DOUBLE NOT NULL, c6 FLOAT NOT NULL, c7 INT NOT NULL, c8 REAL NOT NULL, c9 SMALLINT NOT NULL, c10 STRING NOT NULL, c11 TIMESTAMP NOT NULL, c12 TINYINT NOT NULL, c13 VARCHAR(10) NOT NULL, c14 DATE NOT NULL, c15 DATETIME NOT NULL, c16 INTEGER NOT NULL)
+---
+CREATE TABLE a (c1 BIGINT NOT NULL, c2 BOOLEAN NOT NULL, c3 TEXT NOT NULL, c4 NUMERIC NOT NULL, c5 REAL NOT NULL, c6 REAL NOT NULL, c7 INT NOT NULL, c8 REAL NOT NULL, c9 INTEGER NOT NULL, c10 STRING NOT NULL, c11 TIMESTAMP NOT NULL, c12 TINYINT NOT NULL, c13 TEXT NOT NULL, c14 DATE NOT NULL, c15 DATETIME NOT NULL, c16 INTEGER NOT NULL)
+=== test-translate-impala:24
+CREATE TABLE a (c1 BIGINT NULL, c2 BOOLEAN NULL, c3 CHAR NULL, c4 DECIMAL NULL, c5 DOUBLE NULL, c6 FLOAT NULL, c7 INT NULL, c8 REAL NULL, c9 SMALLINT NULL, c10 STRING NULL, c11 TIMESTAMP NULL, c12 TINYINT NULL, c13 VARCHAR(10) NULL, c14 DATE NULL, c15 DATETIME NULL)
+---
+CREATE TABLE a (c1 BIGINT NULL, c2 BOOLEAN NULL, c3 TEXT NULL, c4 NUMERIC NULL, c5 REAL NULL, c6 REAL NULL, c7 INT NULL, c8 REAL NULL, c9 INTEGER NULL, c10 STRING NULL, c11 TIMESTAMP NULL, c12 TINYINT NULL, c13 TEXT NULL, c14 DATE NULL, c15 DATETIME NULL)
+=== test-translate-impala:25
+SELECT * FROM x WHERE y IS NOT NULL
+---
+SELECT * FROM x WHERE y IS NOT NULL
+=== test-translate-impala:26
+CREATE TABLE a(c1 TIMESTAMP CONSTRAINT a_c1_def DEFAULT NOW())
+---
+CREATE TABLE a (c1 TIMESTAMP DEFAULT CURRENT_TIMESTAMP)
+=== test-translate-impala:27
+CREATE TABLE a(c1 TIMESTAMP DEFAULT NOW())
+---
+CREATE TABLE a (c1 TIMESTAMP DEFAULT CURRENT_TIMESTAMP)
+=== test-translate-impala:28
+SELECT * FROM strata_stats AS stats
+---
+SELECT * FROM strata_stats AS stats
+=== test-translate-impala:29
+SELECT DATEFROMPARTS('1977', '10', '12')
+---
+SELECT DATEFROMPARTS('1977', '10', '12')
+=== test-translate-impala:30
+SELECT eomonth(payer_plan_period_start_date) AS obs_month_end
+---
+SELECT eomonth(payer_plan_period_start_date) AS obs_month_end
+=== test-translate-impala:31
+SELECT ISNUMERIC(a) FROM b
+---
+SELECT CASE WHEN TRIM(CAST(CAST(a AS numeric) AS char), '0.') = TRIM(CAST(a AS char), '0.') THEN 1 ELSE 0 END FROM b
+=== test-translate-impala:32
+SELECT some FROM table WHERE ISNUMERIC(a) = 1
+---
+SELECT some FROM "table" WHERE CASE WHEN TRIM(CAST(CAST(a AS numeric) AS char), '0.') = TRIM(CAST(a AS char), '0.') THEN 1 ELSE 0 END = 1
+=== test-translate-impala:33
+SELECT some FROM table WHERE ISNUMERIC(a) = 0
+---
+SELECT some FROM "table" WHERE CASE WHEN TRIM(CAST(CAST(a AS numeric) AS char), '0.') = TRIM(CAST(a AS char), '0.') THEN 1 ELSE 0 END = 0
+=== test-translate-impala:34
+CREATE TABLE a (c1 DOUBLE PRECISION)
+---
+CREATE TABLE a (c1 REAL)
+=== test-translate-iris:1
+SELECT CONCAT(a, 'b', c)
+---
+SELECT a || 'b' || c
+=== test-translate-iris:2
+SELECT CONCAT(a, 'b', c, d, e, e, f)
+---
+SELECT a || 'b' || c || d || e || e || f
+=== test-translate-iris:3
+SELECT CAST(a AS VARCHAR) + CAST(b AS VARCHAR(10)) + CAST(c AS VARCHAR) + 'd'
+---
+SELECT CAST(a AS TEXT) || CAST(b AS TEXT) || CAST(c AS TEXT) || 'd'
+=== test-translate-iris:4
+SELECT CONCAT(p.year_of_birth, 11, 11)
+---
+SELECT p.year_of_birth || 11 || 11
+=== test-translate-iris:5
+SELECT DATEFROMPARTS(yyyy, mm, dd)
+---
+SELECT DATEFROMPARTS(yyyy, mm, dd)
+=== test-translate-iris:6
+SELECT DATETIMEFROMPARTS(yyyy, mm, dd, hh, mi, ss, ms)
+---
+SELECT DATETIMEFROMPARTS(yyyy, mm, dd, hh, mi, ss, ms)
+=== test-translate-iris:7
+SELECT CAST(CONCAT(p.year_of_birth, COALESCE(RIGHT('0' + CAST(p.month_of_birth AS VARCHAR), 2), '01'), COALESCE(RIGHT('0' + CAST(p.day_of_birth AS VARCHAR), 2), '01')) AS DATE) FROM cdm.person p;
+---
+SELECT CAST(p.year_of_birth || ISNULL(SUBSTR('0' || CAST(p.month_of_birth AS TEXT), -2), '01') || ISNULL(SUBSTR('0' || CAST(p.day_of_birth AS TEXT), -2), '01') AS DATE) FROM cdm.person AS p;
+=== test-translate-iris:8
+SELECT a, b INTO t_new FROM t;
+---
+CREATE TABLE t_new AS
+SELECT
+a, b
+FROM
+t;
+=== test-translate-iris:9
+SELECT a, b INTO #t_new FROM t;
+---
+CREATE TEMP TABLE t_new
+AS
+SELECT
+a, b
+FROM
+t;
+ANALYZE t_new;
+=== test-translate-iris:10
+SELECT DATEADD(d, 1, '2007-07-28') AS dt
+---
+SELECT DATEADD(d, 1, '2007-07-28') AS dt
+=== test-translate-iris:11
+SELECT DATEADD(dd, 1, '2007-07-28') AS dt
+---
+SELECT DATEADD(dd, 1, '2007-07-28') AS dt
+=== test-translate-iris:12
+SELECT DATEADD(day, 1, '2007-07-28') AS dt
+---
+SELECT DATEADD(day, 1, '2007-07-28') AS dt
+=== test-translate-iris:13
+SELECT DATEADD(m, 1, '2007-07-28') AS dt
+---
+SELECT DATEADD(m, 1, '2007-07-28') AS dt
+=== test-translate-iris:14
+SELECT DATEADD(mm, 1, '2007-07-28') AS dt
+---
+SELECT DATEADD(mm, 1, '2007-07-28') AS dt
+=== test-translate-iris:15
+SELECT DATEADD(yy, 1, '2007-07-28') AS dt
+---
+SELECT DATEADD(yy, 1, '2007-07-28') AS dt
+=== test-translate-iris:16
+SELECT DATEADD(yyyy, 1, '2007-07-28') AS dt
+---
+SELECT DATEADD(yyyy, 1, '2007-07-28') AS dt
+=== test-translate-iris:17
+SELECT t.domain, 'domain' FROM omopcdm.domain AS t
+---
+SELECT t.domain, 'domain' FROM omopcdm.domain AS t
+=== test-translate-iris:18
+SELECT MIN(x) AS min, MAX(x) AS max, COUNT(x) as COUNT FROM t
+---
+SELECT MIN(x) AS min, MAX(x) AS max, COUNT(x) AS COUNT FROM t
+=== test-translate-iris:19
+SELECT STDEV(x), STDEV_POP(x), STDEV_SAMP(x), EOMONTH(dt) FROM t
+---
+SELECT STDEV(x), STDEV_POP(x), STDEV_SAMP(x), EOMONTH(dt) FROM t
+=== test-translate-iris:20
+SELECT * FROM (SELECT TRY_CAST(a AS INT) AS a, TRY_CAST(b AS DOUBLE) AS b FROM (VALUES (1, 2), (2, 3)) AS drvd(a, b);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 117: Expected RParen, got end of input ('') near [, b)]
+=== test-translate-iris:21
+WITH a AS (SELECT 123 as test), b AS (SELECT test FROM t_test) CREATE TABLE t AS SELECT * FROM a UNION b;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 105: Expected Select, got Var ('b') near [FROM a UNION b]
+=== test-translate-iris:22
+WITH a AS (SELECT 123 as test), b AS (SELECT test FROM t_test) CREATE TABLE #t AS SELECT * FROM a UNION b;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 106: Expected Select, got Var ('b') near [FROM a UNION b]
+=== test-translate-iris:23
+WITH a AS (SELECT 123 as test) SELECT * INTO #t FROM a;
+---
+CREATE TEMP TABLE t
+AS
+WITH a AS (SELECT 123 AS test) SELECT
+*
+FROM
+a;
+ANALYZE t;
+=== test-translate-iris:24
+CREATE TABLE t AS (SELECT x FROM tt) ORDER BY x;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 43: Invalid expression / Unexpected token
+=== test-translate-iris:25
+CREATE TABLE t AS (SELECT x FROM tt) ORDER BY x DESC;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 43: Invalid expression / Unexpected token
+=== test-translate-iris:26
+CREATE TABLE t AS (SELECT x FROM tt ORDER BY x);
+---
+CREATE TABLE t AS (SELECT x FROM tt ORDER BY x);
+=== test-translate-iris:28
+CAST(some_date_time AS DATE);
+---
+CAST(some_date_time AS DATE);
+=== test-translate-iris:30
+select distinct CONVERT(DATE, cast(YEAR(observation_period_start_date) as varchar(4)) + '01' + '01') as obs_year from observation_period;
+---
+SELECT DISTINCT CAST(CAST(YEAR(observation_period_start_date) AS TEXT) || '01' || '01' AS DATE) AS obs_year FROM observation_period;
+=== test-translate-iris:33
+SELECT a, COUNT(*), GROUP BY a;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 31: Invalid expression / Unexpected token
+=== test-translate-iris:34
+SELECT a, b, GROUP BY a, b;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 24: Invalid expression / Unexpected token
+=== test-translate-iris:35
+SELECT a FROM (SELECT a GROUP BY a) tmp;
+---
+SELECT a FROM (SELECT a GROUP BY a) AS tmp;
+=== test-translate-iris:36
+SELECT a FROM (SELECT a, b GROUP BY a, b) tmp;
+---
+SELECT a FROM (SELECT a, b GROUP BY a, b) AS tmp;
+=== test-translate-iris:37
+SELECT a GROUP BY a UNION ALL SELECT c;
+---
+SELECT a GROUP BY a UNION ALL SELECT c;
+=== test-translate-iris:38
+SELECT a, b, GROUP BY a, b UNION ALL SELECT c;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 24: Invalid expression / Unexpected token
+=== test-translate-iris:39
+SELECT DISTINCT a FROM b;
+---
+SELECT DISTINCT a FROM b;
+=== test-translate-iris:40
+SELECT DISTINCT a, b FROM c;
+---
+SELECT DISTINCT a, b FROM c;
+=== test-translate-iris:41
+TRUNCATE TABLE a; DROP TABLE a;
+---
+DELETE FROM a;
+DROP TABLE a;
+=== test-translate-netezza:4
+WITH data AS (SELECT 'test' AS user, 'secret' AS password) INSERT INTO users SELECT * FROM data;
+---
+WITH data AS (SELECT CAST('test' AS TEXT) AS user, CAST('secret' AS TEXT) AS password) INSERT INTO users SELECT * FROM data;
+=== test-translate-netezza:12
+--HINT DISTRIBUTE_ON_RANDOM
+WITH cte1 AS (SELECT a FROM b) SELECT c INTO d FROM cte1;
+---
+--HINT DISTRIBUTE_ON_RANDOM
+CREATE TABLE d
+AS
+WITH cte1 AS (SELECT a FROM b) SELECT
+c
+FROM
+cte1;
+=== test-translate-netezza:13
+--HINT DISTRIBUTE_ON_KEY(c)
+WITH cte1 AS (SELECT a,c FROM b) SELECT c INTO d FROM cte1;
+---
+--HINT DISTRIBUTE_ON_KEY(c)
+CREATE TABLE d
+AS
+WITH cte1 AS (SELECT a, c FROM b) SELECT
+c
+FROM
+cte1;
+=== test-translate-netezza:14
+--HINT DISTRIBUTE_ON_RANDOM
+SELECT a INTO b FROM someTable;
+---
+--HINT DISTRIBUTE_ON_RANDOM
+CREATE TABLE b AS
+SELECT
+a
+FROM
+someTable;
+=== test-translate-netezza:15
+--HINT DISTRIBUTE_ON_KEY(a)
+SELECT a INTO b FROM someTable;
+---
+--HINT DISTRIBUTE_ON_KEY(a)
+CREATE TABLE b AS
+SELECT
+a
+FROM
+someTable;
+=== test-translate-netezza:16
+SELECT a INTO #b;
+---
+CREATE TEMP TABLE b
+AS
+SELECT
+a;
+=== test-translate-netezza:17
+SELECT a INTO b;
+---
+CREATE TABLE b AS
+SELECT
+a;
+=== test-translate-netezza:19
+SELECT LEFT(x,4);
+---
+SELECT SUBSTR(x, 1, 4);
+=== test-translate-netezza:22
+CAST(person_id AS VARCHAR);
+---
+CAST(person_id AS TEXT);
+=== test-translate-netezza:24
+SELECT * FROM (SELECT TOP 10 * FROM my_table WHERE a = b);
+---
+SELECT * FROM (SELECT * FROM my_table WHERE a = b LIMIT 10);
+=== test-translate-netezza:28
+SELECT CONCAT(a,b,c,d,e) FROM x;
+---
+SELECT a || b || c || d || e FROM x;
+=== test-translate-netezza:29
+SELECT CONCAT(CONCAT(CONCAT(a,CONCAT(b,c)),d),e) FROM x;
+---
+SELECT a || b || c || d || e FROM x;
+=== test-translate-netezza:36
+DROP TABLE IF EXISTS #my_temp;
+---
+DROP TABLE IF EXISTS temp.my_temp;
+=== test-translate-oracle:2
+SELECT DATEDIFF(second,drug_era_start_date,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(second, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-oracle:3
+SELECT DATEDIFF(minute,drug_era_start_date,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(minute, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-oracle:4
+SELECT DATEDIFF(hour,drug_era_start_date,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(hour, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-oracle:8
+SELECT DATEADD(second,30,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(second, 30, drug_era_end_date) FROM drug_era;
+=== test-translate-oracle:9
+SELECT DATEADD(minute,30,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(minute, 30, drug_era_end_date) FROM drug_era;
+=== test-translate-oracle:10
+SELECT DATEADD(hour,30,drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(hour, 30, drug_era_end_date) FROM drug_era;
+=== test-translate-oracle:11
+CREATE INDEX name1 ON someTable (firstColumn,secondColumn) WHERE someCondition;
+---
+CREATE INDEX name1 ON someTable(firstColumn, secondColumn) WHERE someCondition;
+=== test-translate-oracle:14 temp_emulation_schema=temp_schema
+DROP INDEX idx_1 ON #my_temp;
+---
+DROP INDEX idx_1;
+=== test-translate-oracle:21
+select RIGHT(x,4);
+---
+SELECT SUBSTR(x, -4);
+=== test-translate-oracle:22
+select CONVERT(DATE,CAST(YEAR(DATEFROMPARTS(2000,1,1)) AS VARCHAR(12)) + RIGHT('0'+MONTH(DATEFROMPARTS(2000,1,1)),2) + '01') as X;
+---
+SELECT CAST(CAST(YEAR(DATEFROMPARTS(2000, 1, 1)) AS TEXT) || SUBSTR('0' || MONTH(DATEFROMPARTS(2000, 1, 1)), -2) || '01' AS DATE) AS X;
+=== test-translate-oracle:23
+select '+';
+---
+SELECT '+';
+=== test-translate-oracle:24
+select 1 union 2;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 17: Expected Select, got Number ('2') near [select 1 union 2]
+=== test-translate-oracle:25
+SELECT a FROM a AS a1;
+---
+SELECT a FROM a AS a1;
+=== test-translate-oracle:26
+SELECT a, b FROM a AS a1 JOIN b AS b1 ON a = b WHERE c = 1;
+---
+SELECT a, b FROM a AS a1 JOIN b AS b1 ON a = b WHERE c = 1;
+=== test-translate-oracle:27
+SELECT a, b FROM a as a1 INNER JOIN b AS b1 ON a = b LEFT JOIN c AS c1 ON b = c WHERE c IN (1,2,4);
+---
+SELECT a, b FROM a AS a1 INNER JOIN b AS b1 ON a = b LEFT JOIN c AS c1 ON b = c WHERE c IN (1, 2, 4);
+=== test-translate-oracle:28
+SELECT a, b, d FROM a AS a1, b AS b1;
+---
+SELECT a, b, d FROM a AS a1, b AS b1;
+=== test-translate-oracle:29
+SELECT a, b, d FROM a AS a1, b AS b1, c AS c1 WHERE c = 1;
+---
+SELECT a, b, d FROM a AS a1, b AS b1, c AS c1 WHERE c = 1;
+=== test-translate-oracle:30
+SELECT a, b, d FROM a AS a1,(SELECT c AS c1 FROM b AS b1) AS d1 WHERE c = 1;
+---
+SELECT a, b, d FROM a AS a1, (SELECT c AS c1 FROM b AS b1) AS d1 WHERE c = 1;
+=== test-translate-oracle:31
+INSERT INTO my_table (key,value) VALUES (1,0),(2,0),(3,1)
+---
+INSERT INTO my_table (key, value) VALUES (1, 0), (2, 0), (3, 1)
+=== test-translate-oracle:36
+SELECT DATEFROMPARTS(year,month,day) FROM table
+---
+SELECT DATEFROMPARTS(year, month, day) FROM "table"
+=== test-translate-oracle:37
+CREATE TABLE x (a DATETIME)
+---
+CREATE TABLE x (a DATETIME)
+=== test-translate-oracle:41
+SELECT a FROM c##blah.table;
+---
+SELECT a FROM c##blah."table";
+=== test-translate-oracle:44
+SELECT DISTINCT TOP 10 a FROM my_table WHERE a = b;
+---
+SELECT DISTINCT a FROM my_table WHERE a = b LIMIT 10;
+=== test-translate-oracle:45
+SELECT CONCAT(a," , ",c,d,e) FROM x;
+---
+SELECT a || " , " || c || d || e FROM x;
+=== test-translate-oracle:46
+SELECT LOG(number) FROM table
+---
+SELECT LOG(number) FROM "table"
+=== test-translate-oracle:47
+SELECT LOG10(number) FROM table;
+---
+SELECT LOG10(number) FROM "table";
+=== test-translate-oracle:49
+SELECT * FROM table1 WHERE a = 1 UNION SELECT * FROM table2 WHERE a = 1;
+---
+SELECT * FROM table1 WHERE a = 1 UNION SELECT * FROM table2 WHERE a = 1;
+=== test-translate-oracle:50
+SELECT * FROM table1 UNION SELECT * FROM table2 WHERE a = 1;
+---
+SELECT * FROM table1 UNION SELECT * FROM table2 WHERE a = 1;
+=== test-translate-oracle:51
+SELECT 1 AS id;
+---
+SELECT 1 AS id;
+=== test-translate-oracle:52
+SELECT (SELECT id FROM a WHERE b=2) AS id;
+---
+SELECT (SELECT id FROM a WHERE b = 2) AS id;
+=== test-translate-oracle:55
+SELECT a FROM table WHERE ISNUMERIC(a) = 0
+---
+SELECT a FROM "table" WHERE CASE WHEN TRIM(CAST(CAST(a AS numeric) AS char), '0.') = TRIM(CAST(a AS char), '0.') THEN 1 ELSE 0 END = 0
+=== test-translate-oracle:56
+SELECT CASE COUNT(*) = 1 THEN 0 ELSE SUM(x)/(COUNT(*)-1) END AS stat FROM my_table;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 30: Expected End, got Then ('THEN') near [) = 1 THEN 0 ELSE SUM]
+=== test-translate-oracle:57
+SELECT CASE COUNT(*) = 1 THEN 0 ELSE SUM(x)/(COUNT(*)-1) END AS stat FROM my_table GROUP BY y;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 30: Expected End, got Then ('THEN') near [) = 1 THEN 0 ELSE SUM]
+=== test-translate-oracle:58
+SELECT 1,2 UNION SELECT 3,4;
+---
+SELECT 1, 2 UNION SELECT 3, 4;
+=== test-translate-oracle:59
+SELECT 1,2 UNION SELECT 3,4 UNION SELECT 5,6;
+---
+SELECT 1, 2 UNION SELECT 3, 4 UNION SELECT 5, 6;
+=== test-translate-oracle:60
+INSERT INTO my_table (a, b) SELECT 1,2 UNION SELECT 3,4 UNION SELECT 5,6;
+---
+INSERT INTO my_table (a, b) SELECT 1, 2 UNION SELECT 3, 4 UNION SELECT 5, 6;
+=== test-translate-oracle:61
+SELECT a,b FROM my_table UNION SELECT 5,6;
+---
+SELECT a, b FROM my_table UNION SELECT 5, 6;
+=== test-translate-oracle:62
+INSERT INTO test (a,b) SELECT a,b FROM (SELECT a,b FROM (SELECT a,b FROM my_table
+) nesti WHERE b = 2
+) nesto WHERE a = 1;
+---
+INSERT INTO test (a, b) SELECT a, b FROM (SELECT a, b FROM (SELECT a, b FROM my_table) AS nesti WHERE b = 2) AS nesto WHERE a = 1;
+=== test-translate-oracle:63
+SELECT a,b FROM (SELECT a,b FROM x UNION ALL SELECT a,b FROM x) o;
+---
+SELECT a, b FROM (SELECT a, b FROM x UNION ALL SELECT a, b FROM x) AS o;
+=== test-translate-oracle:64
+IF OBJECT_ID('test', 'U') IS NULL CREATE TABLE test (x BIGINT);
+---
+CREATE TABLE IF NOT EXISTS test (x BIGINT);
+=== test-translate-oracle:65
+IF OBJECT_ID('test_b', 'U') IS NULL CREATE TABLE test_b (x INT NOT NULL DEFAULT 0);
+---
+CREATE TABLE IF NOT EXISTS test_b (x INT NOT NULL DEFAULT 0);
+=== test-translate-oracle:68 single_statement
+SELECT * FROM my_table;
+---
+SELECT * FROM my_table
+=== test-translate-oracle:69 single_statement
+BEGIN
+SELECT * INTO a FROM b;
+END;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 1: `BEGIN` is not a statement this translator supports
+=== test-translate-oracle:70 single_statement
+TRUNCATE my_table; DROP TABLE my_table;
+---
+ERROR: multiple statements where one was expected: SQL contains more than one statement: TRUNCATE my_table; DROP TABLE my_table;
+=== test-translate-oracle:72
+SELECT *, 1 AS x FROM my_table;
+---
+SELECT *, 1 AS x FROM my_table;
+=== test-translate-oracle:73
+SELECT *, 1 AS x FROM (SELECT a FROM b) q01;
+---
+SELECT *, 1 AS x FROM (SELECT a FROM b) AS q01;
+=== test-translate-oracle:74
+SELECT TOP 10 *, 1 AS x FROM my_table;
+---
+SELECT *, 1 AS x FROM my_table LIMIT 10;
+=== test-translate-oracle:75
+SELECT *, 1 AS x FROM my_table WHERE a = b;
+---
+SELECT *, 1 AS x FROM my_table WHERE a = b;
+=== test-translate-oracle:76
+SELECT *, 1 AS x FROM my_table WHERE a = b ORDER BY a;
+---
+SELECT *, 1 AS x FROM my_table WHERE a = b ORDER BY a;
+=== test-translate-oracle:77
+(SELECT *, 1 AS x FROM my_table)
+---
+(SELECT *, 1 AS x FROM my_table)
+=== test-translate-oracle:82
+SELECT ((a+b) & c/123) FROM table;
+---
+SELECT ((a + b) & c / 123) FROM "table";
+=== test-translate-pdw:2
+WITH cte1 AS (SELECT a FROM b) SELECT c INTO #d FROM cte1;
+---
+CREATE TEMP TABLE d
+AS
+WITH cte1 AS (SELECT a FROM b) SELECT
+c
+FROM
+cte1;
+ANALYZE d;
+=== test-translate-pdw:3
+CREATE TABLE #a (x int);
+---
+CREATE TEMP TABLE a (x INT);
+=== test-translate-pdw:4
+CREATE TABLE #a (person_id int);
+---
+CREATE TEMP TABLE a (person_id INT);
+=== test-translate-pdw:5
+CREATE TABLE #a (subject_id int);
+---
+CREATE TEMP TABLE a (subject_id INT);
+=== test-translate-pdw:6
+CREATE TABLE #a (analysis_id int);
+---
+CREATE TEMP TABLE a (analysis_id INT);
+=== test-translate-pdw:7
+CREATE TABLE a (x int);
+---
+CREATE TABLE a (x INT);
+=== test-translate-pdw:8
+CREATE TABLE a (person_id int);
+---
+CREATE TABLE a (person_id INT);
+=== test-translate-pdw:9
+CREATE TABLE a (subject_id int);
+---
+CREATE TABLE a (subject_id INT);
+=== test-translate-pdw:10
+CREATE TABLE a (analysis_id int);
+---
+CREATE TABLE a (analysis_id INT);
+=== test-translate-pdw:11
+SELECT a INTO b FROM c WHERE a = 1;
+---
+CREATE TABLE b AS
+SELECT
+a
+FROM
+c WHERE a = 1;
+=== test-translate-pdw:12
+SELECT a, person_id, b INTO b FROM c WHERE a = 1;
+---
+CREATE TABLE b AS
+SELECT
+a, person_id, b
+FROM
+c WHERE a = 1;
+=== test-translate-pdw:13
+SELECT a, analysis_id, b INTO b FROM c WHERE a = 1;
+---
+CREATE TABLE b AS
+SELECT
+a, analysis_id, b
+FROM
+c WHERE a = 1;
+=== test-translate-pdw:14
+CREATE TABLE a(c1 DATETIME CONSTRAINT a_c1_def DEFAULT GETDATE());
+---
+CREATE TABLE a (c1 DATETIME DEFAULT GETDATE());
+=== test-translate-pdw:15
+CREATE TABLE a(c1 DATETIME DEFAULT GETDATE());
+---
+CREATE TABLE a (c1 DATETIME DEFAULT GETDATE());
+=== test-translate-pdw:16
+CREATE INDEX idx_a ON a(c1, c2) WHERE c3 <> '';
+---
+CREATE INDEX idx_a ON a(c1, c2) WHERE c3 <> '';
+=== test-translate-pdw:17
+insert into x (a) values ('with'); with cte (a) as(select a from b) select a INTO #c from cte;
+---
+INSERT INTO x (a) VALUES ('with');
+CREATE TEMP TABLE c
+AS
+WITH cte(a) AS (SELECT a FROM b) SELECT
+a
+FROM
+cte;
+ANALYZE c;
+=== test-translate-pdw:18
+SELECT @c1 INTO table FROM @c2 WHERE a = 1;
+---
+CREATE TABLE "table" AS
+SELECT
+@c1
+FROM
+@c2 WHERE a = 1;
+=== test-translate-pdw:19
+--HINT DISTRIBUTE_ON_KEY(row_id)
+SELECT * INTO #my_table FROM other_table;
+---
+--HINT DISTRIBUTE_ON_KEY(row_id)
+CREATE TEMP TABLE my_table
+AS
+SELECT
+*
+FROM
+other_table;
+ANALYZE my_table;
+=== test-translate-pdw:20
+--HINT DISTRIBUTE_ON_KEY(row_id)
+CREATE TABLE(row_id INT);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 14: Expected identifier, got "LParen"
+=== test-translate-pdw:21
+--HINT DISTRIBUTE_ON_RANDOM
+SELECT * INTO #my_table FROM other_table;
+---
+--HINT DISTRIBUTE_ON_RANDOM
+CREATE TEMP TABLE my_table
+AS
+SELECT
+*
+FROM
+other_table;
+ANALYZE my_table;
+=== test-translate-pdw:22
+--HINT DISTRIBUTE_ON_RANDOM
+CREATE TABLE(row_id INT);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 14: Expected identifier, got "LParen"
+=== test-translate-pdw:23
+CREATE TABLE [dbo].[drug_era] ([drug_era_id] bigint NOT NULL, [person_id] bigint NOT NULL, [drug_concept_id] bigint NOT NULL, [drug_era_start_date] date NOT NULL, [drug_era_end_date] date NOT NULL, [drug_exposure_count] int NULL, [gap_days] int NULL);
+---
+CREATE TABLE "dbo"."drug_era" ("drug_era_id" BIGINT NOT NULL, "person_id" BIGINT NOT NULL, "drug_concept_id" BIGINT NOT NULL, "drug_era_start_date" DATE NOT NULL, "drug_era_end_date" DATE NOT NULL, "drug_exposure_count" INT NULL, "gap_days" INT NULL);
+=== test-translate-pdw:24
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(start_date)
+CREATE TABLE my_table (row_id INT, start_date DATE);
+---
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(start_date)
+CREATE TABLE my_table (row_id INT, start_date DATE);
+=== test-translate-pdw:25
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(start_date)
+SELECT * INTO #my_table FROM other_table;
+---
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(start_date)
+CREATE TEMP TABLE my_table
+AS
+SELECT
+*
+FROM
+other_table;
+ANALYZE my_table;
+=== test-translate-pdw:26
+IF OBJECT_ID('test.testing', 'U') IS NULL create table test.testing (id int);
+---
+CREATE TABLE IF NOT EXISTS test.testing (id INT);
+=== test-translate-postgresql:5
+DATEADD(mm,1,date)
+---
+DATEADD(mm, 1, date)
+=== test-translate-postgresql:7
+SELECT DATEDIFF(hour,drug_exposure_start_datetime,drug_exposure_end_datetime) FROM drug_exposure;
+---
+SELECT DATEDIFF(hour, drug_exposure_start_datetime, drug_exposure_end_datetime) FROM drug_exposure;
+=== test-translate-postgresql:8
+SELECT DATEDIFF(minute,drug_exposure_start_datetime,drug_exposure_end_datetime) FROM drug_exposure;
+---
+SELECT DATEDIFF(minute, drug_exposure_start_datetime, drug_exposure_end_datetime) FROM drug_exposure;
+=== test-translate-postgresql:9
+SELECT DATEDIFF(second,drug_exposure_start_datetime,drug_exposure_end_datetime) FROM drug_exposure;
+---
+SELECT DATEDIFF(second, drug_exposure_start_datetime, drug_exposure_end_datetime) FROM drug_exposure;
+=== test-translate-postgresql:32
+WITH expression AS(SELECT 'my literal', col1, CAST('other literal' as VARCHAR(MAX)), col2 FROM table WHERE a = b) SELECT * FROM expression ORDER BY 1, 2, 3, 4;
+---
+WITH expression AS (SELECT CAST('my literal' AS TEXT), col1, CAST('other literal' AS TEXT), col2 FROM "table" WHERE a = b) SELECT * FROM expression ORDER BY 1, 2, 3, 4;
+=== test-translate-postgresql:36
+WITH cte_all
+AS (
+SELECT * FROM my_table
+
+UNION ALL
+
+SELECT '(--12 hours fasting)' AS check_description
+)
+INSERT INTO cdm.main
+SELECT *
+FROM cte_all;
+---
+WITH cte_all AS (SELECT * FROM my_table UNION ALL SELECT CAST('(--12 hours fasting)' AS TEXT) AS check_description) INSERT INTO cdm.main SELECT * FROM cte_all;
+=== test-translate-postgresql:37
+WITH cte_all
+AS (
+SELECT * FROM my_table
+
+UNION ALL
+
+SELECT '(/*12 hours fasting)' AS check_description
+)
+INSERT INTO cdm.main
+SELECT *
+FROM cte_all;
+---
+WITH cte_all AS (SELECT * FROM my_table UNION ALL SELECT CAST('(/*12 hours fasting)' AS TEXT) AS check_description) INSERT INTO cdm.main SELECT * FROM cte_all;
+=== test-translate-postgresql:42
+ALTER TABLE cdm.MEASUREMENT ADD CONSTRAINT xpk_MEASUREMENT PRIMARY KEY NONCLUSTERED (measurement_id);
+---
+ALTER TABLE cdm.MEASUREMENT ADD CONSTRAINT xpk_MEASUREMENT PRIMARY KEY (measurement_id);
+=== test-translate-postgresql:44
+ALTER TABLE my_table ADD PRIMARY KEY (a);
+---
+ALTER TABLE my_table ADD PRIMARY KEY (a);
+=== test-translate-postgresql:45
+ALTER TABLE my_table ADD UNIQUE (a, b);
+---
+ALTER TABLE my_table ADD UNIQUE (a, b);
+=== test-translate-redshift:1
+VARCHAR(MAX)
+---
+VARCHAR(MAX)
+=== test-translate-redshift:8
+--HINT DISTRIBUTE_ON_KEY(row_id)
+CREATE TABLE my_table (row_id INT);
+---
+--HINT DISTRIBUTE_ON_KEY(row_id)
+CREATE TABLE my_table (row_id INT);
+=== test-translate-redshift:10
+--HINT DISTRIBUTE_ON_RANDOM
+CREATE TABLE my_table (row_id INT);
+---
+--HINT DISTRIBUTE_ON_RANDOM
+CREATE TABLE my_table (row_id INT);
+=== test-translate-redshift:14
+SELECT DATEADD(dd, 30, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(dd, 30, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:15
+SELECT DATEADD(mm, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(mm, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:16
+SELECT DATEADD(m, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(m, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:17
+SELECT DATEADD(yyyy, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(yyyy, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:18
+SELECT DATEADD(yy, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(yy, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:19
+SELECT DATEADD(qq, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(qq, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:20
+SELECT DATEADD(q, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(q, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:21
+SELECT DATEADD(wk, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(wk, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:22
+SELECT DATEADD(ww, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(ww, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:23
+SELECT DATEADD(hh, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(hh, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:24
+SELECT DATEADD(hour, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(hour, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:25
+SELECT DATEADD(mi, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(mi, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:26
+SELECT DATEADD(minute, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(minute, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:27
+SELECT DATEADD(ss, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(ss, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:28
+SELECT DATEADD(second, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(second, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:29
+SELECT DATEADD(mcs, 3, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEADD(mcs, 3, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:30
+SELECT DATEDIFF(dd, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(dd, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:32
+SELECT DATEDIFF(m, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(m, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:33
+SELECT DATEDIFF(mm, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(mm, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:34
+SELECT DATEDIFF(yyyy, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(yyyy, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:35
+SELECT DATEDIFF(yy, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(yy, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:36
+SELECT DATEDIFF(qq, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(qq, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:37
+SELECT DATEDIFF(q, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(q, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:38
+SELECT DATEDIFF(wk, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(wk, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:39
+SELECT DATEDIFF(ww, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(ww, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:40
+SELECT DATEDIFF(hh, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(hh, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:41
+SELECT DATEDIFF(hour, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(hour, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:42
+SELECT DATEDIFF(mi, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(mi, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:43
+SELECT DATEDIFF(minute, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(minute, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:44
+SELECT DATEDIFF(n, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(n, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:45
+SELECT DATEDIFF(ss, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(ss, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:46
+SELECT DATEDIFF(second, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(second, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:47
+SELECT DATEDIFF(mcs, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF(mcs, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:48
+SELECT DATEDIFF_BIG(dd, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(dd, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:49
+SELECT DATEDIFF_BIG(m, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(m, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:50
+SELECT DATEDIFF_BIG(mm, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(mm, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:51
+SELECT DATEDIFF_BIG(yyyy, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(yyyy, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:52
+SELECT DATEDIFF_BIG(yy, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(yy, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:53
+SELECT DATEDIFF_BIG(qq, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(qq, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:54
+SELECT DATEDIFF_BIG(q, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(q, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:55
+SELECT DATEDIFF_BIG(wk, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(wk, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:56
+SELECT DATEDIFF_BIG(ww, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(ww, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:57
+SELECT DATEDIFF_BIG(hh, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(hh, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:58
+SELECT DATEDIFF_BIG(mi, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(mi, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:59
+SELECT DATEDIFF_BIG(n, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(n, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:60
+SELECT DATEDIFF_BIG(ss, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(ss, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:61
+SELECT DATEDIFF_BIG(mcs, drug_era_start_date, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEDIFF_BIG(mcs, drug_era_start_date, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:62
+SELECT DATEPART(dd, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(dd, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:63
+SELECT DATEPART(day, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(day, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:64
+SELECT DATEPART(m, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(m, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:65
+SELECT DATEPART(mm, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(mm, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:66
+SELECT DATEPART(yyyy, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(yyyy, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:67
+SELECT DATEPART(yy, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(yy, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:68
+SELECT DATEPART(qq, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(qq, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:69
+SELECT DATEPART(q, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(q, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:70
+SELECT DATEPART(wk, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(wk, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:71
+SELECT DATEPART(ww, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(ww, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:72
+SELECT DATEPART(hh, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(hh, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:73
+SELECT DATEPART(hour, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(hour, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:74
+SELECT DATEPART(mi, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(mi, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:75
+SELECT DATEPART(minute, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(minute, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:76
+SELECT DATEPART(n, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(n, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:77
+SELECT DATEPART(ss, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(ss, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:78
+SELECT DATEPART(second, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(second, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:79
+SELECT DATEPART(mcs, drug_era_end_date) FROM drug_era;
+---
+SELECT DATEPART(mcs, drug_era_end_date) FROM drug_era;
+=== test-translate-redshift:80
+SELECT DATETIMEFROMPARTS(year,month,day,hour,minute,second,millisecond) FROM table
+---
+SELECT DATETIMEFROMPARTS(year, month, day, hour, minute, second, millisecond) FROM "table"
+=== test-translate-redshift:81
+SELECT EOMONTH(date) FROM table
+---
+SELECT EOMONTH(date) FROM "table"
+=== test-translate-redshift:82
+SELECT VAR(a) FROM table
+---
+SELECT VARIANCE(a) FROM "table"
+=== test-translate-redshift:83
+SELECT SQUARE(a + b) FROM table
+---
+SELECT ((a + b) * (a + b)) FROM "table"
+=== test-translate-redshift:85
+CREATE TABLE table ( col BIT not null)
+---
+CREATE TABLE "table" (col BIT NOT NULL)
+=== test-translate-redshift:86
+CREATE TABLE table ( col MONEY not null)
+---
+CREATE TABLE "table" (col MONEY NOT NULL)
+=== test-translate-redshift:87
+CREATE TABLE table ( col SMALLMONEY not null)
+---
+CREATE TABLE "table" (col SMALLMONEY NOT NULL)
+=== test-translate-redshift:88
+CREATE TABLE table ( col TINYINT not null)
+---
+CREATE TABLE "table" (col TINYINT NOT NULL)
+=== test-translate-redshift:89
+CREATE TABLE table ( col FLOAT(@s) not null)
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 34: Expected number
+=== test-translate-redshift:90
+CREATE TABLE table ( col DATETIME2(@p) not null)
+---
+CREATE TABLE "table" (col TIMESTAMP NOT NULL)
+=== test-translate-redshift:91
+CREATE TABLE table ( col DATETIME2 not null)
+---
+CREATE TABLE "table" (col TIMESTAMP NOT NULL)
+=== test-translate-redshift:92
+CREATE TABLE table ( col DATETIME not null)
+---
+CREATE TABLE "table" (col DATETIME NOT NULL)
+=== test-translate-redshift:93
+CREATE TABLE table ( col SMALLDATETIME not null)
+---
+CREATE TABLE "table" (col TIMESTAMP NOT NULL)
+=== test-translate-redshift:94
+CREATE TABLE table ( col DATETIMEOFFSET(@p) not null)
+---
+CREATE TABLE "table" (col TIMESTAMPTZ NOT NULL)
+=== test-translate-redshift:95
+CREATE TABLE table ( col DATETIMEOFFSET not null)
+---
+CREATE TABLE "table" (col TIMESTAMPTZ NOT NULL)
+=== test-translate-redshift:96
+CREATE TABLE table ( col TEXT not null)
+---
+CREATE TABLE "table" (col TEXT NOT NULL)
+=== test-translate-redshift:97
+CREATE TABLE table ( col NTEXT not null)
+---
+CREATE TABLE "table" (col TEXT NOT NULL)
+=== test-translate-redshift:98
+CREATE TABLE table ( col UNIQUEIDENTIFIER not null)
+---
+CREATE TABLE "table" (col UUID NOT NULL)
+=== test-translate-redshift:99
+SELECT STDEVP(col) FROM table
+---
+SELECT STDEVP(col) FROM "table"
+=== test-translate-redshift:100
+SELECT VARP(col) FROM table
+---
+SELECT VARP(col) FROM "table"
+=== test-translate-redshift:101
+SELECT DATETIME2FROMPARTS(year,month,day,hour,minute,seconds, 0, 0) FROM table
+---
+SELECT DATETIME2FROMPARTS(year, month, day, hour, minute, seconds, 0, 0) FROM "table"
+=== test-translate-redshift:102
+SELECT DATETIME2FROMPARTS(year,month,day,hour,minute,seconds,fractions,precision) FROM table
+---
+SELECT DATETIME2FROMPARTS(year, month, day, hour, minute, seconds, fractions, precision) FROM "table"
+=== test-translate-redshift:103
+SELECT DATETIMEOFFSETFROMPARTS(year,month,day,hour,minute,seconds, 0,h_offset,m_offset, 0) FROM table
+---
+SELECT DATETIMEOFFSETFROMPARTS(year, month, day, hour, minute, seconds, 0, h_offset, m_offset, 0) FROM "table"
+=== test-translate-redshift:104
+SELECT DATETIMEOFFSETFROMPARTS(year,month,day,hour,minute,seconds,fractions,h_offset,m_offset,precision) FROM table
+---
+SELECT DATETIMEOFFSETFROMPARTS(year, month, day, hour, minute, seconds, fractions, h_offset, m_offset, precision) FROM "table"
+=== test-translate-redshift:105
+SELECT GETUTCDATE();
+---
+SELECT GETUTCDATE();
+=== test-translate-redshift:106
+SELECT SMALLDATETIMEFROMPARTS(year,month,day,hour,minute) FROM table
+---
+SELECT SMALLDATETIMEFROMPARTS(year, month, day, hour, minute) FROM "table"
+=== test-translate-redshift:107
+SELECT SYSUTCDATETIME();
+---
+SELECT SYSUTCDATETIME();
+=== test-translate-redshift:108
+SELECT ATN2(a, b) FROM table
+---
+SELECT ATN2(a, b) FROM "table"
+=== test-translate-redshift:109
+SELECT ROUND(expression,length,trunc) FROM table
+---
+SELECT ROUND(expression, length, trunc) FROM "table"
+=== test-translate-redshift:110
+SELECT CHARINDEX('test',column, 3) FROM table
+---
+SELECT INSTR("column", 'test') FROM "table"
+=== test-translate-redshift:111
+SELECT QUOTENAME(a) FROM table
+---
+SELECT QUOTENAME(a) FROM "table"
+=== test-translate-redshift:112
+SELECT SPACE(n) FROM table
+---
+SELECT SPACE(n) FROM "table"
+=== test-translate-redshift:113
+SELECT STUFF(expression, start, length, replace) FROM table
+---
+SELECT STUFF(expression, start, length, "replace") FROM "table"
+=== test-translate-redshift:114
+SELECT CONCAT(p1,p2,p3,p4,p5,p6,p7) FROM table
+---
+SELECT p1 || p2 || p3 || p4 || p5 || p6 || p7 FROM "table"
+=== test-translate-redshift:115
+SELECT CONCAT('Condition occurrence record observed during long_term_days on or prior to cohort index:  ', CAST((p1.covariate_id-101)/1000 AS VARCHAR), '-', CASE WHEN c1.concept_name IS NOT NULL THEN c1.concept_name ELSE 'Unknown invalid concept' END) FROM table
+---
+SELECT 'Condition occurrence record observed during long_term_days on or prior to cohort index:  ' + CAST((p1.covariate_id - 101) / 1000 AS TEXT) + '-' + CASE WHEN c1.concept_name IS NOT NULL THEN c1.concept_name ELSE 'Unknown invalid concept' END FROM "table"
+=== test-translate-redshift:116
+WITH a AS b SELECT person_id, col1, col2 INTO #table FROM person;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Expected LParen, got Var ('b') near [WITH a AS b SELECT person_id,]
+=== test-translate-redshift:117
+WITH a AS b SELECT col1, col2, person_id INTO #table FROM person;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Expected LParen, got Var ('b') near [WITH a AS b SELECT col1,]
+=== test-translate-redshift:118
+WITH a AS b SELECT person_id, col1, col2 INTO table FROM person;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Expected LParen, got Var ('b') near [WITH a AS b SELECT person_id,]
+=== test-translate-redshift:119
+WITH a AS b SELECT person_id as dist, col1, col2 INTO table FROM person;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Expected LParen, got Var ('b') near [WITH a AS b SELECT person_id as]
+=== test-translate-redshift:120
+WITH a AS b SELECT col1, col2, person_id as dist INTO table FROM person;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Expected LParen, got Var ('b') near [WITH a AS b SELECT col1,]
+=== test-translate-redshift:121
+WITH a AS b SELECT col1, person_id dist, col2 INTO table FROM person;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Expected LParen, got Var ('b') near [WITH a AS b SELECT col1,]
+=== test-translate-redshift:122
+WITH a AS b SELECT col1, col2, person_id dist INTO table FROM person;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Expected LParen, got Var ('b') near [WITH a AS b SELECT col1,]
+=== test-translate-redshift:123
+SELECT person_id, col1, col2 INTO #table FROM person;
+---
+CREATE TEMP TABLE "table"
+AS
+SELECT
+person_id, col1, col2
+FROM
+person;
+ANALYZE "table";
+=== test-translate-redshift:124
+SELECT person_id, col1, col2 INTO table FROM person;
+---
+CREATE TABLE "table" AS
+SELECT
+person_id, col1, col2
+FROM
+person;
+=== test-translate-redshift:125
+SELECT person_id as dist, col1, col2 INTO table FROM person;
+---
+CREATE TABLE "table" AS
+SELECT
+person_id AS dist, col1, col2
+FROM
+person;
+=== test-translate-redshift:126
+SELECT col1, col2, person_id as dist INTO table FROM person;
+---
+CREATE TABLE "table" AS
+SELECT
+col1, col2, person_id AS dist
+FROM
+person;
+=== test-translate-redshift:127
+SELECT person_id dist, col1, col2 INTO table FROM person;
+---
+CREATE TABLE "table" AS
+SELECT
+person_id AS dist, col1, col2
+FROM
+person;
+=== test-translate-redshift:128
+SELECT col1, col2, person_id dist INTO table FROM person;
+---
+CREATE TABLE "table" AS
+SELECT
+col1, col2, person_id AS dist
+FROM
+person;
+=== test-translate-redshift:130
+SELECT * FROM table WHERE ISDATE(col) = 1
+---
+SELECT * FROM "table" WHERE ISDATE(col) = 1
+=== test-translate-redshift:131
+SELECT * FROM table WHERE ISNUMERIC(col) = 1
+---
+SELECT * FROM "table" WHERE CASE WHEN TRIM(CAST(CAST(col AS numeric) AS char), '0.') = TRIM(CAST(col AS char), '0.') THEN 1 ELSE 0 END = 1
+=== test-translate-redshift:132
+SELECT PATINDEX(pattern,expression) FROM table;
+---
+SELECT PATINDEX(pattern, expression) FROM "table";
+=== test-translate-redshift:133
+WITH cte(a1) AS (SELECT a1 FROM table_a) SELECT * INTO #table FROM cte;
+---
+CREATE TEMP TABLE "table"
+AS
+WITH cte(a1) AS (SELECT a1 FROM table_a) SELECT
+*
+FROM
+cte;
+ANALYZE "table";
+=== test-translate-redshift:134
+WITH cte(a1) AS (SELECT a1 FROM table_a) SELECT * INTO table FROM cte;
+---
+CREATE TABLE "table"
+AS
+WITH cte(a1) AS (SELECT a1 FROM table_a) SELECT
+*
+FROM
+cte;
+=== test-translate-redshift:135
+SELECT * INTO #table FROM another_table;
+---
+CREATE TEMP TABLE "table"
+AS
+SELECT
+*
+FROM
+another_table;
+ANALYZE "table";
+=== test-translate-redshift:136
+SELECT * INTO table FROM another_table;
+---
+CREATE TABLE "table" AS
+SELECT
+*
+FROM
+another_table;
+=== test-translate-redshift:137
+SELECT a INTO #table;
+---
+CREATE TEMP TABLE "table"
+AS
+SELECT
+a;
+=== test-translate-redshift:138
+SELECT a INTO table;
+---
+CREATE TABLE "table" AS
+SELECT
+a;
+=== test-translate-redshift:139
+CREATE TABLE #table (id int not null, col varchar(max));
+---
+CREATE TEMP TABLE "table" (id INT NOT NULL, col TEXT);
+=== test-translate-redshift:140
+CREATE TABLE table (id int not null, col varchar(max));
+---
+CREATE TABLE "table" (id INT NOT NULL, col TEXT);
+=== test-translate-redshift:141
+IF OBJECT_ID('dbo.heracles_results', 'U') IS NULL
+CREATE TABLE dbo.heracles_results
+(
+cohort_definition_id int,
+analysis_id int,
+stratum_1 varchar(255),
+stratum_2 varchar(255),
+stratum_3 varchar(255),
+stratum_4 varchar(255),
+stratum_5 varchar(255),
+count_value bigint,
+last_update_time datetime
+);
+---
+CREATE TABLE IF NOT EXISTS dbo.heracles_results (cohort_definition_id INT, analysis_id INT, stratum_1 TEXT, stratum_2 TEXT, stratum_3 TEXT, stratum_4 TEXT, stratum_5 TEXT, count_value BIGINT, last_update_time DATETIME);
+=== test-translate-redshift:142
+SELECT DISTINCT TOP 100 * FROM table WHERE a = b;
+---
+SELECT DISTINCT * FROM "table" WHERE a = b LIMIT 100;
+=== test-translate-redshift:143
+select a ^ b from c where a = 1;
+---
+SELECT a ^ b FROM c WHERE a = 1;
+=== test-translate-redshift:144
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(COMPOUND:start_date)
+WITH cte(row_id, start_date) AS (select * from basetable)
+SELECT * INTO #my_table FROM cte;
+---
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(COMPOUND:start_date)
+CREATE TEMP TABLE my_table
+AS
+WITH cte(row_id, start_date) AS (SELECT * FROM basetable) SELECT
+*
+FROM
+cte;
+ANALYZE my_table;
+=== test-translate-redshift:145
+--HINT SORT_ON_KEY(COMPOUND:start_date)
+WITH cte(row_id, start_date) AS (select * from basetable)
+SELECT * INTO #my_table FROM cte;
+---
+--HINT SORT_ON_KEY(COMPOUND:start_date)
+CREATE TEMP TABLE my_table
+AS
+WITH cte(row_id, start_date) AS (SELECT * FROM basetable) SELECT
+*
+FROM
+cte;
+ANALYZE my_table;
+=== test-translate-redshift:146
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(:start_date, end_date)
+SELECT * INTO #my_table FROM other_table;
+---
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(:start_date, end_date)
+CREATE TEMP TABLE my_table
+AS
+SELECT
+*
+FROM
+other_table;
+ANALYZE my_table;
+=== test-translate-redshift:147
+--HINT SORT_ON_KEY(:start_date, end_date)
+SELECT * INTO #my_table FROM other_table;
+---
+--HINT SORT_ON_KEY(:start_date, end_date)
+CREATE TEMP TABLE my_table
+AS
+SELECT
+*
+FROM
+other_table;
+ANALYZE my_table;
+=== test-translate-redshift:148
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(INTERLEAVED:start_date)
+CREATE TABLE cdm.my_table (row_id INT, start_date);
+---
+--HINT DISTRIBUTE_ON_KEY(row_id) SORT_ON_KEY(INTERLEAVED:start_date)
+CREATE TABLE cdm.my_table (row_id INT, start_date);
+=== test-translate-redshift:149
+--HINT SORT_ON_KEY(INTERLEAVED:start_date)
+CREATE TABLE cdm.my_table (row_id INT, start_date);
+---
+--HINT SORT_ON_KEY(INTERLEAVED:start_date)
+CREATE TABLE cdm.my_table (row_id INT, start_date);
+=== test-translate-redshift:150
+select CONVERT(DATE, start_date) from my_table;
+---
+SELECT CAST(start_date AS DATE) FROM my_table;
+=== test-translate-redshift:151
+select CONVERT(TIMESTAMPTZ, start_date) from my_table;
+---
+SELECT CAST(start_date AS TIMESTAMP) FROM my_table;
+=== test-translate-redshift:152
+select sum(count(person_id)) over (PARTITION BY procedure_concept_id order by prc_cnt desc) as count_value
+---
+SELECT sum(count(person_id)) OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt DESC) AS count_value
+=== test-translate-redshift:153
+select sum(count(person_id)) over (PARTITION BY procedure_concept_id order by prc_cnt asc) as count_value
+---
+SELECT sum(count(person_id)) OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt ASC) AS count_value
+=== test-translate-redshift:154
+select sum(count(person_id)) over (PARTITION BY procedure_concept_id order by prc_cnt) as count_value
+---
+SELECT sum(count(person_id)) OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS count_value
+=== test-translate-redshift:155
+select MAX(start_ordinal) OVER (PARTITION BY groupid ORDER BY event_date, event_type ROWS UNBOUNDED PRECEDING) AS start_ordinal
+---
+SELECT MAX(start_ordinal) OVER (PARTITION BY groupid ORDER BY event_date, event_type ROWS UNBOUNDED PRECEDING) AS start_ordinal
+=== test-translate-redshift:156
+select ROW_NUMBER() over (PARTITION BY procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT ROW_NUMBER() OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:157
+select CUME_DIST() over (PARTITION BY procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT CUME_DIST() OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:158
+select DENSE_RANK() over (PARTITION BY procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT DENSE_RANK() OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:159
+select PERCENT_RANK() over (PARTITION BY procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT PERCENT_RANK() OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:160
+select RANK() over (PARTITION BY procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT RANK() OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:161
+select LAG(mycol) over (PARTITION BY procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT LAG(mycol) OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:162
+select LEAD(mycol) over (PARTITION BY procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT LEAD(mycol) OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:163
+select NTILE(4) over (PARTITION BY procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT NTILE(4) OVER (PARTITION BY procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:164
+select sum(count(person_id)) over (order by prc_cnt desc) as count_value
+---
+SELECT sum(count(person_id)) OVER (ORDER BY prc_cnt DESC) AS count_value
+=== test-translate-redshift:165
+select sum(count(person_id)) over (order by prc_cnt asc) as count_value
+---
+SELECT sum(count(person_id)) OVER (ORDER BY prc_cnt ASC) AS count_value
+=== test-translate-redshift:166
+select sum(count(person_id)) over (order by prc_cnt) as count_value
+---
+SELECT sum(count(person_id)) OVER (ORDER BY prc_cnt) AS count_value
+=== test-translate-redshift:167
+select ROW_NUMBER() over (procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT ROW_NUMBER() OVER (procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:168
+select CUME_DIST() over (procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT CUME_DIST() OVER (procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:169
+select DENSE_RANK() over (procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT DENSE_RANK() OVER (procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:170
+select PERCENT_RANK() over (procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT PERCENT_RANK() OVER (procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:171
+select RANK() over (procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT RANK() OVER (procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:172
+select LAG(mycol) over (procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT LAG(mycol) OVER (procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:173
+select LEAD(mycol) over (procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT LEAD(mycol) OVER (procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:174
+select NTILE(4) over (procedure_concept_id ORDER BY prc_cnt) as num
+---
+SELECT NTILE(4) OVER (procedure_concept_id ORDER BY prc_cnt) AS num
+=== test-translate-redshift:186
+ALTER TABLE cdm.MEASUREMENT ADD CONSTRAINT xpk_MEASUREMENT PRIMARY KEY (measurement_id);
+---
+ALTER TABLE cdm.MEASUREMENT ADD CONSTRAINT xpk_MEASUREMENT PRIMARY KEY (measurement_id);
+=== test-translate-snowflake:8
+WITH a AS (SELECT * FROM b) INSERT INTO c SELECT * FROM a;
+---
+WITH a AS (SELECT * FROM b) INSERT INTO c SELECT * FROM a;
+=== test-translate-snowflake:26
+SELECT x FROM my_table...1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 26: Expected identifier, got "Dot"
+=== test-translate-snowflake:27
+SELECT x FROM a.my_table...1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 27: Expected identifier, got "Dot"
+=== test-translate-snowflake:28
+SELECT x FROM a.b.my_table...1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 29: Expected identifier, got "Dot"
+=== test-translate-snowflake:29
+(SELECT x FROM a.b.my_table...1)
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 30: Expected identifier, got "Dot"
+=== test-translate-snowflake:33
+SELECT DATEADD(qq, 1, a), DATEADD(ww, 1, a), DATEADD(n, 1, a), DATEADD(ss, 1, a), DATEADD(mcs, 1, a) FROM t;
+---
+SELECT DATEADD(qq, 1, a), DATEADD(ww, 1, a), DATEADD(n, 1, a), DATEADD(ss, 1, a), DATEADD(mcs, 1, a) FROM t;
+=== test-translate-snowflake:34
+SELECT DATEDIFF(m, observation_period_start_date, observation_period_end_date) FROM observation_period;
+---
+SELECT DATEDIFF(m, observation_period_start_date, observation_period_end_date) FROM observation_period;
+=== test-translate-snowflake:35
+SELECT DATEDIFF(qq, a, b), DATEDIFF(ww, a, b), DATEDIFF(n, a, b), DATEDIFF(ss, a, b), DATEDIFF(mcs, a, b) FROM t;
+---
+SELECT DATEDIFF(qq, a, b), DATEDIFF(ww, a, b), DATEDIFF(n, a, b), DATEDIFF(ss, a, b), DATEDIFF(mcs, a, b) FROM t;
+=== test-translate-snowflake:36
+SELECT DATEADD(mm, 1, a), DATEADD(dd, 1, a), DATEADD(yy, 1, a), DATEADD(hh, 1, a), DATEADD(mi, 1, a), DATEDIFF(mm, a, b), DATEDIFF(dd, a, b), DATEDIFF(hour, a, b) FROM t;
+---
+SELECT DATEADD(mm, 1, a), DATEADD(dd, 1, a), DATEADD(yy, 1, a), DATEADD(hh, 1, a), DATEADD(mi, 1, a), DATEDIFF(mm, a, b), DATEDIFF(dd, a, b), DATEDIFF(hour, a, b) FROM t;
+=== test-translate-spark:1
+SELECT round(3.14, 1)
+---
+SELECT round(CAST(3.14 AS REAL), 1)
+=== test-translate-spark:4
+SELECT convert(date, '2019-01-01')
+---
+SELECT CAST('2019-01-01' AS DATE)
+=== test-translate-spark:5
+SELECT DATEADD(second, -1 * 2, '2019-01-01 00:00:00')
+---
+SELECT DATEADD(second, -1 * 2, '2019-01-01 00:00:00')
+=== test-translate-spark:6
+SELECT DATEADD(minute, -1 * 3, '2019-01-01 00:00:00')
+---
+SELECT DATEADD(minute, -1 * 3, '2019-01-01 00:00:00')
+=== test-translate-spark:7
+SELECT DATEADD(hour, -1 * 4, '2019-01-01 00:00:00')
+---
+SELECT DATEADD(hour, -1 * 4, '2019-01-01 00:00:00')
+=== test-translate-spark:8
+SELECT DATEADD(second, 1, '2019-01-01 00:00:00')
+---
+SELECT DATEADD(second, 1, '2019-01-01 00:00:00')
+=== test-translate-spark:9
+SELECT DATEADD(minute, 1, '2019-01-01 00:00:00')
+---
+SELECT DATEADD(minute, 1, '2019-01-01 00:00:00')
+=== test-translate-spark:10
+SELECT DATEADD(hour, 1, '2019-01-01 00:00:00')
+---
+SELECT DATEADD(hour, 1, '2019-01-01 00:00:00')
+=== test-translate-spark:11
+SELECT DATEADD(d, 1, '2019-01-01')
+---
+SELECT DATEADD(d, 1, '2019-01-01')
+=== test-translate-spark:12
+SELECT DATEADD(dd, 1, '2019-01-01')
+---
+SELECT DATEADD(dd, 1, '2019-01-01')
+=== test-translate-spark:13
+SELECT DATEADD(day, 1, '2019-01-01')
+---
+SELECT DATEADD(day, 1, '2019-01-01')
+=== test-translate-spark:14
+SELECT DATEADD(m, 1, '2019-01-01')
+---
+SELECT DATEADD(m, 1, '2019-01-01')
+=== test-translate-spark:15
+SELECT DATEADD(mm, 1, '2019-01-01')
+---
+SELECT DATEADD(mm, 1, '2019-01-01')
+=== test-translate-spark:16
+SELECT DATEADD(month, 1, '2019-01-01')
+---
+SELECT DATEADD(month, 1, '2019-01-01')
+=== test-translate-spark:17
+SELECT DATEADD(yy, 1, '2019-01-01')
+---
+SELECT DATEADD(yy, 1, '2019-01-01')
+=== test-translate-spark:18
+SELECT DATEADD(yyyy, 1, '2019-01-01')
+---
+SELECT DATEADD(yyyy, 1, '2019-01-01')
+=== test-translate-spark:19
+SELECT DATEADD(year, 1, '2019-01-01')
+---
+SELECT DATEADD(year, 1, '2019-01-01')
+=== test-translate-spark:20
+SELECT datediff(d, '2019-01-01', '2019-01-02')
+---
+SELECT datediff(d, '2019-01-01', '2019-01-02')
+=== test-translate-spark:21
+SELECT datediff(dd, '2019-01-01', '2019-01-02')
+---
+SELECT datediff(dd, '2019-01-01', '2019-01-02')
+=== test-translate-spark:22
+select convert(varchar,'2019-01-01',112)
+---
+SELECT CONVERT(VARCHAR, '2019-01-01', 112)
+=== test-translate-spark:23
+select GETDATE()
+---
+SELECT GETDATE()
+=== test-translate-spark:24
+select 'oh' + 'dsi'
+---
+SELECT 'oh' || 'dsi'
+=== test-translate-spark:25
+select cast('test' as varchar(10)) + 'ing'
+---
+SELECT CAST('test' AS TEXT) || 'ing'
+=== test-translate-spark:26
+select datefromparts('2019','01','01')
+---
+SELECT datefromparts('2019', '01', '01')
+=== test-translate-spark:27
+select datetimefromparts('2019', '01', '01', '12', '15', '30', '01')
+---
+SELECT datetimefromparts('2019', '01', '01', '12', '15', '30', '01')
+=== test-translate-spark:28
+select eomonth('2019-01-01')
+---
+SELECT eomonth('2019-01-01')
+=== test-translate-spark:29
+select STDEV(x)
+---
+SELECT STDEV(x)
+=== test-translate-spark:30
+select VAR(x)
+---
+SELECT VARIANCE(x)
+=== test-translate-spark:31
+select LEN(x)
+---
+SELECT LENGTH(x)
+=== test-translate-spark:32
+select CHARINDEX('test', 'e')
+---
+SELECT INSTR('e', 'test')
+=== test-translate-spark:33
+select LOG(x,y)
+---
+SELECT (LOG(x) / LOG(y))
+=== test-translate-spark:34
+select LOG(x)
+---
+SELECT LOG(x)
+=== test-translate-spark:35
+select LOG10(x)
+---
+SELECT LOG10(x)
+=== test-translate-spark:36
+select ISNULL(x,y)
+---
+SELECT COALESCE(x, y)
+=== test-translate-spark:37
+select ISNUMERIC(x)
+---
+SELECT CASE WHEN TRIM(CAST(CAST(x AS numeric) AS char), '0.') = TRIM(CAST(x AS char), '0.') THEN 1 ELSE 0 END
+=== test-translate-spark:38
+select COUNT_BIG(x)
+---
+SELECT COUNT(x)
+=== test-translate-spark:39
+select SQUARE(x)
+---
+SELECT ((x) * (x))
+=== test-translate-spark:40
+select NEWID()
+---
+SELECT RANDOM()
+=== test-translate-spark:41
+IF OBJECT_ID('some_table', 'U') IS NULL CREATE TABLE some_table (id int);
+---
+CREATE TABLE IF NOT EXISTS some_table (id INT);
+=== test-translate-spark:42
+IF OBJECT_ID('some_table', 'U') IS NOT NULL DROP TABLE some_table;
+---
+DROP TABLE IF EXISTS some_table;
+=== test-translate-spark:43
+select * from cdm.dbo.test
+---
+SELECT * FROM cdm.test
+=== test-translate-spark:46
+CREATE CLUSTERED INDEX index_name ON some_table (variable);
+---
+CREATE INDEX index_name ON some_table(variable);
+=== test-translate-spark:47
+CREATE UNIQUE CLUSTERED INDEX index_name ON some_table (variable);
+---
+CREATE UNIQUE INDEX index_name ON some_table(variable);
+=== test-translate-spark:48
+PRIMARY KEY NONCLUSTERED
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 12: Invalid expression / Unexpected token
+=== test-translate-spark:49
+UPDATE STATISTICS test;
+---
+ANALYZE test;
+=== test-translate-spark:53
+VARCHAR
+---
+VARCHAR
+=== test-translate-spark:54
+VARCHAR(100)
+---
+VARCHAR(100)
+=== test-translate-spark:55
+WITH a AS (select b) SELECT c INTO d FROM e;
+---
+CREATE TABLE d
+AS
+WITH a AS (SELECT b AS "b") SELECT
+c
+FROM
+e;
+=== test-translate-spark:56
+SELECT a INTO b FROM c;
+---
+CREATE TABLE b AS
+SELECT
+a
+FROM
+c;
+=== test-translate-spark:57
+--HINT DISTRIBUTE_ON_KEY(key)
+                          SELECT a INTO b FROM c;
+---
+--HINT DISTRIBUTE_ON_KEY(key)
+CREATE TABLE b AS
+SELECT
+a
+FROM
+c;
+=== test-translate-spark:58
+SELECT a from (select b) x, (select c) y;
+---
+SELECT a FROM (SELECT b) AS x, (SELECT c) AS y;
+=== test-translate-spark:60
+WITH a AS (
+    SELECT * FROM my_table_1
+  ), b AS (
+    SELECT * FROM my_table_2
+  )
+  SELECT *
+  INTO some_table
+  FROM a, b;
+---
+CREATE TABLE some_table
+AS
+WITH a AS (SELECT * FROM my_table_1), b AS (SELECT * FROM my_table_2) SELECT
+*
+FROM
+a CROSS JOIN b;
+=== test-translate-spark:62
+select DATEPART(YEAR, some_date) from my_table
+---
+SELECT DATEPART(YEAR, some_date) FROM my_table
+=== test-translate-spark:63
+select DATEADD(DAY, 1.0, some_date) from my_table;
+---
+SELECT DATEADD(DAY, 1.0, some_date) FROM my_table;
+=== test-translate-spark:64
+select DATEADD(YEAR, 1.0, some_date) from my_table;
+---
+SELECT DATEADD(YEAR, 1.0, some_date) FROM my_table;
+=== test-translate-spark:65
+WITH cte AS (SELECT * FROM table) SELECT * INTO tmp.table FROM cte;
+---
+CREATE TABLE tmp."table"
+AS
+WITH cte AS (SELECT * FROM "table") SELECT
+*
+FROM
+cte;
+=== test-translate-spark:67
+ALTER TABLE mytable ADD COLUMN mycol int DEFAULT 0;
+---
+ALTER TABLE mytable ADD COLUMN mycol INT DEFAULT 0;
+=== test-translate-spark:68
+SELECT CAST('20191201' AS DATE);
+---
+SELECT CAST('20191201' AS DATE);
+=== test-translate-spark:72
+SELECT DATEADD(DAY, 1, start_date) FROM table;
+---
+SELECT DATEADD(DAY, 1, start_date) FROM "table";
+=== test-translate-spark:73
+SELECT DATEADD(DAY, 1, START_DATE) FROM table;
+---
+SELECT DATEADD(DAY, 1, START_DATE) FROM "table";
+=== test-translate-spark:74
+SELECT DATEADD(DAY, 1, start_datetime) FROM table;
+---
+SELECT DATEADD(DAY, 1, start_datetime) FROM "table";
+=== test-translate-spark:75
+CREATE TABLE a.b (x FLOAT);
+---
+CREATE TABLE a.b (x REAL);
+=== test-translate-spark:81
+ALTER TABLE my_table ADD COLUMN a INT, b INT;
+---
+ALTER TABLE my_table ADD a INT; ALTER TABLE my_table ADD b INT;
+=== test-translate-spark:82
+ALTER TABLE mytable ADD mycol int DEFAULT 0;
+---
+ALTER TABLE mytable ADD mycol INT DEFAULT 0;
+=== test-translate-sql_server:2
+DROP TABLE IF EXISTS cdm.dbo.table;
+---
+DROP TABLE IF EXISTS cdm."table";
+=== test-translate-sql_server:3
+CREATE TABLE IF NOT EXISTS cdm.dbo.table (x INT);
+---
+CREATE TABLE IF NOT EXISTS cdm."table" (x INT);
+=== test-translate-sql_server:4
+SELECT * FROM cdm.dbo.my_table AS cdm.dbo.my_table...1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 39: Invalid expression / Unexpected token
+=== test-translate-sqlite:5
+DATEADD(second,30,date)
+---
+DATEADD(second, 30, date)
+=== test-translate-sqlite:6
+DATEADD(minute,30,date)
+---
+DATEADD(minute, 30, date)
+=== test-translate-sqlite:7
+DATEADD(hour,30,date)
+---
+DATEADD(hour, 30, date)
+=== test-translate-sqlite:38
+SELECT * FROM ((SELECT * FROM a) UNION ALL (SELECT * FROM b));
+---
+SELECT * FROM (SELECT * FROM a UNION ALL SELECT * FROM b);
+=== test-translate-sqlite:39
+SELECT * FROM ((SELECT * FROM a) UNION (SELECT * FROM b));
+---
+SELECT * FROM (SELECT * FROM a UNION SELECT * FROM b);
+=== test-translate-sqlite:40
+SELECT * FROM x WHERE y IN (SELECT * FROM a) UNION SELECT * FROM z;
+---
+SELECT * FROM x WHERE y IN ((SELECT * FROM a)) UNION SELECT * FROM z;
+=== test-translate-sqlite:41
+SELECT TRY_CAST(x AS INT) FROM x;
+---
+SELECT CAST(x AS INT) FROM x;
+=== test-translate-sqlite:43
+SELECT #tmp.name FROM #tmp;
+---
+SELECT tmp.name FROM temp.tmp;
+=== test-translate-trexdb:1
+SELECT TOP 10 DATEADD(day, 1, a), ISNULL(b, 0), 'x' + c FROM #t WHERE DATEDIFF(day, d, e) > 0;
+---
+SELECT DATEADD(day, 1, a), COALESCE(b, 0), 'x' || c FROM temp.t WHERE DATEDIFF(day, d, e) > 0 LIMIT 10;
+=== test-translateSql:1
+DROP TABLE abcdefghijklmnopqrstuvwxyz1234567890123456789012345678901234567890
+---
+DROP TABLE abcdefghijklmnopqrstuvwxyz1234567890123456789012345678901234567890
+=== test-translateSql:2
+SELECT * FROM a;
+---
+SELECT * FROM a;
+=== oracle:10 temp_emulation_schema=temp_schema
+SELECT IIF(c1 = 1, c2, c1) FROM t1;
+---
+SELECT CASE WHEN c1 = 1 THEN c2 ELSE c1 END FROM t1;
+=== oracle:11 temp_emulation_schema=temp_schema
+SELECT CAST('20200101' AS DATE) FROM t1;
+---
+SELECT CAST('20200101' AS DATE) FROM t1;
+=== oracle:12 temp_emulation_schema=temp_schema
+SELECT CAST('20200101' + c1 AS DATE) FROM t1;
+---
+SELECT CAST('20200101' || c1 AS DATE) FROM t1;
+=== oracle:13 temp_emulation_schema=temp_schema
+SELECT CAST(c1 + '20200101' AS DATE) FROM t1;
+---
+SELECT CAST(c1 || '20200101' AS DATE) FROM t1;
+=== oracle:14 temp_emulation_schema=temp_schema
+SELECT CAST(CONCAT(c1) AS DATE) FROM t1;
+---
+SELECT CAST(CONCAT(c1) AS DATE) FROM t1;
+=== oracle:15 temp_emulation_schema=temp_schema
+INSERT INTO t1 (c1) VALUES (c2),(c3);
+---
+INSERT INTO t1 (c1) VALUES (c2), (c3);
+=== oracle:21 temp_emulation_schema=temp_schema
+SELECT CONCAT(c1, c2, c3) FROM t1;
+---
+SELECT c1 || c2 || c3 FROM t1;
+=== oracle:22 temp_emulation_schema=temp_schema
+SELECT DATEADD(second,1,c1) FROM t1;
+---
+SELECT DATEADD(second, 1, c1) FROM t1;
+=== oracle:23 temp_emulation_schema=temp_schema
+SELECT DATEADD(minute,1,c1) FROM t1;
+---
+SELECT DATEADD(minute, 1, c1) FROM t1;
+=== oracle:24 temp_emulation_schema=temp_schema
+SELECT DATEADD(hour,1,c1) FROM t1;
+---
+SELECT DATEADD(hour, 1, c1) FROM t1;
+=== oracle:25 temp_emulation_schema=temp_schema
+SELECT DATEADD(d,1,c1) FROM t1;
+---
+SELECT DATEADD(d, 1, c1) FROM t1;
+=== oracle:26 temp_emulation_schema=temp_schema
+SELECT DATEADD(dd,1,c1) FROM t1;
+---
+SELECT DATEADD(dd, 1, c1) FROM t1;
+=== oracle:27 temp_emulation_schema=temp_schema
+SELECT DATEADD(day,1,c1) FROM t1;
+---
+SELECT DATEADD(day, 1, c1) FROM t1;
+=== oracle:28 temp_emulation_schema=temp_schema
+SELECT DATEADD(month,1,c1) FROM t1;
+---
+SELECT DATEADD(month, 1, c1) FROM t1;
+=== oracle:29 temp_emulation_schema=temp_schema
+SELECT DATEADD(mm,1,c1) FROM t1;
+---
+SELECT DATEADD(mm, 1, c1) FROM t1;
+=== oracle:30 temp_emulation_schema=temp_schema
+SELECT DATEADD(m,1,c1) FROM t1;
+---
+SELECT DATEADD(m, 1, c1) FROM t1;
+=== oracle:31 temp_emulation_schema=temp_schema
+SELECT DATEADD(year,1,c1) FROM t1;
+---
+SELECT DATEADD(year, 1, c1) FROM t1;
+=== oracle:32 temp_emulation_schema=temp_schema
+SELECT DATEADD(yyyy,1,c1) FROM t1;
+---
+SELECT DATEADD(yyyy, 1, c1) FROM t1;
+=== oracle:33 temp_emulation_schema=temp_schema
+SELECT DATEADD(yy,1,c1) FROM t1;
+---
+SELECT DATEADD(yy, 1, c1) FROM t1;
+=== oracle:34 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(second,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(second, c1, c2) FROM t1;
+=== oracle:35 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(minute,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(minute, c1, c2) FROM t1;
+=== oracle:36 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(hour,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(hour, c1, c2) FROM t1;
+=== oracle:37 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(day,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(day, c1, c2) FROM t1;
+=== oracle:38 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(dd,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(dd, c1, c2) FROM t1;
+=== oracle:39 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(d,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(d, c1, c2) FROM t1;
+=== oracle:40 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(year,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(year, c1, c2) FROM t1;
+=== oracle:41 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(yyyy,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(yyyy, c1, c2) FROM t1;
+=== oracle:42 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(yy,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(yy, c1, c2) FROM t1;
+=== oracle:43 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(month,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(month, c1, c2) FROM t1;
+=== oracle:44 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(mm,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(mm, c1, c2) FROM t1;
+=== oracle:45 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(m,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(m, c1, c2) FROM t1;
+=== oracle:46 temp_emulation_schema=temp_schema
+SELECT CONVERT(VARCHAR,c1,112) FROM t1;
+---
+SELECT CONVERT(VARCHAR, c1, 112) FROM t1;
+=== oracle:47 temp_emulation_schema=temp_schema
+SELECT GETDATE() FROM t1;
+---
+SELECT GETDATE() FROM t1;
+=== oracle:54 temp_emulation_schema=temp_schema
+SELECT CONVERT(DATE, c1) FROM t1;
+---
+SELECT CAST(c1 AS DATE) FROM t1;
+=== oracle:55 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS VARCHAR) FROM t1;
+---
+SELECT CAST(c1 AS TEXT) FROM t1;
+=== oracle:56 temp_emulation_schema=temp_schema
+SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;
+---
+SELECT DATEFROMPARTS(c2, c1, c3) FROM t1;
+=== oracle:57 temp_emulation_schema=temp_schema
+SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;
+---
+SELECT DATETIMEFROMPARTS(c4, c3, c6, c5, c1, c2, 1) FROM t1;
+=== oracle:58 temp_emulation_schema=temp_schema
+SELECT EOMONTH(c1) FROM t1;
+---
+SELECT EOMONTH(c1) FROM t1;
+=== oracle:59 temp_emulation_schema=temp_schema
+SELECT STDEV(c1) FROM t1;
+---
+SELECT STDEV(c1) FROM t1;
+=== oracle:60 temp_emulation_schema=temp_schema
+SELECT VAR(c1) FROM t1;
+---
+SELECT VARIANCE(c1) FROM t1;
+=== oracle:61 temp_emulation_schema=temp_schema
+SELECT RAND() FROM t1;
+---
+SELECT RANDOM() FROM t1;
+=== oracle:62 temp_emulation_schema=temp_schema
+SELECT CEILING(c1) FROM t1;
+---
+SELECT CEIL(c1) FROM t1;
+=== oracle:63 temp_emulation_schema=temp_schema
+SELECT HASHBYTES('MD5',c1) FROM t1;
+---
+SELECT MD5(c1) FROM t1;
+=== oracle:64 temp_emulation_schema=temp_schema
+SELECT LEN(c1) FROM t1;
+---
+SELECT LENGTH(c1) FROM t1;
+=== oracle:65 temp_emulation_schema=temp_schema
+SELECT LEFT('a',c1) FROM t1;
+---
+SELECT SUBSTR('a', 1, c1) FROM t1;
+=== oracle:66 temp_emulation_schema=temp_schema
+SELECT RIGHT('a',c1) FROM t1;
+---
+SELECT SUBSTR('a', -c1) FROM t1;
+=== oracle:67 temp_emulation_schema=temp_schema
+SELECT LOG(c1,c2) FROM t1;
+---
+SELECT (LOG(c1) / LOG(c2)) FROM t1;
+=== oracle:68 temp_emulation_schema=temp_schema
+SELECT LOG(c1) FROM t1;
+---
+SELECT LOG(c1) FROM t1;
+=== oracle:71 temp_emulation_schema=temp_schema
+SELECT ISNULL(c1,c2) FROM t1;
+---
+SELECT COALESCE(c1, c2) FROM t1;
+=== oracle:72 temp_emulation_schema=temp_schema
+SELECT ISNUMERIC(c1) FROM t1;
+---
+SELECT CASE WHEN TRIM(CAST(CAST(c1 AS numeric) AS char), '0.') = TRIM(CAST(c1 AS char), '0.') THEN 1 ELSE 0 END FROM t1;
+=== oracle:73 temp_emulation_schema=temp_schema
+SELECT COUNT_BIG(c1) FROM t1;
+---
+SELECT COUNT(c1) FROM t1;
+=== oracle:74 temp_emulation_schema=temp_schema
+SELECT SQUARE(c1) FROM t1;
+---
+SELECT ((c1) * (c1)) FROM t1;
+=== oracle:75 temp_emulation_schema=temp_schema
+SELECT PI() FROM t1;
+---
+SELECT PI() FROM t1;
+=== oracle:76 temp_emulation_schema=temp_schema
+SELECT NEWID() FROM t1;
+---
+SELECT RANDOM() FROM t1;
+=== oracle:77 temp_emulation_schema=temp_schema
+SELECT CHARINDEX(c1,c2) FROM t1;
+---
+SELECT INSTR(c2, c1) FROM t1;
+=== oracle:78 temp_emulation_schema=temp_schema
+SELECT c1 WHERE c2;
+---
+SELECT c1 WHERE c2 <> 0;
+=== oracle:80 temp_emulation_schema=temp_schema
+SELECT c1 WHERE c2 UNION;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 25: Expected Select, got end of input ('') near [WHERE c2 UNION]
+=== oracle:81 temp_emulation_schema=temp_schema
+SELECT c1;
+---
+SELECT c1;
+=== oracle:83 temp_emulation_schema=temp_schema
+SELECT c1 UNION;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 16: Expected Select, got end of input ('') near [SELECT c1 UNION]
+=== oracle:94 temp_emulation_schema=temp_schema
+SELECT c1 CASE c2 COUNT(c3) c4 END c5;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 18: Invalid expression / Unexpected token
+=== oracle:95 temp_emulation_schema=temp_schema
+SELECT (SELECT c1 CASE c2 COUNT(c3) c4 END c5) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 26: Expected RParen, got Var ('c2') near [SELECT c1 CASE c2 COUNT(c3]
+=== oracle:98 temp_emulation_schema=temp_schema
+SELECT YEAR(c1) FROM t1;
+---
+SELECT YEAR(c1) FROM t1;
+=== oracle:99 temp_emulation_schema=temp_schema
+SELECT MONTH(c1) FROM t1;
+---
+SELECT MONTH(c1) FROM t1;
+=== oracle:100 temp_emulation_schema=temp_schema
+SELECT DAY(c1) FROM t1;
+---
+SELECT DAY(c1) FROM t1;
+=== oracle:101 temp_emulation_schema=temp_schema
+SELECT DATEPART(YEAR, c1) FROM t1;
+---
+SELECT DATEPART(YEAR, c1) FROM t1;
+=== oracle:102 temp_emulation_schema=temp_schema
+SELECT DATEPART(MONTH, c1) FROM t1;
+---
+SELECT DATEPART(MONTH, c1) FROM t1;
+=== oracle:103 temp_emulation_schema=temp_schema
+SELECT DATEPART(DAY, c1) FROM t1;
+---
+SELECT DATEPART(DAY, c1) FROM t1;
+=== oracle:104 temp_emulation_schema=temp_schema
+USE c1;
+---
+SET search_path TO c1;
+=== oracle:106 temp_emulation_schema=temp_schema
+CREATE CLUSTERED INDEX;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 23: Expected identifier, got "end of input"
+=== oracle:107 temp_emulation_schema=temp_schema
+CREATE UNIQUE INDEX c3 ON c2 (c1);
+---
+CREATE UNIQUE INDEX c3 ON c2(c1);
+=== oracle:108 temp_emulation_schema=temp_schema
+CREATE UNIQUE CLUSTERED INDEX c3 ON c2 (c1);
+---
+CREATE UNIQUE INDEX c3 ON c2(c1);
+=== oracle:116 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;
+---
+CREATE TABLE c3
+AS
+WITH c1 AS (SELECT c1 FROM t1) SELECT
+c2
+FROM
+t1;
+=== oracle:117 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1) INSERT INTO t1 SELECT c2;
+---
+WITH c1 AS (SELECT c1 FROM t1) INSERT INTO t1 SELECT c2;
+=== oracle:118 temp_emulation_schema=temp_schema
+SELECT c1 INTO t1 FROM t2;
+---
+CREATE TABLE t1 AS
+SELECT
+c1
+FROM
+t2;
+=== oracle:119 temp_emulation_schema=temp_schema
+SELECT c1 INTO t1;
+---
+CREATE TABLE t1 AS
+SELECT
+c1;
+=== oracle:121 temp_emulation_schema=temp_schema
+CREATE TABLE #c1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 17: Expected LParen, got end of input ('') near [CREATE TABLE #c1]
+=== oracle:123 temp_emulation_schema=temp_schema
+DROP TABLE IF EXISTS #c1;
+---
+DROP TABLE IF EXISTS temp.c1;
+=== oracle:125 temp_emulation_schema=temp_schema
+CREATE INDEX c1 ON c2 (c3,c4) WHERE c5;
+---
+CREATE INDEX c1 ON c2(c3, c4) WHERE c5;
+=== oracle:126 temp_emulation_schema=temp_schema
+DROP INDEX IF EXISTS t1 ON c1;
+---
+DROP INDEX IF EXISTS t1;
+=== oracle:127 temp_emulation_schema=temp_schema
+DROP INDEX c1 ON c2;
+---
+DROP INDEX c1;
+=== oracle:129 temp_emulation_schema=temp_schema
+SELECT TOP 1 c1;
+---
+SELECT c1 LIMIT 1;
+=== oracle:131 temp_emulation_schema=temp_schema
+SELECT DISTINCT TOP 1 c1;
+---
+SELECT DISTINCT c1 LIMIT 1;
+=== oracle:133 temp_emulation_schema=temp_schema
+IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);
+---
+CREATE TABLE IF NOT EXISTS c2 (c1);
+=== oracle:134 temp_emulation_schema=temp_schema
+IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE #c1;
+---
+DROP TABLE IF EXISTS temp.c1;
+=== oracle:135 temp_emulation_schema=temp_schema
+IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;
+---
+DROP TABLE IF EXISTS c1;
+=== oracle:136 temp_emulation_schema=temp_schema
+DROP TABLE IF EXISTS t1;
+---
+DROP TABLE IF EXISTS t1;
+=== oracle:143 temp_emulation_schema=temp_schema
+UPDATE STATISTICS c1;
+---
+ANALYZE c1;
+=== oracle:144 temp_emulation_schema=temp_schema
+SELECT CONVERT(VARBINARY, c1, 1) FROM t1;
+---
+SELECT CONVERT(VARBINARY, c1, 1) FROM t1;
+=== oracle:145 temp_emulation_schema=temp_schema
+SELECT *, c1 FROM (c2) c3 WHERE;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 32: Unexpected token: Where
+=== oracle:146 temp_emulation_schema=temp_schema
+SELECT *, c1 FROM (c2) c3 ORDER BY;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 35: Unexpected token: By
+=== oracle:147 temp_emulation_schema=temp_schema
+SELECT *, c1 FROM (c2) c3 FETCH FIRST;
+---
+SELECT *, c1 FROM (c2) AS c3 LIMIT 1;
+=== oracle:149 temp_emulation_schema=temp_schema
+SELECT *, c1 FROM (c2) c3;
+---
+SELECT *, c1 FROM (c2) AS c3;
+=== oracle:150 temp_emulation_schema=temp_schema
+SELECT *, c1 FROM t1 WHERE;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 27: Unexpected token: Where
+=== oracle:151 temp_emulation_schema=temp_schema
+SELECT *, c1 FROM t1 ORDER BY;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 30: Unexpected token: By
+=== oracle:152 temp_emulation_schema=temp_schema
+SELECT *, c1 FROM t1 FETCH FIRST;
+---
+SELECT *, c1 FROM t1 LIMIT 1;
+=== oracle:154 temp_emulation_schema=temp_schema
+SELECT *, c1 FROM t1;
+---
+SELECT *, c1 FROM t1;
+=== oracle:155 temp_emulation_schema=temp_schema
+SELECT c1, * FROM t1 WHERE;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 27: Unexpected token: Where
+=== oracle:156 temp_emulation_schema=temp_schema
+SELECT c1, * FROM t1 ORDER BY;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 30: Unexpected token: By
+=== oracle:157 temp_emulation_schema=temp_schema
+SELECT c1, * FROM t1 FETCH FIRST;
+---
+SELECT c1, * FROM t1 LIMIT 1;
+=== oracle:159 temp_emulation_schema=temp_schema
+SELECT c1, * FROM t1;
+---
+SELECT c1, * FROM t1;
+=== postgresql:164 temp_emulation_schema=temp_schema
+SELECT ROUND(c1,c2) FROM t1;
+---
+SELECT ROUND(CAST(c1 AS REAL), c2) FROM t1;
+=== postgresql:226 temp_emulation_schema=temp_schema
+IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE c1;
+---
+DROP TABLE IF EXISTS c1;
+=== postgresql:228 temp_emulation_schema=temp_schema
+CREATE TABLE #c2 (c1);
+---
+CREATE TEMP TABLE c2 (c1);
+=== postgresql:229 temp_emulation_schema=temp_schema
+CREATE CLUSTERED INDEX c1 ON c3 (c2);
+---
+CREATE INDEX c1 ON c3(c2);
+=== postgresql:230 temp_emulation_schema=temp_schema
+CREATE UNIQUE CLUSTERED INDEX c1 ON c3 (c2);
+---
+CREATE UNIQUE INDEX c1 ON c3(c2);
+=== postgresql:231 temp_emulation_schema=temp_schema
+DROP INDEX IF EXISTS t1 ON c1.c2;
+---
+DROP INDEX IF EXISTS t1;
+=== postgresql:233 temp_emulation_schema=temp_schema
+DROP INDEX c1 ON c2.c3;
+---
+DROP INDEX c1;
+=== postgresql:240 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;
+---
+CREATE TEMP TABLE c3
+AS
+WITH c1 AS (SELECT c1 FROM t1) SELECT
+c2
+FROM
+t1;
+ANALYZE c3;
+=== postgresql:242 temp_emulation_schema=temp_schema
+SELECT c1 INTO #c2 FROM t1;
+---
+CREATE TEMP TABLE c2
+AS
+SELECT
+c1
+FROM
+t1;
+ANALYZE c2;
+=== postgresql:252 temp_emulation_schema=temp_schema
+ALTER TABLE t1 ALTER COLUMN c1 INT;
+---
+ALTER TABLE t1 ALTER COLUMN c1 SET DATA TYPE INTEGER;
+=== postgresql:253 temp_emulation_schema=temp_schema
+ALTER TABLE t1 ADD c1 INT, c2 INT;
+---
+ALTER TABLE t1 ADD c1 INT; ALTER TABLE t1 ADD c2 INT;
+=== postgresql:255 temp_emulation_schema=temp_schema
+ALTER TABLE t1 ADD c1 INT;
+---
+ALTER TABLE t1 ADD c1 INT;
+=== redshift:274 temp_emulation_schema=temp_schema
+CREATE INDEX c1 ON c3 (c2);
+---
+CREATE INDEX c1 ON c3(c2);
+=== redshift:276 temp_emulation_schema=temp_schema
+DROP INDEX c1;
+---
+DROP INDEX c1;
+=== redshift:280 temp_emulation_schema=temp_schema
+SELECT ROW_NUMBER() OVER (c1 ROWS UNBOUNDED PRECEDING) FROM t1;
+---
+SELECT ROW_NUMBER() OVER c1 FROM t1;
+=== redshift:281 temp_emulation_schema=temp_schema
+SELECT CUME_DIST() OVER (c1 ROWS UNBOUNDED PRECEDING) FROM t1;
+---
+SELECT CUME_DIST() OVER c1 FROM t1;
+=== redshift:282 temp_emulation_schema=temp_schema
+SELECT DENSE_RANK() OVER (c1 ROWS UNBOUNDED PRECEDING) FROM t1;
+---
+SELECT DENSE_RANK() OVER c1 FROM t1;
+=== redshift:283 temp_emulation_schema=temp_schema
+SELECT PERCENT_RANK() OVER (c1 ROWS UNBOUNDED PRECEDING) FROM t1;
+---
+SELECT PERCENT_RANK() OVER c1 FROM t1;
+=== redshift:284 temp_emulation_schema=temp_schema
+SELECT RANK() OVER (c1 ROWS UNBOUNDED PRECEDING) FROM t1;
+---
+SELECT RANK() OVER c1 FROM t1;
+=== redshift:285 temp_emulation_schema=temp_schema
+SELECT LAG(c1) OVER (c2 ROWS UNBOUNDED PRECEDING) FROM t1;
+---
+SELECT LAG(c1) OVER c2 FROM t1;
+=== redshift:286 temp_emulation_schema=temp_schema
+SELECT LEAD(c1) OVER (c2 ROWS UNBOUNDED PRECEDING) FROM t1;
+---
+SELECT LEAD(c1) OVER c2 FROM t1;
+=== redshift:287 temp_emulation_schema=temp_schema
+SELECT NTILE(c1) OVER (c2 ROWS UNBOUNDED PRECEDING) FROM t1;
+---
+SELECT NTILE(c1) OVER c2 FROM t1;
+=== redshift:290 temp_emulation_schema=temp_schema
+SELECT ROUND(c1,1,c2) FROM t1;
+---
+SELECT ROUND(c1, 1, c2) FROM t1;
+=== redshift:296 temp_emulation_schema=temp_schema
+SELECT DATEADD(qq,1,c1) FROM t1;
+---
+SELECT DATEADD(qq, 1, c1) FROM t1;
+=== redshift:297 temp_emulation_schema=temp_schema
+SELECT DATEADD(q,1,c1) FROM t1;
+---
+SELECT DATEADD(q, 1, c1) FROM t1;
+=== redshift:298 temp_emulation_schema=temp_schema
+SELECT DATEADD(wk,1,c1) FROM t1;
+---
+SELECT DATEADD(wk, 1, c1) FROM t1;
+=== redshift:299 temp_emulation_schema=temp_schema
+SELECT DATEADD(ww,1,c1) FROM t1;
+---
+SELECT DATEADD(ww, 1, c1) FROM t1;
+=== redshift:300 temp_emulation_schema=temp_schema
+SELECT DATEADD(hh,1,c1) FROM t1;
+---
+SELECT DATEADD(hh, 1, c1) FROM t1;
+=== redshift:301 temp_emulation_schema=temp_schema
+SELECT DATEADD(mi,1,c1) FROM t1;
+---
+SELECT DATEADD(mi, 1, c1) FROM t1;
+=== redshift:302 temp_emulation_schema=temp_schema
+SELECT DATEADD(n,1,c1) FROM t1;
+---
+SELECT DATEADD(n, 1, c1) FROM t1;
+=== redshift:303 temp_emulation_schema=temp_schema
+SELECT DATEADD(ss,1,c1) FROM t1;
+---
+SELECT DATEADD(ss, 1, c1) FROM t1;
+=== redshift:304 temp_emulation_schema=temp_schema
+SELECT DATEADD(mcs,1,c1) FROM t1;
+---
+SELECT DATEADD(mcs, 1, c1) FROM t1;
+=== redshift:305 temp_emulation_schema=temp_schema
+SELECT DATEADD(c1,1,c2) FROM t1;
+---
+SELECT DATEADD(c1, 1, c2) FROM t1;
+=== redshift:306 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(dd,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(dd, c1, c2) FROM t1;
+=== redshift:307 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(m,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(m, c1, c2) FROM t1;
+=== redshift:308 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(mm,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(mm, c1, c2) FROM t1;
+=== redshift:309 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(yyyy,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(yyyy, c1, c2) FROM t1;
+=== redshift:310 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(yy,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(yy, c1, c2) FROM t1;
+=== redshift:311 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(qq,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(qq, c1, c2) FROM t1;
+=== redshift:312 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(q,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(q, c1, c2) FROM t1;
+=== redshift:313 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(wk,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(wk, c1, c2) FROM t1;
+=== redshift:314 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(ww,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(ww, c1, c2) FROM t1;
+=== redshift:315 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(hh,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(hh, c1, c2) FROM t1;
+=== redshift:316 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(mi,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(mi, c1, c2) FROM t1;
+=== redshift:317 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(n,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(n, c1, c2) FROM t1;
+=== redshift:318 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(ss,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(ss, c1, c2) FROM t1;
+=== redshift:319 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(mcs,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(mcs, c1, c2) FROM t1;
+=== redshift:320 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(dd,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(dd, c1, c2) FROM t1;
+=== redshift:321 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(day,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(day, c1, c2) FROM t1;
+=== redshift:322 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(m,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(m, c1, c2) FROM t1;
+=== redshift:323 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(mm,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(mm, c1, c2) FROM t1;
+=== redshift:324 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(yyyy,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(yyyy, c1, c2) FROM t1;
+=== redshift:325 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(yy,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(yy, c1, c2) FROM t1;
+=== redshift:326 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(qq,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(qq, c1, c2) FROM t1;
+=== redshift:327 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(q,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(q, c1, c2) FROM t1;
+=== redshift:328 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(wk,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(wk, c1, c2) FROM t1;
+=== redshift:329 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(ww,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(ww, c1, c2) FROM t1;
+=== redshift:330 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(hh,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(hh, c1, c2) FROM t1;
+=== redshift:331 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(hour,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(hour, c1, c2) FROM t1;
+=== redshift:332 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(mi,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(mi, c1, c2) FROM t1;
+=== redshift:333 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(minute,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(minute, c1, c2) FROM t1;
+=== redshift:334 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(n,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(n, c1, c2) FROM t1;
+=== redshift:335 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(ss,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(ss, c1, c2) FROM t1;
+=== redshift:336 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(second,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(second, c1, c2) FROM t1;
+=== redshift:337 temp_emulation_schema=temp_schema
+SELECT DATEDIFF_BIG(mcs,c1,c2) FROM t1;
+---
+SELECT DATEDIFF_BIG(mcs, c1, c2) FROM t1;
+=== redshift:338 temp_emulation_schema=temp_schema
+SELECT DATEPART(dd,c1) FROM t1;
+---
+SELECT DATEPART(dd, c1) FROM t1;
+=== redshift:339 temp_emulation_schema=temp_schema
+SELECT DATEPART(m,c1) FROM t1;
+---
+SELECT DATEPART(m, c1) FROM t1;
+=== redshift:340 temp_emulation_schema=temp_schema
+SELECT DATEPART(mm,c1) FROM t1;
+---
+SELECT DATEPART(mm, c1) FROM t1;
+=== redshift:341 temp_emulation_schema=temp_schema
+SELECT DATEPART(yyyy,c1) FROM t1;
+---
+SELECT DATEPART(yyyy, c1) FROM t1;
+=== redshift:342 temp_emulation_schema=temp_schema
+SELECT DATEPART(yy,c1) FROM t1;
+---
+SELECT DATEPART(yy, c1) FROM t1;
+=== redshift:343 temp_emulation_schema=temp_schema
+SELECT DATEPART(qq,c1) FROM t1;
+---
+SELECT DATEPART(qq, c1) FROM t1;
+=== redshift:344 temp_emulation_schema=temp_schema
+SELECT DATEPART(q,c1) FROM t1;
+---
+SELECT DATEPART(q, c1) FROM t1;
+=== redshift:345 temp_emulation_schema=temp_schema
+SELECT DATEPART(wk,c1) FROM t1;
+---
+SELECT DATEPART(wk, c1) FROM t1;
+=== redshift:346 temp_emulation_schema=temp_schema
+SELECT DATEPART(ww,c1) FROM t1;
+---
+SELECT DATEPART(ww, c1) FROM t1;
+=== redshift:347 temp_emulation_schema=temp_schema
+SELECT DATEPART(hh,c1) FROM t1;
+---
+SELECT DATEPART(hh, c1) FROM t1;
+=== redshift:348 temp_emulation_schema=temp_schema
+SELECT DATEPART(mi,c1) FROM t1;
+---
+SELECT DATEPART(mi, c1) FROM t1;
+=== redshift:349 temp_emulation_schema=temp_schema
+SELECT DATEPART(n,c1) FROM t1;
+---
+SELECT DATEPART(n, c1) FROM t1;
+=== redshift:350 temp_emulation_schema=temp_schema
+SELECT DATEPART(ss,c1) FROM t1;
+---
+SELECT DATEPART(ss, c1) FROM t1;
+=== redshift:351 temp_emulation_schema=temp_schema
+SELECT DATEPART(mcs,c1) FROM t1;
+---
+SELECT DATEPART(mcs, c1) FROM t1;
+=== redshift:389 temp_emulation_schema=temp_schema
+CREATE TABLE t1 (c1 person_id c2);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 33: Expected RParen, got Var ('c2') near [(c1 person_id c2)]
+=== redshift:390 temp_emulation_schema=temp_schema
+CREATE TABLE t1 (c1 subject_id c2);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 34: Expected RParen, got Var ('c2') near [(c1 subject_id c2)]
+=== redshift:391 temp_emulation_schema=temp_schema
+CREATE TABLE t1 (c1 analysis_id c2);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 35: Expected RParen, got Var ('c2') near [(c1 analysis_id c2)]
+=== redshift:392 temp_emulation_schema=temp_schema
+CREATE TABLE t1 (c1);
+---
+CREATE TABLE t1 (c1);
+=== redshift:398 temp_emulation_schema=temp_schema
+WITH c1 INSERT INTO t1 SELECT c2;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Expected LParen, got Insert ('INSERT') near [WITH c1 INSERT INTO t1 SELECT]
+=== redshift:401 temp_emulation_schema=temp_schema
+WITH c3 AS (SELECT c1 FROM t1) SELECT c1 person_id c2 INTO c4 FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 54: Invalid expression / Unexpected token
+=== redshift:404 temp_emulation_schema=temp_schema
+WITH c3 AS (SELECT c1 FROM t1) SELECT c1 subject_id c2 INTO c4 FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 55: Invalid expression / Unexpected token
+=== redshift:407 temp_emulation_schema=temp_schema
+WITH c3 AS (SELECT c1 FROM t1) SELECT c1 analysis_id c2 INTO c4 FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 56: Invalid expression / Unexpected token
+=== redshift:416 temp_emulation_schema=temp_schema
+SELECT c1 person_id c2 INTO t1 FROM t2;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 23: Invalid expression / Unexpected token
+=== redshift:419 temp_emulation_schema=temp_schema
+SELECT c1 subject_id c2 INTO t1 FROM t2;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 24: Invalid expression / Unexpected token
+=== redshift:422 temp_emulation_schema=temp_schema
+SELECT c1 analysis_id c2 INTO t1 FROM t2;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 25: Invalid expression / Unexpected token
+=== redshift:430 temp_emulation_schema=temp_schema
+SELECT DISTINCT TOP 1;
+---
+SELECT DISTINCT LIMIT 1;
+=== redshift:439 temp_emulation_schema=temp_schema
+SELECT DATETIMEOFFSET(c1) FROM t1;
+---
+SELECT DATETIMEOFFSET(c1) FROM t1;
+=== redshift:443 temp_emulation_schema=temp_schema
+SELECT STDEVP(c1) FROM t1;
+---
+SELECT STDEVP(c1) FROM t1;
+=== redshift:444 temp_emulation_schema=temp_schema
+SELECT VARP(c1) FROM t1;
+---
+SELECT VARP(c1) FROM t1;
+=== redshift:445 temp_emulation_schema=temp_schema
+SELECT DATETIME2FROMPARTS(c3,c2,c5,c4,c1,1,0,0) FROM t1;
+---
+SELECT DATETIME2FROMPARTS(c3, c2, c5, c4, c1, 1, 0, 0) FROM t1;
+=== redshift:446 temp_emulation_schema=temp_schema
+SELECT DATETIME2FROMPARTS(c4,c3,c6,c5,c2,1,c1,1) FROM t1;
+---
+SELECT DATETIME2FROMPARTS(c4, c3, c6, c5, c2, 1, c1, 1) FROM t1;
+=== redshift:449 temp_emulation_schema=temp_schema
+SELECT GETUTCDATE() FROM t1;
+---
+SELECT GETUTCDATE() FROM t1;
+=== redshift:450 temp_emulation_schema=temp_schema
+SELECT SMALLDATETIMEFROMPARTS(c3,c2,c5,c4,c1 ) FROM t1;
+---
+SELECT SMALLDATETIMEFROMPARTS(c3, c2, c5, c4, c1) FROM t1;
+=== redshift:451 temp_emulation_schema=temp_schema
+SELECT SYSUTCDATETIME() FROM t1;
+---
+SELECT SYSUTCDATETIME() FROM t1;
+=== redshift:452 temp_emulation_schema=temp_schema
+SELECT TODATETIMEOFFSET(c1,c2) FROM t1;
+---
+SELECT TODATETIMEOFFSET(c1, c2) FROM t1;
+=== redshift:454 temp_emulation_schema=temp_schema
+SELECT CHARINDEX(c1,c3,c2) FROM t1;
+---
+SELECT INSTR(c3, c1) FROM t1;
+=== redshift:455 temp_emulation_schema=temp_schema
+SELECT QUOTENAME(c1) FROM t1;
+---
+SELECT QUOTENAME(c1) FROM t1;
+=== redshift:456 temp_emulation_schema=temp_schema
+SELECT SPACE(1) FROM t1;
+---
+SELECT SPACE(1) FROM t1;
+=== redshift:457 temp_emulation_schema=temp_schema
+SELECT STUFF(c1,c3,1,c2) FROM t1;
+---
+SELECT STUFF(c1, c3, 1, c2) FROM t1;
+=== redshift:458 temp_emulation_schema=temp_schema
+SELECT CONCAT(c2,c3,c1) FROM t1;
+---
+SELECT c2 || c3 || c1 FROM t1;
+=== redshift:459 temp_emulation_schema=temp_schema
+SELECT ISDATE(c1) FROM t1;
+---
+SELECT ISDATE(c1) FROM t1;
+=== redshift:461 temp_emulation_schema=temp_schema
+SELECT PATINDEX('a',c1) FROM t1;
+---
+SELECT PATINDEX('a', c1) FROM t1;
+=== redshift:464 temp_emulation_schema=temp_schema
+SELECT CONVERT(TIMESTAMPTZ, c1) FROM t1;
+---
+SELECT CAST(c1 AS TIMESTAMP) FROM t1;
+=== pdw:476 temp_emulation_schema=temp_schema
+CREATE INDEX c1 ON #c3 (c2);
+---
+CREATE INDEX c1 ON c3(c2);
+=== pdw:480 temp_emulation_schema=temp_schema
+WITH c3 AS (SELECT c1 FROM t1) SELECT c1 subject_id, c2 INTO c4 FROM t1;
+---
+CREATE TABLE c4
+AS
+WITH c3 AS (SELECT c1 FROM t1) SELECT
+c1 AS subject_id, c2
+FROM
+t1;
+=== pdw:481 temp_emulation_schema=temp_schema
+WITH c3 AS (SELECT c1 FROM t1) SELECT c1 person_id, c2 INTO c4 FROM t1;
+---
+CREATE TABLE c4
+AS
+WITH c3 AS (SELECT c1 FROM t1) SELECT
+c1 AS person_id, c2
+FROM
+t1;
+=== pdw:482 temp_emulation_schema=temp_schema
+WITH c3 AS (SELECT c1 FROM t1) SELECT c1 analysis_id, c2 INTO c4 FROM t1;
+---
+CREATE TABLE c4
+AS
+WITH c3 AS (SELECT c1 FROM t1) SELECT
+c1 AS analysis_id, c2
+FROM
+t1;
+=== pdw:486 temp_emulation_schema=temp_schema
+SELECT c1 subject_id, c2 INTO t1 FROM t2;
+---
+CREATE TABLE t1 AS
+SELECT
+c1 AS subject_id, c2
+FROM
+t2;
+=== pdw:487 temp_emulation_schema=temp_schema
+SELECT c1 person_id, c2 INTO t1 FROM t2;
+---
+CREATE TABLE t1 AS
+SELECT
+c1 AS person_id, c2
+FROM
+t2;
+=== pdw:488 temp_emulation_schema=temp_schema
+SELECT c1 analysis_id, c2 INTO t1 FROM t2;
+---
+CREATE TABLE t1 AS
+SELECT
+c1 AS analysis_id, c2
+FROM
+t2;
+=== pdw:491 temp_emulation_schema=temp_schema
+CREATE TABLE #c1 WITH (DISTRIBUTION = c2) AS;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 45: Expected Select, got end of input ('') near [c2) AS]
+=== pdw:498 temp_emulation_schema=temp_schema
+CREATE TABLE #c3 (c2) WITH (DISTRIBUTION = c1);
+---
+CREATE TEMP TABLE c3 (c2) WITH (DISTRIBUTION=c1);
+=== pdw:502 temp_emulation_schema=temp_schema
+TRUNCATE TABLE;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Expected identifier, got "end of input"
+=== pdw:503 temp_emulation_schema=temp_schema
+DROP TABLE;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 11: Expected identifier, got "end of input"
+=== pdw:504 temp_emulation_schema=temp_schema
+CREATE TABLE;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 13: Expected identifier, got "end of input"
+=== sql server:510 temp_emulation_schema=temp_schema
+SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 29: Invalid expression / Unexpected token
+=== pdw:512 temp_emulation_schema=temp_schema
+CREATE INDEX c1 ON c3 (c2) WHERE c4;
+---
+CREATE INDEX c1 ON c3(c2) WHERE c4;
+=== impala:530 temp_emulation_schema=temp_schema
+SELECT DATEADD(d,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(d, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:531 temp_emulation_schema=temp_schema
+SELECT DATEADD(dd,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(dd, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:532 temp_emulation_schema=temp_schema
+SELECT DATEADD(day,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(day, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:533 temp_emulation_schema=temp_schema
+SELECT DATEADD(month,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(month, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:534 temp_emulation_schema=temp_schema
+SELECT DATEADD(mm,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(mm, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:535 temp_emulation_schema=temp_schema
+SELECT DATEADD(m,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(m, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:536 temp_emulation_schema=temp_schema
+SELECT DATEADD(year,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(year, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:537 temp_emulation_schema=temp_schema
+SELECT DATEADD(yyyy,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(yyyy, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:538 temp_emulation_schema=temp_schema
+SELECT DATEADD(yy,1,CAST(c1 AS DATE)) FROM t1;
+---
+SELECT DATEADD(yy, 1, CAST(c1 AS DATE)) FROM t1;
+=== impala:558 temp_emulation_schema=temp_schema
+SELECT eomonth(c1) FROM t1;
+---
+SELECT eomonth(c1) FROM t1;
+=== impala:566 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS DATE) FROM t1;
+---
+SELECT CAST(c1 AS DATE) FROM t1;
+=== impala:573 temp_emulation_schema=temp_schema
+SELECT DISTINCT c1 FROM t1 INTERSECT SELECT DISTINCT c1 FROM t2;
+---
+SELECT DISTINCT c1 FROM t1 INTERSECT SELECT DISTINCT c1 FROM t2;
+=== impala:575 temp_emulation_schema=temp_schema
+DELETE FROM t1 WHERE c1;
+---
+DELETE FROM t1 WHERE c1;
+=== impala:576 temp_emulation_schema=temp_schema
+DELETE FROM t1;
+---
+DELETE FROM t1;
+=== netezza:638 temp_emulation_schema=temp_schema
+SELECT c1 INTO #c2;
+---
+CREATE TEMP TABLE c2
+AS
+SELECT
+c1;
+=== netezza:645 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS INT) FROM t1;
+---
+SELECT CAST(c1 AS INT) FROM t1;
+=== netezza:695 temp_emulation_schema=temp_schema
+SELECT LEFT(c1,c2) FROM t1;
+---
+SELECT SUBSTR(c1, 1, c2) FROM t1;
+=== netezza:696 temp_emulation_schema=temp_schema
+SELECT RIGHT(c1,c2) FROM t1;
+---
+SELECT SUBSTR(c1, -c2) FROM t1;
+=== netezza:702 temp_emulation_schema=temp_schema
+SELECT CONCAT(c1,c2) FROM t1;
+---
+SELECT c1 || c2 FROM t1;
+=== netezza:703 temp_emulation_schema=temp_schema
+SELECT POWER(c1,c2) FROM t1;
+---
+SELECT POWER(c1, c2) FROM t1;
+=== netezza:705 temp_emulation_schema=temp_schema
+SELECT ROWCOUNT() FROM t1;
+---
+SELECT ROWCOUNT() FROM t1;
+=== bigquery:769 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS VARCHAR) + c2(c3) FROM t1;
+---
+SELECT CAST(c1 AS TEXT) || c2(c3) FROM t1;
+=== bigquery:770 temp_emulation_schema=temp_schema
+SELECT c1(SELECT c1 FROM t1) + CAST(c1 AS VARCHAR) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 17: Unexpected token: Select
+=== bigquery:771 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS VARCHAR(1)) + c2(c3) FROM t1;
+---
+SELECT CAST(c1 AS TEXT) || c2(c3) FROM t1;
+=== bigquery:772 temp_emulation_schema=temp_schema
+SELECT c1(SELECT c1 FROM t1) + CAST(c1 AS VARCHAR(1)) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 17: Unexpected token: Select
+=== bigquery:773 temp_emulation_schema=temp_schema
+SELECT 'c1' + c2(c3) FROM t1;
+---
+SELECT 'c1' || c2(c3) FROM t1;
+=== bigquery:774 temp_emulation_schema=temp_schema
+SELECT c1(SELECT c1 FROM t1) + 'c1' FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 17: Unexpected token: Select
+=== bigquery:775 temp_emulation_schema=temp_schema
+SELECT 'c1' + c2 FROM FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 27: Expected table name or subquery, got From
+=== bigquery:776 temp_emulation_schema=temp_schema
+SELECT c1 + 'c1' FROM t1;
+---
+SELECT c1 || 'c1' FROM t1;
+=== bigquery:777 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS VARCHAR) + c2 FROM FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 42: Expected table name or subquery, got From
+=== bigquery:778 temp_emulation_schema=temp_schema
+SELECT c1 + CAST(SELECT c1 FROM t1 AS VARCHAR) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 24: Unexpected token: Select
+=== bigquery:779 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS VARCHAR(1)) + c2 FROM FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 45: Expected table name or subquery, got From
+=== bigquery:780 temp_emulation_schema=temp_schema
+SELECT c1 + CAST(SELECT c1 FROM t1 AS VARCHAR(1)) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 24: Unexpected token: Select
+=== bigquery:781 temp_emulation_schema=temp_schema
+SELECT CONCAT(c1) + c2(c3) FROM t1;
+---
+SELECT CONCAT(c1) + c2(c3) FROM t1;
+=== bigquery:782 temp_emulation_schema=temp_schema
+SELECT c1(SELECT c1 FROM t1) + CONCAT(c1) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 17: Unexpected token: Select
+=== bigquery:783 temp_emulation_schema=temp_schema
+SELECT CONCAT(c1) + c2 FROM FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 33: Expected table name or subquery, got From
+=== bigquery:784 temp_emulation_schema=temp_schema
+SELECT c1 + CONCAT(SELECT c1 FROM t1) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 26: Unexpected token: Select
+=== bigquery:785 temp_emulation_schema=temp_schema
+SELECT CONCAT(c1, CONCAT(SELECT c1 FROM t1, c2)) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 32: Unexpected token: Select
+=== bigquery:786 temp_emulation_schema=temp_schema
+SELECT CONCAT(CONCAT(c1, c2), c3) FROM t1;
+---
+SELECT c1 || c2 || c3 FROM t1;
+=== bigquery:787 temp_emulation_schema=temp_schema
+SELECT CONCAT(CONCAT(c1, c2, c3)) FROM t1;
+---
+SELECT CONCAT(c1 || c2 || c3) FROM t1;
+=== bigquery:792 temp_emulation_schema=temp_schema
+SELECT cast(c1 % c2 as int) FROM t1;
+---
+SELECT CAST(c1 % c2 AS INT) FROM t1;
+=== bigquery:793 temp_emulation_schema=temp_schema
+SELECT cast((c1 % c2) as int) FROM t1;
+---
+SELECT CAST((c1 % c2) AS INT) FROM t1;
+=== bigquery:796 temp_emulation_schema=temp_schema
+SELECT CAST(c1 as:string) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 19: Expected identifier, got "Colon"
+=== bigquery:797 temp_emulation_schema=temp_schema
+SELECT CAST(c1 as:integer) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 19: Expected identifier, got "Colon"
+=== bigquery:798 temp_emulation_schema=temp_schema
+SELECT CAST(c1 as:float) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 19: Expected identifier, got "Colon"
+=== bigquery:800 temp_emulation_schema=temp_schema
+WITH c1 SELECT c2 INTO t1 FROM c3;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Expected LParen, got Select ('SELECT') near [WITH c1 SELECT c2 INTO t1]
+=== bigquery:806 temp_emulation_schema=temp_schema
+SELECT cast(c1 as float) FROM t1;
+---
+SELECT CAST(c1 AS REAL) FROM t1;
+=== bigquery:807 temp_emulation_schema=temp_schema
+SELECT cast(c1 as bigint) FROM t1;
+---
+SELECT CAST(c1 AS BIGINT) FROM t1;
+=== bigquery:808 temp_emulation_schema=temp_schema
+SELECT cast(c1 as int) FROM t1;
+---
+SELECT CAST(c1 AS INT) FROM t1;
+=== bigquery:810 temp_emulation_schema=temp_schema
+SELECT cast(concat(c1) as date) FROM t1;
+---
+SELECT CAST(CONCAT(c1) AS DATE) FROM t1;
+=== bigquery:811 temp_emulation_schema=temp_schema
+SELECT cast(c1 as date) FROM t1;
+---
+SELECT CAST(c1 AS DATE) FROM t1;
+=== bigquery:822 temp_emulation_schema=temp_schema
+SELECT coalesce(1, c1) FROM t1;
+---
+SELECT ISNULL(1, c1) FROM t1;
+=== bigquery:823 temp_emulation_schema=temp_schema
+SELECT coalesce(c1, 1) FROM t1;
+---
+SELECT ISNULL(c1, 1) FROM t1;
+=== bigquery:824 temp_emulation_schema=temp_schema
+SELECT cast(c1 as decimal(SELECT c1 FROM t1)) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 33: Expected number
+=== bigquery:847 temp_emulation_schema=temp_schema
+TRUNCATE TABLE t1;
+---
+DELETE FROM t1;
+=== bigquery:851 temp_emulation_schema=temp_schema
+CREATE INDEX c2 ON c1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 22: Expected LParen, got end of input ('') near [c2 ON c1]
+=== sqlite:886 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(d,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(d, c1, c2) FROM t1;
+=== sqlite:888 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(day,c1,c2) FROM t1;
+---
+SELECT DATEDIFF(day, c1, c2) FROM t1;
+=== sqlite:892 temp_emulation_schema=temp_schema
+SELECT DATEDIFF(MONTH,c1, c2) FROM t1;
+---
+SELECT DATEDIFF(MONTH, c1, c2) FROM t1;
+=== sqlite:896 temp_emulation_schema=temp_schema
+SELECT JULIANDAY('c1', 'unixepoch') FROM t1;
+---
+SELECT JULIANDAY('c1', 'unixepoch') FROM t1;
+=== sqlite:897 temp_emulation_schema=temp_schema
+SELECT STRFTIME('%Y', 'c1', 'unixepoch') FROM t1;
+---
+SELECT STRFTIME('%Y', 'c1', 'unixepoch') FROM t1;
+=== sqlite:898 temp_emulation_schema=temp_schema
+SELECT STRFTIME('%m', 'c1', 'unixepoch') FROM t1;
+---
+SELECT STRFTIME('%m', 'c1', 'unixepoch') FROM t1;
+=== sqlite:899 temp_emulation_schema=temp_schema
+SELECT STRFTIME('%d', 'c1', 'unixepoch') FROM t1;
+---
+SELECT STRFTIME('%d', 'c1', 'unixepoch') FROM t1;
+=== sqlite:934 temp_emulation_schema=temp_schema
+CREATE INDEX c1 ON c3.c4 (c2);
+---
+CREATE INDEX c1 ON c4(c2);
+=== sqlite:935 temp_emulation_schema=temp_schema
+CREATE UNIQUE INDEX c1 ON c3.c4 (c2);
+---
+CREATE UNIQUE INDEX c1 ON c4(c2);
+=== sqlite:938 temp_emulation_schema=temp_schema
+DROP INDEX c2.c1;
+---
+DROP INDEX c1;
+=== sqlite:958 temp_emulation_schema=temp_schema
+SELECT CONCAT(c1, c2) FROM t1;
+---
+SELECT c1 || c2 FROM t1;
+=== sqlite:964 temp_emulation_schema=temp_schema
+ALTER TABLE t1 ALTER COLUMN c1 BIGINT;
+---
+SELECT 0;
+=== hive:1014 temp_emulation_schema=temp_schema
+SELECT year(unix_timestamp()) FROM t1;
+---
+SELECT YEAR(unix_timestamp()) FROM t1;
+=== hive:1025 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1) SELECT c5 INTO #c6 FROM;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 94: Expected table name or subquery, got From
+=== hive:1026 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1), c5 AS (SELECT c1 FROM t1) SELECT c6 INTO #c7 FROM;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 121: Expected table name or subquery, got From
+=== hive:1027 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1), c5 AS (SELECT c1 FROM t1), c6 AS (SELECT c1 FROM t1) SELECT c7 INTO #c8 FROM;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 148: Expected table name or subquery, got From
+=== hive:1028 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 55: Expected table name or subquery, got From
+=== hive:1032 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1) SELECT c5 INTO t1 FROM;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 93: Expected table name or subquery, got From
+=== hive:1033 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1), c5 AS (SELECT c1 FROM t1) SELECT c6 INTO t1 FROM;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 120: Expected table name or subquery, got From
+=== hive:1034 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1), c5 AS (SELECT c1 FROM t1), c6 AS (SELECT c1 FROM t1) SELECT c7 INTO t1 FROM;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 147: Expected table name or subquery, got From
+=== hive:1035 temp_emulation_schema=temp_schema
+WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 54: Expected table name or subquery, got From
+=== hive:1036 temp_emulation_schema=temp_schema
+CREATE TEMPORARY TABLE t1 AS (SELECT c1 FROM t1), c1 (c2) as (c3)
+;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 50: Invalid expression / Unexpected token
+=== hive:1037 temp_emulation_schema=temp_schema
+CREATE TEMPORARY TABLE t1 AS (SELECT c1 FROM t1), c1 as (c2)
+;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 50: Invalid expression / Unexpected token
+=== hive:1038 temp_emulation_schema=temp_schema
+DROP TABLE IF EXISTS t1 (SELECT c1 FROM t1);
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 26: Invalid expression / Unexpected token
+=== spark:1118 temp_emulation_schema=temp_schema
+WITH c1 SELECT c2 INTO c3 FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Expected LParen, got Select ('SELECT') near [WITH c1 SELECT c2 INTO c3]
+=== spark:1124 temp_emulation_schema=temp_schema
+SELECT c1 INTO t1 WHERE c2;
+---
+CREATE TABLE t1 AS
+SELECT c1 WHERE c2;
+=== spark:1125 temp_emulation_schema=temp_schema
+SELECT c1 INTO t1 GROUP BY c2;
+---
+CREATE TABLE t1 AS
+SELECT c1 GROUP BY c2;
+=== spark:1126 temp_emulation_schema=temp_schema
+IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2
+USING DELTA
+AS
+c1;
+---
+CREATE TABLE IF NOT EXISTS c2 FILE_FORMAT = DELTA AS c1;
+=== spark:1138 temp_emulation_schema=temp_schema
+SELECT CONVERT(VARBINARY, CONCAT('0x', c1), 1) FROM t1;
+---
+SELECT CONVERT(VARBINARY, '0x' || c1, 1) FROM t1;
+=== spark:1140 temp_emulation_schema=temp_schema
+SELECT DATEPART(c1, c2) FROM t1;
+---
+SELECT DATEPART(c1, c2) FROM t1;
+=== spark:1189 temp_emulation_schema=temp_schema
+SELECT c1 FROM (c2) c3,(SELECT c1 FROM t1) c4;
+---
+SELECT c1 FROM (c2) AS c3, (SELECT c1 FROM t1) AS c4;
+=== spark:1201 temp_emulation_schema=temp_schema
+ALTER TABLE t1 ADD COLUMN c1 c2 DEFAULT c1;
+---
+ALTER TABLE t1 ADD COLUMN c1 c2 DEFAULT c1;
+=== duckdb:1351 temp_emulation_schema=temp_schema
+ALTER TABLE t1 DROP CONSTRAINT c1;
+---
+ALTER TABLE t1 DROP CONSTRAINT c1;
+=== snowflake:1406 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS INTEGER) FROM t1;
+---
+SELECT CAST(c1 AS INTEGER) FROM t1;
+=== snowflake:1407 temp_emulation_schema=temp_schema
+SELECT CAST(c1 AS int) FROM t1;
+---
+SELECT CAST(c1 AS INT) FROM t1;
+=== synapse:1451 temp_emulation_schema=temp_schema
+CREATE TABLE IF NOT EXISTS t1 (c1);
+---
+CREATE TABLE IF NOT EXISTS t1 (c1);
+=== iris:1484 temp_emulation_schema=temp_schema
+WITH c3 CREATE TABLE #c2 AS c1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Expected LParen, got Create ('CREATE') near [WITH c3 CREATE TABLE #c2 AS]
+=== iris:1485 temp_emulation_schema=temp_schema
+WITH c2 CREATE GLOBAL TEMPORARY TABLE t1 AS c1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Expected LParen, got Create ('CREATE') near [WITH c2 CREATE GLOBAL TEMPORARY TABLE]
+=== iris:1486 temp_emulation_schema=temp_schema
+WITH c2 CREATE TABLE t1 AS c1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Expected LParen, got Create ('CREATE') near [WITH c2 CREATE TABLE t1 AS]
+=== iris:1507 temp_emulation_schema=temp_schema
+SELECT COALESCE(c1, DATEADD(day,c2,c3)) FROM t1;
+---
+SELECT ISNULL(c1, DATEADD(day, c2, c3)) FROM t1;
+=== iris:1508 temp_emulation_schema=temp_schema
+SELECT COALESCE(c1, DATEADD(day,c2,c3), DATEADD(day,c4,c5)) FROM t1;
+---
+SELECT COALESCE(c1, DATEADD(day, c2, c3), DATEADD(day, c4, c5)) FROM t1;
+=== iris:1509 temp_emulation_schema=temp_schema
+SELECT case when DATEADD(day,c1,c2) > op_end_date then op_end_date else DATEADD(day,c1,c2) end as end_date FROM t1;
+---
+SELECT CASE WHEN DATEADD(day, c1, c2) > op_end_date THEN op_end_date ELSE DATEADD(day, c1, c2) END AS end_date FROM t1;
+=== iris:1510 temp_emulation_schema=temp_schema
+select c1 as cohort_definition_id, person_id, start_date, end_date;
+---
+SELECT c1 AS cohort_definition_id, person_id, start_date, end_date;
+=== iris:1511 temp_emulation_schema=temp_schema
+select c1 as design_hash, person_id, start_date, end_date;
+---
+SELECT c1 AS design_hash, person_id, start_date, end_date;
+=== iris:1512 temp_emulation_schema=temp_schema
+select cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, c1 as adjusted_start_date, c2 as adjusted_end_date;
+---
+SELECT cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, c1 AS adjusted_start_date, c2 AS adjusted_end_date;
+=== iris:1521 temp_emulation_schema=temp_schema
+SELECT STDEV_POP(c1) FROM t1;
+---
+SELECT STDEV_POP(c1) FROM t1;
+=== iris:1522 temp_emulation_schema=temp_schema
+SELECT STDEV_SAMP(c1) FROM t1;
+---
+SELECT STDEV_SAMP(c1) FROM t1;
+=== iris:1527 temp_emulation_schema=temp_schema
+CREATE TABLE t1 AS (SELECT c1 FROM t1) ORDER BY c1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 45: Invalid expression / Unexpected token
+=== iris:1528 temp_emulation_schema=temp_schema
+CREATE TABLE t1 AS (SELECT c1 FROM t1 ORDER BY c1);
+---
+CREATE TABLE t1 AS (SELECT c1 FROM t1 ORDER BY c1);
+=== iris:1535 temp_emulation_schema=temp_schema
+SELECT __GB_WRAP__(c1, c2) FROM t1;
+---
+SELECT __GB_WRAP__(c1, c2) FROM t1;
+=== iris:1536 temp_emulation_schema=temp_schema
+SELECT __GB_WRAP__(c1) FROM t1;
+---
+SELECT __GB_WRAP__(c1) FROM t1;
+=== iris:1545 temp_emulation_schema=temp_schema
+SELECT DISTINCT TOP (1) c1 __ENDSD__;
+---
+SELECT DISTINCT c1 AS __ENDSD__ LIMIT 1;
+=== iris:1546 temp_emulation_schema=temp_schema
+SELECT DISTINCT c1 __ENDSD__;
+---
+SELECT DISTINCT c1 AS __ENDSD__;
+=== iris:1548 temp_emulation_schema=temp_schema
+SELECT __SD_WRAP__(c1, c2) FROM t1;
+---
+SELECT __SD_WRAP__(c1, c2) FROM t1;
+=== iris:1549 temp_emulation_schema=temp_schema
+SELECT __SD_WRAP__(c1) FROM t1;
+---
+SELECT __SD_WRAP__(c1) FROM t1;
+=== iris:1550 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(*) FROM t1;
+---
+SELECT __SD_ITEM__(*) FROM t1;
+=== iris:1551 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1.*) FROM t1;
+---
+SELECT __SD_ITEM__(c1.*) FROM t1;
+=== iris:1552 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1 AS (SELECT c1 FROM t1)) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 25: Expected RParen, got As ('AS') near [__SD_ITEM__(c1 AS (SELECT c1]
+=== iris:1553 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(NULL) FROM t1;
+---
+SELECT __SD_ITEM__(NULL) FROM t1;
+=== iris:1554 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1 END) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 26: Expected RParen, got End ('END') near [__SD_ITEM__(c1 END) FROM t1]
+=== iris:1555 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1(SELECT c1 FROM t1)) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 29: Unexpected token: Select
+=== iris:1556 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__((c1)) FROM t1;
+---
+SELECT __SD_ITEM__((c1)) FROM t1;
+=== iris:1557 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1 + c2) FROM t1;
+---
+SELECT __SD_ITEM__(c1 + c2) FROM t1;
+=== iris:1558 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1 - c2) FROM t1;
+---
+SELECT __SD_ITEM__(c1 - c2) FROM t1;
+=== iris:1559 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1 * c2) FROM t1;
+---
+SELECT __SD_ITEM__(c1 * c2) FROM t1;
+=== iris:1560 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1 / c2) FROM t1;
+---
+SELECT __SD_ITEM__(c1 / c2) FROM t1;
+=== iris:1561 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1 || c2) FROM t1;
+---
+SELECT __SD_ITEM__(c1 + c2) FROM t1;
+=== iris:1562 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(-c1) FROM t1;
+---
+SELECT __SD_ITEM__(-c1) FROM t1;
+=== iris:1563 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1.c2.c3) FROM t1;
+---
+SELECT __SD_ITEM__(c1.c2.c3) FROM t1;
+=== iris:1564 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1.c2) FROM t1;
+---
+SELECT __SD_ITEM__(c1.c2) FROM t1;
+=== iris:1565 temp_emulation_schema=temp_schema
+SELECT __SD_ITEM__(c1) FROM t1;
+---
+SELECT __SD_ITEM__(c1) FROM t1;
+=== iris:1566 temp_emulation_schema=temp_schema
+SELECT %EXACT(%EXACT(c1)) FROM t1;
+---
+ERROR: parse error in statement 1: Parse error at line 1, column 15: Invalid expression / Unexpected token
