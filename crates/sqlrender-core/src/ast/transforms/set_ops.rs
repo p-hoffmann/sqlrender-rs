@@ -10,7 +10,11 @@
 //!   the same operator (`UNION` or `UNION ALL`) as a balanced tree. Both operators are
 //!   associative, so the result is the same, and polyglot's transforms see a shallow tree.
 //! - [`flatten`] (target side, last) turns it back into the left-deep chain, so the
-//!   generator prints `a UNION ALL b UNION ALL c …` exactly as for a short chain.
+//!   generator prints `a UNION ALL b UNION ALL c …` exactly as for a short chain. A chain of
+//!   more than [`MAX_FLAT`] operands stays balanced above that size: a left-deep chain that long
+//!   would exceed the generator's depth limit, and the generator prints a balanced chain the
+//!   same way (without parentheses). Parsed SQL cannot have such a chain (the parser's depth
+//!   limit stops it first), but a pass can build one (IRIS's multi-row `VALUES`).
 //!
 //! Both only ever dissolve and rebuild links that are plain unions (no `WITH`, `ORDER BY`,
 //! `LIMIT`, ...) with the chain's operator, which associativity makes safe; the chain's top
@@ -25,6 +29,9 @@ use polyglot_sql::Expression;
 /// Chains shorter than this are left as parsed.
 const MIN_CHAIN: usize = 64;
 
+/// The most operands [`flatten`] puts in one left-deep chain.
+const MAX_FLAT: usize = 2048;
+
 /// Source side: balances long `UNION` chains.
 ///
 /// `transform_all` is bottom-up, so a chain's nodes are seen from the bottom: the node whose
@@ -37,8 +44,8 @@ pub(crate) fn balance(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
             let children = [take(&mut top.left), take(&mut top.right)];
             let mut operands = operands(&top, children);
             let right = operands.split_off(operands.len() / 2);
-            top.left = balanced(&top, operands);
-            top.right = balanced(&top, right);
+            top.left = balanced(op(&top), operands);
+            top.right = balanced(op(&top), right);
             Ok(Expression::Union(top))
         }
         other => Ok(other),
@@ -48,18 +55,46 @@ pub(crate) fn balance(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
 /// Target side: turns balanced `UNION` trees back into left-deep chains.
 pub(crate) fn flatten(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_all(e, &|n| match n {
-        Expression::Union(mut top) if is_link(&top, &top.right) => {
+        Expression::Union(mut top) if is_link(&top, &top.right) && chain_len(&top) <= MAX_FLAT => {
             let children = [take(&mut top.left), take(&mut top.right)];
             let mut operands = operands(&top, children);
             let last = operands.pop().expect("a union has two operands");
             let mut it = operands.into_iter();
             let first = it.next().expect("a union has two operands");
-            top.left = it.fold(first, |acc, o| plain_union(&top, acc, o));
+            top.left = it.fold(first, |acc, o| plain_union(op(&top), acc, o));
             top.right = last;
             Ok(Expression::Union(top))
         }
         other => Ok(other),
     })
+}
+
+/// How many operands the chain below `top` has (see [`operands`]).
+fn chain_len(top: &Union) -> usize {
+    let mut n = 0;
+    let mut stack = vec![&top.left, &top.right];
+    while let Some(e) = stack.pop() {
+        match e {
+            Expression::Union(u) if is_link(top, e) => {
+                stack.push(&u.left);
+                stack.push(&u.right);
+            }
+            _ => n += 1,
+        }
+    }
+    n
+}
+
+/// A balanced tree of plain `UNION ALL`s over `operands` (at least one), for a pass that
+/// builds a chain (see the module docs).
+pub(crate) fn union_all(operands: Vec<Expression>) -> Expression {
+    balanced(
+        Op {
+            all: true,
+            distinct: false,
+        },
+        operands,
+    )
 }
 
 /// How many same-operator plain unions `top`'s left spine has, `top` included.
@@ -104,23 +139,38 @@ fn take(e: &mut Expression) -> Expression {
     std::mem::replace(e, Expression::Null(Null))
 }
 
-/// A balanced tree of plain unions over `operands` (at least one), with `like`'s operator.
-fn balanced(like: &Union, mut operands: Vec<Expression>) -> Expression {
+/// A union operator: `UNION [ALL | DISTINCT]`.
+#[derive(Clone, Copy)]
+struct Op {
+    all: bool,
+    distinct: bool,
+}
+
+/// `u`'s operator.
+fn op(u: &Union) -> Op {
+    Op {
+        all: u.all,
+        distinct: u.distinct,
+    }
+}
+
+/// A balanced tree of plain unions over `operands` (at least one), with the operator `op`.
+fn balanced(op: Op, mut operands: Vec<Expression>) -> Expression {
     if operands.len() == 1 {
         return operands.pop().expect("one operand");
     }
     let mid = operands.len() / 2;
     let right = operands.split_off(mid);
-    plain_union(like, balanced(like, operands), balanced(like, right))
+    plain_union(op, balanced(op, operands), balanced(op, right))
 }
 
-/// `left <op> right` with `like`'s operator and no modifiers.
-fn plain_union(like: &Union, left: Expression, right: Expression) -> Expression {
+/// `left <op> right` with no modifiers.
+fn plain_union(op: Op, left: Expression, right: Expression) -> Expression {
     Expression::Union(Box::new(Union {
         left,
         right,
-        all: like.all,
-        distinct: like.distinct,
+        all: op.all,
+        distinct: op.distinct,
         with: None,
         order_by: None,
         limit: None,

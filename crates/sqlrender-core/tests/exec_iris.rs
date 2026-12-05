@@ -37,25 +37,46 @@ fn container() -> String {
 /// The IRIS terminal in the `USER` namespace, reading ObjectScript from standard input.
 const CLI: &[&str] = &["iris", "session", "IRIS", "-U", "USER"];
 
-/// The line of ObjectScript that runs `sql` (one statement, without its `;`) and prints its
-/// result set, if any (see the module docs).
+/// The most characters of SQL one terminal line carries. The terminal drops a longer line
+/// without a word (a 2000-row `INSERT` did nothing), so a long statement is built up in the
+/// variable `q` over several lines.
+const CHUNK: usize = 8000;
+
+/// The lines of ObjectScript that run `sql` (one statement, without its `;`) and print its
+/// result set, if any (see the module docs): `sql` put into `q` piece by piece, then one line
+/// that runs `q`.
 fn statement_line(sql: &str) -> String {
-    let sql = sql.replace('"', "\"\"").replace(['\r', '\n'], " ");
-    format!(
-        "try {{ set st=##class(%SQL.Statement).%New(1) set rs=st.%ExecDirect(.st,\"{sql}\") \
-         if rs.%SQLCODE<0 {{ write !,\"OHDSI_ERROR \",rs.%SQLCODE,\" \",rs.%Message,! \
-         do $system.Process.Terminate(,1) }} \
-         if rs.%StatementType=1 {{ set md=rs.%GetMetadata(),n=md.columns.Count() \
-         for i=1:1:n {{ write:i>1 $c(9) write md.columns.GetAt(i).colName }} write ! \
-         while rs.%Next() {{ for i=1:1:n {{ write:i>1 $c(9) set v=rs.%GetData(i) \
-         write $s(v=$c(0):\"\",v=\"\":\"NULL\",1:v) }} write ! }} }} }} \
-         catch e {{ write !,\"OHDSI_ERROR \",e.DisplayString(),! \
-         do $system.Process.Terminate(,1) }}"
-    )
+    let sql = sql.replace(['\r', '\n'], " ");
+    let chars: Vec<char> = sql.chars().collect();
+    let mut lines: Vec<String> = chars
+        .chunks(CHUNK)
+        .enumerate()
+        .map(|(i, piece)| {
+            let piece = piece.iter().collect::<String>().replace('"', "\"\"");
+            let head = if i == 0 { "" } else { "q_" };
+            format!("set q={head}\"{piece}\"")
+        })
+        .collect();
+    if lines.is_empty() {
+        lines.push("set q=\"\"".into());
+    }
+    lines.push(
+        "try { set st=##class(%SQL.Statement).%New(1) set rs=st.%ExecDirect(.st,q) \
+         if rs.%SQLCODE<0 { write !,\"OHDSI_ERROR \",rs.%SQLCODE,\" \",rs.%Message,! \
+         do $system.Process.Terminate(,1) } \
+         if rs.%StatementType=1 { set md=rs.%GetMetadata(),n=md.columns.Count() \
+         for i=1:1:n { write:i>1 $c(9) write md.columns.GetAt(i).colName } write ! \
+         while rs.%Next() { for i=1:1:n { write:i>1 $c(9) set v=rs.%GetData(i) \
+         write $s(v=$c(0):\"\",v=\"\":\"NULL\",1:v) } write ! } } } \
+         catch e { write !,\"OHDSI_ERROR \",e.DisplayString(),! \
+         do $system.Process.Terminate(,1) }"
+            .into(),
+    );
+    lines.join("\n")
 }
 
-/// `statements` (without their `;`) as ObjectScript for the terminal, one line per statement,
-/// then `halt`.
+/// `statements` (without their `;`) as ObjectScript for the terminal ([`statement_line`] for
+/// each), then `halt`.
 fn object_script(statements: &[String]) -> String {
     let mut out = String::new();
     for s in statements {
@@ -275,6 +296,27 @@ fn differences_from_sqlrender() {
 
 /// SqlRender's iris rules, as translated here, on IRIS: temp tables, `%EXACT`, the statement
 /// rules.
+/// A long multi-row `VALUES` (`SELECT … UNION ALL …` on IRIS), longer than one terminal line.
+/// 1500 rows: IRIS 2026.1's SQL compiler crashes the process (signal 11) on a `UNION ALL` of
+/// about 2000 branches, so a longer `INSERT` translates (see `transforms/iris.rs`) but does
+/// not run.
+#[test]
+#[ignore = "needs IRIS_CONTAINER; run with --include-ignored"]
+fn many_values_rows() {
+    let n = 1500;
+    let values = (1..=n)
+        .map(|i| format!("({i})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    assert_eq!(
+        rows(&format!(
+            "CREATE TABLE @s.t (a INT); INSERT INTO @s.t (a) VALUES {values}; \
+             SELECT COUNT(*) AS n, SUM(a) AS total FROM @s.t;"
+        )),
+        vec![vec![some("1500"), some("1125750")]]
+    );
+}
+
 #[test]
 #[ignore = "needs IRIS_CONTAINER; run with --include-ignored"]
 fn sqlrender_rules() {
@@ -337,9 +379,15 @@ fn offline() {
     );
     let line = statement_line("SELECT \"a\"\nFROM t");
     assert!(
-        line.contains("%ExecDirect(.st,\"SELECT \"\"a\"\" FROM t\")"),
+        line.starts_with("set q=\"SELECT \"\"a\"\" FROM t\"\ntry {"),
         "{line}"
     );
+    assert!(line.contains("%ExecDirect(.st,q)"), "{line}");
+    let long = format!("SELECT '{}'", "\"".repeat(CHUNK));
+    let script = statement_line(&long);
+    let lines: Vec<&str> = script.lines().collect();
+    assert_eq!(lines.len(), 3);
+    assert!(lines[1].starts_with("set q=q_\""), "{}", lines[1]);
     let stdout = format!(
         "\nNode: x, Instance: IRIS\n\nUSER>\nHostVar_1\n{RESULT_MARKER}\n\nUSER>\n\
          a\tb\n2020-01-01\tNULL\n\nUSER>\n"

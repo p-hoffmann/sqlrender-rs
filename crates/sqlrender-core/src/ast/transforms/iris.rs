@@ -80,7 +80,10 @@
 //! - `CONVERT(DATE, a, 112)` stays as written (`date_guard`), which IRIS reads; SqlRender's
 //!   `TO_DATE(a, 112, 'YYYYMMDD')` is rejected by IRIS.
 //! - `INSERT … VALUES (…), (…)` → `INSERT … SELECT … UNION ALL SELECT …`: IRIS rejects a
-//!   `VALUES` list of more than one row, which SqlRender keeps.
+//!   `VALUES` list of more than one row, which SqlRender keeps. Built as a balanced tree
+//!   (`set_ops::union_all`), so any number of rows translates; IRIS 2026.1 itself crashes the
+//!   process (signal 11) compiling a `UNION ALL` of about 2000 branches, so a longer `INSERT`
+//!   must be split by the caller (`exec_iris::many_values_rows` runs 1500).
 //! - A table hint (`WITH (NOLOCK)`) is dropped, as on every target; IRIS rejects the hint
 //!   SqlRender keeps.
 //!
@@ -299,7 +302,8 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
                     one.expressions = row;
                     Expression::Select(Box::new(one))
                 });
-                i.query = rows.reduce(union_all);
+                // Balanced: polyglot's depth limit would stop a left-deep chain of 4096 rows.
+                i.query = Some(super::set_ops::union_all(rows.collect()));
                 Expression::Insert(i)
             }
             Expression::Select(mut s) => {
@@ -1190,6 +1194,20 @@ mod tests {
         assert_eq!(
             iris("INSERT INTO t (a, b) VALUES (1, 'x'), (2, NULL);"),
             "INSERT INTO t (a, b) SELECT 1, 'x' UNION ALL SELECT 2, NULL;"
+        );
+        // Also more rows than polyglot's depth limit (4096) allows in a left-deep chain.
+        let rows = |sep: &str, row: &dyn Fn(usize) -> String| {
+            (0..5000).map(row).collect::<Vec<_>>().join(sep)
+        };
+        assert_eq!(
+            iris(&format!(
+                "INSERT INTO t (a) VALUES {};",
+                rows(", ", &|i| format!("({i})"))
+            )),
+            format!(
+                "INSERT INTO t (a) {};",
+                rows(" UNION ALL ", &|i| format!("SELECT {i}"))
+            )
         );
         assert_eq!(
             iris("INSERT INTO t (a) VALUES (1);"),
