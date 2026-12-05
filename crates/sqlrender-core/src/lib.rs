@@ -10,8 +10,8 @@
 //! executing translated SQL. Each supported target must translate
 //! all but a small, listed share of both: at most 5% of its cases may fail because our output
 //! is wrong; the rest of the listed failures are invalid inputs, equivalent spellings, or
-//! deliberate differences where SqlRender's recorded output is wrong (Oracle's
-//! `DATEDIFF(hour | minute | second)`, where we follow SqlRender `develop`'s fix). The corpus samples SqlRender's rules, one
+//! deliberate differences where SqlRender's recorded output is wrong (none at present). The
+//! corpus samples SqlRender's rules, one
 //! instantiation per pattern, rather than covering every input a pattern matches, so SQL that
 //! relies on a pattern in a shape the corpus does not record may translate differently, or
 //! return an error.

@@ -1,5 +1,5 @@
 {
-  "source_commit": "11cc6385ee657a9e73a59d8e9924169cd273573f",
+  "source_commit": "0a3565547915ab46d89b72617a4e4ef5eace9c38",
   "session_id": "abcdefgh",
   "cases": [
     {
@@ -179,7 +179,7 @@
       "sql": "SELECT DATEDIFF(second,c1, c2) FROM t1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT EXTRACT(SECOND FROM (c2 - c1)) FROM t1 ;",
+      "expected": "SELECT ROUND((CAST(c2 AS DATE) - CAST(c1 AS DATE)) * 86400) FROM t1 ;",
       "expected_error": null
     },
     {
@@ -188,7 +188,7 @@
       "sql": "SELECT DATEDIFF(minute,c1, c2) FROM t1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT EXTRACT(MINUTE FROM (c2 - c1)) FROM t1 ;",
+      "expected": "SELECT ROUND((TRUNC(CAST(c2 AS DATE), 'MI') - TRUNC(CAST(c1 AS DATE), 'MI')) * 1440) FROM t1 ;",
       "expected_error": null
     },
     {
@@ -197,7 +197,7 @@
       "sql": "SELECT DATEDIFF(hour,c1, c2) FROM t1;",
       "dialect": "oracle",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT EXTRACT(HOUR FROM (c2 - c1)) FROM t1 ;",
+      "expected": "SELECT ROUND((TRUNC(CAST(c2 AS DATE), 'HH24') - TRUNC(CAST(c1 AS DATE), 'HH24')) * 24) FROM t1 ;",
       "expected_error": null
     },
     {
@@ -4720,6 +4720,33 @@
     },
     {
       "id": "bigquery:753",
+      "source_pattern": "DATEDIFF(hour,@start, @end)",
+      "sql": "SELECT DATEDIFF(hour,c1, c2) FROM t1;",
+      "dialect": "bigquery",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select DATETIME_DIFF(DATETIME_TRUNC(CAST(c2 AS DATETIME), HOUR), DATETIME_TRUNC(CAST(c1 AS DATETIME), HOUR), HOUR) from t1;",
+      "expected_error": null
+    },
+    {
+      "id": "bigquery:754",
+      "source_pattern": "DATEDIFF(minute,@start, @end)",
+      "sql": "SELECT DATEDIFF(minute,c1, c2) FROM t1;",
+      "dialect": "bigquery",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select DATETIME_DIFF(DATETIME_TRUNC(CAST(c2 AS DATETIME), MINUTE), DATETIME_TRUNC(CAST(c1 AS DATETIME), MINUTE), MINUTE) from t1;",
+      "expected_error": null
+    },
+    {
+      "id": "bigquery:755",
+      "source_pattern": "DATEDIFF(second,@start, @end)",
+      "sql": "SELECT DATEDIFF(second,c1, c2) FROM t1;",
+      "dialect": "bigquery",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select DATETIME_DIFF(DATETIME_TRUNC(CAST(c2 AS DATETIME), SECOND), DATETIME_TRUNC(CAST(c1 AS DATETIME), SECOND), SECOND) from t1;",
+      "expected_error": null
+    },
+    {
+      "id": "bigquery:756",
       "source_pattern": "DATEADD(d,@days,@date)",
       "sql": "SELECT DATEADD(d,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4728,7 +4755,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:754",
+      "id": "bigquery:757",
       "source_pattern": "DATEADD(dd,@days,@date)",
       "sql": "SELECT DATEADD(dd,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4737,7 +4764,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:755",
+      "id": "bigquery:758",
       "source_pattern": "DATEADD(day,@days,@date)",
       "sql": "SELECT DATEADD(day,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4746,7 +4773,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:756",
+      "id": "bigquery:759",
       "source_pattern": "DATEADD(m,@months,@date)",
       "sql": "SELECT DATEADD(m,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4755,7 +4782,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:757",
+      "id": "bigquery:760",
       "source_pattern": "DATEADD(mm,@months,@date)",
       "sql": "SELECT DATEADD(mm,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4764,7 +4791,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:758",
+      "id": "bigquery:761",
       "source_pattern": "DATEADD(month,@months,@date)",
       "sql": "SELECT DATEADD(month,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4773,7 +4800,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:759",
+      "id": "bigquery:762",
       "source_pattern": "DATEADD(yy,@years,@date)",
       "sql": "SELECT DATEADD(yy,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4782,7 +4809,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:760",
+      "id": "bigquery:763",
       "source_pattern": "DATEADD(yyyy,@years,@date)",
       "sql": "SELECT DATEADD(yyyy,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4791,7 +4818,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:761",
+      "id": "bigquery:764",
       "source_pattern": "DATEADD(year,@years,@date)",
       "sql": "SELECT DATEADD(year,1,c1) FROM t1;",
       "dialect": "bigquery",
@@ -4800,7 +4827,34 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:763",
+      "id": "bigquery:765",
+      "source_pattern": "DATEADD(second,@seconds,@datetime)",
+      "sql": "SELECT DATEADD(second,1,c1) FROM t1;",
+      "dialect": "bigquery",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select DATETIME_ADD(CAST(c1 AS DATETIME), INTERVAL 1 SECOND) from t1;",
+      "expected_error": null
+    },
+    {
+      "id": "bigquery:766",
+      "source_pattern": "DATEADD(minute,@minutes,@datetime)",
+      "sql": "SELECT DATEADD(minute,1,c1) FROM t1;",
+      "dialect": "bigquery",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select DATETIME_ADD(CAST(c1 AS DATETIME), INTERVAL 1 MINUTE) from t1;",
+      "expected_error": null
+    },
+    {
+      "id": "bigquery:767",
+      "source_pattern": "DATEADD(hour,@hours,@datetime)",
+      "sql": "SELECT DATEADD(hour,1,c1) FROM t1;",
+      "dialect": "bigquery",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select DATETIME_ADD(CAST(c1 AS DATETIME), INTERVAL 1 HOUR) from t1;",
+      "expected_error": null
+    },
+    {
+      "id": "bigquery:769",
       "source_pattern": "CAST(@a AS VARCHAR) + @b(@c)",
       "sql": "SELECT CAST(c1 AS VARCHAR) + c2(c3) FROM t1;",
       "dialect": "bigquery",
@@ -4809,7 +4863,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:764",
+      "id": "bigquery:770",
       "source_pattern": "@([a-z]+)a(@b) + CAST(@c AS VARCHAR)",
       "sql": "SELECT c1(SELECT c1 FROM t1) + CAST(c1 AS VARCHAR) FROM t1;",
       "dialect": "bigquery",
@@ -4818,7 +4872,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:765",
+      "id": "bigquery:771",
       "source_pattern": "CAST(@a AS VARCHAR(@n)) + @b(@c)",
       "sql": "SELECT CAST(c1 AS VARCHAR(1)) + c2(c3) FROM t1;",
       "dialect": "bigquery",
@@ -4827,7 +4881,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:766",
+      "id": "bigquery:772",
       "source_pattern": "@([a-z]+)a(@b) + CAST(@c AS VARCHAR(@n))",
       "sql": "SELECT c1(SELECT c1 FROM t1) + CAST(c1 AS VARCHAR(1)) FROM t1;",
       "dialect": "bigquery",
@@ -4836,7 +4890,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:767",
+      "id": "bigquery:773",
       "source_pattern": "'@a' + @b(@c)",
       "sql": "SELECT 'c1' + c2(c3) FROM t1;",
       "dialect": "bigquery",
@@ -4845,7 +4899,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:768",
+      "id": "bigquery:774",
       "source_pattern": "@([a-z]+)a(@b) + '@c'",
       "sql": "SELECT c1(SELECT c1 FROM t1) + 'c1' FROM t1;",
       "dialect": "bigquery",
@@ -4854,7 +4908,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:769",
+      "id": "bigquery:775",
       "source_pattern": "'@a' + @b FROM",
       "sql": "SELECT 'c1' + c2 FROM FROM t1;",
       "dialect": "bigquery",
@@ -4863,7 +4917,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:770",
+      "id": "bigquery:776",
       "source_pattern": "@([a-z0-9_]+)a + '@b'",
       "sql": "SELECT c1 + 'c1' FROM t1;",
       "dialect": "bigquery",
@@ -4872,7 +4926,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:771",
+      "id": "bigquery:777",
       "source_pattern": "CAST(@a AS VARCHAR) + @b FROM",
       "sql": "SELECT CAST(c1 AS VARCHAR) + c2 FROM FROM t1;",
       "dialect": "bigquery",
@@ -4881,7 +4935,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:772",
+      "id": "bigquery:778",
       "source_pattern": "@([a-z0-9_]+)a + CAST(@b AS VARCHAR)",
       "sql": "SELECT c1 + CAST(SELECT c1 FROM t1 AS VARCHAR) FROM t1;",
       "dialect": "bigquery",
@@ -4890,7 +4944,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:773",
+      "id": "bigquery:779",
       "source_pattern": "CAST(@a AS VARCHAR(@n)) + @b FROM",
       "sql": "SELECT CAST(c1 AS VARCHAR(1)) + c2 FROM FROM t1;",
       "dialect": "bigquery",
@@ -4899,7 +4953,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:774",
+      "id": "bigquery:780",
       "source_pattern": "@([a-z0-9_]+)a + CAST(@b AS VARCHAR(@n))",
       "sql": "SELECT c1 + CAST(SELECT c1 FROM t1 AS VARCHAR(1)) FROM t1;",
       "dialect": "bigquery",
@@ -4908,7 +4962,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:775",
+      "id": "bigquery:781",
       "source_pattern": "CONCAT(@a) + @b(@c)",
       "sql": "SELECT CONCAT(c1) + c2(c3) FROM t1;",
       "dialect": "bigquery",
@@ -4917,7 +4971,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:776",
+      "id": "bigquery:782",
       "source_pattern": "@([a-z]+)a(@b) + CONCAT(@c)",
       "sql": "SELECT c1(SELECT c1 FROM t1) + CONCAT(c1) FROM t1;",
       "dialect": "bigquery",
@@ -4926,7 +4980,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:777",
+      "id": "bigquery:783",
       "source_pattern": "CONCAT(@a) + @b FROM",
       "sql": "SELECT CONCAT(c1) + c2 FROM FROM t1;",
       "dialect": "bigquery",
@@ -4935,7 +4989,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:778",
+      "id": "bigquery:784",
       "source_pattern": "@([a-z0-9_]+)a + CONCAT(@b)",
       "sql": "SELECT c1 + CONCAT(SELECT c1 FROM t1) FROM t1;",
       "dialect": "bigquery",
@@ -4944,7 +4998,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:779",
+      "id": "bigquery:785",
       "source_pattern": "CONCAT(@a, CONCAT(@b, @c))",
       "sql": "SELECT CONCAT(c1, CONCAT(SELECT c1 FROM t1, c2)) FROM t1;",
       "dialect": "bigquery",
@@ -4953,7 +5007,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:780",
+      "id": "bigquery:786",
       "source_pattern": "CONCAT(CONCAT(@a, @b), @c)",
       "sql": "SELECT CONCAT(CONCAT(c1, c2), c3) FROM t1;",
       "dialect": "bigquery",
@@ -4962,7 +5016,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:781",
+      "id": "bigquery:787",
       "source_pattern": "CONCAT(CONCAT(@a, @b, @c))",
       "sql": "SELECT CONCAT(CONCAT(c1, c2, c3)) FROM t1;",
       "dialect": "bigquery",
@@ -4971,7 +5025,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:782",
+      "id": "bigquery:788",
       "source_pattern": "STDEV(@a)",
       "sql": "SELECT STDEV(c1) FROM t1;",
       "dialect": "bigquery",
@@ -4980,7 +5034,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:783",
+      "id": "bigquery:789",
       "source_pattern": "HASHBYTES('MD5',@a)",
       "sql": "SELECT HASHBYTES('MD5',c1) FROM t1;",
       "dialect": "bigquery",
@@ -4989,7 +5043,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:784",
+      "id": "bigquery:790",
       "source_pattern": "LEN(@a)",
       "sql": "SELECT LEN(c1) FROM t1;",
       "dialect": "bigquery",
@@ -4998,7 +5052,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:785",
+      "id": "bigquery:791",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "bigquery",
@@ -5007,7 +5061,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:786",
+      "id": "bigquery:792",
       "source_pattern": "cast(@a % @b as int)",
       "sql": "SELECT cast(c1 % c2 as int) FROM t1;",
       "dialect": "bigquery",
@@ -5016,7 +5070,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:787",
+      "id": "bigquery:793",
       "source_pattern": "cast((@a % @b) as int)",
       "sql": "SELECT cast((c1 % c2) as int) FROM t1;",
       "dialect": "bigquery",
@@ -5025,7 +5079,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:790",
+      "id": "bigquery:796",
       "source_pattern": "CAST(@a as:string)",
       "sql": "SELECT CAST(c1 as:string) FROM t1;",
       "dialect": "bigquery",
@@ -5034,7 +5088,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:791",
+      "id": "bigquery:797",
       "source_pattern": "CAST(@a as:integer)",
       "sql": "SELECT CAST(c1 as:integer) FROM t1;",
       "dialect": "bigquery",
@@ -5043,7 +5097,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:792",
+      "id": "bigquery:798",
       "source_pattern": "CAST(@a as:float)",
       "sql": "SELECT CAST(c1 as:float) FROM t1;",
       "dialect": "bigquery",
@@ -5052,7 +5106,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:793",
+      "id": "bigquery:799",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "bigquery",
@@ -5061,7 +5115,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:794",
+      "id": "bigquery:800",
       "source_pattern": "WITH @a SELECT @b INTO @c FROM @d;",
       "sql": "WITH c1 SELECT c2 INTO t1 FROM c3;",
       "dialect": "bigquery",
@@ -5070,7 +5124,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:795",
+      "id": "bigquery:801",
       "source_pattern": "SELECT @a INTO @b FROM @c;",
       "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "bigquery",
@@ -5079,7 +5133,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:796",
+      "id": "bigquery:802",
       "source_pattern": "SELECT @a INTO @b;",
       "sql": "SELECT c1 INTO t1;",
       "dialect": "bigquery",
@@ -5088,7 +5142,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:797",
+      "id": "bigquery:803",
       "source_pattern": "WITH @a INSERT INTO @b SELECT @c;",
       "sql": "WITH c1 INSERT INTO t1 SELECT c2;",
       "dialect": "bigquery",
@@ -5097,7 +5151,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:798",
+      "id": "bigquery:804",
       "source_pattern": "LEFT(@str,@chars)",
       "sql": "SELECT LEFT('a',c1) FROM t1;",
       "dialect": "bigquery",
@@ -5106,7 +5160,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:799",
+      "id": "bigquery:805",
       "source_pattern": "RIGHT(@str,@chars)",
       "sql": "SELECT RIGHT('a',c1) FROM t1;",
       "dialect": "bigquery",
@@ -5115,7 +5169,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:800",
+      "id": "bigquery:806",
       "source_pattern": "cast(@a as float)",
       "sql": "SELECT cast(c1 as float) FROM t1;",
       "dialect": "bigquery",
@@ -5124,7 +5178,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:801",
+      "id": "bigquery:807",
       "source_pattern": "cast(@a as bigint)",
       "sql": "SELECT cast(c1 as bigint) FROM t1;",
       "dialect": "bigquery",
@@ -5133,7 +5187,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:802",
+      "id": "bigquery:808",
       "source_pattern": "cast(@a as int)",
       "sql": "SELECT cast(c1 as int) FROM t1;",
       "dialect": "bigquery",
@@ -5142,7 +5196,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:804",
+      "id": "bigquery:810",
       "source_pattern": "cast(concat(@a) as date)",
       "sql": "SELECT cast(concat(c1) as date) FROM t1;",
       "dialect": "bigquery",
@@ -5151,7 +5205,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:805",
+      "id": "bigquery:811",
       "source_pattern": "cast(@a as date)",
       "sql": "SELECT cast(c1 as date) FROM t1;",
       "dialect": "bigquery",
@@ -5160,7 +5214,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:806",
+      "id": "bigquery:812",
       "source_pattern": "YEAR(@date)",
       "sql": "SELECT YEAR(c1) FROM t1;",
       "dialect": "bigquery",
@@ -5169,7 +5223,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:807",
+      "id": "bigquery:813",
       "source_pattern": "MONTH(@date)",
       "sql": "SELECT MONTH(c1) FROM t1;",
       "dialect": "bigquery",
@@ -5178,7 +5232,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:808",
+      "id": "bigquery:814",
       "source_pattern": "DAY(@date)",
       "sql": "SELECT DAY(c1) FROM t1;",
       "dialect": "bigquery",
@@ -5187,7 +5241,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:809",
+      "id": "bigquery:815",
       "source_pattern": "DATEPART(YEAR, @date)",
       "sql": "SELECT DATEPART(YEAR, c1) FROM t1;",
       "dialect": "bigquery",
@@ -5196,7 +5250,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:810",
+      "id": "bigquery:816",
       "source_pattern": "DATEPART(MONTH, @date)",
       "sql": "SELECT DATEPART(MONTH, c1) FROM t1;",
       "dialect": "bigquery",
@@ -5205,7 +5259,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:811",
+      "id": "bigquery:817",
       "source_pattern": "DATEPART(DAY, @date)",
       "sql": "SELECT DATEPART(DAY, c1) FROM t1;",
       "dialect": "bigquery",
@@ -5214,7 +5268,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:814",
+      "id": "bigquery:820",
       "source_pattern": "ISNULL(@a,@b)",
       "sql": "SELECT ISNULL(c1,c2) FROM t1;",
       "dialect": "bigquery",
@@ -5223,7 +5277,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:816",
+      "id": "bigquery:822",
       "source_pattern": "coalesce(@([0-9]+)a, @b)",
       "sql": "SELECT coalesce(1, c1) FROM t1;",
       "dialect": "bigquery",
@@ -5232,7 +5286,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:817",
+      "id": "bigquery:823",
       "source_pattern": "coalesce(@a, @([0-9]+)b)",
       "sql": "SELECT coalesce(c1, 1) FROM t1;",
       "dialect": "bigquery",
@@ -5241,7 +5295,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:818",
+      "id": "bigquery:824",
       "source_pattern": "cast(@a as decimal(@b))",
       "sql": "SELECT cast(c1 as decimal(SELECT c1 FROM t1)) FROM t1;",
       "dialect": "bigquery",
@@ -5250,7 +5304,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:819",
+      "id": "bigquery:825",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "bigquery",
@@ -5259,7 +5313,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:836",
+      "id": "bigquery:842",
       "source_pattern": "GETDATE()",
       "sql": "SELECT GETDATE() FROM t1;",
       "dialect": "bigquery",
@@ -5268,7 +5322,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:841",
+      "id": "bigquery:847",
       "source_pattern": "TRUNCATE TABLE @a;",
       "sql": "TRUNCATE TABLE t1;",
       "dialect": "bigquery",
@@ -5277,7 +5331,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:842",
+      "id": "bigquery:848",
       "source_pattern": "CREATE TABLE #@([^\\s]+)table",
       "sql": "CREATE TABLE #c1;",
       "dialect": "bigquery",
@@ -5286,7 +5340,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:845",
+      "id": "bigquery:851",
       "source_pattern": "CREATE INDEX @index_name ON @table_col_cond;",
       "sql": "CREATE INDEX c2 ON c1;",
       "dialect": "bigquery",
@@ -5295,7 +5349,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:846",
+      "id": "bigquery:852",
       "source_pattern": "DROP INDEX @index_name;",
       "sql": "DROP INDEX c1;",
       "dialect": "bigquery",
@@ -5304,7 +5358,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:847",
+      "id": "bigquery:853",
       "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
       "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
       "dialect": "bigquery",
@@ -5313,7 +5367,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:848",
+      "id": "bigquery:854",
       "source_pattern": "EOMONTH(@date)",
       "sql": "SELECT EOMONTH(c1) FROM t1;",
       "dialect": "bigquery",
@@ -5322,7 +5376,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:849",
+      "id": "bigquery:855",
       "source_pattern": "ISNUMERIC(@a)",
       "sql": "SELECT ISNUMERIC(c1) FROM t1;",
       "dialect": "bigquery",
@@ -5331,7 +5385,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:850",
+      "id": "bigquery:856",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "bigquery",
@@ -5340,7 +5394,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:851",
+      "id": "bigquery:857",
       "source_pattern": "NEWID()",
       "sql": "SELECT NEWID() FROM t1;",
       "dialect": "bigquery",
@@ -5349,7 +5403,7 @@
       "expected_error": null
     },
     {
-      "id": "bigquery:854",
+      "id": "bigquery:860",
       "source_pattern": "CHARINDEX(@a,@b)",
       "sql": "SELECT CHARINDEX(c1,c2) FROM t1;",
       "dialect": "bigquery",
@@ -5358,7 +5412,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:862",
+      "id": "sqlite:868",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "sqlite",
@@ -5367,7 +5421,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:863",
+      "id": "sqlite:869",
       "source_pattern": "ROUND(@a,@b)",
       "sql": "SELECT ROUND(c1,c2) FROM t1;",
       "dialect": "sqlite",
@@ -5376,7 +5430,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:866",
+      "id": "sqlite:872",
       "source_pattern": "CONVERT(DATE, @a)",
       "sql": "SELECT CONVERT(DATE, c1) FROM t1;",
       "dialect": "sqlite",
@@ -5385,7 +5439,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:867",
+      "id": "sqlite:873",
       "source_pattern": "CAST(@a AS DATE)",
       "sql": "SELECT CAST(c1 AS DATE) FROM t1;",
       "dialect": "sqlite",
@@ -5394,7 +5448,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:868",
+      "id": "sqlite:874",
       "source_pattern": "DATEADD(second,@seconds,@datetime)",
       "sql": "SELECT DATEADD(second,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5403,7 +5457,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:869",
+      "id": "sqlite:875",
       "source_pattern": "DATEADD(minute,@minutes,@datetime)",
       "sql": "SELECT DATEADD(minute,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5412,7 +5466,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:870",
+      "id": "sqlite:876",
       "source_pattern": "DATEADD(hour,@hours,@datetime)",
       "sql": "SELECT DATEADD(hour,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5421,7 +5475,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:871",
+      "id": "sqlite:877",
       "source_pattern": "DATEADD(d,@days,@date)",
       "sql": "SELECT DATEADD(d,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5430,7 +5484,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:872",
+      "id": "sqlite:878",
       "source_pattern": "DATEADD(dd,@days,@date)",
       "sql": "SELECT DATEADD(dd,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5439,7 +5493,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:873",
+      "id": "sqlite:879",
       "source_pattern": "DATEADD(day,@days,@date)",
       "sql": "SELECT DATEADD(day,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5448,7 +5502,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:874",
+      "id": "sqlite:880",
       "source_pattern": "DATEADD(m,@months,@date)",
       "sql": "SELECT DATEADD(m,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5457,7 +5511,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:875",
+      "id": "sqlite:881",
       "source_pattern": "DATEADD(mm,@months,@date)",
       "sql": "SELECT DATEADD(mm,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5466,7 +5520,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:876",
+      "id": "sqlite:882",
       "source_pattern": "DATEADD(month,@months,@date)",
       "sql": "SELECT DATEADD(month,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5475,7 +5529,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:877",
+      "id": "sqlite:883",
       "source_pattern": "DATEADD(yy,@years,@date)",
       "sql": "SELECT DATEADD(yy,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5484,7 +5538,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:878",
+      "id": "sqlite:884",
       "source_pattern": "DATEADD(yyyy,@years,@date)",
       "sql": "SELECT DATEADD(yyyy,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5493,7 +5547,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:879",
+      "id": "sqlite:885",
       "source_pattern": "DATEADD(year,@years,@date)",
       "sql": "SELECT DATEADD(year,1,c1) FROM t1;",
       "dialect": "sqlite",
@@ -5502,7 +5556,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:880",
+      "id": "sqlite:886",
       "source_pattern": "DATEDIFF(d,@start,@end)",
       "sql": "SELECT DATEDIFF(d,c1,c2) FROM t1;",
       "dialect": "sqlite",
@@ -5511,7 +5565,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:881",
+      "id": "sqlite:887",
       "source_pattern": "DATEDIFF(dd,@start,@end)",
       "sql": "SELECT DATEDIFF(dd,c1,c2) FROM t1;",
       "dialect": "sqlite",
@@ -5520,7 +5574,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:882",
+      "id": "sqlite:888",
       "source_pattern": "DATEDIFF(day,@start,@end)",
       "sql": "SELECT DATEDIFF(day,c1,c2) FROM t1;",
       "dialect": "sqlite",
@@ -5529,7 +5583,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:883",
+      "id": "sqlite:889",
       "source_pattern": "DATEDIFF(year,@start, @end)",
       "sql": "SELECT DATEDIFF(year,c1, c2) FROM t1;",
       "dialect": "sqlite",
@@ -5538,7 +5592,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:884",
+      "id": "sqlite:890",
       "source_pattern": "DATEDIFF(yyyy,@start, @end)",
       "sql": "SELECT DATEDIFF(yyyy,c1, c2) FROM t1;",
       "dialect": "sqlite",
@@ -5547,7 +5601,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:885",
+      "id": "sqlite:891",
       "source_pattern": "DATEDIFF(yy,@start, @end)",
       "sql": "SELECT DATEDIFF(yy,c1, c2) FROM t1;",
       "dialect": "sqlite",
@@ -5556,7 +5610,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:886",
+      "id": "sqlite:892",
       "source_pattern": "DATEDIFF(MONTH,@start, @end)",
       "sql": "SELECT DATEDIFF(MONTH,c1, c2) FROM t1;",
       "dialect": "sqlite",
@@ -5565,7 +5619,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:887",
+      "id": "sqlite:893",
       "source_pattern": "DATEDIFF(hour,@start, @end)",
       "sql": "SELECT DATEDIFF(hour,c1, c2) FROM t1;",
       "dialect": "sqlite",
@@ -5574,7 +5628,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:888",
+      "id": "sqlite:894",
       "source_pattern": "DATEDIFF(minute,@start, @end)",
       "sql": "SELECT DATEDIFF(minute,c1, c2) FROM t1;",
       "dialect": "sqlite",
@@ -5583,7 +5637,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:889",
+      "id": "sqlite:895",
       "source_pattern": "DATEDIFF(second,@start, @end)",
       "sql": "SELECT DATEDIFF(second,c1, c2) FROM t1;",
       "dialect": "sqlite",
@@ -5592,7 +5646,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:890",
+      "id": "sqlite:896",
       "source_pattern": "JULIANDAY('@literal', 'unixepoch')",
       "sql": "SELECT JULIANDAY('c1', 'unixepoch') FROM t1;",
       "dialect": "sqlite",
@@ -5601,7 +5655,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:891",
+      "id": "sqlite:897",
       "source_pattern": "STRFTIME('%Y', '@literal', 'unixepoch')",
       "sql": "SELECT STRFTIME('%Y', 'c1', 'unixepoch') FROM t1;",
       "dialect": "sqlite",
@@ -5610,7 +5664,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:892",
+      "id": "sqlite:898",
       "source_pattern": "STRFTIME('%m', '@literal', 'unixepoch')",
       "sql": "SELECT STRFTIME('%m', 'c1', 'unixepoch') FROM t1;",
       "dialect": "sqlite",
@@ -5619,7 +5673,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:893",
+      "id": "sqlite:899",
       "source_pattern": "STRFTIME('%d', '@literal', 'unixepoch')",
       "sql": "SELECT STRFTIME('%d', 'c1', 'unixepoch') FROM t1;",
       "dialect": "sqlite",
@@ -5628,7 +5682,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:894",
+      "id": "sqlite:900",
       "source_pattern": "CONVERT(VARCHAR,@date,112)",
       "sql": "SELECT CONVERT(VARCHAR,c1,112) FROM t1;",
       "dialect": "sqlite",
@@ -5637,7 +5691,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:895",
+      "id": "sqlite:901",
       "source_pattern": "GETDATE()",
       "sql": "SELECT GETDATE() FROM t1;",
       "dialect": "sqlite",
@@ -5646,7 +5700,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:902",
+      "id": "sqlite:908",
       "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
       "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
       "dialect": "sqlite",
@@ -5655,7 +5709,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:903",
+      "id": "sqlite:909",
       "source_pattern": "DATETIMEFROMPARTS(@year,@month,@day,@hour,@minute,@second,@ms)",
       "sql": "SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;",
       "dialect": "sqlite",
@@ -5664,7 +5718,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:904",
+      "id": "sqlite:910",
       "source_pattern": "YEAR(@date)",
       "sql": "SELECT YEAR(c1) FROM t1;",
       "dialect": "sqlite",
@@ -5673,7 +5727,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:905",
+      "id": "sqlite:911",
       "source_pattern": "MONTH(@date)",
       "sql": "SELECT MONTH(c1) FROM t1;",
       "dialect": "sqlite",
@@ -5682,7 +5736,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:906",
+      "id": "sqlite:912",
       "source_pattern": "DAY(@date)",
       "sql": "SELECT DAY(c1) FROM t1;",
       "dialect": "sqlite",
@@ -5691,7 +5745,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:907",
+      "id": "sqlite:913",
       "source_pattern": "DATEPART(YEAR, @date)",
       "sql": "SELECT DATEPART(YEAR, c1) FROM t1;",
       "dialect": "sqlite",
@@ -5700,7 +5754,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:908",
+      "id": "sqlite:914",
       "source_pattern": "DATEPART(MONTH, @date)",
       "sql": "SELECT DATEPART(MONTH, c1) FROM t1;",
       "dialect": "sqlite",
@@ -5709,7 +5763,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:909",
+      "id": "sqlite:915",
       "source_pattern": "DATEPART(DAY, @date)",
       "sql": "SELECT DATEPART(DAY, c1) FROM t1;",
       "dialect": "sqlite",
@@ -5718,7 +5772,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:910",
+      "id": "sqlite:916",
       "source_pattern": "EOMONTH(@date)",
       "sql": "SELECT EOMONTH(c1) FROM t1;",
       "dialect": "sqlite",
@@ -5727,7 +5781,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:911",
+      "id": "sqlite:917",
       "source_pattern": "VAR(@a)",
       "sql": "SELECT VAR(c1) FROM t1;",
       "dialect": "sqlite",
@@ -5736,7 +5790,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:912",
+      "id": "sqlite:918",
       "source_pattern": "RAND()",
       "sql": "SELECT RAND() FROM t1;",
       "dialect": "sqlite",
@@ -5745,7 +5799,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:913",
+      "id": "sqlite:919",
       "source_pattern": "LEN(@a)",
       "sql": "SELECT LEN(c1) FROM t1;",
       "dialect": "sqlite",
@@ -5754,7 +5808,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:914",
+      "id": "sqlite:920",
       "source_pattern": "LOG(@expression,@base)",
       "sql": "SELECT LOG(c1,c2) FROM t1;",
       "dialect": "sqlite",
@@ -5763,7 +5817,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:915",
+      "id": "sqlite:921",
       "source_pattern": "ISNULL(@a,@b)",
       "sql": "SELECT ISNULL(c1,c2) FROM t1;",
       "dialect": "sqlite",
@@ -5772,7 +5826,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:916",
+      "id": "sqlite:922",
       "source_pattern": "ISNUMERIC(@a)",
       "sql": "SELECT ISNUMERIC(c1) FROM t1;",
       "dialect": "sqlite",
@@ -5781,7 +5835,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:917",
+      "id": "sqlite:923",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "sqlite",
@@ -5790,7 +5844,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:918",
+      "id": "sqlite:924",
       "source_pattern": "NEWID()",
       "sql": "SELECT NEWID() FROM t1;",
       "dialect": "sqlite",
@@ -5799,7 +5853,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:919",
+      "id": "sqlite:925",
       "source_pattern": "RIGHT(@a,@b)",
       "sql": "SELECT RIGHT(c1,c2) FROM t1;",
       "dialect": "sqlite",
@@ -5808,7 +5862,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:920",
+      "id": "sqlite:926",
       "source_pattern": "LEFT(@str,@chars)",
       "sql": "SELECT LEFT('a',c1) FROM t1;",
       "dialect": "sqlite",
@@ -5817,7 +5871,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:921",
+      "id": "sqlite:927",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "sqlite",
@@ -5826,7 +5880,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:922",
+      "id": "sqlite:928",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "sqlite",
@@ -5835,7 +5889,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:923",
+      "id": "sqlite:929",
       "source_pattern": "IF OBJECT_ID('tempdb..#@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "sqlite",
@@ -5844,7 +5898,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:925",
+      "id": "sqlite:931",
       "source_pattern": "CREATE TABLE #@table (@definition)",
       "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "sqlite",
@@ -5853,7 +5907,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:926",
+      "id": "sqlite:932",
       "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "sqlite",
@@ -5862,7 +5916,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:927",
+      "id": "sqlite:933",
       "source_pattern": "CREATE UNIQUE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE UNIQUE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "sqlite",
@@ -5871,7 +5925,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:928",
+      "id": "sqlite:934",
       "source_pattern": "CREATE INDEX @index_name ON @schema.@table (@variable);",
       "sql": "CREATE INDEX c1 ON c3.c4 (c2);",
       "dialect": "sqlite",
@@ -5880,7 +5934,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:929",
+      "id": "sqlite:935",
       "source_pattern": "CREATE UNIQUE INDEX @index_name ON @schema.@table (@variable);",
       "sql": "CREATE UNIQUE INDEX c1 ON c3.c4 (c2);",
       "dialect": "sqlite",
@@ -5889,7 +5943,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:930",
+      "id": "sqlite:936",
       "source_pattern": "DROP INDEX IF EXISTS @index_name ON @table;",
       "sql": "DROP INDEX IF EXISTS t1 ON c1;",
       "dialect": "sqlite",
@@ -5898,7 +5952,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:931",
+      "id": "sqlite:937",
       "source_pattern": "DROP INDEX @index_name ON @table;",
       "sql": "DROP INDEX c1 ON c2;",
       "dialect": "sqlite",
@@ -5907,7 +5961,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:932",
+      "id": "sqlite:938",
       "source_pattern": "DROP INDEX @schema.@index_name;",
       "sql": "DROP INDEX c2.c1;",
       "dialect": "sqlite",
@@ -5916,7 +5970,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:937",
+      "id": "sqlite:943",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "sqlite",
@@ -5925,7 +5979,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:938",
+      "id": "sqlite:944",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "sqlite",
@@ -5934,7 +5988,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:939",
+      "id": "sqlite:945",
       "source_pattern": "SELECT @a INTO #@b FROM @c;",
       "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "sqlite",
@@ -5943,7 +5997,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:940",
+      "id": "sqlite:946",
       "source_pattern": "SELECT @a INTO @b FROM @c;",
       "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "sqlite",
@@ -5952,7 +6006,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:941",
+      "id": "sqlite:947",
       "source_pattern": "SELECT @a INTO @b;",
       "sql": "SELECT c1 INTO t1;",
       "dialect": "sqlite",
@@ -5961,7 +6015,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:944",
+      "id": "sqlite:950",
       "source_pattern": "SELECT TOP @([0-9]+)rows @a;",
       "sql": "SELECT TOP 1 c1;",
       "dialect": "sqlite",
@@ -5970,7 +6024,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:946",
+      "id": "sqlite:952",
       "source_pattern": "SELECT DISTINCT TOP @([0-9]+)rows @a;",
       "sql": "SELECT DISTINCT TOP 1 c1;",
       "dialect": "sqlite",
@@ -5979,7 +6033,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:949",
+      "id": "sqlite:955",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "sqlite",
@@ -5988,7 +6042,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:950",
+      "id": "sqlite:956",
       "source_pattern": "TRUNCATE TABLE @a;",
       "sql": "TRUNCATE TABLE t1;",
       "dialect": "sqlite",
@@ -5997,7 +6051,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:951",
+      "id": "sqlite:957",
       "source_pattern": "CONCAT(@a, @b, @c)",
       "sql": "SELECT CONCAT(c1, c2, c3) FROM t1;",
       "dialect": "sqlite",
@@ -6006,7 +6060,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:952",
+      "id": "sqlite:958",
       "source_pattern": "CONCAT(@a, @b)",
       "sql": "SELECT CONCAT(c1, c2) FROM t1;",
       "dialect": "sqlite",
@@ -6015,7 +6069,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:953",
+      "id": "sqlite:959",
       "source_pattern": "CEILING(@a)",
       "sql": "SELECT CEILING(c1) FROM t1;",
       "dialect": "sqlite",
@@ -6024,7 +6078,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:958",
+      "id": "sqlite:964",
       "source_pattern": "ALTER TABLE @table ALTER COLUMN @a BIGINT;",
       "sql": "ALTER TABLE t1 ALTER COLUMN c1 BIGINT;",
       "dialect": "sqlite",
@@ -6033,7 +6087,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:959",
+      "id": "sqlite:965",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
       "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "sqlite",
@@ -6042,7 +6096,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:962",
+      "id": "hive:968",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "hive",
@@ -6051,7 +6105,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:963",
+      "id": "hive:969",
       "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "hive",
@@ -6060,7 +6114,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:964",
+      "id": "hive:970",
       "source_pattern": "CREATE INDEX @index_name ON @table (@variable);",
       "sql": "CREATE INDEX c1 ON c3 (c2);",
       "dialect": "hive",
@@ -6069,7 +6123,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:965",
+      "id": "hive:971",
       "source_pattern": "CREATE INDEX @index_name ON @table (@variable) WHERE @c;",
       "sql": "CREATE INDEX c1 ON c3 (c2) WHERE c4;",
       "dialect": "hive",
@@ -6078,7 +6132,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:966",
+      "id": "hive:972",
       "source_pattern": "DROP INDEX @index_name;",
       "sql": "DROP INDEX c1;",
       "dialect": "hive",
@@ -6087,7 +6141,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:967",
+      "id": "hive:973",
       "source_pattern": "CHARINDEX(@a,@b)",
       "sql": "SELECT CHARINDEX(c1,c2) FROM t1;",
       "dialect": "hive",
@@ -6096,7 +6150,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:968",
+      "id": "hive:974",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "hive",
@@ -6105,7 +6159,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:969",
+      "id": "hive:975",
       "source_pattern": "LEFT(@str,@chars)",
       "sql": "SELECT LEFT('a',c1) FROM t1;",
       "dialect": "hive",
@@ -6114,7 +6168,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:970",
+      "id": "hive:976",
       "source_pattern": "LEN(@a)",
       "sql": "SELECT LEN(c1) FROM t1;",
       "dialect": "hive",
@@ -6123,7 +6177,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:971",
+      "id": "hive:977",
       "source_pattern": "LOG(@expression)",
       "sql": "SELECT LOG(c1) FROM t1;",
       "dialect": "hive",
@@ -6132,7 +6186,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:972",
+      "id": "hive:978",
       "source_pattern": "NEWID()",
       "sql": "SELECT NEWID() FROM t1;",
       "dialect": "hive",
@@ -6141,7 +6195,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:973",
+      "id": "hive:979",
       "source_pattern": "RIGHT(@str,@chars)",
       "sql": "SELECT RIGHT('a',c1) FROM t1;",
       "dialect": "hive",
@@ -6150,7 +6204,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:974",
+      "id": "hive:980",
       "source_pattern": "ROUND(@a,@b)",
       "sql": "SELECT ROUND(c1,c2) FROM t1;",
       "dialect": "hive",
@@ -6159,7 +6213,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:975",
+      "id": "hive:981",
       "source_pattern": "SQUARE(@a)",
       "sql": "SELECT SQUARE(c1) FROM t1;",
       "dialect": "hive",
@@ -6168,7 +6222,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:976",
+      "id": "hive:982",
       "source_pattern": "STDEV(@a)",
       "sql": "SELECT STDEV(c1) FROM t1;",
       "dialect": "hive",
@@ -6177,7 +6231,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:977",
+      "id": "hive:983",
       "source_pattern": "VAR(@a)",
       "sql": "SELECT VAR(c1) FROM t1;",
       "dialect": "hive",
@@ -6186,7 +6240,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:978",
+      "id": "hive:984",
       "source_pattern": "DATEADD(d,@days,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(d,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6195,7 +6249,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:979",
+      "id": "hive:985",
       "source_pattern": "DATEADD(dd,@days,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(dd,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6204,7 +6258,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:980",
+      "id": "hive:986",
       "source_pattern": "DATEADD(day,@days,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(day,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6213,7 +6267,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:981",
+      "id": "hive:987",
       "source_pattern": "DATEADD(month,@months,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(month,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6222,7 +6276,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:982",
+      "id": "hive:988",
       "source_pattern": "DATEADD(mm,@months,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(mm,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6231,7 +6285,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:983",
+      "id": "hive:989",
       "source_pattern": "DATEADD(m,@months,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(m,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6240,7 +6294,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:984",
+      "id": "hive:990",
       "source_pattern": "DATEADD(year,@years,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(year,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6249,7 +6303,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:985",
+      "id": "hive:991",
       "source_pattern": "DATEADD(yyyy,@years,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(yyyy,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6258,7 +6312,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:986",
+      "id": "hive:992",
       "source_pattern": "DATEADD(yy,@years,CAST(@date AS DATE))",
       "sql": "SELECT DATEADD(yy,1,CAST(c1 AS DATE)) FROM t1;",
       "dialect": "hive",
@@ -6267,7 +6321,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:987",
+      "id": "hive:993",
       "source_pattern": "DATEADD(d,@days,@date)",
       "sql": "SELECT DATEADD(d,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6276,7 +6330,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:988",
+      "id": "hive:994",
       "source_pattern": "DATEADD(dd,@days,@date)",
       "sql": "SELECT DATEADD(dd,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6285,7 +6339,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:989",
+      "id": "hive:995",
       "source_pattern": "DATEADD(day,@days,@date)",
       "sql": "SELECT DATEADD(day,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6294,7 +6348,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:990",
+      "id": "hive:996",
       "source_pattern": "DATEADD(month,@months,@date)",
       "sql": "SELECT DATEADD(month,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6303,7 +6357,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:991",
+      "id": "hive:997",
       "source_pattern": "DATEADD(mm,@months,@date)",
       "sql": "SELECT DATEADD(mm,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6312,7 +6366,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:992",
+      "id": "hive:998",
       "source_pattern": "DATEADD(m,@months,@date)",
       "sql": "SELECT DATEADD(m,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6321,7 +6375,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:993",
+      "id": "hive:999",
       "source_pattern": "DATEADD(year,@years,@date)",
       "sql": "SELECT DATEADD(year,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6330,7 +6384,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:994",
+      "id": "hive:1000",
       "source_pattern": "DATEADD(yyyy,@years,@date)",
       "sql": "SELECT DATEADD(yyyy,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6339,7 +6393,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:995",
+      "id": "hive:1001",
       "source_pattern": "DATEADD(yy,@years,@date)",
       "sql": "SELECT DATEADD(yy,1,c1) FROM t1;",
       "dialect": "hive",
@@ -6348,7 +6402,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:996",
+      "id": "hive:1002",
       "source_pattern": "DATEDIFF(d,@start, @end)",
       "sql": "SELECT DATEDIFF(d,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6357,7 +6411,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:997",
+      "id": "hive:1003",
       "source_pattern": "DATEDIFF(dd,@start, @end)",
       "sql": "SELECT DATEDIFF(dd,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6366,7 +6420,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:998",
+      "id": "hive:1004",
       "source_pattern": "DATEDIFF(day,@start, @end)",
       "sql": "SELECT DATEDIFF(day,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6375,7 +6429,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:999",
+      "id": "hive:1005",
       "source_pattern": "DATEDIFF(year,@start, @end)",
       "sql": "SELECT DATEDIFF(year,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6384,7 +6438,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1000",
+      "id": "hive:1006",
       "source_pattern": "DATEDIFF(yyyy,@start, @end)",
       "sql": "SELECT DATEDIFF(yyyy,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6393,7 +6447,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1001",
+      "id": "hive:1007",
       "source_pattern": "DATEDIFF(yy,@start, @end)",
       "sql": "SELECT DATEDIFF(yy,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6402,7 +6456,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1002",
+      "id": "hive:1008",
       "source_pattern": "DATEDIFF(month,@start, @end)",
       "sql": "SELECT DATEDIFF(month,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6411,7 +6465,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1003",
+      "id": "hive:1009",
       "source_pattern": "DATEDIFF(mm,@start, @end)",
       "sql": "SELECT DATEDIFF(mm,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6420,7 +6474,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1004",
+      "id": "hive:1010",
       "source_pattern": "DATEDIFF(m,@start, @end)",
       "sql": "SELECT DATEDIFF(m,c1, c2) FROM t1;",
       "dialect": "hive",
@@ -6429,7 +6483,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1005",
+      "id": "hive:1011",
       "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
       "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
       "dialect": "hive",
@@ -6438,7 +6492,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1006",
+      "id": "hive:1012",
       "source_pattern": "eomonth(@date)",
       "sql": "SELECT eomonth(c1) FROM t1;",
       "dialect": "hive",
@@ -6447,7 +6501,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1007",
+      "id": "hive:1013",
       "source_pattern": "GETDATE()",
       "sql": "SELECT GETDATE() FROM t1;",
       "dialect": "hive",
@@ -6456,7 +6510,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1008",
+      "id": "hive:1014",
       "source_pattern": "year(unix_timestamp())",
       "sql": "SELECT year(unix_timestamp()) FROM t1;",
       "dialect": "hive",
@@ -6465,7 +6519,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1009",
+      "id": "hive:1015",
       "source_pattern": "DATEPART(YEAR, @date)",
       "sql": "SELECT DATEPART(YEAR, c1) FROM t1;",
       "dialect": "hive",
@@ -6474,7 +6528,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1010",
+      "id": "hive:1016",
       "source_pattern": "DATEPART(MONTH, @date)",
       "sql": "SELECT DATEPART(MONTH, c1) FROM t1;",
       "dialect": "hive",
@@ -6483,7 +6537,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1011",
+      "id": "hive:1017",
       "source_pattern": "DATEPART(DAY, @date)",
       "sql": "SELECT DATEPART(DAY, c1) FROM t1;",
       "dialect": "hive",
@@ -6492,7 +6546,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1012",
+      "id": "hive:1018",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "hive",
@@ -6501,7 +6555,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1013",
+      "id": "hive:1019",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "hive",
@@ -6510,7 +6564,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1019",
+      "id": "hive:1025",
       "source_pattern": "WITH @a AS (@b), @c AS (@d), @e AS (@f) SELECT @i INTO #@j FROM",
       "sql": "WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1) SELECT c5 INTO #c6 FROM;",
       "dialect": "hive",
@@ -6519,7 +6573,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1020",
+      "id": "hive:1026",
       "source_pattern": "WITH @a AS (@b), @c AS (@d), @e AS (@f), @g AS (@h) SELECT @i INTO #@j FROM",
       "sql": "WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1), c5 AS (SELECT c1 FROM t1) SELECT c6 INTO #c7 FROM;",
       "dialect": "hive",
@@ -6528,7 +6582,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1021",
+      "id": "hive:1027",
       "source_pattern": "WITH @a AS (@b), @c AS (@d), @e AS (@f), @g AS (@h), @i AS (@j) SELECT @k INTO #@l FROM",
       "sql": "WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1), c5 AS (SELECT c1 FROM t1), c6 AS (SELECT c1 FROM t1) SELECT c7 INTO #c8 FROM;",
       "dialect": "hive",
@@ -6537,7 +6591,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1022",
+      "id": "hive:1028",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM;",
       "dialect": "hive",
@@ -6546,7 +6600,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1023",
+      "id": "hive:1029",
       "source_pattern": "SELECT @a INTO #@b FROM @c;",
       "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "hive",
@@ -6555,7 +6609,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1024",
+      "id": "hive:1030",
       "source_pattern": "SELECT @a INTO #@b;",
       "sql": "SELECT c1 INTO #c2;",
       "dialect": "hive",
@@ -6564,7 +6618,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1025",
+      "id": "hive:1031",
       "source_pattern": "CREATE TABLE #@table (@definition)",
       "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "hive",
@@ -6573,7 +6627,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1026",
+      "id": "hive:1032",
       "source_pattern": "WITH @a AS (@b), @c AS (@d), @e AS (@f) SELECT @i INTO @j FROM",
       "sql": "WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1) SELECT c5 INTO t1 FROM;",
       "dialect": "hive",
@@ -6582,7 +6636,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1027",
+      "id": "hive:1033",
       "source_pattern": "WITH @a AS (@b), @c AS (@d), @e AS (@f), @g AS (@h) SELECT @i INTO @j FROM",
       "sql": "WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1), c5 AS (SELECT c1 FROM t1) SELECT c6 INTO t1 FROM;",
       "dialect": "hive",
@@ -6591,7 +6645,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1028",
+      "id": "hive:1034",
       "source_pattern": "WITH @a AS (@b), @c AS (@d), @e AS (@f), @g AS (@h), @i AS (@j) SELECT @k INTO @l FROM",
       "sql": "WITH c1 AS (SELECT c1 FROM t1), c2 AS (c3), c4 AS (SELECT c1 FROM t1), c5 AS (SELECT c1 FROM t1), c6 AS (SELECT c1 FROM t1) SELECT c7 INTO t1 FROM;",
       "dialect": "hive",
@@ -6600,7 +6654,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1029",
+      "id": "hive:1035",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM;",
       "dialect": "hive",
@@ -6609,7 +6663,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1030",
+      "id": "hive:1036",
       "source_pattern": "CREATE TEMPORARY TABLE @a AS (@b), @c (@d) as (@e)\\n;",
       "sql": "CREATE TEMPORARY TABLE t1 AS (SELECT c1 FROM t1), c1 (c2) as (c3)\n;",
       "dialect": "hive",
@@ -6618,7 +6672,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1031",
+      "id": "hive:1037",
       "source_pattern": "CREATE TEMPORARY TABLE @a AS (@b), @c as (@d)\\n;",
       "sql": "CREATE TEMPORARY TABLE t1 AS (SELECT c1 FROM t1), c1 as (c2)\n;",
       "dialect": "hive",
@@ -6627,7 +6681,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1032",
+      "id": "hive:1038",
       "source_pattern": "DROP TABLE IF EXISTS @a (@b)",
       "sql": "DROP TABLE IF EXISTS t1 (SELECT c1 FROM t1);",
       "dialect": "hive",
@@ -6636,7 +6690,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1033",
+      "id": "hive:1039",
       "source_pattern": "SELECT @a INTO @b FROM @c;",
       "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "hive",
@@ -6645,7 +6699,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1034",
+      "id": "hive:1040",
       "source_pattern": "SELECT @a INTO @b;",
       "sql": "SELECT c1 INTO t1;",
       "dialect": "hive",
@@ -6654,7 +6708,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1035",
+      "id": "hive:1041",
       "source_pattern": "SELECT DISTINCT @a FROM @b INTERSECT SELECT DISTINCT @a FROM @c;",
       "sql": "SELECT DISTINCT c1 FROM t1 INTERSECT SELECT DISTINCT c1 FROM t2;",
       "dialect": "hive",
@@ -6663,7 +6717,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1044",
+      "id": "hive:1050",
       "source_pattern": "SELECT TOP @([0-9]+)rows @a;",
       "sql": "SELECT TOP 1 c1;",
       "dialect": "hive",
@@ -6672,7 +6726,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1046",
+      "id": "hive:1052",
       "source_pattern": "SELECT DISTINCT TOP @([0-9]+)rows @a;",
       "sql": "SELECT DISTINCT TOP 1 c1;",
       "dialect": "hive",
@@ -6681,7 +6735,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1083",
+      "id": "hive:1089",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "hive",
@@ -6690,7 +6744,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1084",
+      "id": "hive:1090",
       "source_pattern": "CAST(@a AS VARCHAR)",
       "sql": "SELECT CAST(c1 AS VARCHAR) FROM t1;",
       "dialect": "hive",
@@ -6699,7 +6753,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1085",
+      "id": "hive:1091",
       "source_pattern": "ISNULL(@a,@b)",
       "sql": "SELECT ISNULL(c1,c2) FROM t1;",
       "dialect": "hive",
@@ -6708,7 +6762,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1092",
+      "id": "hive:1098",
       "source_pattern": "ISNUMERIC(@a)",
       "sql": "SELECT ISNUMERIC(c1) FROM t1;",
       "dialect": "hive",
@@ -6717,7 +6771,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1094",
+      "id": "hive:1100",
       "source_pattern": "HASHBYTES('MD5',@a)",
       "sql": "SELECT HASHBYTES('MD5',c1) FROM t1;",
       "dialect": "hive",
@@ -6726,7 +6780,7 @@
       "expected_error": null
     },
     {
-      "id": "hive:1095",
+      "id": "hive:1101",
       "source_pattern": "CONVERT(VARBINARY, @a, 1)",
       "sql": "SELECT CONVERT(VARBINARY, c1, 1) FROM t1;",
       "dialect": "hive",
@@ -6735,7 +6789,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1098",
+      "id": "spark:1104",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "spark",
@@ -6744,7 +6798,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1112",
+      "id": "spark:1118",
       "source_pattern": "WITH @with SELECT @c INTO @d FROM @e;",
       "sql": "WITH c1 SELECT c2 INTO c3 FROM t1;",
       "dialect": "spark",
@@ -6753,7 +6807,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1117",
+      "id": "spark:1123",
       "source_pattern": "SELECT @a INTO @b FROM @c;",
       "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "spark",
@@ -6762,7 +6816,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1118",
+      "id": "spark:1124",
       "source_pattern": "SELECT @a INTO @b WHERE @c;",
       "sql": "SELECT c1 INTO t1 WHERE c2;",
       "dialect": "spark",
@@ -6771,7 +6825,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1119",
+      "id": "spark:1125",
       "source_pattern": "SELECT @a INTO @b GROUP BY @c;",
       "sql": "SELECT c1 INTO t1 GROUP BY c2;",
       "dialect": "spark",
@@ -6780,7 +6834,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1120",
+      "id": "spark:1126",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table\\nUSING DELTA\\nAS\\n@definition;",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2\nUSING DELTA\nAS\nc1;",
       "dialect": "spark",
@@ -6789,7 +6843,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1121",
+      "id": "spark:1127",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "spark",
@@ -6798,7 +6852,7 @@
       "expected_error": "java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1"
     },
     {
-      "id": "spark:1122",
+      "id": "spark:1128",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "spark",
@@ -6807,7 +6861,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1123",
+      "id": "spark:1129",
       "source_pattern": "CREATE TABLE #@([^\\s]+)table",
       "sql": "CREATE TABLE #c1;",
       "dialect": "spark",
@@ -6816,7 +6870,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1128",
+      "id": "spark:1134",
       "source_pattern": "CREATE INDEX @index_name ON @table (@variable);",
       "sql": "CREATE INDEX c1 ON c3 (c2);",
       "dialect": "spark",
@@ -6825,7 +6879,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1129",
+      "id": "spark:1135",
       "source_pattern": "DROP INDEX @index_name;",
       "sql": "DROP INDEX c1;",
       "dialect": "spark",
@@ -6834,7 +6888,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1130",
+      "id": "spark:1136",
       "source_pattern": "ROUND(@a,@b)",
       "sql": "SELECT ROUND(c1,c2) FROM t1;",
       "dialect": "spark",
@@ -6843,7 +6897,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1131",
+      "id": "spark:1137",
       "source_pattern": "HASHBYTES('MD5',@a)",
       "sql": "SELECT HASHBYTES('MD5',c1) FROM t1;",
       "dialect": "spark",
@@ -6852,7 +6906,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1132",
+      "id": "spark:1138",
       "source_pattern": "CONVERT(VARBINARY, CONCAT('0x', @a), 1)",
       "sql": "SELECT CONVERT(VARBINARY, CONCAT('0x', c1), 1) FROM t1;",
       "dialect": "spark",
@@ -6861,7 +6915,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1133",
+      "id": "spark:1139",
       "source_pattern": "CONVERT(DATE, @a)",
       "sql": "SELECT CONVERT(DATE, c1) FROM t1;",
       "dialect": "spark",
@@ -6870,7 +6924,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1134",
+      "id": "spark:1140",
       "source_pattern": "DATEPART(@part, @date)",
       "sql": "SELECT DATEPART(c1, c2) FROM t1;",
       "dialect": "spark",
@@ -6879,7 +6933,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1135",
+      "id": "spark:1141",
       "source_pattern": "DATEADD(d,@days,@date)",
       "sql": "SELECT DATEADD(d,1,c1) FROM t1;",
       "dialect": "spark",
@@ -6888,7 +6942,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1136",
+      "id": "spark:1142",
       "source_pattern": "DATEADD(dd,@days,@date)",
       "sql": "SELECT DATEADD(dd,1,c1) FROM t1;",
       "dialect": "spark",
@@ -6897,7 +6951,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1137",
+      "id": "spark:1143",
       "source_pattern": "DATEADD(m,@months,@date)",
       "sql": "SELECT DATEADD(m,1,c1) FROM t1;",
       "dialect": "spark",
@@ -6906,7 +6960,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1138",
+      "id": "spark:1144",
       "source_pattern": "DATEADD(mm,@months,@date)",
       "sql": "SELECT DATEADD(mm,1,c1) FROM t1;",
       "dialect": "spark",
@@ -6915,7 +6969,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1139",
+      "id": "spark:1145",
       "source_pattern": "DATEADD(yy,@years,@date)",
       "sql": "SELECT DATEADD(yy,1,c1) FROM t1;",
       "dialect": "spark",
@@ -6924,7 +6978,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1140",
+      "id": "spark:1146",
       "source_pattern": "DATEADD(yyyy,@years,@date)",
       "sql": "SELECT DATEADD(yyyy,1,c1) FROM t1;",
       "dialect": "spark",
@@ -6933,7 +6987,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1143",
+      "id": "spark:1149",
       "source_pattern": "DATEDIFF(d,@start, @end)",
       "sql": "SELECT DATEDIFF(d,c1, c2) FROM t1;",
       "dialect": "spark",
@@ -6942,7 +6996,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1144",
+      "id": "spark:1150",
       "source_pattern": "DATEDIFF(dd,@start, @end)",
       "sql": "SELECT DATEDIFF(dd,c1, c2) FROM t1;",
       "dialect": "spark",
@@ -6951,7 +7005,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1145",
+      "id": "spark:1151",
       "source_pattern": "CONVERT(VARCHAR,@date,112)",
       "sql": "SELECT CONVERT(VARCHAR,c1,112) FROM t1;",
       "dialect": "spark",
@@ -6960,7 +7014,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1146",
+      "id": "spark:1152",
       "source_pattern": "GETDATE()",
       "sql": "SELECT GETDATE() FROM t1;",
       "dialect": "spark",
@@ -6969,7 +7023,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1151",
+      "id": "spark:1157",
       "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
       "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
       "dialect": "spark",
@@ -6978,7 +7032,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1152",
+      "id": "spark:1158",
       "source_pattern": "DATETIMEFROMPARTS(@year,@month,@day,@hour,@minute,@second,@ms)",
       "sql": "SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;",
       "dialect": "spark",
@@ -6987,7 +7041,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1153",
+      "id": "spark:1159",
       "source_pattern": "EOMONTH(@date)",
       "sql": "SELECT EOMONTH(c1) FROM t1;",
       "dialect": "spark",
@@ -6996,7 +7050,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1154",
+      "id": "spark:1160",
       "source_pattern": "STDEV(@a)",
       "sql": "SELECT STDEV(c1) FROM t1;",
       "dialect": "spark",
@@ -7005,7 +7059,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1155",
+      "id": "spark:1161",
       "source_pattern": "VAR(@a)",
       "sql": "SELECT VAR(c1) FROM t1;",
       "dialect": "spark",
@@ -7014,7 +7068,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1156",
+      "id": "spark:1162",
       "source_pattern": "LEN(@a)",
       "sql": "SELECT LEN(c1) FROM t1;",
       "dialect": "spark",
@@ -7023,7 +7077,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1157",
+      "id": "spark:1163",
       "source_pattern": "CHARINDEX(@a,@b)",
       "sql": "SELECT CHARINDEX(c1,c2) FROM t1;",
       "dialect": "spark",
@@ -7032,7 +7086,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1158",
+      "id": "spark:1164",
       "source_pattern": "LOG(@expression,@base)",
       "sql": "SELECT LOG(c1,c2) FROM t1;",
       "dialect": "spark",
@@ -7041,7 +7095,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1159",
+      "id": "spark:1165",
       "source_pattern": "LOG(@expression)",
       "sql": "SELECT LOG(c1) FROM t1;",
       "dialect": "spark",
@@ -7050,7 +7104,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1162",
+      "id": "spark:1168",
       "source_pattern": "ISNULL(@a,@b)",
       "sql": "SELECT ISNULL(c1,c2) FROM t1;",
       "dialect": "spark",
@@ -7059,7 +7113,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1163",
+      "id": "spark:1169",
       "source_pattern": "ISNUMERIC(@a)",
       "sql": "SELECT ISNUMERIC(c1) FROM t1;",
       "dialect": "spark",
@@ -7068,7 +7122,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1164",
+      "id": "spark:1170",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "spark",
@@ -7077,7 +7131,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1165",
+      "id": "spark:1171",
       "source_pattern": "SQUARE(@a)",
       "sql": "SELECT SQUARE(c1) FROM t1;",
       "dialect": "spark",
@@ -7086,7 +7140,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1166",
+      "id": "spark:1172",
       "source_pattern": "NEWID()",
       "sql": "SELECT NEWID() FROM t1;",
       "dialect": "spark",
@@ -7095,7 +7149,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1168",
+      "id": "spark:1174",
       "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "spark",
@@ -7104,7 +7158,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1169",
+      "id": "spark:1175",
       "source_pattern": "CREATE UNIQUE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE UNIQUE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "spark",
@@ -7113,7 +7167,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1177",
+      "id": "spark:1183",
       "source_pattern": "SELECT TOP @([0-9]+)rows @a;",
       "sql": "SELECT TOP 1 c1;",
       "dialect": "spark",
@@ -7122,7 +7176,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1179",
+      "id": "spark:1185",
       "source_pattern": "SELECT DISTINCT TOP @([0-9]+)rows @a;",
       "sql": "SELECT DISTINCT TOP 1 c1;",
       "dialect": "spark",
@@ -7131,7 +7185,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1182",
+      "id": "spark:1188",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "spark",
@@ -7140,7 +7194,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1183",
+      "id": "spark:1189",
       "source_pattern": "SELECT @columns FROM (@a) @x,(@b) @y;",
       "sql": "SELECT c1 FROM (c2) c3,(SELECT c1 FROM t1) c4;",
       "dialect": "spark",
@@ -7149,7 +7203,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1184",
+      "id": "spark:1190",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
       "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "spark",
@@ -7158,7 +7212,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1185",
+      "id": "spark:1191",
       "source_pattern": "ALTER TABLE @table ADD @a;",
       "sql": "ALTER TABLE t1 ADD c1 INT;",
       "dialect": "spark",
@@ -7167,7 +7221,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1195",
+      "id": "spark:1201",
       "source_pattern": "ALTER TABLE @table ADD COLUMN @([\\w_-]+)column @type DEFAULT @default;",
       "sql": "ALTER TABLE t1 ADD COLUMN c1 c2 DEFAULT c1;",
       "dialect": "spark",
@@ -7176,7 +7230,7 @@
       "expected_error": null
     },
     {
-      "id": "spark:1196",
+      "id": "spark:1202",
       "source_pattern": "CAST(@a AS DATE)",
       "sql": "SELECT CAST(c1 AS DATE) FROM t1;",
       "dialect": "spark",
@@ -7185,7 +7239,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1200",
+      "id": "sqlite extended:1206",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "sqlite extended",
@@ -7194,7 +7248,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1201",
+      "id": "sqlite extended:1207",
       "source_pattern": "ROUND(@a,@b)",
       "sql": "SELECT ROUND(c1,c2) FROM t1;",
       "dialect": "sqlite extended",
@@ -7203,7 +7257,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1208",
+      "id": "sqlite extended:1214",
       "source_pattern": "VAR(@a)",
       "sql": "SELECT VAR(c1) FROM t1;",
       "dialect": "sqlite extended",
@@ -7212,7 +7266,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1209",
+      "id": "sqlite extended:1215",
       "source_pattern": "RAND()",
       "sql": "SELECT RAND() FROM t1;",
       "dialect": "sqlite extended",
@@ -7221,7 +7275,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1210",
+      "id": "sqlite extended:1216",
       "source_pattern": "LEN(@a)",
       "sql": "SELECT LEN(c1) FROM t1;",
       "dialect": "sqlite extended",
@@ -7230,7 +7284,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1211",
+      "id": "sqlite extended:1217",
       "source_pattern": "LOG(@expression,@base)",
       "sql": "SELECT LOG(c1,c2) FROM t1;",
       "dialect": "sqlite extended",
@@ -7239,7 +7293,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1212",
+      "id": "sqlite extended:1218",
       "source_pattern": "ISNULL(@a,@b)",
       "sql": "SELECT ISNULL(c1,c2) FROM t1;",
       "dialect": "sqlite extended",
@@ -7248,7 +7302,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1213",
+      "id": "sqlite extended:1219",
       "source_pattern": "ISNUMERIC(@a)",
       "sql": "SELECT ISNUMERIC(c1) FROM t1;",
       "dialect": "sqlite extended",
@@ -7257,7 +7311,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1214",
+      "id": "sqlite extended:1220",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "sqlite extended",
@@ -7266,7 +7320,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1215",
+      "id": "sqlite extended:1221",
       "source_pattern": "NEWID()",
       "sql": "SELECT NEWID() FROM t1;",
       "dialect": "sqlite extended",
@@ -7275,7 +7329,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1216",
+      "id": "sqlite extended:1222",
       "source_pattern": "RIGHT(@a,@b)",
       "sql": "SELECT RIGHT(c1,c2) FROM t1;",
       "dialect": "sqlite extended",
@@ -7284,7 +7338,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1217",
+      "id": "sqlite extended:1223",
       "source_pattern": "LEFT(@str,@chars)",
       "sql": "SELECT LEFT('a',c1) FROM t1;",
       "dialect": "sqlite extended",
@@ -7293,7 +7347,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1218",
+      "id": "sqlite extended:1224",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "sqlite extended",
@@ -7302,7 +7356,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1219",
+      "id": "sqlite extended:1225",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "sqlite extended",
@@ -7311,7 +7365,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1220",
+      "id": "sqlite extended:1226",
       "source_pattern": "IF OBJECT_ID('tempdb..#@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "sqlite extended",
@@ -7320,7 +7374,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1222",
+      "id": "sqlite extended:1228",
       "source_pattern": "CREATE TABLE #@table (@definition)",
       "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "sqlite extended",
@@ -7329,7 +7383,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1223",
+      "id": "sqlite extended:1229",
       "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "sqlite extended",
@@ -7338,7 +7392,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1224",
+      "id": "sqlite extended:1230",
       "source_pattern": "CREATE UNIQUE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE UNIQUE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "sqlite extended",
@@ -7347,7 +7401,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1225",
+      "id": "sqlite extended:1231",
       "source_pattern": "CREATE INDEX @index_name ON @schema.@table (@variable);",
       "sql": "CREATE INDEX c1 ON c3.c4 (c2);",
       "dialect": "sqlite extended",
@@ -7356,7 +7410,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1226",
+      "id": "sqlite extended:1232",
       "source_pattern": "CREATE UNIQUE INDEX @index_name ON @schema.@table (@variable);",
       "sql": "CREATE UNIQUE INDEX c1 ON c3.c4 (c2);",
       "dialect": "sqlite extended",
@@ -7365,7 +7419,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1227",
+      "id": "sqlite extended:1233",
       "source_pattern": "DROP INDEX IF EXISTS @index_name ON @table;",
       "sql": "DROP INDEX IF EXISTS t1 ON c1;",
       "dialect": "sqlite extended",
@@ -7374,7 +7428,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1228",
+      "id": "sqlite extended:1234",
       "source_pattern": "DROP INDEX @index_name ON @table;",
       "sql": "DROP INDEX c1 ON c2;",
       "dialect": "sqlite extended",
@@ -7383,7 +7437,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1229",
+      "id": "sqlite extended:1235",
       "source_pattern": "DROP INDEX @schema.@index_name;",
       "sql": "DROP INDEX c2.c1;",
       "dialect": "sqlite extended",
@@ -7392,7 +7446,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1234",
+      "id": "sqlite extended:1240",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "sqlite extended",
@@ -7401,7 +7455,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1235",
+      "id": "sqlite extended:1241",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "sqlite extended",
@@ -7410,7 +7464,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1236",
+      "id": "sqlite extended:1242",
       "source_pattern": "SELECT @a INTO #@b FROM @c;",
       "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "sqlite extended",
@@ -7419,7 +7473,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1237",
+      "id": "sqlite extended:1243",
       "source_pattern": "SELECT @a INTO @b FROM @c;",
       "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "sqlite extended",
@@ -7428,7 +7482,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1238",
+      "id": "sqlite extended:1244",
       "source_pattern": "SELECT @a INTO @b;",
       "sql": "SELECT c1 INTO t1;",
       "dialect": "sqlite extended",
@@ -7437,7 +7491,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1240",
+      "id": "sqlite extended:1246",
       "source_pattern": "SELECT TOP @([0-9]+)rows @a;",
       "sql": "SELECT TOP 1 c1;",
       "dialect": "sqlite extended",
@@ -7446,7 +7500,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite:1242",
+      "id": "sqlite:1248",
       "source_pattern": "SELECT DISTINCT TOP @([0-9]+)rows @a;",
       "sql": "SELECT DISTINCT TOP 1 c1;",
       "dialect": "sqlite",
@@ -7455,7 +7509,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1245",
+      "id": "sqlite extended:1251",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "sqlite extended",
@@ -7464,7 +7518,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1246",
+      "id": "sqlite extended:1252",
       "source_pattern": "TRUNCATE TABLE @a;",
       "sql": "TRUNCATE TABLE t1;",
       "dialect": "sqlite extended",
@@ -7473,7 +7527,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1247",
+      "id": "sqlite extended:1253",
       "source_pattern": "CONCAT(@a, @b, @c)",
       "sql": "SELECT CONCAT(c1, c2, c3) FROM t1;",
       "dialect": "sqlite extended",
@@ -7482,7 +7536,7 @@
       "expected_error": null
     },
     {
-      "id": "sqlite extended:1248",
+      "id": "sqlite extended:1254",
       "source_pattern": "CONCAT(@a, @b)",
       "sql": "SELECT CONCAT(c1, c2) FROM t1;",
       "dialect": "sqlite extended",
@@ -7491,7 +7545,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1251",
+      "id": "duckdb:1257",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "duckdb",
@@ -7500,7 +7554,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1252",
+      "id": "duckdb:1258",
       "source_pattern": "ROUND(@a,@b)",
       "sql": "SELECT ROUND(c1,c2) FROM t1;",
       "dialect": "duckdb",
@@ -7509,7 +7563,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1253",
+      "id": "duckdb:1259",
       "source_pattern": "HASHBYTES('MD5',@a)",
       "sql": "SELECT HASHBYTES('MD5',c1) FROM t1;",
       "dialect": "duckdb",
@@ -7518,7 +7572,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1254",
+      "id": "duckdb:1260",
       "source_pattern": "DATEADD(second,@seconds,@datetime)",
       "sql": "SELECT DATEADD(second,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7527,7 +7581,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1255",
+      "id": "duckdb:1261",
       "source_pattern": "DATEADD(minute,@minutes,@datetime)",
       "sql": "SELECT DATEADD(minute,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7536,7 +7590,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1256",
+      "id": "duckdb:1262",
       "source_pattern": "DATEADD(hour,@hours,@datetime)",
       "sql": "SELECT DATEADD(hour,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7545,7 +7599,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1257",
+      "id": "duckdb:1263",
       "source_pattern": "DATEADD(d,@days,@date)",
       "sql": "SELECT DATEADD(d,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7554,7 +7608,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1258",
+      "id": "duckdb:1264",
       "source_pattern": "DATEADD(dd,@days,@date)",
       "sql": "SELECT DATEADD(dd,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7563,7 +7617,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1259",
+      "id": "duckdb:1265",
       "source_pattern": "DATEADD(day,@days,@date)",
       "sql": "SELECT DATEADD(day,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7572,7 +7626,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1260",
+      "id": "duckdb:1266",
       "source_pattern": "DATEADD(m,@months,@date)",
       "sql": "SELECT DATEADD(m,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7581,7 +7635,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1261",
+      "id": "duckdb:1267",
       "source_pattern": "DATEADD(mm,@months,@date)",
       "sql": "SELECT DATEADD(mm,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7590,7 +7644,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1262",
+      "id": "duckdb:1268",
       "source_pattern": "DATEADD(month,@months,@date)",
       "sql": "SELECT DATEADD(month,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7599,7 +7653,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1263",
+      "id": "duckdb:1269",
       "source_pattern": "DATEADD(yy,@years,@date)",
       "sql": "SELECT DATEADD(yy,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7608,7 +7662,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1264",
+      "id": "duckdb:1270",
       "source_pattern": "DATEADD(yyyy,@years,@date)",
       "sql": "SELECT DATEADD(yyyy,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7617,7 +7671,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1265",
+      "id": "duckdb:1271",
       "source_pattern": "DATEADD(year,@years,@date)",
       "sql": "SELECT DATEADD(year,1,c1) FROM t1;",
       "dialect": "duckdb",
@@ -7626,7 +7680,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1267",
+      "id": "duckdb:1273",
       "source_pattern": "DATEDIFF(d,@start, @end)",
       "sql": "SELECT DATEDIFF(d,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7635,7 +7689,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1268",
+      "id": "duckdb:1274",
       "source_pattern": "DATEDIFF(dd,@start, @end)",
       "sql": "SELECT DATEDIFF(dd,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7644,7 +7698,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1269",
+      "id": "duckdb:1275",
       "source_pattern": "DATEDIFF(day,@start, @end)",
       "sql": "SELECT DATEDIFF(day,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7653,7 +7707,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1270",
+      "id": "duckdb:1276",
       "source_pattern": "DATEDIFF(year,@start, @end)",
       "sql": "SELECT DATEDIFF(year,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7662,7 +7716,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1271",
+      "id": "duckdb:1277",
       "source_pattern": "DATEDIFF(yyyy,@start, @end)",
       "sql": "SELECT DATEDIFF(yyyy,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7671,7 +7725,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1272",
+      "id": "duckdb:1278",
       "source_pattern": "DATEDIFF(yy,@start, @end)",
       "sql": "SELECT DATEDIFF(yy,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7680,7 +7734,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1273",
+      "id": "duckdb:1279",
       "source_pattern": "DATEDIFF(month,@start, @end)",
       "sql": "SELECT DATEDIFF(month,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7689,7 +7743,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1274",
+      "id": "duckdb:1280",
       "source_pattern": "DATEDIFF(mm,@start, @end)",
       "sql": "SELECT DATEDIFF(mm,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7698,7 +7752,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1275",
+      "id": "duckdb:1281",
       "source_pattern": "DATEDIFF(m,@start, @end)",
       "sql": "SELECT DATEDIFF(m,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7707,7 +7761,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1276",
+      "id": "duckdb:1282",
       "source_pattern": "DATEDIFF(hour,@start, @end)",
       "sql": "SELECT DATEDIFF(hour,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7716,7 +7770,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1277",
+      "id": "duckdb:1283",
       "source_pattern": "DATEDIFF(minute,@start, @end)",
       "sql": "SELECT DATEDIFF(minute,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7725,7 +7779,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1278",
+      "id": "duckdb:1284",
       "source_pattern": "DATEDIFF(second,@start, @end)",
       "sql": "SELECT DATEDIFF(second,c1, c2) FROM t1;",
       "dialect": "duckdb",
@@ -7734,7 +7788,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1279",
+      "id": "duckdb:1285",
       "source_pattern": "CONVERT(VARCHAR,@date,112)",
       "sql": "SELECT CONVERT(VARCHAR,c1,112) FROM t1;",
       "dialect": "duckdb",
@@ -7743,7 +7797,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1280",
+      "id": "duckdb:1286",
       "source_pattern": "GETDATE()",
       "sql": "SELECT GETDATE() FROM t1;",
       "dialect": "duckdb",
@@ -7752,7 +7806,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1281",
+      "id": "duckdb:1287",
       "source_pattern": "CONVERT(DATE, @a)",
       "sql": "SELECT CONVERT(DATE, c1) FROM t1;",
       "dialect": "duckdb",
@@ -7761,7 +7815,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1282",
+      "id": "duckdb:1288",
       "source_pattern": "CAST('@a' AS DATE)",
       "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "duckdb",
@@ -7770,7 +7824,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1283",
+      "id": "duckdb:1289",
       "source_pattern": "CAST('@a' + @b AS DATE)",
       "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "duckdb",
@@ -7779,7 +7833,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1284",
+      "id": "duckdb:1290",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
       "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "duckdb",
@@ -7788,7 +7842,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1285",
+      "id": "duckdb:1291",
       "source_pattern": "CAST(CONCAT(@a) AS DATE)",
       "sql": "SELECT CAST(CONCAT(c1) AS DATE) FROM t1;",
       "dialect": "duckdb",
@@ -7797,7 +7851,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1292",
+      "id": "duckdb:1298",
       "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
       "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
       "dialect": "duckdb",
@@ -7806,7 +7860,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1293",
+      "id": "duckdb:1299",
       "source_pattern": "DATETIMEFROMPARTS(@year,@month,@day,@hour,@minute,@second,@ms)",
       "sql": "SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;",
       "dialect": "duckdb",
@@ -7815,7 +7869,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1294",
+      "id": "duckdb:1300",
       "source_pattern": "YEAR(@date)",
       "sql": "SELECT YEAR(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7824,7 +7878,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1295",
+      "id": "duckdb:1301",
       "source_pattern": "MONTH(@date)",
       "sql": "SELECT MONTH(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7833,7 +7887,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1296",
+      "id": "duckdb:1302",
       "source_pattern": "DAY(@date)",
       "sql": "SELECT DAY(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7842,7 +7896,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1297",
+      "id": "duckdb:1303",
       "source_pattern": "DATEPART(YEAR, @date)",
       "sql": "SELECT DATEPART(YEAR, c1) FROM t1;",
       "dialect": "duckdb",
@@ -7851,7 +7905,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1298",
+      "id": "duckdb:1304",
       "source_pattern": "DATEPART(MONTH, @date)",
       "sql": "SELECT DATEPART(MONTH, c1) FROM t1;",
       "dialect": "duckdb",
@@ -7860,7 +7914,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1299",
+      "id": "duckdb:1305",
       "source_pattern": "DATEPART(DAY, @date)",
       "sql": "SELECT DATEPART(DAY, c1) FROM t1;",
       "dialect": "duckdb",
@@ -7869,7 +7923,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1300",
+      "id": "duckdb:1306",
       "source_pattern": "EOMONTH(@date)",
       "sql": "SELECT EOMONTH(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7878,7 +7932,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1301",
+      "id": "duckdb:1307",
       "source_pattern": "STDEV(@a)",
       "sql": "SELECT STDEV(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7887,7 +7941,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1302",
+      "id": "duckdb:1308",
       "source_pattern": "VAR(@a)",
       "sql": "SELECT VAR(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7896,7 +7950,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1303",
+      "id": "duckdb:1309",
       "source_pattern": "RAND()",
       "sql": "SELECT RAND() FROM t1;",
       "dialect": "duckdb",
@@ -7905,7 +7959,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1304",
+      "id": "duckdb:1310",
       "source_pattern": "LEN(@a)",
       "sql": "SELECT LEN(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7914,7 +7968,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1305",
+      "id": "duckdb:1311",
       "source_pattern": "CHARINDEX(@a,@b)",
       "sql": "SELECT CHARINDEX(c1,c2) FROM t1;",
       "dialect": "duckdb",
@@ -7923,7 +7977,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1306",
+      "id": "duckdb:1312",
       "source_pattern": "LOG(@expression,@base)",
       "sql": "SELECT LOG(c1,c2) FROM t1;",
       "dialect": "duckdb",
@@ -7932,7 +7986,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1307",
+      "id": "duckdb:1313",
       "source_pattern": "LOG(@expression)",
       "sql": "SELECT LOG(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7941,7 +7995,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1310",
+      "id": "duckdb:1316",
       "source_pattern": "ISNULL(@a,@b)",
       "sql": "SELECT ISNULL(c1,c2) FROM t1;",
       "dialect": "duckdb",
@@ -7950,7 +8004,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1311",
+      "id": "duckdb:1317",
       "source_pattern": "ISNUMERIC(@a)",
       "sql": "SELECT ISNUMERIC(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7959,7 +8013,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1312",
+      "id": "duckdb:1318",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7968,7 +8022,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1313",
+      "id": "duckdb:1319",
       "source_pattern": "SQUARE(@a)",
       "sql": "SELECT SQUARE(c1) FROM t1;",
       "dialect": "duckdb",
@@ -7977,7 +8031,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1314",
+      "id": "duckdb:1320",
       "source_pattern": "NEWID()",
       "sql": "SELECT NEWID() FROM t1;",
       "dialect": "duckdb",
@@ -7986,7 +8040,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1315",
+      "id": "duckdb:1321",
       "source_pattern": "USE @schema;",
       "sql": "USE c1;",
       "dialect": "duckdb",
@@ -7995,7 +8049,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1316",
+      "id": "duckdb:1322",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "duckdb",
@@ -8004,7 +8058,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1317",
+      "id": "duckdb:1323",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "duckdb",
@@ -8013,7 +8067,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1318",
+      "id": "duckdb:1324",
       "source_pattern": "IF OBJECT_ID('tempdb..#@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "duckdb",
@@ -8022,7 +8076,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1320",
+      "id": "duckdb:1326",
       "source_pattern": "CREATE TABLE #@table (@definition)",
       "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "duckdb",
@@ -8031,7 +8085,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1321",
+      "id": "duckdb:1327",
       "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "duckdb",
@@ -8040,7 +8094,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1322",
+      "id": "duckdb:1328",
       "source_pattern": "CREATE UNIQUE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE UNIQUE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "duckdb",
@@ -8049,7 +8103,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1323",
+      "id": "duckdb:1329",
       "source_pattern": "DROP INDEX IF EXISTS @index_name ON @schema.@table;",
       "sql": "DROP INDEX IF EXISTS t1 ON c1.c2;",
       "dialect": "duckdb",
@@ -8058,7 +8112,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1324",
+      "id": "duckdb:1330",
       "source_pattern": "DROP INDEX IF EXISTS @index_name ON @table;",
       "sql": "DROP INDEX IF EXISTS t1 ON c1;",
       "dialect": "duckdb",
@@ -8067,7 +8121,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1325",
+      "id": "duckdb:1331",
       "source_pattern": "DROP INDEX @index_name ON @schema.@table;",
       "sql": "DROP INDEX c1 ON c2.c3;",
       "dialect": "duckdb",
@@ -8076,7 +8130,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1326",
+      "id": "duckdb:1332",
       "source_pattern": "DROP INDEX @index_name ON @table;",
       "sql": "DROP INDEX c1 ON c2;",
       "dialect": "duckdb",
@@ -8085,7 +8139,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1332",
+      "id": "duckdb:1338",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "duckdb",
@@ -8094,7 +8148,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1333",
+      "id": "duckdb:1339",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "duckdb",
@@ -8103,7 +8157,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1334",
+      "id": "duckdb:1340",
       "source_pattern": "SELECT @a INTO #@b FROM @c;",
       "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "duckdb",
@@ -8112,7 +8166,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1335",
+      "id": "duckdb:1341",
       "source_pattern": "SELECT @a INTO @b FROM @c;",
       "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "duckdb",
@@ -8121,7 +8175,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1336",
+      "id": "duckdb:1342",
       "source_pattern": "SELECT @a INTO @b;",
       "sql": "SELECT c1 INTO t1;",
       "dialect": "duckdb",
@@ -8130,7 +8184,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1338",
+      "id": "duckdb:1344",
       "source_pattern": "SELECT TOP @([0-9]+)rows @a;",
       "sql": "SELECT TOP 1 c1;",
       "dialect": "duckdb",
@@ -8139,7 +8193,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1340",
+      "id": "duckdb:1346",
       "source_pattern": "SELECT DISTINCT TOP @([0-9]+)rows @a;",
       "sql": "SELECT DISTINCT TOP 1 c1;",
       "dialect": "duckdb",
@@ -8148,7 +8202,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1343",
+      "id": "duckdb:1349",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "duckdb",
@@ -8157,7 +8211,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1344",
+      "id": "duckdb:1350",
       "source_pattern": "TRUNCATE TABLE @a;",
       "sql": "TRUNCATE TABLE t1;",
       "dialect": "duckdb",
@@ -8166,7 +8220,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1345",
+      "id": "duckdb:1351",
       "source_pattern": "ALTER TABLE @a DROP CONSTRAINT @b;",
       "sql": "ALTER TABLE t1 DROP CONSTRAINT c1;",
       "dialect": "duckdb",
@@ -8175,7 +8229,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1346",
+      "id": "duckdb:1352",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
       "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "duckdb",
@@ -8184,7 +8238,7 @@
       "expected_error": null
     },
     {
-      "id": "duckdb:1347",
+      "id": "duckdb:1353",
       "source_pattern": "ALTER TABLE @table ALTER COLUMN @([0-9a-z_]+)a @b;",
       "sql": "ALTER TABLE t1 ALTER COLUMN c1 INT;",
       "dialect": "duckdb",
@@ -8193,7 +8247,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1353",
+      "id": "snowflake:1359",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "snowflake",
@@ -8202,7 +8256,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1354",
+      "id": "snowflake:1360",
       "source_pattern": "HASHBYTES('MD5',@a)",
       "sql": "SELECT HASHBYTES('MD5',c1) FROM t1;",
       "dialect": "snowflake",
@@ -8211,7 +8265,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1355",
+      "id": "snowflake:1361",
       "source_pattern": "CONVERT(VARBINARY, @a, 1)",
       "sql": "SELECT CONVERT(VARBINARY, c1, 1) FROM t1;",
       "dialect": "snowflake",
@@ -8220,7 +8274,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1356",
+      "id": "snowflake:1362",
       "source_pattern": "CONVERT(DATE, @a)",
       "sql": "SELECT CONVERT(DATE, c1) FROM t1;",
       "dialect": "snowflake",
@@ -8229,7 +8283,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1357",
+      "id": "snowflake:1363",
       "source_pattern": "CONVERT(VARCHAR,@date,112)",
       "sql": "SELECT CONVERT(VARCHAR,c1,112) FROM t1;",
       "dialect": "snowflake",
@@ -8238,7 +8292,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1358",
+      "id": "snowflake:1364",
       "source_pattern": "CAST('@a' AS DATE)",
       "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "snowflake",
@@ -8247,7 +8301,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1359",
+      "id": "snowflake:1365",
       "source_pattern": "CAST('@a' + @b AS DATE)",
       "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "snowflake",
@@ -8256,7 +8310,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1360",
+      "id": "snowflake:1366",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
       "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "snowflake",
@@ -8265,7 +8319,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1361",
+      "id": "snowflake:1367",
       "source_pattern": "CAST(CONCAT(@a) AS DATE)",
       "sql": "SELECT CAST(CONCAT(c1) AS DATE) FROM t1;",
       "dialect": "snowflake",
@@ -8274,7 +8328,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1362",
+      "id": "snowflake:1368",
       "source_pattern": "GETDATE()",
       "sql": "SELECT GETDATE() FROM t1;",
       "dialect": "snowflake",
@@ -8283,7 +8337,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1369",
+      "id": "snowflake:1375",
       "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
       "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
       "dialect": "snowflake",
@@ -8292,7 +8346,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1370",
+      "id": "snowflake:1376",
       "source_pattern": "DATETIMEFROMPARTS(@year,@month,@day,@hour,@minute,@second,@ms)",
       "sql": "SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;",
       "dialect": "snowflake",
@@ -8301,7 +8355,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1371",
+      "id": "snowflake:1377",
       "source_pattern": "YEAR(@date)",
       "sql": "SELECT YEAR(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8310,7 +8364,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1372",
+      "id": "snowflake:1378",
       "source_pattern": "MONTH(@date)",
       "sql": "SELECT MONTH(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8319,7 +8373,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1373",
+      "id": "snowflake:1379",
       "source_pattern": "DAY(@date)",
       "sql": "SELECT DAY(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8328,7 +8382,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1374",
+      "id": "snowflake:1380",
       "source_pattern": "DATEPART(YEAR, @date)",
       "sql": "SELECT DATEPART(YEAR, c1) FROM t1;",
       "dialect": "snowflake",
@@ -8337,7 +8391,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1375",
+      "id": "snowflake:1381",
       "source_pattern": "DATEPART(MONTH, @date)",
       "sql": "SELECT DATEPART(MONTH, c1) FROM t1;",
       "dialect": "snowflake",
@@ -8346,7 +8400,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1376",
+      "id": "snowflake:1382",
       "source_pattern": "DATEPART(DAY, @date)",
       "sql": "SELECT DATEPART(DAY, c1) FROM t1;",
       "dialect": "snowflake",
@@ -8355,7 +8409,115 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1377",
+      "id": "snowflake:1383",
+      "source_pattern": "DATEADD(m,@n,@date)",
+      "sql": "SELECT DATEADD(m,1,c1) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEADD(month,1,c1) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1384",
+      "source_pattern": "DATEADD(qq,@n,@date)",
+      "sql": "SELECT DATEADD(qq,1,c1) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEADD(quarter,1,c1) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1385",
+      "source_pattern": "DATEADD(ww,@n,@date)",
+      "sql": "SELECT DATEADD(ww,1,c1) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEADD(week,1,c1) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1386",
+      "source_pattern": "DATEADD(n,@n,@date)",
+      "sql": "SELECT DATEADD(n,1,c1) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEADD(minute,1,c1) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1387",
+      "source_pattern": "DATEADD(ss,@n,@date)",
+      "sql": "SELECT DATEADD(ss,1,c1) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEADD(second,1,c1) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1388",
+      "source_pattern": "DATEADD(mcs,@n,@date)",
+      "sql": "SELECT DATEADD(mcs,1,c1) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEADD(microsecond,1,c1) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1389",
+      "source_pattern": "DATEDIFF(m,@start,@end)",
+      "sql": "SELECT DATEDIFF(m,c1,c2) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEDIFF(month,c1,c2) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1390",
+      "source_pattern": "DATEDIFF(qq,@start,@end)",
+      "sql": "SELECT DATEDIFF(qq,c1,c2) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEDIFF(quarter,c1,c2) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1391",
+      "source_pattern": "DATEDIFF(ww,@start,@end)",
+      "sql": "SELECT DATEDIFF(ww,c1,c2) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEDIFF(week,c1,c2) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1392",
+      "source_pattern": "DATEDIFF(n,@start,@end)",
+      "sql": "SELECT DATEDIFF(n,c1,c2) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEDIFF(minute,c1,c2) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1393",
+      "source_pattern": "DATEDIFF(ss,@start,@end)",
+      "sql": "SELECT DATEDIFF(ss,c1,c2) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEDIFF(second,c1,c2) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1394",
+      "source_pattern": "DATEDIFF(mcs,@start,@end)",
+      "sql": "SELECT DATEDIFF(mcs,c1,c2) FROM t1;",
+      "dialect": "snowflake",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DATEDIFF(microsecond,c1,c2) FROM t1;",
+      "expected_error": null
+    },
+    {
+      "id": "snowflake:1395",
       "source_pattern": "EOMONTH(@date)",
       "sql": "SELECT EOMONTH(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8364,7 +8526,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1378",
+      "id": "snowflake:1396",
       "source_pattern": "STDEV(@a)",
       "sql": "SELECT STDEV(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8373,7 +8535,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1379",
+      "id": "snowflake:1397",
       "source_pattern": "VAR(@a)",
       "sql": "SELECT VAR(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8382,7 +8544,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1380",
+      "id": "snowflake:1398",
       "source_pattern": "RAND()",
       "sql": "SELECT RAND() FROM t1;",
       "dialect": "snowflake",
@@ -8391,7 +8553,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1381",
+      "id": "snowflake:1399",
       "source_pattern": "CEILING(@a)",
       "sql": "SELECT CEILING(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8400,7 +8562,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1382",
+      "id": "snowflake:1400",
       "source_pattern": "LOG(@expression,@base)",
       "sql": "SELECT LOG(c1,c2) FROM t1;",
       "dialect": "snowflake",
@@ -8409,7 +8571,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1383",
+      "id": "snowflake:1401",
       "source_pattern": "LOG(@expression)",
       "sql": "SELECT LOG(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8418,7 +8580,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1386",
+      "id": "snowflake:1404",
       "source_pattern": "ISNULL(@a,@b)",
       "sql": "SELECT ISNULL(c1,c2) FROM t1;",
       "dialect": "snowflake",
@@ -8427,7 +8589,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1387",
+      "id": "snowflake:1405",
       "source_pattern": "ISNUMERIC(@a)",
       "sql": "SELECT ISNUMERIC(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8436,7 +8598,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1388",
+      "id": "snowflake:1406",
       "source_pattern": "CAST(@a AS INTEGER)",
       "sql": "SELECT CAST(c1 AS INTEGER) FROM t1;",
       "dialect": "snowflake",
@@ -8445,7 +8607,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1389",
+      "id": "snowflake:1407",
       "source_pattern": "CAST(@a AS int)",
       "sql": "SELECT CAST(c1 AS int) FROM t1;",
       "dialect": "snowflake",
@@ -8454,7 +8616,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1390",
+      "id": "snowflake:1408",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "snowflake",
@@ -8463,7 +8625,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1391",
+      "id": "snowflake:1409",
       "source_pattern": "NEWID()",
       "sql": "SELECT NEWID() FROM t1;",
       "dialect": "snowflake",
@@ -8472,7 +8634,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1392",
+      "id": "snowflake:1410",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "snowflake",
@@ -8481,7 +8643,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1393",
+      "id": "snowflake:1411",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "snowflake",
@@ -8490,7 +8652,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1394",
+      "id": "snowflake:1412",
       "source_pattern": "IF OBJECT_ID('tempdb..#@table', 'U') IS NOT NULL DROP TABLE #@table;",
       "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE #c1;",
       "dialect": "snowflake",
@@ -8499,7 +8661,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1396",
+      "id": "snowflake:1414",
       "source_pattern": "CREATE TABLE #@table (@definition)",
       "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "snowflake",
@@ -8508,7 +8670,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1397",
+      "id": "snowflake:1415",
       "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "snowflake",
@@ -8517,7 +8679,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1398",
+      "id": "snowflake:1416",
       "source_pattern": "CREATE INDEX @index_name ON @table (@variable);",
       "sql": "CREATE INDEX c1 ON c3 (c2);",
       "dialect": "snowflake",
@@ -8526,7 +8688,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1399",
+      "id": "snowflake:1417",
       "source_pattern": "CREATE INDEX @index_name ON @table (@variable) WHERE @c;",
       "sql": "CREATE INDEX c1 ON c3 (c2) WHERE c4;",
       "dialect": "snowflake",
@@ -8535,7 +8697,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1400",
+      "id": "snowflake:1418",
       "source_pattern": "CREATE UNIQUE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE UNIQUE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "snowflake",
@@ -8544,7 +8706,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1401",
+      "id": "snowflake:1419",
       "source_pattern": "DROP INDEX @index_name;",
       "sql": "DROP INDEX c1;",
       "dialect": "snowflake",
@@ -8553,7 +8715,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1406",
+      "id": "snowflake:1424",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "snowflake",
@@ -8562,7 +8724,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1407",
+      "id": "snowflake:1425",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "snowflake",
@@ -8571,7 +8733,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1408",
+      "id": "snowflake:1426",
       "source_pattern": "WITH @a INSERT INTO @b SELECT @c;",
       "sql": "WITH c1 INSERT INTO t1 SELECT c2;",
       "dialect": "snowflake",
@@ -8580,7 +8742,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1409",
+      "id": "snowflake:1427",
       "source_pattern": "SELECT @a INTO #@b FROM @c;",
       "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "snowflake",
@@ -8589,7 +8751,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1410",
+      "id": "snowflake:1428",
       "source_pattern": "SELECT @a INTO @b FROM @c;",
       "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "snowflake",
@@ -8598,7 +8760,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1411",
+      "id": "snowflake:1429",
       "source_pattern": "SELECT @a INTO @b;",
       "sql": "SELECT c1 INTO t1;",
       "dialect": "snowflake",
@@ -8607,7 +8769,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1412",
+      "id": "snowflake:1430",
       "source_pattern": "SELECT @a INTO #@b;",
       "sql": "SELECT c1 INTO #c2;",
       "dialect": "snowflake",
@@ -8616,7 +8778,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1413",
+      "id": "snowflake:1431",
       "source_pattern": "SELECT TOP @([0-9]+)rows @a;",
       "sql": "SELECT TOP 1 c1;",
       "dialect": "snowflake",
@@ -8625,7 +8787,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1415",
+      "id": "snowflake:1433",
       "source_pattern": "SELECT DISTINCT TOP @([0-9]+)rows @a;",
       "sql": "SELECT DISTINCT TOP 1 c1;",
       "dialect": "snowflake",
@@ -8634,7 +8796,7 @@
       "expected_error": null
     },
     {
-      "id": "snowflake:1418",
+      "id": "snowflake:1436",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "snowflake",
@@ -8643,7 +8805,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1426",
+      "id": "synapse:1444",
       "source_pattern": "CREATE INDEX @index_name ON #@table (@variable);",
       "sql": "CREATE INDEX c1 ON #c3 (c2);",
       "dialect": "synapse",
@@ -8652,7 +8814,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1426",
+      "id": "sql server:1444",
       "source_pattern": "CREATE INDEX @index_name ON #@table (@variable);",
       "sql": "CREATE INDEX c1 ON #c3 (c2);",
       "dialect": "sql server",
@@ -8661,7 +8823,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1426",
+      "id": "pdw:1444",
       "source_pattern": "CREATE INDEX @index_name ON #@table (@variable);",
       "sql": "CREATE INDEX c1 ON #c3 (c2);",
       "dialect": "pdw",
@@ -8670,7 +8832,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1427",
+      "id": "sql server:1445",
       "source_pattern": "CONSTRAINT @a DEFAULT GETDATE()",
       "sql": "SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1;",
       "dialect": "sql server",
@@ -8679,7 +8841,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1429",
+      "id": "synapse:1447",
       "source_pattern": "CREATE INDEX @index_name ON @table (@variable) WHERE @b;",
       "sql": "CREATE INDEX c1 ON c3 (c2) WHERE c4;",
       "dialect": "synapse",
@@ -8688,7 +8850,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1429",
+      "id": "sql server:1447",
       "source_pattern": "CREATE INDEX @index_name ON @table (@variable) WHERE @b;",
       "sql": "CREATE INDEX c1 ON c3 (c2) WHERE c4;",
       "dialect": "sql server",
@@ -8697,7 +8859,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1429",
+      "id": "pdw:1447",
       "source_pattern": "CREATE INDEX @index_name ON @table (@variable) WHERE @b;",
       "sql": "CREATE INDEX c1 ON c3 (c2) WHERE c4;",
       "dialect": "pdw",
@@ -8706,7 +8868,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1430",
+      "id": "synapse:1448",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "synapse",
@@ -8715,7 +8877,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1430",
+      "id": "sql server:1448",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "sql server",
@@ -8724,7 +8886,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1430",
+      "id": "pdw:1448",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "pdw",
@@ -8733,7 +8895,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1431",
+      "id": "synapse:1449",
       "source_pattern": "DROP TABLE IF EXISTS #@table;",
       "sql": "DROP TABLE IF EXISTS #c1;",
       "dialect": "synapse",
@@ -8742,7 +8904,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1431",
+      "id": "sql server:1449",
       "source_pattern": "DROP TABLE IF EXISTS #@table;",
       "sql": "DROP TABLE IF EXISTS #c1;",
       "dialect": "sql server",
@@ -8751,7 +8913,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1431",
+      "id": "pdw:1449",
       "source_pattern": "DROP TABLE IF EXISTS #@table;",
       "sql": "DROP TABLE IF EXISTS #c1;",
       "dialect": "pdw",
@@ -8760,7 +8922,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1432",
+      "id": "synapse:1450",
       "source_pattern": "DROP TABLE IF EXISTS @table;",
       "sql": "DROP TABLE IF EXISTS t1;",
       "dialect": "synapse",
@@ -8769,7 +8931,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1432",
+      "id": "sql server:1450",
       "source_pattern": "DROP TABLE IF EXISTS @table;",
       "sql": "DROP TABLE IF EXISTS t1;",
       "dialect": "sql server",
@@ -8778,7 +8940,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1432",
+      "id": "pdw:1450",
       "source_pattern": "DROP TABLE IF EXISTS @table;",
       "sql": "DROP TABLE IF EXISTS t1;",
       "dialect": "pdw",
@@ -8787,7 +8949,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1433",
+      "id": "synapse:1451",
       "source_pattern": "CREATE TABLE IF NOT EXISTS @table (@definition);",
       "sql": "CREATE TABLE IF NOT EXISTS t1 (c1);",
       "dialect": "synapse",
@@ -8796,7 +8958,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1433",
+      "id": "sql server:1451",
       "source_pattern": "CREATE TABLE IF NOT EXISTS @table (@definition);",
       "sql": "CREATE TABLE IF NOT EXISTS t1 (c1);",
       "dialect": "sql server",
@@ -8805,7 +8967,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1433",
+      "id": "pdw:1451",
       "source_pattern": "CREATE TABLE IF NOT EXISTS @table (@definition);",
       "sql": "CREATE TABLE IF NOT EXISTS t1 (c1);",
       "dialect": "pdw",
@@ -8814,7 +8976,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1437",
+      "id": "sql server:1455",
       "source_pattern": "DROP TABLE IF EXISTS #@table;",
       "sql": "DROP TABLE IF EXISTS #c1;",
       "dialect": "sql server",
@@ -8823,7 +8985,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1437",
+      "id": "pdw:1455",
       "source_pattern": "DROP TABLE IF EXISTS #@table;",
       "sql": "DROP TABLE IF EXISTS #c1;",
       "dialect": "pdw",
@@ -8832,7 +8994,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1437",
+      "id": "synapse:1455",
       "source_pattern": "DROP TABLE IF EXISTS #@table;",
       "sql": "DROP TABLE IF EXISTS #c1;",
       "dialect": "synapse",
@@ -8841,7 +9003,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1438",
+      "id": "sql server:1456",
       "source_pattern": "DROP TABLE IF EXISTS @table;",
       "sql": "DROP TABLE IF EXISTS t1;",
       "dialect": "sql server",
@@ -8850,7 +9012,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1438",
+      "id": "pdw:1456",
       "source_pattern": "DROP TABLE IF EXISTS @table;",
       "sql": "DROP TABLE IF EXISTS t1;",
       "dialect": "pdw",
@@ -8859,7 +9021,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1438",
+      "id": "synapse:1456",
       "source_pattern": "DROP TABLE IF EXISTS @table;",
       "sql": "DROP TABLE IF EXISTS t1;",
       "dialect": "synapse",
@@ -8868,7 +9030,7 @@
       "expected_error": null
     },
     {
-      "id": "sql server:1439",
+      "id": "sql server:1457",
       "source_pattern": "CREATE TABLE IF NOT EXISTS @table (@definition);",
       "sql": "CREATE TABLE IF NOT EXISTS t1 (c1);",
       "dialect": "sql server",
@@ -8877,7 +9039,7 @@
       "expected_error": null
     },
     {
-      "id": "pdw:1439",
+      "id": "pdw:1457",
       "source_pattern": "CREATE TABLE IF NOT EXISTS @table (@definition);",
       "sql": "CREATE TABLE IF NOT EXISTS t1 (c1);",
       "dialect": "pdw",
@@ -8886,7 +9048,7 @@
       "expected_error": null
     },
     {
-      "id": "synapse:1439",
+      "id": "synapse:1457",
       "source_pattern": "CREATE TABLE IF NOT EXISTS @table (@definition);",
       "sql": "CREATE TABLE IF NOT EXISTS t1 (c1);",
       "dialect": "synapse",
@@ -8895,349 +9057,565 @@
       "expected_error": null
     },
     {
-      "id": "iris:1441",
+      "id": "iris:1459",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CASE WHEN c1 = 1 THEN c2 ELSE c1 END FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1449",
-      "source_pattern": "COUNT_BIG(@a)",
-      "sql": "SELECT COUNT_BIG(c1) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT COUNT(c1) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1451",
-      "source_pattern": "CREATE TABLE #@table (@definition)",
-      "sql": "CREATE TABLE #c2 (c1);",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc2 ; CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  (c1);",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1452",
-      "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
-      "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE IF NOT EXISTS c2  (c1);",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1453",
-      "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
-      "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS c1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1454",
-      "source_pattern": "IF OBJECT_ID('tempdb..#@table', 'U') IS NOT NULL DROP TABLE #@table;",
-      "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE #c1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1462",
-      "source_pattern": "SELECT @a INTO #@b FROM @c;",
-      "sql": "SELECT c1 INTO #c2 FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  AS SELECT c1  FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1463",
-      "source_pattern": "SELECT @a INTO @b FROM @c;",
-      "sql": "SELECT c1 INTO t1 FROM t2;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE t1  AS SELECT c1  FROM t2;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1464",
-      "source_pattern": "SELECT @a INTO @b;",
-      "sql": "SELECT c1 INTO t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE t1 AS SELECT c1 ;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1465",
-      "source_pattern": "SELECT @a INTO #@b;",
-      "sql": "SELECT c1 INTO #c2;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE temp_schema.abcdefghc2 AS SELECT c1 ;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1466",
-      "source_pattern": "WITH @cte CREATE TABLE #@table AS @select;",
-      "sql": "WITH c3 CREATE TABLE #c2 AS c1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  AS WITH c3  c1;",
+      "expected": "SELECT CASE WHEN c1 = 1 THEN c2 ELSE c1 END FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1467",
-      "source_pattern": "WITH @cte CREATE GLOBAL TEMPORARY TABLE @table AS @select;",
-      "sql": "WITH c2 CREATE GLOBAL TEMPORARY TABLE t1 AS c1;",
+      "source_pattern": "COUNT_BIG(@a)",
+      "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE GLOBAL TEMPORARY TABLE t1  AS WITH c2  c1;",
+      "expected": "SELECT COUNT(c1) FROM t1 ;",
       "expected_error": null
     },
     {
-      "id": "iris:1468",
-      "source_pattern": "WITH @cte CREATE TABLE @table AS @select;",
-      "sql": "WITH c2 CREATE TABLE t1 AS c1;",
+      "id": "iris:1469",
+      "source_pattern": "CREATE TABLE #@table (@definition)",
+      "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE t1  AS WITH c2  c1;",
+      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc2  ; CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  (c1) ;",
       "expected_error": null
     },
     {
       "id": "iris:1470",
-      "source_pattern": "UPDATE STATISTICS @a;",
-      "sql": "UPDATE STATISTICS c1;",
+      "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
+      "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "TUNE TABLE c1;",
+      "expected": "CREATE TABLE IF NOT EXISTS c2  (c1) ;",
       "expected_error": null
     },
     {
-      "id": "iris:1474",
-      "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
-      "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
+      "id": "iris:1471",
+      "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
+      "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE(TO_CHAR(c2,'FM0000')||'-'||TO_CHAR(c1,'FM00')||'-'||TO_CHAR(c3,'FM00'), 'YYYY-MM-DD') FROM t1;",
+      "expected": "DROP TABLE IF EXISTS c1 ;",
       "expected_error": null
     },
     {
-      "id": "iris:1475",
-      "source_pattern": "DATETIMEFROMPARTS(@year,@month,@day,@hour,@minute,@second,@ms)",
-      "sql": "SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;",
+      "id": "iris:1472",
+      "source_pattern": "IF OBJECT_ID('tempdb..#@table', 'U') IS NOT NULL DROP TABLE #@table;",
+      "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE #c1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_TIMESTAMP(TO_CHAR(c4,'FM0000')||'-'||TO_CHAR(c3,'FM00')||'-'||TO_CHAR(c6,'FM00')||' '||TO_CHAR(c5,'FM00')||':'||TO_CHAR(c1,'FM00')||':'||TO_CHAR(c2,'FM00')||'.'||TO_CHAR(1,'FM000'), 'YYYY-MM-DD HH24:MI:SS.FF') FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1476",
-      "source_pattern": "CAST('@a' AS DATE)",
-      "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE('20200101', 'YYYYMMDD') FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1477",
-      "source_pattern": "CAST('@a' + @b AS DATE)",
-      "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST('20200101' || c1 AS DATE) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1478",
-      "source_pattern": "CAST(@a + '@b' AS DATE)",
-      "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT CAST(c1 || '20200101' AS DATE) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1479",
-      "source_pattern": "CAST(CONCAT(@a) AS DATE)",
-      "sql": "SELECT CAST(CONCAT(c1) AS DATE) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE(CONCAT(c1), 'YYYYMMDD') FROM t1;",
+      "expected": "DROP TABLE IF EXISTS temp_schema.abcdefghc1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1480",
-      "source_pattern": "CONVERT(DATE, @a)",
-      "sql": "SELECT CONVERT(DATE, c1) FROM t1;",
+      "source_pattern": "SELECT @a INTO #@b FROM @c;",
+      "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT TO_DATE(c1, 'YYYYMMDD') FROM t1;",
+      "expected": "CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  AS SELECT c1  FROM t1 ;",
       "expected_error": null
     },
     {
-      "id": "iris:1489",
-      "source_pattern": "COALESCE(@a, DATEADD(day,@b,@c))",
-      "sql": "SELECT COALESCE(c1, DATEADD(day,c2,c3)) FROM t1;",
+      "id": "iris:1481",
+      "source_pattern": "SELECT @a INTO @b FROM @c;",
+      "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT COALESCE(c1, CAST (DATEADD(day,c2,c3) AS DATE)) FROM t1;",
+      "expected": "CREATE TABLE t1  AS SELECT c1  FROM t2 ;",
       "expected_error": null
     },
     {
-      "id": "iris:1490",
-      "source_pattern": "COALESCE(@a, DATEADD(day,@b,@c), DATEADD(day,@d,@e))",
-      "sql": "SELECT COALESCE(c1, DATEADD(day,c2,c3), DATEADD(day,c4,c5)) FROM t1;",
+      "id": "iris:1482",
+      "source_pattern": "SELECT @a INTO @b;",
+      "sql": "SELECT c1 INTO t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT COALESCE(c1, CAST (DATEADD(day,c2,c3) AS DATE), CAST (DATEADD(day,c4,c5) AS DATE)) FROM t1;",
+      "expected": "CREATE TABLE t1 AS SELECT c1  ;",
       "expected_error": null
     },
     {
-      "id": "iris:1491",
-      "source_pattern": "case when DATEADD(day,@a,@b) > op_end_date then op_end_date else DATEADD(day,@a,@b) end as end_date",
-      "sql": "SELECT case when DATEADD(day,c1,c2) > op_end_date then op_end_date else DATEADD(day,c1,c2) end as end_date FROM t1;",
+      "id": "iris:1483",
+      "source_pattern": "SELECT @a INTO #@b;",
+      "sql": "SELECT c1 INTO #c2;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT case when CAST (DATEADD(day,c1,c2) AS DATE) > op_end_date then op_end_date else CAST (DATEADD(day,c1,c2) AS DATE) end as end_date FROM t1;",
+      "expected": "CREATE TABLE temp_schema.abcdefghc2 AS SELECT c1  ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1484",
+      "source_pattern": "WITH @cte CREATE TABLE #@table AS @select;",
+      "sql": "WITH c3 CREATE TABLE #c2 AS c1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "CREATE GLOBAL TEMPORARY TABLE temp_schema.abcdefghc2  AS WITH c3  c1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1485",
+      "source_pattern": "WITH @cte CREATE GLOBAL TEMPORARY TABLE @table AS @select;",
+      "sql": "WITH c2 CREATE GLOBAL TEMPORARY TABLE t1 AS c1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "CREATE GLOBAL TEMPORARY TABLE t1  AS WITH c2  c1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1486",
+      "source_pattern": "WITH @cte CREATE TABLE @table AS @select;",
+      "sql": "WITH c2 CREATE TABLE t1 AS c1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "CREATE TABLE t1  AS WITH c2  c1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1488",
+      "source_pattern": "UPDATE STATISTICS @a;",
+      "sql": "UPDATE STATISTICS c1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "TUNE TABLE c1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1492",
-      "source_pattern": "select @a as cohort_definition_id, person_id, start_date, end_date",
-      "sql": "select c1 as cohort_definition_id, person_id, start_date, end_date;",
+      "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
+      "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "select c1  as cohort_definition_id, person_id, CAST (start_date AS DATE), CAST (end_date AS DATE);",
+      "expected": "SELECT TO_DATE(TO_CHAR(c2,'FM0000')||'-'||TO_CHAR(c1,'FM00')||'-'||TO_CHAR(c3,'FM00'), 'YYYY-MM-DD') FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1493",
-      "source_pattern": "select @a as design_hash, person_id, start_date, end_date",
-      "sql": "select c1 as design_hash, person_id, start_date, end_date;",
+      "source_pattern": "DATETIMEFROMPARTS(@year,@month,@day,@hour,@minute,@second,@ms)",
+      "sql": "SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "select c1  as design_hash, person_id, CAST (start_date AS DATE), CAST (end_date AS DATE);",
+      "expected": "SELECT TO_TIMESTAMP(TO_CHAR(c4,'FM0000')||'-'||TO_CHAR(c3,'FM00')||'-'||TO_CHAR(c6,'FM00')||' '||TO_CHAR(c5,'FM00')||':'||TO_CHAR(c1,'FM00')||':'||TO_CHAR(c2,'FM00')||'.'||TO_CHAR(1,'FM000'), 'YYYY-MM-DD HH24:MI:SS.FF') FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1494",
-      "source_pattern": "select cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, @a as adjusted_start_date, @b as adjusted_end_date",
-      "sql": "select cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, c1 as adjusted_start_date, c2 as adjusted_end_date;",
+      "source_pattern": "CAST('@a' AS DATE)",
+      "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "select cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, CAST(c1  AS DATE) as adjusted_start_date, CAST(c2  AS DATE) as adjusted_end_date;",
+      "expected": "SELECT TO_DATE('20200101', 'YYYYMMDD') FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1495",
+      "source_pattern": "CAST('@a' + @b AS DATE)",
+      "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT CAST('20200101' || c1 AS DATE) FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1496",
-      "source_pattern": "CONCAT(@a,@b)",
-      "sql": "SELECT CONCAT(c1,c2) FROM t1;",
+      "source_pattern": "CAST(@a + '@b' AS DATE)",
+      "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT c1 || c2 FROM t1;",
+      "expected": "SELECT CAST(c1 || '20200101' AS DATE) FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1497",
-      "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
-      "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
+      "source_pattern": "CAST(CONCAT(@a) AS DATE)",
+      "sql": "SELECT CAST(CONCAT(c1) AS DATE) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE INDEX c1  ON c3  (c2);",
+      "expected": "SELECT TO_DATE(CONCAT(c1), 'YYYYMMDD') FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1498",
-      "source_pattern": "CREATE INDEX @index_name ON @table (@variable) WHERE @b;",
-      "sql": "CREATE INDEX c1 ON c3 (c2) WHERE c4;",
+      "source_pattern": "CONVERT(DATE, @a)",
+      "sql": "SELECT CONVERT(DATE, c1) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE INDEX c1  ON c3  (c2);",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1502",
-      "source_pattern": "STDEV(@a)",
-      "sql": "SELECT STDEV(c1) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT STDDEV(c1) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1503",
-      "source_pattern": "STDEV_POP(@a)",
-      "sql": "SELECT STDEV_POP(c1) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT STDDEV_POP(c1) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1504",
-      "source_pattern": "STDEV_SAMP(@a)",
-      "sql": "SELECT STDEV_SAMP(c1) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT STDDEV_SAMP(c1) FROM t1;",
-      "expected_error": null
-    },
-    {
-      "id": "iris:1505",
-      "source_pattern": "EOMONTH(@date)",
-      "sql": "SELECT EOMONTH(c1) FROM t1;",
-      "dialect": "iris",
-      "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT LAST_DAY(c1) FROM t1;",
+      "expected": "SELECT TO_DATE(c1, 'YYYYMMDD') FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1507",
-      "source_pattern": "NEWID()",
-      "sql": "SELECT NEWID() FROM t1;",
+      "source_pattern": "COALESCE(@a, DATEADD(day,@b,@c))",
+      "sql": "SELECT COALESCE(c1, DATEADD(day,c2,c3)) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT $TSQL_NEWID() FROM t1;",
+      "expected": "SELECT COALESCE(c1, CAST (DATEADD(day,c2,c3) AS DATE)) FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1508",
-      "source_pattern": "RAND()",
-      "sql": "SELECT RAND() FROM t1;",
+      "source_pattern": "COALESCE(@a, DATEADD(day,@b,@c), DATEADD(day,@d,@e))",
+      "sql": "SELECT COALESCE(c1, DATEADD(day,c2,c3), DATEADD(day,c4,c5)) FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "SELECT $TSQL_NEWID() FROM t1;",
+      "expected": "SELECT COALESCE(c1, CAST (DATEADD(day,c2,c3) AS DATE), CAST (DATEADD(day,c4,c5) AS DATE)) FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1509",
-      "source_pattern": "CREATE TABLE @a AS (@b) ORDER BY @c;",
-      "sql": "CREATE TABLE t1 AS (SELECT c1 FROM t1) ORDER BY c1;",
+      "source_pattern": "case when DATEADD(day,@a,@b) > op_end_date then op_end_date else DATEADD(day,@a,@b) end as end_date",
+      "sql": "SELECT case when DATEADD(day,c1,c2) > op_end_date then op_end_date else DATEADD(day,c1,c2) end as end_date FROM t1;",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE t1  AS SELECT c1 FROM t1 ORDER BY c1;",
+      "expected": "SELECT case when CAST (DATEADD(day,c1,c2) AS DATE) > op_end_date then op_end_date else CAST (DATEADD(day,c1,c2) AS DATE) end as end_date FROM t1 ;",
       "expected_error": null
     },
     {
       "id": "iris:1510",
+      "source_pattern": "select @a as cohort_definition_id, person_id, start_date, end_date",
+      "sql": "select c1 as cohort_definition_id, person_id, start_date, end_date;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select c1  as cohort_definition_id, person_id, CAST (start_date AS DATE), CAST (end_date AS DATE) ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1511",
+      "source_pattern": "select @a as design_hash, person_id, start_date, end_date",
+      "sql": "select c1 as design_hash, person_id, start_date, end_date;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select c1  as design_hash, person_id, CAST (start_date AS DATE), CAST (end_date AS DATE) ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1512",
+      "source_pattern": "select cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, @a as adjusted_start_date, @b as adjusted_end_date",
+      "sql": "select cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, c1 as adjusted_start_date, c2 as adjusted_end_date;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "select cohort_definition_id, subject_id, cohort_start_date, cohort_end_date, CAST(c1  AS DATE) as adjusted_start_date, CAST(c2  AS DATE) as adjusted_end_date ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1514",
+      "source_pattern": "CONCAT(@a,@b)",
+      "sql": "SELECT CONCAT(c1,c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT c1 || c2 FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1515",
+      "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
+      "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "CREATE INDEX c1  ON c3  (c2) ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1516",
+      "source_pattern": "CREATE INDEX @index_name ON @table (@variable) WHERE @b;",
+      "sql": "CREATE INDEX c1 ON c3 (c2) WHERE c4;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "CREATE INDEX c1  ON c3  (c2) ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1520",
+      "source_pattern": "STDEV(@a)",
+      "sql": "SELECT STDEV(c1) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT STDDEV(c1) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1521",
+      "source_pattern": "STDEV_POP(@a)",
+      "sql": "SELECT STDEV_POP(c1) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT STDDEV_POP(c1) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1522",
+      "source_pattern": "STDEV_SAMP(@a)",
+      "sql": "SELECT STDEV_SAMP(c1) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT STDDEV_SAMP(c1) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1523",
+      "source_pattern": "EOMONTH(@date)",
+      "sql": "SELECT EOMONTH(c1) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT LAST_DAY(c1) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1525",
+      "source_pattern": "NEWID()",
+      "sql": "SELECT NEWID() FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT $TSQL_NEWID() FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1526",
+      "source_pattern": "RAND()",
+      "sql": "SELECT RAND() FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT $TSQL_NEWID() FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1527",
+      "source_pattern": "CREATE TABLE @a AS (@b) ORDER BY @c;",
+      "sql": "CREATE TABLE t1 AS (SELECT c1 FROM t1) ORDER BY c1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "CREATE TABLE t1  AS SELECT c1 FROM t1  ORDER BY c1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1528",
       "source_pattern": "CREATE TABLE @a AS (@b ORDER BY @c);",
       "sql": "CREATE TABLE t1 AS (SELECT c1 FROM t1 ORDER BY c1);",
       "dialect": "iris",
       "temp_emulation_schema": "temp_schema",
-      "expected": "CREATE TABLE t1  AS SELECT c1 FROM t1  ORDER BY c1;",
+      "expected": "CREATE TABLE t1  AS SELECT c1 FROM t1   ORDER BY c1 ;",
       "expected_error": null
     },
     {
-      "id": "trexdb:1513",
+      "id": "iris:1535",
+      "source_pattern": "__GB_WRAP__(@a, @b)",
+      "sql": "SELECT __GB_WRAP__(c1, c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1), %EXACT(c2) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1536",
+      "source_pattern": "__GB_WRAP__(@a)",
+      "sql": "SELECT __GB_WRAP__(c1) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1545",
+      "source_pattern": "SELECT DISTINCT TOP (@n) @a __ENDSD__",
+      "sql": "SELECT DISTINCT TOP (1) c1 __ENDSD__;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DISTINCT TOP (1) %EXACT(c1 ) AS c1  __ENDSD__ ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1546",
+      "source_pattern": "SELECT DISTINCT @a __ENDSD__",
+      "sql": "SELECT DISTINCT c1 __ENDSD__;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT DISTINCT %EXACT(c1 ) AS c1  __ENDSD__ ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1548",
+      "source_pattern": "__SD_WRAP__(@a, @b)",
+      "sql": "SELECT __SD_WRAP__(c1, c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1) AS c1, %EXACT(c2) AS c2 FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1549",
+      "source_pattern": "__SD_WRAP__(@a)",
+      "sql": "SELECT __SD_WRAP__(c1) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1) AS c1 FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1550",
+      "source_pattern": "__SD_ITEM__(*)",
+      "sql": "SELECT __SD_ITEM__(*) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT * FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1551",
+      "source_pattern": "__SD_ITEM__(@t.*)",
+      "sql": "SELECT __SD_ITEM__(c1.*) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT c1.* FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1552",
+      "source_pattern": "__SD_ITEM__(@a AS @b)",
+      "sql": "SELECT __SD_ITEM__(c1 AS (SELECT c1 FROM t1)) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1 ) AS (SELECT c1 FROM t1) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1553",
+      "source_pattern": "__SD_ITEM__(NULL)",
+      "sql": "SELECT __SD_ITEM__(NULL) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT NULL FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1554",
+      "source_pattern": "__SD_ITEM__(@a END)",
+      "sql": "SELECT __SD_ITEM__(c1 END) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1  END) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1555",
+      "source_pattern": "__SD_ITEM__(@a(@b))",
+      "sql": "SELECT __SD_ITEM__(c1(SELECT c1 FROM t1)) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1(SELECT c1 FROM t1)) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1556",
+      "source_pattern": "__SD_ITEM__((@a))",
+      "sql": "SELECT __SD_ITEM__((c1)) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT((c1)) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1557",
+      "source_pattern": "__SD_ITEM__(@a + @b)",
+      "sql": "SELECT __SD_ITEM__(c1 + c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1  + c2) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1558",
+      "source_pattern": "__SD_ITEM__(@a - @b)",
+      "sql": "SELECT __SD_ITEM__(c1 - c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1  - c2) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1559",
+      "source_pattern": "__SD_ITEM__(@a * @b)",
+      "sql": "SELECT __SD_ITEM__(c1 * c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1  * c2) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1560",
+      "source_pattern": "__SD_ITEM__(@a / @b)",
+      "sql": "SELECT __SD_ITEM__(c1 / c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1  / c2) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1561",
+      "source_pattern": "__SD_ITEM__(@a || @b)",
+      "sql": "SELECT __SD_ITEM__(c1 || c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1  || c2) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1562",
+      "source_pattern": "__SD_ITEM__(-@a)",
+      "sql": "SELECT __SD_ITEM__(-c1) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT( - c1) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1563",
+      "source_pattern": "__SD_ITEM__(@s.@t.@c)",
+      "sql": "SELECT __SD_ITEM__(c1.c2.c3) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1.c2.c3) AS c3 FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1564",
+      "source_pattern": "__SD_ITEM__(@t.@c)",
+      "sql": "SELECT __SD_ITEM__(c1.c2) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1.c2) AS c2 FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1565",
+      "source_pattern": "__SD_ITEM__(@c)",
+      "sql": "SELECT __SD_ITEM__(c1) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1) AS c1 FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1566",
+      "source_pattern": "%EXACT(%EXACT(@a))",
+      "sql": "SELECT %EXACT(%EXACT(c1)) FROM t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "SELECT %EXACT(c1) FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "iris:1571",
+      "source_pattern": "TRUNCATE TABLE @a;",
+      "sql": "TRUNCATE TABLE t1;",
+      "dialect": "iris",
+      "temp_emulation_schema": "temp_schema",
+      "expected": "DELETE FROM t1 ;",
+      "expected_error": null
+    },
+    {
+      "id": "trexdb:1574",
       "source_pattern": "IIF(@condition, @whentrue, @whenfalse)",
       "sql": "SELECT IIF(c1 = 1, c2, c1) FROM t1;",
       "dialect": "trexdb",
@@ -9246,7 +9624,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1514",
+      "id": "trexdb:1575",
       "source_pattern": "ROUND(@a,@b)",
       "sql": "SELECT ROUND(c1,c2) FROM t1;",
       "dialect": "trexdb",
@@ -9255,7 +9633,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1515",
+      "id": "trexdb:1576",
       "source_pattern": "HASHBYTES('MD5',@a)",
       "sql": "SELECT HASHBYTES('MD5',c1) FROM t1;",
       "dialect": "trexdb",
@@ -9264,7 +9642,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1516",
+      "id": "trexdb:1577",
       "source_pattern": "DATEADD(second,@seconds,@datetime)",
       "sql": "SELECT DATEADD(second,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9273,7 +9651,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1517",
+      "id": "trexdb:1578",
       "source_pattern": "DATEADD(minute,@minutes,@datetime)",
       "sql": "SELECT DATEADD(minute,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9282,7 +9660,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1518",
+      "id": "trexdb:1579",
       "source_pattern": "DATEADD(hour,@hours,@datetime)",
       "sql": "SELECT DATEADD(hour,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9291,7 +9669,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1519",
+      "id": "trexdb:1580",
       "source_pattern": "DATEADD(d,@days,@date)",
       "sql": "SELECT DATEADD(d,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9300,7 +9678,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1520",
+      "id": "trexdb:1581",
       "source_pattern": "DATEADD(dd,@days,@date)",
       "sql": "SELECT DATEADD(dd,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9309,7 +9687,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1521",
+      "id": "trexdb:1582",
       "source_pattern": "DATEADD(day,@days,@date)",
       "sql": "SELECT DATEADD(day,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9318,7 +9696,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1522",
+      "id": "trexdb:1583",
       "source_pattern": "DATEADD(m,@months,@date)",
       "sql": "SELECT DATEADD(m,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9327,7 +9705,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1523",
+      "id": "trexdb:1584",
       "source_pattern": "DATEADD(mm,@months,@date)",
       "sql": "SELECT DATEADD(mm,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9336,7 +9714,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1524",
+      "id": "trexdb:1585",
       "source_pattern": "DATEADD(month,@months,@date)",
       "sql": "SELECT DATEADD(month,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9345,7 +9723,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1525",
+      "id": "trexdb:1586",
       "source_pattern": "DATEADD(yy,@years,@date)",
       "sql": "SELECT DATEADD(yy,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9354,7 +9732,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1526",
+      "id": "trexdb:1587",
       "source_pattern": "DATEADD(yyyy,@years,@date)",
       "sql": "SELECT DATEADD(yyyy,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9363,7 +9741,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1527",
+      "id": "trexdb:1588",
       "source_pattern": "DATEADD(year,@years,@date)",
       "sql": "SELECT DATEADD(year,1,c1) FROM t1;",
       "dialect": "trexdb",
@@ -9372,7 +9750,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1529",
+      "id": "trexdb:1590",
       "source_pattern": "DATEDIFF(d,@start, @end)",
       "sql": "SELECT DATEDIFF(d,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9381,7 +9759,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1530",
+      "id": "trexdb:1591",
       "source_pattern": "DATEDIFF(dd,@start, @end)",
       "sql": "SELECT DATEDIFF(dd,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9390,7 +9768,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1531",
+      "id": "trexdb:1592",
       "source_pattern": "DATEDIFF(day,@start, @end)",
       "sql": "SELECT DATEDIFF(day,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9399,7 +9777,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1532",
+      "id": "trexdb:1593",
       "source_pattern": "DATEDIFF(year,@start, @end)",
       "sql": "SELECT DATEDIFF(year,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9408,7 +9786,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1533",
+      "id": "trexdb:1594",
       "source_pattern": "DATEDIFF(yyyy,@start, @end)",
       "sql": "SELECT DATEDIFF(yyyy,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9417,7 +9795,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1534",
+      "id": "trexdb:1595",
       "source_pattern": "DATEDIFF(yy,@start, @end)",
       "sql": "SELECT DATEDIFF(yy,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9426,7 +9804,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1535",
+      "id": "trexdb:1596",
       "source_pattern": "DATEDIFF(month,@start, @end)",
       "sql": "SELECT DATEDIFF(month,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9435,7 +9813,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1536",
+      "id": "trexdb:1597",
       "source_pattern": "DATEDIFF(mm,@start, @end)",
       "sql": "SELECT DATEDIFF(mm,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9444,7 +9822,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1537",
+      "id": "trexdb:1598",
       "source_pattern": "DATEDIFF(m,@start, @end)",
       "sql": "SELECT DATEDIFF(m,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9453,7 +9831,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1538",
+      "id": "trexdb:1599",
       "source_pattern": "DATEDIFF(hour,@start, @end)",
       "sql": "SELECT DATEDIFF(hour,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9462,7 +9840,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1539",
+      "id": "trexdb:1600",
       "source_pattern": "DATEDIFF(minute,@start, @end)",
       "sql": "SELECT DATEDIFF(minute,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9471,7 +9849,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1540",
+      "id": "trexdb:1601",
       "source_pattern": "DATEDIFF(second,@start, @end)",
       "sql": "SELECT DATEDIFF(second,c1, c2) FROM t1;",
       "dialect": "trexdb",
@@ -9480,7 +9858,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1541",
+      "id": "trexdb:1602",
       "source_pattern": "CONVERT(VARCHAR,@date,112)",
       "sql": "SELECT CONVERT(VARCHAR,c1,112) FROM t1;",
       "dialect": "trexdb",
@@ -9489,7 +9867,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1542",
+      "id": "trexdb:1603",
       "source_pattern": "GETDATE()",
       "sql": "SELECT GETDATE() FROM t1;",
       "dialect": "trexdb",
@@ -9498,7 +9876,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1543",
+      "id": "trexdb:1604",
       "source_pattern": "CONVERT(DATE, @a)",
       "sql": "SELECT CONVERT(DATE, c1) FROM t1;",
       "dialect": "trexdb",
@@ -9507,7 +9885,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1544",
+      "id": "trexdb:1605",
       "source_pattern": "CAST('@a' AS DATE)",
       "sql": "SELECT CAST('20200101' AS DATE) FROM t1;",
       "dialect": "trexdb",
@@ -9516,7 +9894,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1545",
+      "id": "trexdb:1606",
       "source_pattern": "CAST('@a' + @b AS DATE)",
       "sql": "SELECT CAST('20200101' + c1 AS DATE) FROM t1;",
       "dialect": "trexdb",
@@ -9525,7 +9903,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1546",
+      "id": "trexdb:1607",
       "source_pattern": "CAST(@a + '@b' AS DATE)",
       "sql": "SELECT CAST(c1 + '20200101' AS DATE) FROM t1;",
       "dialect": "trexdb",
@@ -9534,7 +9912,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1547",
+      "id": "trexdb:1608",
       "source_pattern": "CAST(CONCAT(@a) AS DATE)",
       "sql": "SELECT CAST(CONCAT(c1) AS DATE) FROM t1;",
       "dialect": "trexdb",
@@ -9543,7 +9921,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1554",
+      "id": "trexdb:1615",
       "source_pattern": "DATEFROMPARTS(@year,@month,@day)",
       "sql": "SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;",
       "dialect": "trexdb",
@@ -9552,7 +9930,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1555",
+      "id": "trexdb:1616",
       "source_pattern": "DATETIMEFROMPARTS(@year,@month,@day,@hour,@minute,@second,@ms)",
       "sql": "SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;",
       "dialect": "trexdb",
@@ -9561,7 +9939,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1556",
+      "id": "trexdb:1617",
       "source_pattern": "YEAR(@date)",
       "sql": "SELECT YEAR(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9570,7 +9948,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1557",
+      "id": "trexdb:1618",
       "source_pattern": "MONTH(@date)",
       "sql": "SELECT MONTH(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9579,7 +9957,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1558",
+      "id": "trexdb:1619",
       "source_pattern": "DAY(@date)",
       "sql": "SELECT DAY(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9588,7 +9966,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1559",
+      "id": "trexdb:1620",
       "source_pattern": "DATEPART(YEAR, @date)",
       "sql": "SELECT DATEPART(YEAR, c1) FROM t1;",
       "dialect": "trexdb",
@@ -9597,7 +9975,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1560",
+      "id": "trexdb:1621",
       "source_pattern": "DATEPART(MONTH, @date)",
       "sql": "SELECT DATEPART(MONTH, c1) FROM t1;",
       "dialect": "trexdb",
@@ -9606,7 +9984,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1561",
+      "id": "trexdb:1622",
       "source_pattern": "DATEPART(DAY, @date)",
       "sql": "SELECT DATEPART(DAY, c1) FROM t1;",
       "dialect": "trexdb",
@@ -9615,7 +9993,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1562",
+      "id": "trexdb:1623",
       "source_pattern": "EOMONTH(@date)",
       "sql": "SELECT EOMONTH(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9624,7 +10002,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1563",
+      "id": "trexdb:1624",
       "source_pattern": "STDEV(@a)",
       "sql": "SELECT STDEV(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9633,7 +10011,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1564",
+      "id": "trexdb:1625",
       "source_pattern": "VAR(@a)",
       "sql": "SELECT VAR(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9642,7 +10020,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1565",
+      "id": "trexdb:1626",
       "source_pattern": "RAND()",
       "sql": "SELECT RAND() FROM t1;",
       "dialect": "trexdb",
@@ -9651,7 +10029,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1566",
+      "id": "trexdb:1627",
       "source_pattern": "LEN(@a)",
       "sql": "SELECT LEN(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9660,7 +10038,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1567",
+      "id": "trexdb:1628",
       "source_pattern": "CHARINDEX(@a,@b)",
       "sql": "SELECT CHARINDEX(c1,c2) FROM t1;",
       "dialect": "trexdb",
@@ -9669,7 +10047,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1568",
+      "id": "trexdb:1629",
       "source_pattern": "LOG(@expression,@base)",
       "sql": "SELECT LOG(c1,c2) FROM t1;",
       "dialect": "trexdb",
@@ -9678,7 +10056,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1569",
+      "id": "trexdb:1630",
       "source_pattern": "LOG(@expression)",
       "sql": "SELECT LOG(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9687,7 +10065,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1572",
+      "id": "trexdb:1633",
       "source_pattern": "ISNULL(@a,@b)",
       "sql": "SELECT ISNULL(c1,c2) FROM t1;",
       "dialect": "trexdb",
@@ -9696,7 +10074,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1573",
+      "id": "trexdb:1634",
       "source_pattern": "ISNUMERIC(@a)",
       "sql": "SELECT ISNUMERIC(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9705,7 +10083,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1574",
+      "id": "trexdb:1635",
       "source_pattern": "COUNT_BIG(@a)",
       "sql": "SELECT COUNT_BIG(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9714,7 +10092,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1575",
+      "id": "trexdb:1636",
       "source_pattern": "SQUARE(@a)",
       "sql": "SELECT SQUARE(c1) FROM t1;",
       "dialect": "trexdb",
@@ -9723,7 +10101,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1576",
+      "id": "trexdb:1637",
       "source_pattern": "NEWID()",
       "sql": "SELECT NEWID() FROM t1;",
       "dialect": "trexdb",
@@ -9732,7 +10110,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1577",
+      "id": "trexdb:1638",
       "source_pattern": "USE @schema;",
       "sql": "USE c1;",
       "dialect": "trexdb",
@@ -9741,7 +10119,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1578",
+      "id": "trexdb:1639",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NULL CREATE TABLE @table (@definition);",
       "sql": "IF OBJECT_ID('c2', 'U') IS NULL CREATE TABLE c2 (c1);",
       "dialect": "trexdb",
@@ -9750,7 +10128,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1579",
+      "id": "trexdb:1640",
       "source_pattern": "IF OBJECT_ID('@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "trexdb",
@@ -9759,7 +10137,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1580",
+      "id": "trexdb:1641",
       "source_pattern": "IF OBJECT_ID('tempdb..#@table', 'U') IS NOT NULL DROP TABLE @table;",
       "sql": "IF OBJECT_ID('tempdb..#c1', 'U') IS NOT NULL DROP TABLE c1;",
       "dialect": "trexdb",
@@ -9768,7 +10146,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1582",
+      "id": "trexdb:1643",
       "source_pattern": "CREATE TABLE #@table (@definition)",
       "sql": "CREATE TABLE #c2 (c1);",
       "dialect": "trexdb",
@@ -9777,7 +10155,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1583",
+      "id": "trexdb:1644",
       "source_pattern": "CREATE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "trexdb",
@@ -9786,7 +10164,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1584",
+      "id": "trexdb:1645",
       "source_pattern": "CREATE UNIQUE CLUSTERED INDEX @index_name ON @table (@variable);",
       "sql": "CREATE UNIQUE CLUSTERED INDEX c1 ON c3 (c2);",
       "dialect": "trexdb",
@@ -9795,7 +10173,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1585",
+      "id": "trexdb:1646",
       "source_pattern": "DROP INDEX IF EXISTS @index_name ON @schema.@table;",
       "sql": "DROP INDEX IF EXISTS t1 ON c1.c2;",
       "dialect": "trexdb",
@@ -9804,7 +10182,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1586",
+      "id": "trexdb:1647",
       "source_pattern": "DROP INDEX IF EXISTS @index_name ON @table;",
       "sql": "DROP INDEX IF EXISTS t1 ON c1;",
       "dialect": "trexdb",
@@ -9813,7 +10191,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1587",
+      "id": "trexdb:1648",
       "source_pattern": "DROP INDEX @index_name ON @schema.@table;",
       "sql": "DROP INDEX c1 ON c2.c3;",
       "dialect": "trexdb",
@@ -9822,7 +10200,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1588",
+      "id": "trexdb:1649",
       "source_pattern": "DROP INDEX @index_name ON @table;",
       "sql": "DROP INDEX c1 ON c2;",
       "dialect": "trexdb",
@@ -9831,7 +10209,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1594",
+      "id": "trexdb:1655",
       "source_pattern": "WITH @a AS @b SELECT @c INTO #@d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO #c3 FROM t1;",
       "dialect": "trexdb",
@@ -9840,7 +10218,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1595",
+      "id": "trexdb:1656",
       "source_pattern": "WITH @a AS @b SELECT @c INTO @d FROM @e;",
       "sql": "WITH c1 AS (SELECT c1 FROM t1) SELECT c2 INTO c3 FROM t1;",
       "dialect": "trexdb",
@@ -9849,7 +10227,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1596",
+      "id": "trexdb:1657",
       "source_pattern": "SELECT @a INTO #@b FROM @c;",
       "sql": "SELECT c1 INTO #c2 FROM t1;",
       "dialect": "trexdb",
@@ -9858,7 +10236,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1597",
+      "id": "trexdb:1658",
       "source_pattern": "SELECT @a INTO @b FROM @c;",
       "sql": "SELECT c1 INTO t1 FROM t2;",
       "dialect": "trexdb",
@@ -9867,7 +10245,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1598",
+      "id": "trexdb:1659",
       "source_pattern": "SELECT @a INTO @b;",
       "sql": "SELECT c1 INTO t1;",
       "dialect": "trexdb",
@@ -9876,7 +10254,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1600",
+      "id": "trexdb:1661",
       "source_pattern": "SELECT TOP @([0-9]+)rows @a;",
       "sql": "SELECT TOP 1 c1;",
       "dialect": "trexdb",
@@ -9885,7 +10263,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1602",
+      "id": "trexdb:1663",
       "source_pattern": "SELECT DISTINCT TOP @([0-9]+)rows @a;",
       "sql": "SELECT DISTINCT TOP 1 c1;",
       "dialect": "trexdb",
@@ -9894,7 +10272,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1605",
+      "id": "trexdb:1666",
       "source_pattern": "UPDATE STATISTICS @a;",
       "sql": "UPDATE STATISTICS c1;",
       "dialect": "trexdb",
@@ -9903,7 +10281,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1606",
+      "id": "trexdb:1667",
       "source_pattern": "TRUNCATE TABLE @a;",
       "sql": "TRUNCATE TABLE t1;",
       "dialect": "trexdb",
@@ -9912,7 +10290,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1607",
+      "id": "trexdb:1668",
       "source_pattern": "ALTER TABLE @a DROP CONSTRAINT @b;",
       "sql": "ALTER TABLE t1 DROP CONSTRAINT c1;",
       "dialect": "trexdb",
@@ -9921,7 +10299,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1608",
+      "id": "trexdb:1669",
       "source_pattern": "ALTER TABLE @table ADD @a, @b;",
       "sql": "ALTER TABLE t1 ADD c1 INT, c2 INT;",
       "dialect": "trexdb",
@@ -9930,7 +10308,7 @@
       "expected_error": null
     },
     {
-      "id": "trexdb:1609",
+      "id": "trexdb:1670",
       "source_pattern": "ALTER TABLE @table ALTER COLUMN @([0-9a-z_]+)a @b;",
       "sql": "ALTER TABLE t1 ALTER COLUMN c1 INT;",
       "dialect": "trexdb",

@@ -29,9 +29,15 @@ is summarised below the table:
 | sqlite | 41 / 53 | 76 / 77 |
 | sqlite extended | 16 / 21 | 33 / 33 |
 | redshift | 90 / 187 | 118 / 136 |
-| snowflake | 21 / 31 | 44 / 50 |
-| oracle | 63 / 84 | 79 / 100 |
-| **total** | **323 / 509** | **576 / 715** |
+| snowflake | 26 / 36 | 56 / 62 |
+| oracle | 66 / 84 | 82 / 100 |
+| **total** | **331 / 514** | **591 / 727** |
+
+Both SqlRender suites are recorded from SqlRender 1.20.0 (commit `0a35655`, `main` and
+`develop`). That release has no `trexdb` dialect, so it was recorded with the `trexdb` dialect
+added on top, uncommitted, as in SqlRender's `trexdb` branch: the `duckdb` rows of
+`replacementPatterns.csv` copied as `trexdb` rows, `trexdb` in `supportedDialects.csv`, and
+`tests/testthat/test-translate-trexdb.R`. Every other case is the same as without it.
 
 - `fixtures/sqlrender/translate.json`: SqlRender's own R test suite, recorded through SqlRender.
 - `fixtures/sqlrender/patterns.json`: one case per instantiable row of SqlRender's rule set
@@ -46,16 +52,16 @@ Every case that does not match is listed with its reason. In
 `fixtures/sqlrender/known_failures.toml` each reason has one of four kinds: `upstream:` (our
 output is wrong or missing), `invalid input:` (the fixture is not valid SQL), `accepted
 difference:` (the same statement, spelled differently: keyword case, whitespace, quoting) and
-`deliberate difference:` (the recorded SqlRender output is wrong and we write a correct one).
-Nearly all are accepted differences or invalid input. Only `upstream:` counts toward the gate:
-at most 5% of each supported target's cases in each suite (the golden tests check it).
+`deliberate difference:` (the recorded SqlRender output is wrong and we write a correct one;
+none at present). Nearly all are accepted differences or invalid input. Only `upstream:` counts
+toward the gate: at most 5% of each supported target's cases in each suite (the golden tests
+check it).
 
-The deliberate differences are Oracle's `DATEDIFF(hour | minute | second)`. SqlRender `main`,
-which recorded the fixtures, writes `EXTRACT(HOUR FROM (e - s))`, which reads one field of the
-interval (30 hours apart gives 6) and fails on `DATE`s. We write SqlRender `develop`'s fix
-(OHDSI/SqlRender PR #414), SQL Server's boundary count, e.g.
-`ROUND((TRUNC(CAST(e AS DATE), 'HH24') - TRUNC(CAST(s AS DATE), 'HH24')) * 24)`, also for the
-abbreviations, checked on Oracle against SQL Server (`fixtures/exec/datediff_time_units.sql`).
+Oracle's `DATEDIFF(hour | minute | second)` is SqlRender 1.20.0's rule (OHDSI/SqlRender PR
+#414), SQL Server's boundary count, e.g.
+`ROUND((TRUNC(CAST(e AS DATE), 'HH24') - TRUNC(CAST(s AS DATE), 'HH24')) * 24)`, checked on
+Oracle against SQL Server (`fixtures/exec/datediff_time_units.sql`). We also write it for the
+abbreviations (`hh`, `mi`, `n`, `ss`, `s`), which SqlRender keeps as written.
 
 `fixtures/sqlglot/known_failures.toml` lists where polyglot's output differs from sqlglot's.
 Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server and Oracle.

@@ -9,9 +9,10 @@
 //! `ss`, `mcs` spelled out; oracle, postgresql, duckdb, sqlite: the year, month, day,
 //! hour, minute and second rules), `CONVERT` formats checked against the target's format
 //! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
-//! `DATEDIFF(hour | minute | second)`, SqlRender `develop`'s rule (OHDSI/SqlRender PR #414,
+//! `DATEDIFF(hour | minute | second)`, SqlRender 1.20.0's rule (OHDSI/SqlRender PR #414,
 //! SQL Server's boundary count, checked on Oracle against SQL Server in
-//! `fixtures/exec/datediff_time_units.sql`), also for the abbreviations; `main`'s is wrong.
+//! `fixtures/exec/datediff_time_units.sql`), also for the abbreviations, which SqlRender keeps
+//! as written.
 //!
 //! `DATE_COVERAGE_DUMP=<file>` writes every input and output to `<file>` (to review a change).
 

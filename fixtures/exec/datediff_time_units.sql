@@ -3,8 +3,8 @@
 -- 10:00:59.900 to 10:01:00.100 is 1 minute and 1 second, and fractional seconds never count.
 -- Rows: a crossing under one unit (1), gaps over 24 hours (2, 7), negative gaps (3, 8, 9),
 -- fractional seconds (4, 5, 6, 9, 10), and NULLs (11). Expected values below are the SQL
--- Server answers. SqlRender main's Oracle rule (EXTRACT(HOUR FROM (e - s))) reads one field of
--- the interval and gives 6 for row 2; the translation uses develop's fix (PR #414) instead.
+-- Server answers. SqlRender's Oracle rule before 1.20.0 (EXTRACT(HOUR FROM (e - s))) read one
+-- field of the interval and gave 6 for row 2; the translation uses 1.20.0's rule (PR #414).
 DROP TABLE IF EXISTS @cdm_database_schema.ex7_time_span;
 
 CREATE TABLE @cdm_database_schema.ex7_time_span (
