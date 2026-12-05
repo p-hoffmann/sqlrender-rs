@@ -267,6 +267,16 @@ mod tests {
             tr("SELECT 'a' + c + 'b' + d FROM t", BigQuery),
             "select CONCAT('a', c, 'b', d) from t"
         );
+        // Impala: SqlRender has no concatenation row, so every `+` stays `+` (Impala rejects
+        // `+` on a string, as it rejects SqlRender's output).
+        use crate::TargetDialect::Impala;
+        assert_eq!(tr("SELECT 'a' + c FROM t", Impala), "SELECT 'a' + c FROM t");
+        assert_eq!(tr("SELECT 1 + c FROM t", Impala), "SELECT 1 + c FROM t");
+        assert_eq!(tr("SELECT a + b FROM t", Impala), "SELECT a + b FROM t");
+        assert_eq!(
+            tr("SELECT 'a' + c + 'b' + d FROM t", Impala),
+            "SELECT 'a' + c + 'b' + d FROM t"
+        );
     }
 
     #[test]

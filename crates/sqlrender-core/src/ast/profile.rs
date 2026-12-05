@@ -4,8 +4,8 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    bigquery, concat, containers, date_guard, dates, functions, hints, hive, oracle, redshift,
-    set_ops, snowflake, spark, spelling, sqlite, statements, temp_tables, tsql, types,
+    bigquery, concat, containers, date_guard, dates, functions, hints, hive, impala, oracle,
+    redshift, set_ops, snowflake, spark, spelling, sqlite, statements, temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -426,8 +426,50 @@ static HIVE: TargetProfile = TargetProfile {
     ],
 };
 
+/// Impala: SqlRender's impala rules (see `transforms::impala`) with the shared passes where
+/// they agree, written through polyglot's Hive (with the Hive writer's settings). Temp tables
+/// are emulated (`<schema>.<session id>name`, see `transforms::temp_tables`), without a drop
+/// first; a global temp name stays as written. CTEs stay after `INSERT INTO` (no `unhoist`).
+static IMPALA: TargetProfile = TargetProfile {
+    base: DialectType::Hive,
+    writer: "ohdsi-impala",
+    plain: "hive",
+    temp: TempStrategy::Emulated {
+        drop: TempDrop::Keep,
+        global: TempGlobal::AsWritten,
+    },
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
+    source: &[
+        statements::check,
+        date_guard::guard,
+        statements::drop_dbo,
+        containers::hoist,
+        spelling::mark,
+        statements::rewrite,
+        temp_tables::rewrite,
+        impala::rewrite,
+        set_ops::balance,
+        // In the source pass: polyglot's T-SQL to Hive normalisation, which runs before the
+        // pre-target pass, makes every `@x` column a `${x}` variable.
+        spelling::shield_quoted_at_columns,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering],
+    target: &[
+        spelling::rewrite,
+        spelling::unmark,
+        temp_tables::restore_global,
+        set_ops::flatten,
+        // Before any pass that prints part of the tree as text.
+        concat::replace_with_concat,
+        date_guard::as_written,
+        impala::spelling,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        impala::statements,
+    ],
+};
+
 /// Every profile once, e.g. to register each write dialect.
-pub(crate) static PROFILES: [&TargetProfile; 10] = [
+pub(crate) static PROFILES: [&TargetProfile; 11] = [
     &DUCKDB,
     &POSTGRESQL,
     &SQLSERVER,
@@ -438,6 +480,7 @@ pub(crate) static PROFILES: [&TargetProfile; 10] = [
     &SPARK,
     &BIGQUERY,
     &HIVE,
+    &IMPALA,
 ];
 
 /// The profile for `t`; `None` for a target that has none yet.
@@ -454,7 +497,8 @@ pub(crate) fn profile(t: TargetDialect) -> Option<&'static TargetProfile> {
         T::Spark => Some(&SPARK),
         T::BigQuery => Some(&BIGQUERY),
         T::Hive => Some(&HIVE),
-        T::Impala | T::Netezza | T::Iris => None,
+        T::Impala => Some(&IMPALA),
+        T::Netezza | T::Iris => None,
     }
 }
 
@@ -562,6 +606,62 @@ mod tests {
             TempStrategy::Emulated {
                 drop: TempDrop::IfExists,
                 global: TempGlobal::Emulated,
+            }
+        );
+        // SqlRender 1.20.0's impala output (session `abcdefgh`), up to spaces at line ends and
+        // starts: the same names, no leftover table dropped, the table made by `CREATE TABLE …
+        // STORED AS PARQUET AS` and its statistics computed; a global temp name is kept as
+        // written (SqlRender's `##` rows protect it), which Impala rejects, as it rejects
+        // SqlRender's.
+        let impala = |sql| tr(sql, TargetDialect::Impala);
+        assert_eq!(
+            impala("SELECT #t.a FROM #t JOIN s.p ON #t.a = p.a"),
+            "SELECT abcdefght.a FROM abcdefght JOIN s.p ON abcdefght.a = p.a"
+        );
+        assert_eq!(
+            impala("CREATE TABLE #t (a INT);"),
+            "CREATE TABLE abcdefght (a INT);"
+        );
+        assert_eq!(
+            impala("SELECT a INTO #t FROM s;"),
+            "CREATE TABLE abcdefght STORED AS PARQUET AS\nSELECT\na\nFROM\ns;\n\
+             COMPUTE STATS abcdefght;"
+        );
+        assert_eq!(
+            impala("SELECT * FROM @schema.#t;"),
+            "SELECT * FROM @schema.abcdefght;"
+        );
+        assert_eq!(impala("DROP TABLE #t;"), "DROP TABLE abcdefght;");
+        assert_eq!(
+            impala("CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g;"),
+            "CREATE TABLE ##g (a INT);\nSELECT ##g.a FROM ##g;"
+        );
+        // With a temp emulation schema: the table gets it, a column qualifier does not.
+        let opts = crate::TranslateOptions {
+            temp_emulation_schema: Some("tmp".into()),
+            session_id: Some("abcdefgh".into()),
+        };
+        let with_schema = |sql| {
+            crate::translate::translate_any_target(sql, TargetDialect::Impala, &opts).unwrap()
+        };
+        assert_eq!(
+            with_schema("SELECT #t.a FROM #t JOIN s.p ON #t.a = p.a"),
+            "SELECT abcdefght.a FROM tmp.abcdefght JOIN s.p ON abcdefght.a = p.a"
+        );
+        assert_eq!(
+            with_schema("SELECT a INTO #t FROM s; DROP TABLE #t;"),
+            "CREATE TABLE tmp.abcdefght STORED AS PARQUET AS\nSELECT\na\nFROM\ns;\n\
+             COMPUTE STATS tmp.abcdefght;\nDROP TABLE tmp.abcdefght;"
+        );
+        assert_eq!(
+            with_schema("CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g;"),
+            "CREATE TABLE ##g (a INT);\nSELECT ##g.a FROM ##g;"
+        );
+        assert_eq!(
+            profile(TargetDialect::Impala).unwrap().temp,
+            TempStrategy::Emulated {
+                drop: TempDrop::Keep,
+                global: TempGlobal::AsWritten,
             }
         );
     }
@@ -673,11 +773,7 @@ mod tests {
                 global: TempGlobal::AsWritten,
             }
         );
-        for t in [
-            TargetDialect::Impala,
-            TargetDialect::Netezza,
-            TargetDialect::Iris,
-        ] {
+        for t in [TargetDialect::Netezza, TargetDialect::Iris] {
             assert!(profile(t).is_none(), "{}", t.name());
         }
     }

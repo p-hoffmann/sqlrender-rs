@@ -12,7 +12,7 @@ not SqlRender's regex replacement patterns.
 
 Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `postgresql`,
 `sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake`,
-`oracle`, `spark`, `bigquery` and `hive`.
+`oracle`, `spark`, `bigquery`, `hive` and `impala`.
 
 Translation is checked by three golden suites. Two of them are per target (counts: cases
 whose output matches exactly, up to SqlRender's whitespace rules); the third, sqlglot's pairs,
@@ -34,7 +34,8 @@ is summarised below the table:
 | spark | 44 / 83 | 41 / 50 |
 | bigquery | 62 / 89 | 65 / 92 |
 | hive | 25 / 89 | 58 / 77 |
-| **total** | **462 / 775** | **755 / 946** |
+| impala | 29 / 38 | 63 / 66 |
+| **total** | **491 / 813** | **818 / 1012** |
 
 Both SqlRender suites are recorded from SqlRender 1.20.0 (commit `0a35655`, `main` and
 `develop`). That release has no `trexdb` dialect, so it was recorded with the `trexdb` dialect
@@ -71,6 +72,11 @@ abbreviations (`hh`, `mi`, `n`, `ss`, `s`), which SqlRender keeps as written.
 Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server, Oracle and the
 BigQuery emulator (`ghcr.io/goccy/bigquery-emulator`), and, nightly, on Spark with Delta Lake
 (`spark-sql` in a container) and on Hive 4.0 (HiveServer2 through `beeline`, in a container).
+Impala has no execution tier: a working Impala needs Apache Impala's multi-container quickstart
+(statestore, catalog and impalad on a Hive metastore and shared storage), which is more than a
+test job should start. Impala's translation is checked by the golden suites and unit tests
+only, and a
+behaviour beyond SqlRender's on Impala rests on Impala's documented grammar, not on a run.
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.

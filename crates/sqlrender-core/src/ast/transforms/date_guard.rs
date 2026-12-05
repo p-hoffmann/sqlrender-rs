@@ -19,6 +19,7 @@
 //! | snowflake | `DATEPART`: year, month, day; `CONVERT` as duckdb; `DATEADD` / `DATEDIFF` with `m`, `qq`, `ww`, `n`, `ss`, `mcs` keep their call, the date part spelled out (SqlRender's rules) | the other `DATEADD`s, `DATEDIFF`s and `DATEPART`s (Snowflake has them, as SqlRender assumes) |
 //! | bigquery | `DATEADD` / `DATEDIFF`: year, month, day and their abbreviations, hour, minute, second; `DATEPART`: year, month, day (SqlRender's rules) | the other parts, every `DATEDIFF_BIG` and every `CONVERT` (SqlRender has no bigquery `CONVERT` date rule) |
 //! | hive | `DATEADD` / `DATEDIFF`: year, month, day and their abbreviations (SqlRender's rules); `DATEPART`: year, month, day | the other parts, every `DATEDIFF_BIG` and every `CONVERT` (SqlRender has no hive `CONVERT` date rule) |
+//! | impala | as hive (SqlRender's impala rules) | as hive (SqlRender has no impala `CONVERT` date rule) |
 //!
 //! A date part is read with T-SQL's meaning (`w` and `dw` are the weekday, `y` and `dy` the day
 //! of the year, `m` the month, `n` the minute). Redshift and Snowflake have `DATEADD`,
@@ -244,10 +245,10 @@ fn date_verdict(target: TargetDialect, func: Func, word: &str) -> Verdict {
             Func::Part => SQLRENDER_DATEPART.contains(&word),
             Func::DiffBig => false,
         }),
-        // SqlRender's hive rules: `DATEADD` / `DATEDIFF` with the day, month and year and
-        // their abbreviations; `DATEPART` with `year`, `month`, `day` as written (see
-        // `hive`: SqlRender's `DATEPART` rows lose the date, ours keep it).
-        T::Hive => translate_if(match func {
+        // SqlRender's hive and impala rules: `DATEADD` / `DATEDIFF` with the day, month and
+        // year and their abbreviations; `DATEPART` with `year`, `month`, `day` as written (see
+        // `hive`: SqlRender's hive `DATEPART` rows lose the date, ours keep it).
+        T::Hive | T::Impala => translate_if(match func {
             Func::Add | Func::Diff => HIVE_PARTS.contains(&word),
             Func::Part => SQLRENDER_DATEPART.contains(&word),
             Func::DiffBig => false,
@@ -256,7 +257,7 @@ fn date_verdict(target: TargetDialect, func: Func, word: &str) -> Verdict {
     }
 }
 
-/// The `DATEADD` / `DATEDIFF` words translated on hive (as written).
+/// The `DATEADD` / `DATEDIFF` words translated on hive and impala (as written).
 const HIVE_PARTS: [&str; 9] = ["year", "yy", "yyyy", "month", "mm", "m", "day", "dd", "d"];
 
 /// The `DATEADD` / `DATEDIFF` words translated on bigquery (as written).

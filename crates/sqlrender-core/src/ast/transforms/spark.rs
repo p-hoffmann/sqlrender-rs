@@ -513,7 +513,7 @@ fn is_pinned(c: &Cast) -> bool {
 }
 
 /// `FROM a, b` → `FROM a` with an implicit join `, b`, which the generator prints as written.
-fn comma_joins(s: &mut Select) {
+pub(super) fn comma_joins(s: &mut Select) {
     let Some(from) = s.from.as_mut() else { return };
     if from.expressions.len() < 2 {
         return;

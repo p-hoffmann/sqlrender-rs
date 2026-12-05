@@ -13,7 +13,9 @@
 //! `DATEDIFF` with the year, month and day words and abbreviations and `hour`, `minute`,
 //! `second`, `DATEPART` with `year`, `month`, `day`; hive: `DATEADD` / `DATEDIFF` with the
 //! year, month and day words and abbreviations, `DATEPART` with `year`, `month`, `day` as
-//! `year(d)` / `month(d)` / `day(d)`; oracle, postgresql, duckdb, sqlite: the
+//! `year(d)` / `month(d)` / `day(d)`; impala: `DATEADD` / `DATEDIFF` with the year, month and
+//! day words and abbreviations, `DATEPART` with `year`, `month`, `day`, each date read through
+//! SqlRender's `CAST(@a AS DATE)` rule; oracle, postgresql, duckdb, sqlite: the
 //! year, month, day, hour, minute and second rules), `CONVERT` formats checked against the target's format
 //! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
 //! `DATEDIFF(hour | minute | second)`, SqlRender 1.20.0's rule (OHDSI/SqlRender PR #414,
@@ -180,6 +182,25 @@ fn every_date_construct_is_pinned_or_as_written() {
     }
     assert!(checked > 2000, "{checked}");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// SqlRender's impala text for `CAST(x AS DATE)`.
+macro_rules! impala_date {
+    ($($x:tt)+) => {
+        concat!(
+            "CASE TYPEOF(",
+            $($x)+,
+            ") WHEN 'TIMESTAMP' THEN CAST(",
+            $($x)+,
+            " AS TIMESTAMP) ELSE TO_UTC_TIMESTAMP(CONCAT_WS('-', SUBSTR(CAST(",
+            $($x)+,
+            " AS STRING), 1, 4), SUBSTR(CAST(",
+            $($x)+,
+            " AS STRING), 5, 2), SUBSTR(CAST(",
+            $($x)+,
+            " AS STRING), 7, 2)), 'UTC') END"
+        )
+    };
 }
 
 const EXPECTED: &[Row] = &[
@@ -1546,6 +1567,83 @@ const EXPECTED: &[Row] = &[
         call: "SELECT DATEPART({}, d) FROM t",
         args: &["day"],
         out: "SELECT day(d) FROM t",
+    },
+    // SqlRender's impala rules (recorded through SqlRender 1.20.0, the patterns fixtures
+    // `impala:539`–`impala:565`): `DATEADD` / `DATEDIFF` with the year, month and day words and
+    // their abbreviations, `DATEPART` with `year`, `month`, `day`; each date is read through
+    // SqlRender's `CAST(@a AS DATE)` row ([`impala_date!`]), the years of `DATEDIFF(year, …)`
+    // twice (its `YEAR(@date)` row wraps the `YEAR(CAST(… AS DATE))` its `DATEDIFF` rows write).
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: concat!("SELECT ADD_MONTHS(", impala_date!("d"), ", 12 * 1) FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["month", "mm", "m"],
+        out: concat!("SELECT ADD_MONTHS(", impala_date!("d"), ", 1) FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["day", "dd", "d"],
+        out: concat!("SELECT DATE_ADD(", impala_date!("d"), ", 1) FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: concat!(
+            "SELECT (YEAR(",
+            impala_date!(impala_date!("b")),
+            ") - YEAR(",
+            impala_date!(impala_date!("a")),
+            ")) FROM t"
+        ),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["month", "mm", "m"],
+        out: concat!(
+            "SELECT INT_MONTHS_BETWEEN(",
+            impala_date!("b"),
+            ", ",
+            impala_date!("a"),
+            ") FROM t"
+        ),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["day", "dd", "d"],
+        out: concat!(
+            "SELECT DATEDIFF(",
+            impala_date!("b"),
+            ", ",
+            impala_date!("a"),
+            ") FROM t"
+        ),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: concat!("SELECT YEAR(", impala_date!("d"), ") FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: concat!("SELECT MONTH(", impala_date!("d"), ") FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: concat!("SELECT DAY(", impala_date!("d"), ") FROM t"),
     },
 ];
 

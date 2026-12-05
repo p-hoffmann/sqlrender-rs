@@ -342,6 +342,17 @@
 "test-translate-hive:88" = { reason = "invalid input: `as \"test_variable\"` is a fragment, not a statement" }
 "test-translate-hive:89" = { reason = "accepted difference: keyword case (`as` written `AS`); same statement" }
 
+# impala (M3 Task 4).
+"test-translate-impala:1" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-impala:2" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-impala:3" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-impala:4" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-impala:5" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-impala:6" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-impala:15" = { reason = "accepted difference: newline placement only (whitespace); the `IF OBJECT_ID(...) IS NULL` guard becomes `CREATE TABLE IF NOT EXISTS` as in SqlRender" }
+"test-translate-impala:21" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-impala:22" = { reason = "accepted difference: keyword case (`select`, `from`, `join`, `as`, `where`, `in` written upper case) and whitespace (spacing after `SELECT` and after `,` in the `IN` list); same statement" }
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -550,3 +561,8 @@
 "hive:1037" = { reason = "invalid input: `CREATE TEMPORARY TABLE … AS (…), name AS (…)` is not T-SQL (a list of common table expressions after a CREATE TABLE)" }
 "hive:1038" = { reason = "invalid input: `DROP TABLE IF EXISTS t1 (SELECT …)` has a query after the table name" }
 "hive:1089" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+
+# impala (M3 Task 4).
+"impala:516" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"impala:517" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"impala:518" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }

@@ -75,7 +75,7 @@ fn register_reader() -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
+fn register_writer(name: &'static str, base: DialectType) -> Result<(), String> {
     CustomDialectBuilder::new(name)
         .based_on(base)
         .preprocess_fn(move |expr| {
@@ -84,18 +84,24 @@ fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
             super::run_active(Side::Target, expr)
         })
         .transform_fn(Ok)
-        .generator_config_modifier(move |c| writer_settings(c, base))
+        .generator_config_modifier(move |c| writer_settings(c, base, name))
         .register()
         .map_err(|e| e.to_string())
 }
 
-/// Generator settings of the OHDSI write dialects. SqlRender rewrites text, so whatever it
-/// does not replace keeps its spelling; each change here is equally valid on the target.
-fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
+/// Generator settings of the OHDSI write dialects, by base dialect and writer name (impala is
+/// written through Hive with Hive's settings, except where SqlRender's impala output differs).
+/// SqlRender rewrites text, so whatever it does not replace keeps its spelling; each change
+/// here is equally valid on the target, or (impala) keeps SqlRender's spelling.
+fn writer_settings(c: &mut GeneratorConfig, base: DialectType, writer: &str) {
     // Function names keep the case they were written (or emitted by a transform) in.
     c.normalize_functions = NormalizeFunctions::None;
     if matches!(base, DialectType::DuckDB | DialectType::SQLite) {
         // `ALTER TABLE t ADD a INT`: DuckDB's and SQLite's COLUMN keyword is optional.
+        c.alter_table_include_column_keyword = false;
+    }
+    if writer == "ohdsi-impala" {
+        // `ALTER TABLE t ADD a INT`, as SqlRender keeps it (it has no impala row for it).
         c.alter_table_include_column_keyword = false;
     }
     if base == DialectType::BigQuery {

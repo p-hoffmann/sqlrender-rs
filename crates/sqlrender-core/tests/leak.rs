@@ -271,8 +271,11 @@ fn no_marker_or_temp_name_leaks() {
             continue;
         }
         let name = temp_name(&code_only(&out))
-            // Oracle keeps a global temp name (`##t`) as written, as SqlRender does.
-            .filter(|n| !(*target == TargetDialect::Oracle && n.starts_with("##")));
+            // Oracle and Impala keep a global temp name (`##t`) as written, as SqlRender does.
+            .filter(|n| {
+                !(matches!(target, TargetDialect::Oracle | TargetDialect::Impala)
+                    && n.starts_with("##"))
+            });
         if let Some(name) = name {
             leaks.push(format!(
                 "{}: temp name {name} in {out:?}\n  from {sql:?}",
@@ -369,6 +372,21 @@ fn realistic_script_translates_on_every_target() {
             );
             assert!(!out.contains("NOT NULL"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Impala {
+            // Emulated temp tables as Parquet tables whose statistics are computed; SqlRender writes `COMPUTE STATS` for `UPDATE STATISTICS` and drops
+            // `NOT NULL` from typed columns.
+            assert!(
+                out.contains("CREATE TABLE abcdefghcodesets (codeset_id INT, concept_id BIGINT)")
+                    && out.contains("CREATE TABLE abcdefghincluded_events STORED AS PARQUET"),
+                "{out}"
+            );
+            assert!(
+                out.contains("COMPUTE STATS abcdefghincluded_events")
+                    && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("NOT NULL"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else {
             assert!(out.contains("ANALYZE included_events"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");
@@ -377,7 +395,7 @@ fn realistic_script_translates_on_every_target() {
 }
 
 /// A quoted column named `@x` is a column, not an unrendered parameter, on every target
-/// (DuckDB reads any `@`-led column as its absolute-value operator, Spark and Hive as a
+/// (DuckDB reads any `@`-led column as its absolute-value operator, Spark, Hive and Impala as a
 /// `${x}` variable; see `spelling.rs`),
 /// including inside the containers some traversals skip (a CTE under `INSERT`, `||`).
 #[test]

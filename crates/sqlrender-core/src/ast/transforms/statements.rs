@@ -4,7 +4,7 @@
 //! - `DROP INDEX [IF EXISTS] i ON s.t` → `DROP INDEX [IF EXISTS] s.i` (the index lives in the
 //!   table's schema on DuckDB/PostgreSQL)
 //! - `PRIMARY KEY NONCLUSTERED` / `UNIQUE CLUSTERED` constraints → no clustering modifier
-//! - `USE s` → `SET search_path TO s` (Snowflake keeps `USE s`; Oracle: `ALTER SESSION SET
+//! - `USE s` → `SET search_path TO s` (Snowflake and Impala keep `USE s`; Oracle: `ALTER SESSION SET
 //!   current_schema = s`)
 //! - Snowflake: `UPDATE STATISTICS t` → nothing (an empty statement, see `translate`); Oracle:
 //!   a comment saying `ANALYZE` should not be used
@@ -171,6 +171,8 @@ pub(crate) fn drop_dbo(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resu
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let snowflake = ctx.target == TargetDialect::Snowflake;
     let oracle = ctx.target == TargetDialect::Oracle;
+    // Snowflake and Impala have `USE <schema>` of their own (SqlRender keeps it).
+    let keeps_use = snowflake || ctx.target == TargetDialect::Impala;
     let e = into_as_create_table(e);
     transform_all(e, &|n| match n {
         // Snowflake gathers statistics itself: SqlRender drops the statement.
@@ -186,13 +188,12 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             })))
         }
         Expression::Command(c) if is_update_statistics(&c) => update_statistics(&ctx.statement),
-        // Snowflake has `USE <schema>` of its own.
         Expression::Use(u) if u.kind.is_none() && oracle => {
             Ok(Expression::Command(Box::new(Command {
                 this: format!("ALTER SESSION SET current_schema = {}", identifier(&u.this)),
             })))
         }
-        Expression::Use(u) if u.kind.is_none() && !snowflake => Ok(set_search_path(&u.this)),
+        Expression::Use(u) if u.kind.is_none() && !keeps_use => Ok(set_search_path(&u.this)),
         // Oracle: SqlRender drops the table (`DROP INDEX @index_name ON @table;`).
         Expression::DropIndex(mut d) if oracle => {
             d.table = None;

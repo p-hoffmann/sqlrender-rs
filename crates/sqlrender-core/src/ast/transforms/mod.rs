@@ -22,6 +22,7 @@ pub(crate) mod expand;
 pub(super) mod functions;
 pub(super) mod hints;
 pub(super) mod hive;
+pub(super) mod impala;
 pub(super) mod oracle;
 pub(super) mod redshift;
 pub(super) mod set_ops;
@@ -56,6 +57,8 @@ pub(crate) const MARKERS: &[&str] = &[
     temp_tables::EMULATED_TEMP,
     temp_tables::GLOBAL_MARK,
     bigquery::TEMPLATE,
+    impala::VARBINARY,
+    impala::TYPE_PLACEHOLDER,
 ];
 
 #[cfg(test)]
