@@ -12,6 +12,7 @@
 //! extra: it hands `ORDER BY` items to the closure as `Expression::Ordered` (see
 //! [`spelling`]).
 
+pub(super) mod bigquery;
 mod build;
 pub(super) mod concat;
 pub(super) mod containers;
@@ -53,6 +54,7 @@ pub(crate) const MARKERS: &[&str] = &[
     oracle::FROM_SELECT_INTO,
     temp_tables::EMULATED_TEMP,
     temp_tables::GLOBAL_MARK,
+    bigquery::TEMPLATE,
 ];
 
 #[cfg(test)]

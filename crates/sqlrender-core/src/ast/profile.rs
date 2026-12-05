@@ -4,8 +4,8 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    concat, containers, date_guard, dates, functions, hints, oracle, redshift, set_ops, snowflake,
-    spark, spelling, sqlite, statements, temp_tables, tsql, types,
+    bigquery, concat, containers, date_guard, dates, functions, hints, oracle, redshift, set_ops,
+    snowflake, spark, spelling, sqlite, statements, temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -348,8 +348,49 @@ static SPARK: TargetProfile = TargetProfile {
     ],
 };
 
+/// BigQuery: SqlRender's `translatebigQuery` and its BigQuery rules (see `transforms::bigquery`)
+/// with the shared passes where they agree. Temp tables are emulated (`<schema>.<session
+/// id>name`, see `transforms::temp_tables`); CTEs stay after `INSERT INTO` (no `unhoist`).
+static BIGQUERY: TargetProfile = TargetProfile {
+    base: DialectType::BigQuery,
+    writer: "ohdsi-bigquery",
+    plain: "bigquery",
+    temp: TempStrategy::Emulated {
+        drop: TempDrop::IfExists,
+        global: TempGlobal::Emulated,
+    },
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
+    source: &[
+        statements::check,
+        date_guard::guard,
+        containers::hoist,
+        // `translatebigQuery`, on the tree as written.
+        bigquery::lower_case,
+        bigquery::cte_aliases,
+        bigquery::select_list_references,
+        spelling::mark,
+        statements::rewrite,
+        temp_tables::rewrite,
+        concat::mark,
+        bigquery::rewrite,
+        set_ops::balance,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering],
+    target: &[
+        spelling::rewrite,
+        spelling::unmark,
+        set_ops::flatten,
+        // Before any pass that prints part of the tree as text.
+        concat::replace_with_concat,
+        date_guard::as_written,
+        bigquery::spelling,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        bigquery::statements,
+    ],
+};
+
 /// Every profile once, e.g. to register each write dialect.
-pub(crate) static PROFILES: [&TargetProfile; 8] = [
+pub(crate) static PROFILES: [&TargetProfile; 9] = [
     &DUCKDB,
     &POSTGRESQL,
     &SQLSERVER,
@@ -358,6 +399,7 @@ pub(crate) static PROFILES: [&TargetProfile; 8] = [
     &SNOWFLAKE,
     &ORACLE,
     &SPARK,
+    &BIGQUERY,
 ];
 
 /// The profile for `t`; `None` for a target that has none yet.
@@ -372,7 +414,8 @@ pub(crate) fn profile(t: TargetDialect) -> Option<&'static TargetProfile> {
         T::Snowflake => Some(&SNOWFLAKE),
         T::Oracle => Some(&ORACLE),
         T::Spark => Some(&SPARK),
-        T::Impala | T::Netezza | T::BigQuery | T::Hive | T::Iris => None,
+        T::BigQuery => Some(&BIGQUERY),
+        T::Impala | T::Netezza | T::Hive | T::Iris => None,
     }
 }
 
@@ -449,6 +492,39 @@ mod tests {
                 global: TempGlobal::Emulated,
             }
         );
+        // SqlRender 1.20.0's bigquery output (session `abcdefgh`), up to its spacing and the
+        // case of the words its rows do not write: the same names, the table made by a plain
+        // `CREATE TABLE`, each `#` of a global name the session id.
+        let bq = |sql| tr(sql, TargetDialect::BigQuery);
+        assert_eq!(
+            bq("SELECT #t.a FROM #t JOIN s.p ON #t.a = p.a;"),
+            "select abcdefght.a from abcdefght join s.p on abcdefght.a = p.a;"
+        );
+        assert_eq!(
+            bq("CREATE TABLE #t (a INT);"),
+            "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght (a INT64);"
+        );
+        assert_eq!(
+            bq("SELECT a INTO #t FROM s;"),
+            "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght AS\nSELECT\na\nFROM\ns;"
+        );
+        assert_eq!(
+            bq("SELECT * FROM @schema.#t;"),
+            "select * from @schema.abcdefght;"
+        );
+        assert_eq!(bq("DROP TABLE #t;"), "drop table abcdefght;");
+        assert_eq!(
+            bq("CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g;"),
+            "DROP TABLE IF EXISTS abcdefghabcdefghg;\nCREATE TABLE abcdefghabcdefghg (a INT64);\n\
+             select abcdefghabcdefghg.a from abcdefghabcdefghg;"
+        );
+        assert_eq!(
+            profile(TargetDialect::BigQuery).unwrap().temp,
+            TempStrategy::Emulated {
+                drop: TempDrop::IfExists,
+                global: TempGlobal::Emulated,
+            }
+        );
     }
 
     #[test]
@@ -507,7 +583,6 @@ mod tests {
         for t in [
             TargetDialect::Impala,
             TargetDialect::Netezza,
-            TargetDialect::BigQuery,
             TargetDialect::Hive,
             TargetDialect::Iris,
         ] {

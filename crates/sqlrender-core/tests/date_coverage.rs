@@ -2,15 +2,17 @@
 //! `DATEADD` / `DATEDIFF` / `DATEDIFF_BIG` / `DATEPART` with every SQL Server date part and
 //! abbreviation, and `CONVERT` with every style polyglot formats (plus some it does not), is
 //! either translated to the output pinned in [`EXPECTED`], rejected as listed in [`REJECTED`],
-//! or kept exactly as written (it then fails when run). Nothing else may reach the output.
+//! or kept exactly as written (it then fails when run; on bigquery, which writes keywords in
+//! lower case, up to the case of `select` and `from`). Nothing else may reach the output.
 //!
 //! The rows of [`EXPECTED`] are SqlRender's rules for the target (redshift: its date part
 //! spellings and `CAST(n as int)`; snowflake: `DATEADD` / `DATEDIFF` with `m`, `qq`, `ww`, `n`,
 //! `ss`, `mcs` spelled out; spark: `DATEADD` / `DATEDIFF` with `d`, `dd` (and `DATEADD` with
 //! `m`, `mm`, `yy`, `yyyy`) spelled out, `DATEPART` as `DATE_PART('<part>', …)` for the parts
-//! Spark reads with T-SQL's meaning, `CONVERT(VARCHAR, d, 112)` as `d`; oracle, postgresql,
-//! duckdb, sqlite: the year, month, day,
-//! hour, minute and second rules), `CONVERT` formats checked against the target's format
+//! Spark reads with T-SQL's meaning, `CONVERT(VARCHAR, d, 112)` as `d`; bigquery: `DATEADD` /
+//! `DATEDIFF` with the year, month and day words and abbreviations and `hour`, `minute`,
+//! `second`, `DATEPART` with `year`, `month`, `day`; oracle, postgresql, duckdb, sqlite: the
+//! year, month, day, hour, minute and second rules), `CONVERT` formats checked against the target's format
 //! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
 //! `DATEDIFF(hour | minute | second)`, SqlRender 1.20.0's rule (OHDSI/SqlRender PR #414,
 //! SQL Server's boundary count, checked on Oracle against SQL Server in
@@ -103,6 +105,17 @@ fn matching<'a>(rows: &'a [Row], target: &str, call: &str, arg: &str) -> Vec<(us
         .collect()
 }
 
+/// `sql` as written on `target`: bigquery writes keywords in lower case (SqlRender's
+/// `bigQueryLowerCase`), here `select` and `from`.
+fn as_written(target: &str, sql: &str) -> String {
+    if target == "bigquery" {
+        sql.replace("SELECT ", "select ")
+            .replace(" FROM ", " from ")
+    } else {
+        sql.to_string()
+    }
+}
+
 #[test]
 fn every_date_construct_is_pinned_or_as_written() {
     let opts = TranslateOptions::new().with_session_id("abcdefgh".to_string());
@@ -132,7 +145,7 @@ fn every_date_construct_is_pinned_or_as_written() {
             match (expected.as_slice(), rejected.as_slice(), &got) {
                 ([(i, row)], [], Ok(out)) if out == row.out => used_expected[*i] = true,
                 ([], [(i, _)], Err(_)) => used_rejected[*i] = true,
-                ([], [], Ok(out)) if *out == sql => {}
+                ([], [], Ok(out)) if *out == as_written(name, &sql) => {}
                 ([], [], _) => problems.push(format!(
                     "{name}: {sql}\n  neither pinned nor as written: {got:?}"
                 )),
@@ -1379,6 +1392,100 @@ const EXPECTED: &[Row] = &[
         call: "SELECT CONVERT(VARCHAR, d, {}) FROM t",
         args: &["112"],
         out: "SELECT d FROM t",
+    },
+    // SqlRender's bigquery rules (recorded through SqlRender 1.20.0): `DATEADD` / `DATEDIFF`
+    // with the year, month and day words and their abbreviations, and with `hour`, `minute`,
+    // `second`; `DATEPART` with `year`, `month`, `day`. A date argument goes through SqlRender's
+    // `IF(SAFE_CAST(… AS DATE) IS NULL, PARSE_DATE('%Y%m%d', …), …)` where its rule writes one.
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "select DATE_ADD(d, INTERVAL 1 YEAR) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["month", "mm", "m"],
+        out: "select DATE_ADD(IF(SAFE_CAST(d  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(d  AS STRING)),SAFE_CAST(d  AS DATE)), INTERVAL 1 MONTH) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["day", "dd", "d"],
+        out: "select DATE_ADD(IF(SAFE_CAST(d  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(d  AS STRING)),SAFE_CAST(d  AS DATE)), INTERVAL 1 DAY) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["hour"],
+        out: "select DATETIME_ADD(CAST(d AS DATETIME), INTERVAL 1 HOUR) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["minute"],
+        out: "select DATETIME_ADD(CAST(d AS DATETIME), INTERVAL 1 MINUTE) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["second"],
+        out: "select DATETIME_ADD(CAST(d AS DATETIME), INTERVAL 1 SECOND) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "select (EXTRACT(YEAR from IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE))) - EXTRACT(YEAR from IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE)))) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["month", "mm", "m"],
+        out: "select ((12 * EXTRACT(YEAR FROM IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE))) + EXTRACT(MONTH FROM IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE)))) - (12 * EXTRACT(YEAR FROM IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE))) + EXTRACT(MONTH FROM IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE)))) + IF(EXTRACT(DAY FROM IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE))) >= EXTRACT(DAY FROM IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE))), 0, -1)) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["day", "dd", "d"],
+        out: "select DATE_DIFF(IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE)), IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE)), DAY) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["hour"],
+        out: "select DATETIME_DIFF(DATETIME_TRUNC(CAST(b AS DATETIME), HOUR), DATETIME_TRUNC(CAST(a AS DATETIME), HOUR), HOUR) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["minute"],
+        out: "select DATETIME_DIFF(DATETIME_TRUNC(CAST(b AS DATETIME), MINUTE), DATETIME_TRUNC(CAST(a AS DATETIME), MINUTE), MINUTE) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["second"],
+        out: "select DATETIME_DIFF(DATETIME_TRUNC(CAST(b AS DATETIME), SECOND), DATETIME_TRUNC(CAST(a AS DATETIME), SECOND), SECOND) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: "select EXTRACT(YEAR FROM d) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: "select EXTRACT(MONTH FROM d) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: "select EXTRACT(DAY FROM d) from t",
     },
 ];
 

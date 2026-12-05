@@ -254,6 +254,19 @@ mod tests {
         assert_eq!(tr("SELECT 'a' + c FROM t", Spark), "SELECT 'a' || c FROM t");
         assert_eq!(tr("SELECT 1 + c FROM t", Spark), "SELECT 1 + c FROM t");
         assert_eq!(tr("SELECT a + b FROM t", Spark), "SELECT a + b FROM t");
+        // BigQuery: SqlRender's `'@a' + @b FROM` / `@a + '@b'` rows write a `CONCAT`.
+        use crate::TargetDialect::BigQuery;
+        assert_eq!(
+            tr("SELECT 'a' + c FROM t", BigQuery),
+            "select CONCAT('a', c) from t"
+        );
+        assert_eq!(tr("SELECT 1 + c FROM t", BigQuery), "select 1 + c from t");
+        assert_eq!(tr("SELECT a + b FROM t", BigQuery), "select a + b from t");
+        // SqlRender writes `CONCAT('a', c + 'b' + d )`, which BigQuery rejects (`c + 'b'`).
+        assert_eq!(
+            tr("SELECT 'a' + c + 'b' + d FROM t", BigQuery),
+            "select CONCAT('a', c, 'b', d) from t"
+        );
     }
 
     #[test]

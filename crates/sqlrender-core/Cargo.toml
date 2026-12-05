@@ -25,3 +25,5 @@ tokio-util = { version = "0.7", default-features = false, features = ["compat"] 
 # Oracle Instant Client is needed; the alternatives (`oracle`, `sibyl`) load OCI at run time. It
 # brings TLS (tokio-rustls with aws-lc-rs, a C build) that cannot be switched off.
 oracle-rs = "0.1.7"
+# BigQuery execution tests (exec_bigquery): plain HTTP to the BigQuery emulator's REST API.
+ureq = { version = "3", default-features = false }

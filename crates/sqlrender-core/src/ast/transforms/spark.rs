@@ -544,19 +544,19 @@ fn date_cast(x: &str) -> String {
     )
 }
 
-fn writer(ctx: &TransformCtx) -> polyglot_sql::Result<Dialect> {
+pub(super) fn writer(ctx: &TransformCtx) -> polyglot_sql::Result<Dialect> {
     let name = crate::ast::polyglot_target(ctx.target, true);
     Dialect::get_by_name(name)
         .ok_or_else(|| polyglot_sql::Error::Internal(format!("dialect {name} is not registered")))
 }
 
-fn table_name(t: &TableRef, d: &Dialect) -> polyglot_sql::Result<String> {
+pub(super) fn table_name(t: &TableRef, d: &Dialect) -> polyglot_sql::Result<String> {
     let mut t = t.clone();
     t.alias = None;
     d.generate(&Expression::Table(Box::new(t)))
 }
 
-fn command(this: String) -> polyglot_sql::Result<Expression> {
+pub(super) fn command(this: String) -> polyglot_sql::Result<Expression> {
     Ok(Expression::Command(Box::new(Command { this })))
 }
 
@@ -796,7 +796,7 @@ fn alter_table(a: AlterTable, d: &Dialect) -> polyglot_sql::Result<Expression> {
 
 /// Removes the table property `name`, which polyglot's tsql → Spark pass moves from
 /// `with_properties` into a `TBLPROPERTIES` list (`properties`); whether it was there.
-fn take_property(ct: &mut CreateTable, name: &str) -> bool {
+pub(super) fn take_property(ct: &mut CreateTable, name: &str) -> bool {
     let before = ct.with_properties.len();
     ct.with_properties.retain(|(k, _)| k != name);
     let mut found = ct.with_properties.len() != before;

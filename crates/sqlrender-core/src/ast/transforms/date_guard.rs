@@ -17,6 +17,7 @@
 //! | redshift | every part (SqlRender's Redshift rules spell out the abbreviations); `CONVERT` as duckdb | |
 //! | spark | `DATEADD`: every part, `d`, `dd`, `m`, `mm`, `yy`, `yyyy` spelled out (SqlRender's rules); `DATEDIFF(d \| dd, …)` as `datediff(day, …)`; `DATEPART`: year, quarter, month, day, hour, minute, second, `d`, `s` as `DATE_PART('<part>', …)`; `CONVERT(VARCHAR, d, 112)` as `d` | the other `DATEADD` parts (Spark has `DATEADD` with T-SQL's full names), `DATEDIFF`s and `DATEPART`s |
 //! | snowflake | `DATEPART`: year, month, day; `CONVERT` as duckdb; `DATEADD` / `DATEDIFF` with `m`, `qq`, `ww`, `n`, `ss`, `mcs` keep their call, the date part spelled out (SqlRender's rules) | the other `DATEADD`s, `DATEDIFF`s and `DATEPART`s (Snowflake has them, as SqlRender assumes) |
+//! | bigquery | `DATEADD` / `DATEDIFF`: year, month, day and their abbreviations, hour, minute, second; `DATEPART`: year, month, day (SqlRender's rules) | the other parts, every `DATEDIFF_BIG` and every `CONVERT` (SqlRender has no bigquery `CONVERT` date rule) |
 //!
 //! A date part is read with T-SQL's meaning (`w` and `dw` are the weekday, `y` and `dy` the day
 //! of the year, `m` the month, `n` the minute). Redshift and Snowflake have `DATEADD`,
@@ -234,9 +235,22 @@ fn date_verdict(target: TargetDialect, func: Func, word: &str) -> Verdict {
             Func::Part => SPARK_DATEPART.contains(&word),
             Func::DiffBig => false,
         }),
+        // SqlRender's bigquery rules: `DATEADD` / `DATEDIFF` with the day, month and year
+        // and their abbreviations, and with `hour`, `minute`, `second` as written; `DATEPART`
+        // with `year`, `month`, `day` as written.
+        T::BigQuery => translate_if(match func {
+            Func::Add | Func::Diff => BIGQUERY_PARTS.contains(&word),
+            Func::Part => SQLRENDER_DATEPART.contains(&word),
+            Func::DiffBig => false,
+        }),
         _ => Verdict::AsWritten,
     }
 }
+
+/// The `DATEADD` / `DATEDIFF` words translated on bigquery (as written).
+const BIGQUERY_PARTS: [&str; 12] = [
+    "year", "yy", "yyyy", "month", "mm", "m", "day", "dd", "d", "hour", "minute", "second",
+];
 
 /// The `DATEPART` words translated on spark (as written): T-SQL's full names that mean the
 /// same in Spark's `DATE_PART`, and `d` / `s`, which Spark reads as the day / second too.

@@ -6,9 +6,9 @@
 # - `accepted difference: ...`: our output means the same as SqlRender's, spelled differently.
 # - `deliberate difference: ...`: the recorded SqlRender output is wrong (it runs and gives a
 #   wrong result, or fails), and we write a different, correct translation on purpose. The
-#   reason says why SqlRender's output is wrong and how ours was checked. None at present: the
-#   fixtures come from SqlRender 1.20.0, whose Oracle DATEDIFF(hour | minute | second) rule
-#   (PR #414) we now match.
+#   reason says why SqlRender's output is wrong and how ours was checked. Two at present, both
+#   bigquery. (The fixtures come from SqlRender 1.20.0, whose Oracle DATEDIFF(hour | minute |
+#   second) rule (PR #414) we now match.)
 
 [translate]
 "test-translate-duckdb:6" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
@@ -247,6 +247,34 @@
 "test-translate-spark:67" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing; same statements" }
 "test-translate-spark:82" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing; same statements" }
 
+# bigquery (M3 Task 2).
+"test-translate-bigquery:1" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-bigquery:2" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-bigquery:3" = { reason = "accepted difference: whitespace only (`x.z = @camelCaseVar` vs `x.z=@camelCaseVar`)" }
+"test-translate-bigquery:5" = { reason = "invalid input: `(CAST(1 AS INT) x)` puts an alias inside parentheses" }
+"test-translate-bigquery:7" = { reason = "deliberate difference: the input has no `;`, so SqlRender's bigquery rows leave `SELECT … INTO cte2` in place, which BigQuery rejects (it has no SELECT INTO); we write `CREATE TABLE cte2 AS WITH … SELECT … FROM cte2`, checked on the BigQuery emulator (tests/exec_bigquery.rs)" }
+"test-translate-bigquery:9" = { reason = "accepted difference: keyword case (`string` written `STRING`) and whitespace (`a + b`, spacing around `group by` and before `;`); same statement" }
+"test-translate-bigquery:10" = { reason = "accepted difference: keyword case (`string` written `STRING`) and whitespace (`a + b`, spacing around `group by` and before `;`); same statement" }
+"test-translate-bigquery:14" = { reason = "accepted difference: keyword case (`string` written `STRING`), whitespace (`a + b`, spacing inside the parentheses and around `group by`) and the optional `AS` before `dt`; same statement" }
+"test-translate-bigquery:15" = { reason = "invalid input: `cast(… string string)` has no `AS`" }
+"test-translate-bigquery:16" = { reason = "accepted difference: keyword case (`INT64` written `int64`) and whitespace (spacing around `from`, `where`, `group by` and before `;`); same statement" }
+"test-translate-bigquery:34" = { reason = "invalid input: `as:float` is not a cast" }
+"test-translate-bigquery:48" = { reason = "accepted difference: keyword case (`INTERSECT DISTINCT` written lower case); same statement" }
+"test-translate-bigquery:49" = { reason = "accepted difference: keyword case (`INTERSECT DISTINCT` written lower case); same statement" }
+"test-translate-bigquery:57" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-bigquery:58" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-bigquery:59" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-bigquery:65" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-bigquery:68" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-bigquery:69" = { reason = "accepted difference: keyword case (`FROM` written lower case) and spacing before `,` and `)`; same statement" }
+"test-translate-bigquery:70" = { reason = "accepted difference: keyword case (`CAST`, `AS`, `FROM` written lower case) and spacing before `,`, `AS` and `)`; same statement" }
+"test-translate-bigquery:71" = { reason = "accepted difference: keyword case (`CAST`, `AS`, `FROM` written lower case) and spacing before `,`, `AS` and `)`; same statement" }
+"test-translate-bigquery:72" = { reason = "deliberate difference: SqlRender nests a second `CONCAT` and drops the leading space of `' to '` and `' with gender = '`, so its result reads `Persons aged 5to 9with gender = …` (checked on the BigQuery emulator, tests/exec_bigquery.rs); we keep every literal in one `CONCAT`" }
+"test-translate-bigquery:74" = { reason = "accepted difference: keyword case (`numeric` written `NUMERIC`); same statement" }
+"test-translate-bigquery:76" = { reason = "accepted difference: keyword case (`AS` written lower case), whitespace (the line break before `from`) and the optional `AS` before `q01`; same statement" }
+"test-translate-bigquery:77" = { reason = "accepted difference: whitespace only (`a > b` vs `a>b`)" }
+"test-translate-bigquery:78" = { reason = "accepted difference: keyword case (`CAST`, `FROM` written lower case) and whitespace (line breaks and indentation, spacing before `as`); same statement" }
+"test-translate-bigquery:85" = { reason = "accepted difference: keyword case (`create table` written upper case); same statement" }
 
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
@@ -406,3 +434,32 @@
 "spark:1157" = { reason = "accepted difference: keyword case (`cast` and `as` written upper case in every `cast(… as string)`); same statement" }
 "spark:1158" = { reason = "accepted difference: keyword case (`cast` and `as` written upper case in every `cast(… as string)`); same statement" }
 "spark:1189" = { reason = "invalid input: `(c2)` is not a query (T-SQL has no parenthesised table name in FROM)" }
+
+# bigquery (M3 Task 2).
+"bigquery:729" = { reason = "accepted difference: keyword case (`SELECT` written lower case, `LIMIT` lower case) and spacing; same statement" }
+"bigquery:731" = { reason = "accepted difference: keyword case (`SELECT DISTINCT` written lower case, `LIMIT` lower case) and spacing; same statement" }
+"bigquery:769" = { reason = "accepted difference: keyword case (`CAST`, `AS` written lower case) and spacing before `AS`; same statement" }
+"bigquery:770" = { reason = "invalid input: `c1(SELECT …)` passes a bare query as a function argument" }
+"bigquery:771" = { reason = "accepted difference: keyword case (`CAST`, `AS` written lower case) and spacing before `AS`; same statement" }
+"bigquery:772" = { reason = "invalid input: `c1(SELECT …)` passes a bare query as a function argument" }
+"bigquery:774" = { reason = "invalid input: `c1(SELECT …)` passes a bare query as a function argument" }
+"bigquery:775" = { reason = "invalid input: `FROM FROM`" }
+"bigquery:777" = { reason = "invalid input: `FROM FROM`" }
+"bigquery:778" = { reason = "invalid input: `CAST(SELECT …)` casts a bare query" }
+"bigquery:779" = { reason = "invalid input: `FROM FROM`" }
+"bigquery:780" = { reason = "invalid input: `CAST(SELECT …)` casts a bare query" }
+"bigquery:782" = { reason = "invalid input: `c1(SELECT …)` passes a bare query as a function argument" }
+"bigquery:783" = { reason = "invalid input: `FROM FROM`" }
+"bigquery:784" = { reason = "invalid input: `CONCAT(SELECT …)` passes a bare query as a function argument" }
+"bigquery:785" = { reason = "invalid input: `CONCAT(SELECT …)` passes a bare query as a function argument" }
+"bigquery:796" = { reason = "invalid input: `as:string` is not a cast" }
+"bigquery:797" = { reason = "invalid input: `as:integer` is not a cast" }
+"bigquery:798" = { reason = "invalid input: `as:float` is not a cast" }
+"bigquery:800" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+"bigquery:803" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+"bigquery:824" = { reason = "invalid input: `decimal(SELECT …)` is not a type" }
+"bigquery:825" = { reason = "invalid input: column definition `c1` has no type" }
+"bigquery:848" = { reason = "invalid input: `CREATE TABLE #c1` without a column list" }
+"bigquery:851" = { reason = "invalid input: `CREATE INDEX` without a column list" }
+"bigquery:852" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"bigquery:856" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }

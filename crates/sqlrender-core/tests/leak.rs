@@ -329,6 +329,24 @@ fn realistic_script_translates_on_every_target() {
                 "{out}"
             );
             assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::BigQuery {
+            // Emulated temp tables, dropped if they exist before they are created; SqlRender
+            // writes a comment for `UPDATE STATISTICS` and `TRUNCATE` as a `DELETE`.
+            assert!(out.contains("CREATE TABLE abcdefghcodesets ("), "{out}");
+            assert!(
+                out.contains("DROP TABLE IF EXISTS abcdefghincluded_events"),
+                "{out}"
+            );
+            assert!(
+                out.contains("-- big query does not support such functionality")
+                    && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(
+                out.contains("DELETE FROM abcdefghincluded_events WHERE True"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else if *t == TargetDialect::Snowflake {
             // Session-prefixed temp tables; SqlRender drops `UPDATE STATISTICS`.
             assert!(out.contains("CREATE TEMP TABLE abcdefghcodesets"), "{out}");

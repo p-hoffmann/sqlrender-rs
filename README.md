@@ -12,7 +12,7 @@ not SqlRender's regex replacement patterns.
 
 Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `postgresql`,
 `sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake`,
-`oracle` and `spark`.
+`oracle`, `spark` and `bigquery`.
 
 Translation is checked by three golden suites. Two of them are per target (counts: cases
 whose output matches exactly, up to SqlRender's whitespace rules); the third, sqlglot's pairs,
@@ -32,7 +32,8 @@ is summarised below the table:
 | snowflake | 26 / 36 | 56 / 62 |
 | oracle | 66 / 84 | 82 / 100 |
 | spark | 44 / 83 | 41 / 50 |
-| **total** | **375 / 597** | **632 / 777** |
+| bigquery | 62 / 89 | 65 / 92 |
+| **total** | **437 / 686** | **697 / 869** |
 
 Both SqlRender suites are recorded from SqlRender 1.20.0 (commit `0a35655`, `main` and
 `develop`). That release has no `trexdb` dialect, so it was recorded with the `trexdb` dialect
@@ -54,7 +55,7 @@ Every case that does not match is listed with its reason. In
 output is wrong or missing), `invalid input:` (the fixture is not valid SQL), `accepted
 difference:` (the same statement, spelled differently: keyword case, whitespace, quoting) and
 `deliberate difference:` (the recorded SqlRender output is wrong and we write a correct one;
-none at present). Nearly all are accepted differences or invalid input. Only `upstream:` counts
+two on bigquery, both run on the BigQuery emulator). Nearly all are accepted differences or invalid input. Only `upstream:` counts
 toward the gate: at most 5% of each supported target's cases in each suite (the golden tests
 check it).
 
@@ -65,8 +66,9 @@ Oracle against SQL Server (`fixtures/exec/datediff_time_units.sql`). We also wri
 abbreviations (`hh`, `mi`, `n`, `ss`, `s`), which SqlRender keeps as written.
 
 `fixtures/sqlglot/known_failures.toml` lists where polyglot's output differs from sqlglot's.
-Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server and Oracle, and,
-nightly, on Spark with Delta Lake (`spark-sql` in a container).
+Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server, Oracle and the
+BigQuery emulator (`ghcr.io/goccy/bigquery-emulator`), and, nightly, on Spark with Delta Lake
+(`spark-sql` in a container).
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.

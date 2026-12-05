@@ -98,6 +98,13 @@ fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
         // `ALTER TABLE t ADD a INT`: DuckDB's and SQLite's COLUMN keyword is optional.
         c.alter_table_include_column_keyword = false;
     }
+    if base == DialectType::BigQuery {
+        // SqlRender lower-cases the whole statement before its BigQuery rules
+        // (`bigQueryLowerCase`); the text a rule writes keeps its case (`transforms::bigquery`
+        // prints it as written).
+        c.uppercase_keywords = false;
+        c.normalize_functions = NormalizeFunctions::Lower;
+    }
 }
 
 /// Unquoted `@name` columns (unrendered SqlRender parameters) become `@`-style parameters.
