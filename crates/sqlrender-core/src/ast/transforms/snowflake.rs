@@ -38,7 +38,8 @@
 //! | `a.dbo.t` | `a.t` |
 //!
 //! `DATEADD`, `DATEDIFF` and any other `DATEPART` stay exactly as written (Snowflake reads
-//! T-SQL's date parts and their abbreviations); polyglot would respell their date parts.
+//! T-SQL's date parts and their abbreviations; see `date_guard`, which also rejects the
+//! abbreviations Snowflake reads differently: `y`, `w`, `m`, and `DATEPART`'s weekday).
 //!
 //! Types keep their written spelling (polyglot's passes turn `FLOAT` and `REAL` into `DOUBLE`,
 //! `TIMESTAMP` into `DATETIME2` and `BOOLEAN` into `BIT`), except `DATETIME` / `DATETIME2` →
@@ -59,7 +60,7 @@
 //! - `USE s` stays `USE s`; `UPDATE STATISTICS t` is dropped (see `statements::rewrite`).
 //! - dbplyr's `a.b.t...1` → `axbxtxxx1` (see `tsql::dbplyr_aliases`).
 
-use super::build::{cast, named_type, paren, pin_to_target, real, string, target_func};
+use super::build::{cast, named_type, paren, real, string, target_func};
 use super::concat::{concatenation, is_concatenation};
 use super::functions::case;
 use super::statements::{into_as_create_table, leftmost_select};
@@ -247,7 +248,7 @@ fn call(name: &str, args: Vec<Expression>) -> Expression {
     target_func(SNOWFLAKE, name, args)
 }
 
-fn function(mut f: Function) -> Expression {
+fn function(f: Function) -> Expression {
     let name = f.name.to_ascii_uppercase();
     let a = &f.args;
     match (name.as_str(), a.len()) {
@@ -281,10 +282,6 @@ fn function(mut f: Function) -> Expression {
         ("NOW", 0) => Expression::Raw(Raw {
             sql: "NOW()".to_string(),
         }),
-        ("DATEADD" | "DATEDIFF", 3) => {
-            pin_to_target(&mut f, SNOWFLAKE);
-            Expression::Function(Box::new(f))
-        }
         ("CONVERT", 3)
             if matches!(&a[0], Expression::DataType(DataType::VarBinary { .. }))
                 && is_number(&a[2], "1") =>

@@ -21,7 +21,9 @@
 //! counting, so the two units are not consistent with each other. See
 //! `fixtures/exec/datediff_month_boundary.sql` (an ignored exec test that keeps the gap visible).
 //!
-//! Date parts outside the table (e.g. `week`) are left to polyglot.
+//! Date parts outside the table (e.g. `week`) and `CONVERT` styles other than 112 never get
+//! here unless `date_guard` lets them through: it keeps every date call a target has no pinned
+//! translation for as written.
 //!
 //! Redshift has `DATEADD`, `DATEDIFF` and `DATEPART` of its own; SqlRender only spells out
 //! T-SQL's date part abbreviations (`dd` → `day`, `m`/`mm` → `month`, `yy`/`yyyy` → `year`,
@@ -477,16 +479,16 @@ mod tests {
 }
 
 /// `CONVERT(VARCHAR, d, <style>)` on every target, pinned. 112 is SqlRender's own style (its
-/// rules, per target). Other styles are beyond SqlRender: polyglot formats the date styles it
-/// knows (120) and casts the rest (23), and sql server, pdw, synapse, sqlite and sqlite
-/// extended keep the call as written. A change in the polyglot fork's CONVERT handling shows up here.
+/// rules, per target); 101 is a date-only style polyglot formats (see `date_guard`); 120 and
+/// 23 depend on the value's type in SQL Server and stay as written, as every style does on
+/// sql server, pdw, synapse and sqlite extended. `tests/date_coverage.rs` checks every style.
 #[cfg(test)]
 mod convert_styles {
     use crate::ast::transforms::test_util::tr;
     use crate::dialect::TargetDialect::{self, *};
 
-    fn check(target: TargetDialect, want: [&str; 3]) {
-        for (style, want) in ["112", "120", "23"].into_iter().zip(want) {
+    fn check(target: TargetDialect, want: [&str; 4]) {
+        for (style, want) in ["112", "101", "120", "23"].into_iter().zip(want) {
             let sql = format!("SELECT CONVERT(VARCHAR, d, {style})");
             assert_eq!(tr(&sql, target), want, "{target:?} {sql}");
         }
@@ -499,8 +501,9 @@ mod convert_styles {
                 t,
                 [
                     "SELECT STRFTIME(d, '%Y%m%d')",
-                    "SELECT CAST(STRFTIME(d, '%Y-%m-%d %H:%M:%S') AS VARCHAR(30))",
-                    "SELECT CAST(d AS VARCHAR(30))",
+                    "SELECT CAST(STRFTIME(d, '%m/%d/%Y') AS VARCHAR(30))",
+                    "SELECT CONVERT(VARCHAR, d, 120)",
+                    "SELECT CONVERT(VARCHAR, d, 23)",
                 ],
             );
         }
@@ -513,8 +516,9 @@ mod convert_styles {
                 t,
                 [
                     "SELECT TO_CHAR(d, 'YYYYMMDD')",
-                    "SELECT CAST(TO_CHAR(d, 'YYYY-MM-DD HH24:MI:SS') AS VARCHAR(30))",
-                    "SELECT CAST(d AS VARCHAR(30))",
+                    "SELECT CAST(TO_CHAR(d, 'MM/DD/YYYY') AS VARCHAR(30))",
+                    "SELECT CONVERT(VARCHAR, d, 120)",
+                    "SELECT CONVERT(VARCHAR, d, 23)",
                 ],
             );
         }
@@ -526,8 +530,9 @@ mod convert_styles {
             Snowflake,
             [
                 "SELECT TO_CHAR(d, 'YYYYMMDD')",
-                "SELECT CAST(TO_CHAR(d, 'yyyy-mm-DD hh24:mi:ss') AS VARCHAR(30))",
-                "SELECT CAST(d AS VARCHAR(30))",
+                "SELECT CAST(TO_CHAR(d, 'mm/DD/yyyy') AS VARCHAR(30))",
+                "SELECT CONVERT(VARCHAR, d, 120)",
+                "SELECT CONVERT(VARCHAR, d, 23)",
             ],
         );
     }
@@ -538,8 +543,9 @@ mod convert_styles {
             Oracle,
             [
                 "SELECT TO_CHAR(d, 'YYYYMMDD') FROM DUAL",
-                "SELECT CAST(TO_CHAR(d, 'YYYY-MM-DD HH24:MI:SS') AS VARCHAR2(30)) FROM DUAL",
-                "SELECT CAST(d AS VARCHAR2(30)) FROM DUAL",
+                "SELECT CAST(TO_CHAR(d, 'MM/DD/YYYY') AS VARCHAR2(30)) FROM DUAL",
+                "SELECT CONVERT(VARCHAR, d, 120) FROM DUAL",
+                "SELECT CONVERT(VARCHAR, d, 23) FROM DUAL",
             ],
         );
     }
@@ -553,6 +559,7 @@ mod convert_styles {
             Sqlite,
             [
                 "SELECT CAST(STRFTIME('%Y%m%d', d) AS REAL)",
+                "SELECT CONVERT(VARCHAR, d, 101)",
                 "SELECT CONVERT(VARCHAR, d, 120)",
                 "SELECT CONVERT(VARCHAR, d, 23)",
             ],
@@ -566,6 +573,7 @@ mod convert_styles {
                 t,
                 [
                     "SELECT CONVERT(VARCHAR, d, 112)",
+                    "SELECT CONVERT(VARCHAR, d, 101)",
                     "SELECT CONVERT(VARCHAR, d, 120)",
                     "SELECT CONVERT(VARCHAR, d, 23)",
                 ],

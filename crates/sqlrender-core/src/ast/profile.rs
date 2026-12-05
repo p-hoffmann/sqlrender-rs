@@ -4,8 +4,8 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    concat, containers, dates, functions, hints, oracle, redshift, set_ops, snowflake, spelling,
-    sqlite, statements, temp_tables, tsql, types,
+    concat, containers, date_guard, dates, functions, hints, oracle, redshift, set_ops, snowflake,
+    spelling, sqlite, statements, temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -44,6 +44,7 @@ pub(crate) struct TargetProfile {
 /// The M1 source transforms (duckdb, trexdb, postgresql), in application order.
 const M1_SOURCE: &[Transform] = &[
     statements::check,
+    date_guard::guard,
     containers::hoist,
     spelling::mark,
     statements::rewrite,
@@ -68,6 +69,7 @@ const M1_TARGET: &[Transform] = &[
     spelling::rewrite,
     spelling::unmark,
     set_ops::flatten,
+    date_guard::as_written,
     // Last: may turn the statement into a `Command`, which no later pass can see into.
     statements::cluster,
 ];
@@ -78,7 +80,7 @@ static DUCKDB: TargetProfile = TargetProfile {
     writer: "ohdsi-duckdb",
     plain: "duckdb",
     temp: TempStrategy::Native,
-    text: &[],
+    text: &[date_guard::protect_date_calls],
     source: M1_SOURCE,
     pre_target: M1_PRE_TARGET,
     target: M1_TARGET,
@@ -89,7 +91,7 @@ static POSTGRESQL: TargetProfile = TargetProfile {
     writer: "ohdsi-postgresql",
     plain: "postgresql",
     temp: TempStrategy::Native,
-    text: &[],
+    text: &[date_guard::protect_date_calls],
     source: M1_SOURCE,
     pre_target: M1_PRE_TARGET,
     target: M1_TARGET,
@@ -106,16 +108,18 @@ static SQLSERVER: TargetProfile = TargetProfile {
     writer: "ohdsi-sqlserver",
     plain: "tsql",
     temp: TempStrategy::Native,
-    text: &[tsql::dbplyr_aliases],
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[],
     pre_target: &[
         statements::check,
+        date_guard::guard,
         tsql::rewrite,
         tsql::distribute,
         hints::place,
     ],
     target: &[
         tsql::spelling,
+        date_guard::as_written,
         // Last: may turn the statement into a `Command`, which no later pass can see into.
         tsql::statements,
     ],
@@ -128,9 +132,10 @@ static SQLITE: TargetProfile = TargetProfile {
     writer: "ohdsi-sqlite",
     plain: "sqlite",
     temp: TempStrategy::Native,
-    text: &[],
+    text: &[date_guard::protect_date_calls],
     source: &[
         statements::check,
+        date_guard::guard,
         containers::hoist,
         spelling::mark,
         sqlite::select_into,
@@ -151,6 +156,7 @@ static SQLITE: TargetProfile = TargetProfile {
         sqlite::spelling,
         set_ops::flatten,
         sqlite::in_before_union,
+        date_guard::as_written,
         // Last: may turn the statement into a `Command`, which no later pass can see into.
         sqlite::statements,
     ],
@@ -164,9 +170,10 @@ static REDSHIFT: TargetProfile = TargetProfile {
     writer: "ohdsi-redshift",
     plain: "redshift",
     temp: TempStrategy::Native,
-    text: &[tsql::dbplyr_aliases],
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
         statements::check,
+        date_guard::guard,
         containers::hoist,
         spelling::mark,
         redshift::select_into,
@@ -199,9 +206,10 @@ static SNOWFLAKE: TargetProfile = TargetProfile {
     writer: "ohdsi-snowflake",
     plain: "snowflake",
     temp: TempStrategy::Native,
-    text: &[tsql::dbplyr_aliases],
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
         statements::check,
+        date_guard::guard,
         containers::hoist,
         spelling::mark,
         snowflake::select_into,
@@ -219,6 +227,7 @@ static SNOWFLAKE: TargetProfile = TargetProfile {
         spelling::unmark,
         snowflake::spelling,
         set_ops::flatten,
+        date_guard::as_written,
         // Last: may turn the statement into a `Command`, which no later pass can see into.
         snowflake::statements,
     ],
@@ -232,9 +241,10 @@ static ORACLE: TargetProfile = TargetProfile {
     writer: "ohdsi-oracle",
     plain: "oracle",
     temp: TempStrategy::Emulated,
-    text: &[tsql::dbplyr_aliases],
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
         statements::check,
+        date_guard::guard,
         containers::hoist,
         spelling::mark,
         oracle::select_into,
@@ -252,6 +262,7 @@ static ORACLE: TargetProfile = TargetProfile {
         temp_tables::restore_global,
         oracle::spelling,
         set_ops::flatten,
+        date_guard::as_written,
         // Last: may turn the statement into a `Command`, which no later pass can see into.
         oracle::statements,
     ],

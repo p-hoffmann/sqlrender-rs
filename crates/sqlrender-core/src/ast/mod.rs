@@ -255,6 +255,7 @@ pub(crate) fn translate_statement(
     statement: usize,
 ) -> Result<String, TranslateError> {
     translate_statement_with(stmt, ctx, pipeline(ctx.target), statement)
+        .map(transforms::date_guard::restore_date_calls)
 }
 
 pub(crate) fn translate_statement_with(

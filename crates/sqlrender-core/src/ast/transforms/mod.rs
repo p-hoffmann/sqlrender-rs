@@ -15,6 +15,7 @@
 mod build;
 pub(super) mod concat;
 pub(super) mod containers;
+pub(super) mod date_guard;
 pub(super) mod dates;
 pub(crate) mod expand;
 pub(super) mod functions;
@@ -35,13 +36,14 @@ pub(super) mod types;
 /// [`crate::__internal_markers`], and `every_marker_is_listed` keeps this list complete.
 pub(crate) const MARKERS: &[&str] = &[
     concat::CONCAT_MARK,
+    date_guard::WRITTEN_MARK,
     spelling::NULLS_MARK,
     spelling::SHIELD_MARK,
     tsql::DEFAULT_DISTRIBUTION,
     sqlite::FROM_SELECT_INTO,
     redshift::TEMP_MARK,
     redshift::XOR_MARK,
-    redshift::VERBATIM,
+    build::VERBATIM,
     redshift::VERBATIM_CAST,
     redshift::FROM_SELECT_INTO,
     redshift::DEFAULT_DISTRIBUTION,
@@ -118,6 +120,19 @@ pub(crate) mod test_util {
         };
         crate::translate::translate_any_target(sql, target, &opts)
             .unwrap_or_else(|e| panic!("{sql}: {e}"))
+    }
+
+    /// A context for `target` with the test session id.
+    pub(crate) fn ctx(target: TargetDialect) -> crate::ast::TransformCtx {
+        crate::ast::TransformCtx {
+            session_id: "abcdefgh".into(),
+            temp_prefix: String::new(),
+            target,
+            statement: String::new(),
+            hints: Vec::new(),
+            terminated: false,
+            fragment: false,
+        }
     }
 
     pub(crate) fn duck(sql: &str) -> String {

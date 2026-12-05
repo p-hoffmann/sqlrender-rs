@@ -24,6 +24,31 @@ pub(super) fn pin_to_target(f: &mut Function, target: TargetDialect) {
     f.source_dialect = Some(polyglot_dialect(target));
 }
 
+/// Name prefix of a call printed exactly as `NAME(arg, …)` (see [`verbatim`]).
+pub(super) const VERBATIM: &str = "ohdsi:call:";
+
+/// `name(args…)`, printed exactly so: polyglot neither transforms nor respells the call
+/// (its generator respells some, e.g. upper-case date parts), only its arguments are
+/// translated. A target pass turns it into text with [`verbatim_text`] (Redshift:
+/// `redshift::spelling`; the other targets: `date_guard::as_written`).
+pub(super) fn verbatim(target: TargetDialect, name: &str, args: Vec<Expression>) -> Expression {
+    target_func(target, &format!("{VERBATIM}{name}"), args)
+}
+
+/// The text of a [`verbatim`] call, its arguments printed by `d`; `None`: not one.
+pub(super) fn verbatim_text(
+    f: &Function,
+    d: &polyglot_sql::Dialect,
+) -> Option<polyglot_sql::Result<String>> {
+    let name = f.name.strip_prefix(VERBATIM)?;
+    let args = f
+        .args
+        .iter()
+        .map(|a| d.generate(a))
+        .collect::<polyglot_sql::Result<Vec<_>>>();
+    Some(args.map(|a| format!("{name}({})", a.join(", "))))
+}
+
 /// The polyglot dialect `target` is written in: its profile's base. Transforms only run for
 /// targets with a profile.
 fn polyglot_dialect(target: TargetDialect) -> DialectType {

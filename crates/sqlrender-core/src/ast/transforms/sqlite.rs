@@ -23,7 +23,7 @@
 //! | `EOMONTH(d)` | `STRFTIME('%s', DATETIME(d, 'unixepoch', 'start of month', '+1 month', '-1 day'))` |
 //! | `GETDATE()` | `STRFTIME('%s','now')` |
 //! | `CONVERT(VARCHAR, d, 112)` | `CAST(STRFTIME('%Y%m%d', d) AS REAL)` |
-//! | `CONVERT(type, d, <other style>)` | as written (SqlRender has no rule; it fails when run) |
+//! | `CONVERT(type, d, <other style>)`, other date parts | as written (SqlRender has no rule; it fails when run; see `date_guard`) |
 //! | `DATETIME`, `DATETIME2` | `REAL` |
 //!
 //! A `'YYYYMMDD'` string literal where SqlRender's rules would read it with `'unixepoch'` is
@@ -496,15 +496,12 @@ impl Fns<'_> {
             // Pinned: polyglot spells them `STDDEV` and `LOG(10, …)`.
             ("STDEV" | "LOG10", 1) => pin_to_target(&mut f, self.0.target),
             // `sqlite extended`: T-SQL date functions as written (polyglot would respell some).
-            (
-                "DATEADD" | "DATEDIFF" | "DATEPART" | "DATEFROMPARTS" | "DATETIMEFROMPARTS"
-                | "EOMONTH" | "GETDATE",
-                _,
-            ) if !self.dates() => pin_to_target(&mut f, self.0.target),
-            // `CONVERT(type, d, style)`, type included, on `sqlite extended` and for every style
-            // but 112 (SqlRender's rule, above) on `sqlite`: polyglot would format `d` with
-            // `STRFTIME`, which reads RSQLite's dates (seconds or days since 1970) as Julian
-            // days. SqlRender has no rule for them; as written, they fail when run.
+            // `DATEADD`, `DATEDIFF` and `DATEPART` are kept by `date_guard` already.
+            ("DATEFROMPARTS" | "DATETIMEFROMPARTS" | "EOMONTH" | "GETDATE", _) if !self.dates() => {
+                pin_to_target(&mut f, self.0.target)
+            }
+            // `CONVERT(type, x, style)` to a type that is neither a string nor a date (those are
+            // `date_guard`'s), type included: polyglot would drop the style.
             ("CONVERT", 3) => {
                 if let Expression::DataType(t) = &f.args[0] {
                     if let Ok(this) = polyglot_sql::generate_data_type(t, DialectType::TSQL) {

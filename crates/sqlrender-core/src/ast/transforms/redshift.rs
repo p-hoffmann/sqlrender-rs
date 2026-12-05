@@ -59,7 +59,7 @@
 //! - `WITH … INSERT INTO t SELECT …` → `INSERT INTO t WITH … SELECT …` (Redshift's order).
 //! - `ALTER TABLE t ADD a …, b …` → one `ALTER TABLE t ADD COLUMN …` per column (see `expand`).
 
-use super::build::{add, cast, named_type, number, paren, string, sub, target_func};
+use super::build::{add, cast, named_type, number, paren, string, sub, target_func, VERBATIM};
 use super::concat::concatenation;
 use super::functions::case;
 use super::hints::{DISTRIBUTION, SORT_KEY};
@@ -79,10 +79,6 @@ pub(super) const TEMP_MARK: &str = "ohdsi_temp__";
 
 /// A call [`spelling`] prints as `a # b` (polyglot prints its XOR node as `^`).
 pub(super) const XOR_MARK: &str = "ohdsi:xor";
-
-/// Name prefix of a call [`spelling`] prints exactly as `NAME(arg, …)`: polyglot's Redshift
-/// generator respells `DATEADD`, `DATEDIFF` and `DATEPART` (upper-case date parts, `EXTRACT`).
-pub(super) const VERBATIM: &str = "ohdsi:call:";
 
 /// Name prefix of a one-argument call [`spelling`] prints as `CAST(arg as TYPE)`, as
 /// SqlRender's Redshift patterns write their casts.
@@ -112,10 +108,11 @@ const NUMBER_PATTERN: &str = r"^[\-\+]?(\\d*\\.)?\\d+([Ee][\-\+]?\\d+)?$";
 // ---------------------------------------------------------------------------------------------
 // Source side
 
-/// `name(args…)`, printed exactly so on Redshift (see [`VERBATIM`]); the arguments are still
-/// translated.
+/// `name(args…)`, printed exactly so on Redshift (see [`super::build::verbatim`]): polyglot's
+/// Redshift generator respells `DATEADD`, `DATEDIFF` and `DATEPART` (upper-case date parts,
+/// `EXTRACT`). The arguments are still translated.
 pub(super) fn verbatim(name: &str, args: Vec<Expression>) -> Expression {
-    target_func(TargetDialect::Redshift, &format!("{VERBATIM}{name}"), args)
+    super::build::verbatim(TargetDialect::Redshift, name, args)
 }
 
 /// `CAST(e as ty)`, printed exactly so on Redshift (see [`VERBATIM_CAST`]).
@@ -494,11 +491,9 @@ pub(crate) fn spelling(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Resul
     transform_all(e, &|n| {
         Ok(match n {
             Expression::Function(f) if f.name == XOR_MARK => raw(print(&f.args)?.join(" # ")),
-            Expression::Function(f) if f.name.starts_with(VERBATIM) => raw(format!(
-                "{}({})",
-                &f.name[VERBATIM.len()..],
-                print(&f.args)?.join(", ")
-            )),
+            Expression::Function(f) if f.name.starts_with(VERBATIM) => {
+                raw(super::build::verbatim_text(&f, &d).unwrap_or_else(|| Ok(String::new()))?)
+            }
             Expression::Function(f) if f.name.starts_with(VERBATIM_CAST) => raw(format!(
                 "CAST({} as {})",
                 print(&f.args)?.join(", "),
