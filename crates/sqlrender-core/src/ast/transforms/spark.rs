@@ -828,6 +828,16 @@ mod tests {
         assert_eq!(spark("CREATE TABLE p LIKE s;"), "CREATE TABLE p LIKE s;");
     }
 
+    /// `+` between two columns stays `+`, as in SqlRender: without column types it cannot be told
+    /// from addition, so two string columns give `NULL` on Spark (a known limitation).
+    #[test]
+    fn plus_between_columns_stays_plus() {
+        assert_eq!(
+            spark("SELECT a + b, a + 'x' FROM t;"),
+            "SELECT a + b, a || 'x' FROM t;"
+        );
+    }
+
     /// A column without a type has no `CAST(NULL AS <type>)`: an error, as in SqlRender 1.20.0
     /// (an `ArrayIndexOutOfBoundsException`), not `CAST(NULL AS )`.
     #[test]

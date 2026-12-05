@@ -14,7 +14,7 @@ use std::sync::Once;
 ///
 /// Statements are split as SqlRender's `splitSql` does, translated one by one and joined with
 /// `;\n`; the result ends in `;` iff the last input statement did. A statement the target
-/// drops (see [`Translated`]) is left out together with its `;`.
+/// drops entirely (such as Snowflake's `UPDATE STATISTICS`) is left out together with its `;`.
 pub fn translate(
     sql: &str,
     target: TargetDialect,
