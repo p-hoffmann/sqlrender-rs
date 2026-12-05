@@ -14,8 +14,12 @@
 //! - `CREATE TABLE #t` (also from `SELECT … INTO #t`) is an ordinary `CREATE TABLE`, marked
 //!   [`EMULATED_TEMP`] so the target's statement pass drops a leftover table first, as the
 //!   profile's [`TempDrop`] says (Spark: [`drop_if_exists`]; Oracle: a PL/SQL block);
-//! - a global temp name (`##t`) stays as written everywhere (table, column qualifier, `CREATE
-//!   TABLE`), as SqlRender protects `##` (`replacementPatterns.csv` oracle rows `##` →
+//! - a global temp name (`##t`), as the profile's [`TempGlobal`] says. Spark: emulated like a
+//!   local one with each `#` becoming the session id, `<schema>.<session id><session id>t`
+//!   (SqlRender's `#` row applies to both `#`s; with a temp emulation schema SqlRender writes
+//!   `<schema>.<session id><schema>.<session id>t`, a three-part name Spark reads as
+//!   `catalog.schema.table`, so the schema is written once). Oracle: as written everywhere
+//!   (table, column qualifier, `CREATE TABLE`), as SqlRender protects `##` (`replacementPatterns.csv` oracle rows `##` →
 //!   `<hash><hash>` before its `#` rules and back after them). polyglot's T-SQL → Oracle pass
 //!   would strip the `#`s of a table name, so `##` is hidden behind [`GLOBAL_MARK`] here and
 //!   restored by [`restore_global`] on the target side, in the tree; a target pass that
@@ -28,7 +32,7 @@
 //! one made here in the same session are the same table. Oracle 12.2 and later allow 128-byte
 //! names; on older versions a name over 30 bytes fails there, as SqlRender's does.
 
-use crate::ast::profile::{profile, TempDrop, TempStrategy};
+use crate::ast::profile::{profile, TempDrop, TempGlobal, TempStrategy};
 use crate::ast::TransformCtx;
 use polyglot_sql::expressions::{Identifier, TableRef};
 use polyglot_sql::traversal::transform_all;
@@ -49,8 +53,8 @@ pub(crate) fn emulated_name(session: &str, name: &str) -> String {
 }
 
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
-    if let Some(drop) = emulated(ctx) {
-        return emulate(e, ctx, drop);
+    if let Some((drop, global)) = emulated_strategy(ctx) {
+        return emulate(e, ctx, drop, global == TempGlobal::Emulated);
     }
     // Children are rewritten before their parents, so mark temp targets in a first pass,
     // while the `#` is still there.
@@ -72,12 +76,17 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     rename(e, &strip, &strip_stage)
 }
 
-/// The target's [`TempDrop`] if it emulates temp tables.
-fn emulated(ctx: &TransformCtx) -> Option<TempDrop> {
+/// The target's [`TempDrop`] and [`TempGlobal`] if it emulates temp tables.
+fn emulated_strategy(ctx: &TransformCtx) -> Option<(TempDrop, TempGlobal)> {
     match profile(ctx.target)?.temp {
-        TempStrategy::Emulated { drop } => Some(drop),
+        TempStrategy::Emulated { drop, global } => Some((drop, global)),
         TempStrategy::Native => None,
     }
+}
+
+/// The target's [`TempDrop`] if it emulates temp tables.
+fn emulated(ctx: &TransformCtx) -> Option<TempDrop> {
+    emulated_strategy(ctx).map(|(drop, _)| drop)
 }
 
 /// `DROP TABLE IF EXISTS <name>` for a `CREATE TABLE` marked [`EMULATED_TEMP`] on a target
@@ -87,10 +96,18 @@ pub(crate) fn drop_if_exists(name: &str, ctx: &TransformCtx) -> Option<String> {
 }
 
 /// [`TempStrategy::Emulated`] (see the module docs).
-fn emulate(e: Expression, ctx: &TransformCtx, drop: TempDrop) -> polyglot_sql::Result<Expression> {
+/// `globals` is whether a global temp name is emulated too ([`TempGlobal::Emulated`]).
+fn emulate(
+    e: Expression,
+    ctx: &TransformCtx,
+    drop: TempDrop,
+    globals: bool,
+) -> polyglot_sql::Result<Expression> {
+    // An emulated name: a local temp name, or any temp name when globals are emulated too.
+    let emulated = |i: &Identifier| is_local_temp(i) || (globals && is_temp(i));
     // Mark temp targets first, while the `#` is still there.
     let e = transform_all(e, &|n| match n {
-        Expression::CreateTable(mut c) if is_local_temp(&c.name.name) => {
+        Expression::CreateTable(mut c) if emulated(&c.name.name) => {
             c.temporary = false;
             if drop != TempDrop::Keep {
                 c.with_properties
@@ -103,14 +120,14 @@ fn emulate(e: Expression, ctx: &TransformCtx, drop: TempDrop) -> polyglot_sql::R
     let session = ctx.session_id.as_str();
     let schema = ctx.temp_prefix.strip_suffix('.').filter(|s| !s.is_empty());
     let ident = |i: &mut Identifier| {
-        if is_local_temp(i) {
-            i.name = emulated_name(session, &i.name[1..]);
+        if emulated(i) {
+            i.name = hashes_to_session(session, &i.name);
         } else if is_temp(i) {
             i.name = format!("{GLOBAL_MARK}{}", &i.name[2..]);
         }
     };
     let table = |t: &mut TableRef| {
-        if is_local_temp(&t.name) && t.schema.is_none() {
+        if emulated(&t.name) && t.schema.is_none() {
             t.schema = schema.map(Identifier::new);
         }
         ident(&mut t.name);
@@ -118,7 +135,9 @@ fn emulate(e: Expression, ctx: &TransformCtx, drop: TempDrop) -> polyglot_sql::R
     let stage = |s: &mut String| {
         if let Some(dot) = s.rfind('.') {
             let name = &s[dot + 1..];
-            let renamed = if let Some(global) = name.strip_prefix("##") {
+            let renamed = if globals && name.starts_with('#') {
+                hashes_to_session(session, name)
+            } else if let Some(global) = name.strip_prefix("##") {
                 format!("{GLOBAL_MARK}{global}")
             } else if let Some(local) = name.strip_prefix('#') {
                 emulated_name(session, local)
@@ -160,6 +179,14 @@ pub(crate) fn unhide_global(sql: String, ctx: &TransformCtx) -> String {
     } else {
         sql
     }
+}
+
+/// `#t` → `<session>t`, `##t` → `<session><session>t`: each leading `#` becomes the session
+/// id, as SqlRender's `#` row does.
+fn hashes_to_session(session: &str, name: &str) -> String {
+    let rest = name.trim_start_matches('#');
+    let hashes = name.len() - rest.len();
+    format!("{}{rest}", session.repeat(hashes))
 }
 
 /// A local temp name (`#t`, not a global `##t`).

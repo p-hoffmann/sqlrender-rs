@@ -271,11 +271,8 @@ fn no_marker_or_temp_name_leaks() {
             continue;
         }
         let name = temp_name(&code_only(&out))
-            // Oracle and Spark keep a global temp name (`##t`) as written, as SqlRender does.
-            .filter(|n| {
-                !(matches!(target, TargetDialect::Oracle | TargetDialect::Spark)
-                    && n.starts_with("##"))
-            });
+            // Oracle keeps a global temp name (`##t`) as written, as SqlRender does.
+            .filter(|n| !(*target == TargetDialect::Oracle && n.starts_with("##")));
         if let Some(name) = name {
             leaks.push(format!(
                 "{}: temp name {name} in {out:?}\n  from {sql:?}",

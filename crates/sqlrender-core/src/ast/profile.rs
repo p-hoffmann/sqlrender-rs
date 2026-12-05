@@ -17,8 +17,20 @@ pub(crate) enum TempStrategy {
     /// The target has session-scoped temp tables of its own.
     Native,
     /// Temp tables become ordinary tables named `<schema>.<session_id><name>`; `drop` says
-    /// what a temp table's `CREATE TABLE` does first about a leftover table of that name.
-    Emulated { drop: TempDrop },
+    /// what a temp table's `CREATE TABLE` does first about a leftover table of that name, and
+    /// `global` what becomes of a global temp name (`##name`).
+    Emulated { drop: TempDrop, global: TempGlobal },
+}
+
+/// What an emulating target makes of a global temp name (`##name`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TempGlobal {
+    /// Kept as written (Oracle: SqlRender's oracle rows protect `##`).
+    AsWritten,
+    /// Emulated like a local temp table, each `#` becoming the session id:
+    /// `<schema>.<session_id><session_id><name>` (spark: SqlRender's `#` row applies to both
+    /// `#`s), see `temp_tables`.
+    Emulated,
 }
 
 /// What an emulated temp table's `CREATE TABLE` does first (SqlRender's `CREATE TABLE #@table`
@@ -264,6 +276,7 @@ static ORACLE: TargetProfile = TargetProfile {
     plain: "oracle",
     temp: TempStrategy::Emulated {
         drop: TempDrop::Target,
+        global: TempGlobal::AsWritten,
     },
     text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
@@ -302,6 +315,7 @@ static SPARK: TargetProfile = TargetProfile {
     plain: "spark",
     temp: TempStrategy::Emulated {
         drop: TempDrop::IfExists,
+        global: TempGlobal::Emulated,
     },
     text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: &[
@@ -324,7 +338,6 @@ static SPARK: TargetProfile = TargetProfile {
         concat::rewrite,
         spelling::rewrite,
         spelling::unmark,
-        temp_tables::restore_global,
         set_ops::flatten,
         // Before any pass that prints part of the tree as text.
         concat::replace_with_concat,
@@ -432,7 +445,8 @@ mod tests {
         assert_eq!(
             profile(TargetDialect::Spark).unwrap().temp,
             TempStrategy::Emulated {
-                drop: TempDrop::IfExists
+                drop: TempDrop::IfExists,
+                global: TempGlobal::Emulated,
             }
         );
     }
@@ -486,7 +500,8 @@ mod tests {
         assert_eq!(
             profile(TargetDialect::Oracle).unwrap().temp,
             TempStrategy::Emulated {
-                drop: TempDrop::Target
+                drop: TempDrop::Target,
+                global: TempGlobal::AsWritten,
             }
         );
         for t in [

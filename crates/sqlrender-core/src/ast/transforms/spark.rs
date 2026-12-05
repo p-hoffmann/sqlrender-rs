@@ -6,8 +6,11 @@
 //!
 //! **Temp tables** are emulated (`TempStrategy::Emulated`, see `temp_tables`): `#name` →
 //! `<schema>.<session id>name`, and `CREATE TABLE #t` first drops a leftover table
-//! (`DROP TABLE IF EXISTS`, [`statements`]). A global temp name (`##t`) stays as written
-//! (SqlRender turns each of its `#`s into the prefix).
+//! (`DROP TABLE IF EXISTS`, [`statements`]). A global temp name (`##t`) is emulated the same
+//! way, each `#` becoming the session id (`<schema>.<session id><session id>t`), as SqlRender
+//! writes it; with a temp emulation schema SqlRender repeats the schema too
+//! (`<schema>.<session id><schema>.<session id>t`), which Spark reads as a catalog, so the
+//! schema is written once.
 //!
 //! **Functions and types** ([`rewrite`], source side), as SqlRender writes them:
 //!
@@ -815,9 +818,50 @@ fn take_property(ct: &mut CreateTable, name: &str) -> bool {
 mod tests {
     use crate::ast::transforms::test_util::tr;
     use crate::dialect::TargetDialect;
+    use crate::TranslateOptions;
 
     fn spark(sql: &str) -> String {
         tr(sql, TargetDialect::Spark)
+    }
+
+    /// A global temp name (`##g`) is emulated, each `#` becoming the session id, as SqlRender
+    /// 1.20.0 writes it (its random session id replaced by the test's `abcdefgh`).
+    #[test]
+    fn global_temp_names() {
+        let sql = "CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g; DROP TABLE ##g; \
+                   SELECT a INTO ##h FROM t; INSERT INTO ##g SELECT 1; \
+                   SELECT * FROM #t1 JOIN ##g ON #t1.a = ##g.a;";
+        // SqlRender, without a temp emulation schema, exactly (up to its whitespace).
+        assert_eq!(
+            spark(sql),
+            "DROP TABLE IF EXISTS abcdefghabcdefghg;\nCREATE TABLE abcdefghabcdefghg\n\
+             USING DELTA\nAS\nSELECT\nCAST(NULL AS int) AS a WHERE 1 = 0;\n\
+             SELECT abcdefghabcdefghg.a FROM abcdefghabcdefghg;\n\
+             DROP TABLE abcdefghabcdefghg;\n\
+             DROP TABLE IF EXISTS abcdefghabcdefghh;\nCREATE TABLE abcdefghabcdefghh\n\
+             USING DELTA\nAS\nSELECT\na\nFROM\nt;\n\
+             INSERT INTO abcdefghabcdefghg SELECT 1;\n\
+             SELECT * FROM abcdefght1 JOIN abcdefghabcdefghg ON abcdefght1.a = abcdefghabcdefghg.a;"
+        );
+        // With temp emulation schema `tmp` SqlRender writes `tmp.abcdefghtmp.abcdefghg`, a
+        // three-part name Spark reads as `catalog.schema.table`; the schema is written once.
+        let opts = TranslateOptions {
+            temp_emulation_schema: Some("tmp".into()),
+            session_id: Some("abcdefgh".into()),
+        };
+        let with_schema = |sql: &str| {
+            crate::translate::translate_any_target(sql, TargetDialect::Spark, &opts).unwrap()
+        };
+        assert_eq!(
+            with_schema("CREATE TABLE ##g (a INT);"),
+            "DROP TABLE IF EXISTS tmp.abcdefghabcdefghg;\nCREATE TABLE tmp.abcdefghabcdefghg\n\
+             USING DELTA\nAS\nSELECT\nCAST(NULL AS int) AS a WHERE 1 = 0;"
+        );
+        assert_eq!(
+            with_schema("SELECT ##g.a FROM ##g JOIN #t1 ON #t1.a = ##g.a;"),
+            "SELECT abcdefghabcdefghg.a FROM tmp.abcdefghabcdefghg JOIN tmp.abcdefght1 \
+             ON abcdefght1.a = abcdefghabcdefghg.a;"
+        );
     }
 
     #[test]
