@@ -249,9 +249,9 @@ static ORACLE: TargetProfile = TargetProfile {
         concat::rewrite,
         spelling::rewrite,
         spelling::unmark,
+        temp_tables::restore_global,
         oracle::spelling,
         set_ops::flatten,
-        temp_tables::restore_global,
         // Last: may turn the statement into a `Command`, which no later pass can see into.
         oracle::statements,
     ],

@@ -17,7 +17,9 @@
 //!   TABLE`), as SqlRender protects `##` (`replacementPatterns.csv` oracle rows `##` →
 //!   `<hash><hash>` before its `#` rules and back after them). polyglot's T-SQL → Oracle pass
 //!   would strip the `#`s of a table name, so `##` is hidden behind [`GLOBAL_MARK`] here and
-//!   restored by [`restore_global`] on the target side.
+//!   restored by [`restore_global`] on the target side, in the tree; a target pass that
+//!   prints part of the tree as text first (e.g. Oracle's aliased `@schema.##t x`) is caught
+//!   by [`unhide_global`], which restores every marker left in the generated SQL.
 //!
 //! Names are never shortened: an emulated name is exactly SqlRender's, `<session id><name>`
 //! whatever its length (SqlRender's `check` only warns about names over 63 characters), so a
@@ -129,6 +131,19 @@ pub(crate) fn restore_global(
         }
     };
     rename(e, &ident, &stage)
+}
+
+/// Backstop for [`restore_global`] on emulating targets: every [`GLOBAL_MARK`] still in the
+/// generated SQL (e.g. inside a `Raw` node a target pass printed before the restore) → `##`,
+/// so the marker cannot reach the output on any path. The marker is only ever made from a
+/// `##` name by [`rewrite`], so the text replacement restores exactly what it hid.
+pub(crate) fn unhide_global(sql: String, ctx: &TransformCtx) -> String {
+    let emulated = profile(ctx.target).is_some_and(|p| p.temp == TempStrategy::Emulated);
+    if emulated && sql.contains(GLOBAL_MARK) {
+        sql.replace(GLOBAL_MARK, "##")
+    } else {
+        sql
+    }
 }
 
 /// A local temp name (`#t`, not a global `##t`).

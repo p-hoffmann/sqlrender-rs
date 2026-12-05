@@ -77,6 +77,13 @@ const PROBES: &[&str] = &[
     "SELECT STRING_AGG(ISNULL(a,'x') + 'y', ',') FROM #t",
     "SELECT a INTO #x FROM #t UNION SELECT b FROM #u",
     "SELECT * FROM @schema.#t",
+    // Global temp names, also parameter-led and aliased (Oracle keeps `##` behind a marker).
+    "SELECT ##g.a FROM ##g",
+    "SELECT * FROM @s.##g",
+    "SELECT * FROM @s.##g x",
+    "SELECT * FROM @s.##g AS x",
+    "SELECT x.a, y.b FROM @s.##g x JOIN @s.##h AS y ON x.a = y.a",
+    "SELECT * FROM @s.#t x JOIN @s.##g y ON x.a = y.a",
 ];
 
 fn corpus() -> Vec<(String, TargetDialect)> {
@@ -188,7 +195,9 @@ fn temp_name(code: &str) -> Option<String> {
                 .peek()
                 .is_some_and(|(_, n)| n.is_alphanumeric() || *n == '_')
         {
-            let rest: String = code[i..]
+            // The whole `#` run: `##g` is a global temp name.
+            let start = code[..i].trim_end_matches('#').len();
+            let rest: String = code[start..]
                 .chars()
                 .take_while(|ch| *ch == '#' || ch.is_alphanumeric() || *ch == '_')
                 .collect();
@@ -231,6 +240,7 @@ fn code_only_drops_literals_and_comments() {
     assert_eq!(temp_name("SELECT '' FROM t"), None);
     assert_eq!(temp_name("SELECT a FROM #t1 x"), Some("#t1".into()));
     assert_eq!(temp_name("SELECT a FROM c##blah.t"), None);
+    assert_eq!(temp_name("SELECT a FROM ##g x"), Some("##g".into()));
 }
 
 #[test]
@@ -253,7 +263,10 @@ fn no_marker_or_temp_name_leaks() {
         if keeps_hash_temp_tables(*target) {
             continue;
         }
-        if let Some(name) = temp_name(&code_only(&out)) {
+        let name = temp_name(&code_only(&out))
+            // Oracle keeps a global temp name (`##t`) as written, as SqlRender does.
+            .filter(|n| !(*target == TargetDialect::Oracle && n.starts_with("##")));
+        if let Some(name) = name {
             leaks.push(format!(
                 "{}: temp name {name} in {out:?}\n  from {sql:?}",
                 target.name()

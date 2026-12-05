@@ -1075,6 +1075,43 @@ mod tests {
             ora("SELECT * FROM @schema.##g3;"),
             "SELECT * FROM @schema.##g3;"
         );
+        // Parameter-led and aliased: no `AS` (see [`super::spelling`]), and the `##` stays.
+        assert_eq!(ora("SELECT * FROM @s.##g x;"), "SELECT * FROM @s.##g x;");
+        assert_eq!(ora("SELECT * FROM @s.##g AS x;"), "SELECT * FROM @s.##g x;");
+        assert_eq!(
+            ora("SELECT x.a, y.b FROM @s.##g x JOIN @s.##h AS y ON x.a = y.a;"),
+            "SELECT x.a, y.b FROM @s.##g x JOIN @s.##h y ON x.a = y.a;"
+        );
+        assert_eq!(
+            ora_schema(
+                "SELECT * FROM @s.#t x JOIN @s.##g y ON x.a = y.a;",
+                "ts",
+                "h8ki4oq7"
+            ),
+            "SELECT * FROM @s.h8ki4oq7t x JOIN @s.##g y ON x.a = y.a;"
+        );
+    }
+
+    /// The text backstop restores a marker that reached the output, on emulating targets only.
+    #[test]
+    fn global_marker_backstop() {
+        use crate::ast::transforms::temp_tables::{unhide_global, GLOBAL_MARK};
+        let mut ctx = crate::ast::TransformCtx {
+            session_id: "abcdefgh".into(),
+            temp_prefix: String::new(),
+            target: TargetDialect::Oracle,
+            statement: String::new(),
+            hints: Vec::new(),
+            terminated: false,
+            fragment: false,
+        };
+        let leaked = format!("SELECT * FROM @s.{GLOBAL_MARK}g x");
+        assert_eq!(
+            unhide_global(leaked.clone(), &ctx),
+            "SELECT * FROM @s.##g x"
+        );
+        ctx.target = TargetDialect::DuckDb;
+        assert_eq!(unhide_global(leaked.clone(), &ctx), leaked);
     }
 
     // Rules beyond SqlRender (see the module docs): each one keeps the output valid on Oracle.

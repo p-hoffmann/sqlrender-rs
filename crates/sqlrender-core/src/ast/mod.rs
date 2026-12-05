@@ -304,7 +304,7 @@ fn translate_unexpanded(
     let _active = ActiveGuard::set(ctx, pipeline);
     let target = polyglot_target(ctx.target, pipeline.ohdsi_writer);
     let first = match transpile(stmt, target) {
-        Ok(sql) => return Ok(sql),
+        Ok(sql) => return Ok(transforms::temp_tables::unhide_global(sql, ctx)),
         Err(e) if is_parse_error(&e) => e,
         Err(e) => return Err(engine_error(&e)),
     };
@@ -318,7 +318,10 @@ fn translate_unexpanded(
         let _fragment = ActiveGuard::set(&ctx, pipeline);
         if let Ok(sql) = transpile(&wrapped, target) {
             if let Some(fragment) = strip_select(&sql) {
-                return Ok(fragment.to_string());
+                return Ok(transforms::temp_tables::unhide_global(
+                    fragment.to_string(),
+                    &ctx,
+                ));
             }
         }
     }
