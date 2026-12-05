@@ -4,7 +4,12 @@
 //! - `DROP INDEX [IF EXISTS] i ON s.t` → `DROP INDEX [IF EXISTS] s.i` (the index lives in the
 //!   table's schema on DuckDB/PostgreSQL)
 //! - `PRIMARY KEY NONCLUSTERED` / `UNIQUE CLUSTERED` constraints → no clustering modifier
-//! - `USE s` → `SET search_path TO s`
+//! - `USE s` → `SET search_path TO s` (Snowflake keeps `USE s`; Oracle: `ALTER SESSION SET
+//!   current_schema = s`)
+//! - Snowflake: `UPDATE STATISTICS t` → nothing (an empty statement, see `translate`); Oracle:
+//!   a comment saying `ANALYZE` should not be used
+//! - Oracle: `DROP INDEX [IF EXISTS] i ON t` → `DROP INDEX [IF EXISTS] i` (SqlRender drops the
+//!   table and its schema)
 //! - `[WITH …] SELECT … INTO t FROM …` → `CREATE TABLE t AS [WITH …] SELECT … FROM …` (keeps
 //!   `t`'s schema, which polyglot's own DuckDB rewrite drops; `#t` becomes a temp table).
 //!   With the `INTO` in the first branch of a set operation (`SELECT a INTO t FROM x UNION
@@ -15,9 +20,10 @@
 //!
 //! [`check`] runs first and rejects input that is not a translatable statement (see there).
 //!
-//! `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t` → `DROP TABLE IF EXISTS t` is polyglot's
-//! own tsql rewrite. `IF OBJECT_ID(...) IS NULL CREATE TABLE ...` does not parse in polyglot
-//! 0.14.4 (upstream track).
+//! `IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t` → `DROP TABLE IF EXISTS t` and
+//! `IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t …` → `CREATE TABLE IF NOT EXISTS t …` are
+//! polyglot's own tsql rewrites (the second one from the polyglot fork pinned in the workspace
+//! `Cargo.toml`).
 
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
@@ -84,17 +90,114 @@ pub(crate) fn check(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<
     Ok(e)
 }
 
-pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
-    let e = match e {
-        Expression::Select(s) => select_into(*s),
-        e @ (Expression::Union(_) | Expression::Intersect(_) | Expression::Except(_)) => {
-            set_operation_into(e)
+/// Every target but the T-SQL family: why an `IF <condition> <statement>` cannot be
+/// translated, if it cannot. The only `IF`s translated there are SqlRender's: `IF
+/// OBJECT_ID(…) IS NOT NULL DROP TABLE …` and `IF OBJECT_ID(…) IS NULL CREATE TABLE …`, which
+/// polyglot parses as `DROP TABLE IF EXISTS` / `CREATE TABLE IF NOT EXISTS` (Oracle's are
+/// `oracle::conditional`'s). Any other `IF` polyglot keeps as raw text (a `Command`), which
+/// would reach the output untranslated. `None`: not such an `IF` (a syntax error is reported
+/// as usual).
+pub(crate) fn untranslatable_if(stmt: &str, ctx: &TransformCtx) -> Option<String> {
+    if matches!(
+        ctx.target,
+        TargetDialect::SqlServer | TargetDialect::Pdw | TargetDialect::Synapse
+    ) {
+        return None;
+    }
+    let tokens = crate::tokenize::tokenize_sql(stmt);
+    if !tokens
+        .first()
+        .is_some_and(|t| t.text.eq_ignore_ascii_case("IF") && !t.in_quotes)
+    {
+        return None;
+    }
+    match crate::ast::parse(stmt, "ohdsi") {
+        Ok(parsed)
+            if matches!(
+                parsed.as_slice(),
+                [Expression::DropTable(_) | Expression::CreateTable(_)]
+            ) =>
+        {
+            None
         }
-        other => other,
+        Err(_) => None,
+        Ok(_) => Some(format!(
+            "`IF <condition> <statement>` cannot be translated for {}: only `IF OBJECT_ID(…) \
+             IS NOT NULL DROP TABLE …` and `IF OBJECT_ID(…) IS NULL CREATE TABLE …` are",
+            ctx.target.name()
+        )),
+    }
+}
+
+/// Source side, every target but the T-SQL family: SqlRender's `.dbo.` → `.` (`cdm.dbo.person`
+/// → `cdm.person`; `dbo` is SQL Server's default schema, the targets read the database name as
+/// the schema). Applies to every table reference, written or parameter-led.
+pub(crate) fn drop_dbo(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    let table = |t: &mut TableRef| {
+        if t.catalog.is_some()
+            && t.schema
+                .as_ref()
+                .is_some_and(|s| !s.quoted && s.name.eq_ignore_ascii_case("dbo"))
+        {
+            t.schema = t.catalog.take();
+        }
     };
+    let stage = |s: &mut String| {
+        while let Some(at) = s.to_ascii_lowercase().find(".dbo.") {
+            s.replace_range(at..at + 5, ".");
+        }
+    };
+    let e = super::temp_tables::rename_tables(e, &table, &|_| {}, &stage)?;
+    // A column with its table's database: `cdm.dbo.person.year_of_birth` (polyglot reads
+    // `cdm.dbo` as a column with `.person` and `.year_of_birth` accessed on it).
     transform_all(e, &|n| match n {
+        Expression::Dot(d) => match d.this {
+            Expression::Column(mut c)
+                if c.table.is_some()
+                    && !c.name.quoted
+                    && c.name.name.eq_ignore_ascii_case("dbo") =>
+            {
+                c.name = d.field;
+                Ok(Expression::Column(c))
+            }
+            this => Ok(Expression::Dot(Box::new(
+                polyglot_sql::expressions::DotAccess { this, ..*d },
+            ))),
+        },
+        other => Ok(other),
+    })
+}
+
+pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    let snowflake = ctx.target == TargetDialect::Snowflake;
+    let oracle = ctx.target == TargetDialect::Oracle;
+    let e = into_as_create_table(e);
+    transform_all(e, &|n| match n {
+        // Snowflake gathers statistics itself: SqlRender drops the statement.
+        Expression::Command(c) if is_update_statistics(&c) && snowflake => {
+            Ok(Expression::Command(Box::new(Command {
+                this: String::new(),
+            })))
+        }
+        // Oracle: SqlRender writes a comment instead.
+        Expression::Command(c) if is_update_statistics(&c) && oracle => {
+            Ok(Expression::Command(Box::new(Command {
+                this: super::oracle::NO_STATISTICS.to_string(),
+            })))
+        }
         Expression::Command(c) if is_update_statistics(&c) => update_statistics(&ctx.statement),
-        Expression::Use(u) if u.kind.is_none() => Ok(set_search_path(&u.this)),
+        // Snowflake has `USE <schema>` of its own.
+        Expression::Use(u) if u.kind.is_none() && oracle => {
+            Ok(Expression::Command(Box::new(Command {
+                this: format!("ALTER SESSION SET current_schema = {}", identifier(&u.this)),
+            })))
+        }
+        Expression::Use(u) if u.kind.is_none() && !snowflake => Ok(set_search_path(&u.this)),
+        // Oracle: SqlRender drops the table (`DROP INDEX @index_name ON @table;`).
+        Expression::DropIndex(mut d) if oracle => {
+            d.table = None;
+            Ok(Expression::DropIndex(d))
+        }
         Expression::DropIndex(d) => Ok(Expression::DropIndex(Box::new(drop_index(*d)))),
         Expression::AlterTable(mut a) => {
             for action in &mut a.actions {
@@ -149,6 +252,18 @@ pub(crate) fn cluster(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     Ok(Expression::Command(Box::new(Command {
         this: format!("{create};\nCLUSTER {table} USING {index}"),
     })))
+}
+
+/// A statement `[WITH …] SELECT … INTO t …` (also with the `INTO` in the first branch of a
+/// set operation) as `CREATE TABLE t AS …`; any other statement unchanged.
+pub(crate) fn into_as_create_table(e: Expression) -> Expression {
+    match e {
+        Expression::Select(s) => select_into(*s),
+        e @ (Expression::Union(_) | Expression::Intersect(_) | Expression::Except(_)) => {
+            set_operation_into(e)
+        }
+        other => other,
+    }
 }
 
 /// A top-level `SELECT … INTO t` as `CREATE TABLE t AS SELECT …`.
@@ -207,14 +322,18 @@ fn create_table_as((name, temporary): (TableRef, bool), query: Expression) -> Ex
 /// `SET search_path TO <schema>`. polyglot's `SET` statement node prints `name = value`,
 /// so this is emitted as a command; the only variable part is the schema identifier.
 fn set_search_path(schema: &Identifier) -> Expression {
-    let name = if schema.quoted {
-        format!("\"{}\"", schema.name.replace('"', "\"\""))
-    } else {
-        schema.name.clone()
-    };
     Expression::Command(Box::new(Command {
-        this: format!("SET search_path TO {name}"),
+        this: format!("SET search_path TO {}", identifier(schema)),
     }))
+}
+
+/// `name` as written, double-quoted if it was quoted.
+fn identifier(name: &Identifier) -> String {
+    if name.quoted {
+        format!("\"{}\"", name.name.replace('"', "\"\""))
+    } else {
+        name.name.clone()
+    }
 }
 
 /// polyglot's T-SQL parser keeps `UPDATE STATISTICS <rest>` as an unparsed command.
@@ -498,10 +617,13 @@ mod tests {
 
     /// Needs the polyglot fork: polyglot 0.14.4 cannot parse `IF ... IS NULL CREATE TABLE`.
     #[test]
-    #[ignore = "upstream: pending fork - tsql parser IF OBJECT_ID IS NULL CREATE"]
     fn if_object_id_null_create_becomes_create_if_not_exists() {
         assert_eq!(
             duck("IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (a INT)"),
+            "CREATE TABLE IF NOT EXISTS t (a INT)"
+        );
+        assert_eq!(
+            pg("IF OBJECT_ID('t','U') IS NULL BEGIN CREATE TABLE t (a INT); END"),
             "CREATE TABLE IF NOT EXISTS t (a INT)"
         );
     }
@@ -529,5 +651,55 @@ mod tests {
             duck("CREATE TABLE t (id INT, CONSTRAINT xpk PRIMARY KEY NONCLUSTERED (id))"),
             "CREATE TABLE t (id INT, CONSTRAINT xpk PRIMARY KEY (id))"
         );
+    }
+}
+
+#[cfg(test)]
+mod dbo_tests {
+    use crate::ast::transforms::test_util::tr;
+    use crate::dialect::TargetDialect::*;
+
+    /// SqlRender's `.dbo.` → `.` (`replacementPatterns.csv` rows 228, 386, 925, 1222, 1320,
+    /// 1582; snowflake 1396, oracle 106), for every kind of table reference; the T-SQL family
+    /// keeps `dbo`.
+    #[test]
+    fn dbo_schema_is_dropped() {
+        let sql = "SELECT p.a, cdm.dbo.person.b FROM cdm.dbo.person p JOIN @s.dbo.o ON 1 = 1";
+        for t in [
+            DuckDb,
+            TrexDb,
+            PostgreSql,
+            Redshift,
+            Sqlite,
+            SqliteExtended,
+            Snowflake,
+        ] {
+            assert_eq!(
+                tr(sql, t),
+                "SELECT p.a, cdm.person.b FROM cdm.person AS p JOIN @s.o ON 1 = 1",
+                "{t:?}"
+            );
+            assert_eq!(
+                tr("INSERT INTO r.dbo.x SELECT 1; DROP TABLE r.dbo.x", t),
+                "INSERT INTO r.x SELECT 1;\nDROP TABLE r.x",
+                "{t:?}"
+            );
+        }
+        assert_eq!(
+            tr(sql, Oracle),
+            "SELECT p.a, cdm.person.b FROM cdm.person p JOIN @s.o ON 1 = 1"
+        );
+        // Only a `dbo` schema under a database: `dbo.t` and a quoted `[dbo]` stay.
+        assert_eq!(
+            tr("SELECT a FROM dbo.t, x.[dbo].u", DuckDb),
+            "SELECT a FROM dbo.t, x.\"dbo\".u"
+        );
+        for t in [SqlServer, Pdw, Synapse] {
+            assert_eq!(
+                tr(sql, t),
+                "SELECT p.a, cdm.dbo.person.b FROM cdm.dbo.person AS p JOIN @s.dbo.o ON 1 = 1",
+                "{t:?}"
+            );
+        }
     }
 }

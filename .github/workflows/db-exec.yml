@@ -5,8 +5,7 @@ on:
 env:
   CARGO_BUILD_JOBS: 4
 
-# Execution tests that need a database service, one job per dialect so M2/M3 can add
-# `mssql` (mcr.microsoft.com/mssql/server) and `oracle` (gvenzl/oracle-free) next to this one.
+# Execution tests that need a database service, one job per dialect.
 # The DuckDB execution tests (embedded; they also cover trexdb, which translates like duckdb)
 # run in ci.yml's `cargo test --workspace`.
 jobs:
@@ -32,6 +31,67 @@ jobs:
         with:
           toolchain: 1.93.0
       - uses: Swatinem/rust-cache@v2
-      # `--include-ignored` runs the tests that need PG_URL; datediff_month_boundary stays
-      # skipped (ignored by design: DATEDIFF(month) follows SqlRender, not SQL Server).
-      - run: cargo test -p sqlrender-core --test exec_postgres -- --include-ignored --skip datediff_month_boundary
+      # `--include-ignored` runs the tests that need PG_URL; datediff_month_boundary and
+      # datediff_time_units stay skipped (ignored by design: DATEDIFF(month) and
+      # DATEDIFF(hour|minute|second) follow SqlRender, not SQL Server).
+      - run: cargo test -p sqlrender-core --test exec_postgres -- --include-ignored --skip datediff_month_boundary --skip datediff_time_units
+
+  mssql:
+    runs-on: ubuntu-latest
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          # A throwaway password for a CI-only container, not a secret.
+          MSSQL_SA_PASSWORD: Pg_test_1234
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Pg_test_1234 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+          --health-start-period 20s
+    env:
+      MSSQL_URL: server=tcp:localhost,1433;user=sa;password=Pg_test_1234;TrustServerCertificate=true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      # `--include-ignored` runs the tests that need MSSQL_URL, datediff_month_boundary
+      # included: DATEDIFF is SQL Server's own.
+      - run: cargo test -p sqlrender-core --test exec_mssql -- --include-ignored
+
+  oracle:
+    runs-on: ubuntu-latest
+    services:
+      oracle:
+        image: gvenzl/oracle-free:slim
+        env:
+          # Throwaway passwords for a CI-only container, not secrets.
+          ORACLE_PASSWORD: Oracle_test_1234
+          APP_USER: sqlrender
+          APP_USER_PASSWORD: sqlrender_test
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+          --health-start-period 30s
+    env:
+      ORACLE_URL: oracle://sqlrender:sqlrender_test@localhost:1521/FREEPDB1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      # `--include-ignored` runs the tests that need ORACLE_URL; datediff_month_boundary and
+      # dateadd_month_end stay skipped (ignored by design: DATEDIFF(month) is MONTHS_BETWEEN and
+      # DATEADD(month) is ADD_MONTHS, as in SqlRender).
+      - run: cargo test -p sqlrender-core --test exec_oracle -- --include-ignored --skip datediff_month_boundary --skip dateadd_month_end

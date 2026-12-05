@@ -1,7 +1,8 @@
 -- NOTE: the observation dates are day-of-month aligned on purpose. DATEDIFF(month) is translated like
 -- SqlRender does (full elapsed months via age()), whereas SQL Server counts month boundaries crossed,
 -- e.g. 2012-01-31 -> 2012-02-01 is 1 on SQL Server but 0 here. Aligned dates give the same answer under
--- both semantics. The divergence is tracked by the ignored test datediff_month_boundary.
+-- both semantics (and Oracle's MONTHS_BETWEEN, also SqlRender's translation, is a whole number only
+-- for aligned dates). The divergence is tracked by the ignored test datediff_month_boundary.
 -- (DATEDIFF(year) uses boundary counting on all targets.)
 DROP TABLE IF EXISTS @cdm_database_schema.ex1_person;
 DROP TABLE IF EXISTS @cdm_database_schema.ex1_observation_period;
@@ -23,7 +24,7 @@ CREATE TABLE @cdm_database_schema.ex1_observation_period (
 
 INSERT INTO @cdm_database_schema.ex1_observation_period
   (person_id, observation_period_start_date, observation_period_end_date)
-VALUES (1, '2010-01-01', '2015-03-15'),
+VALUES (1, '2010-01-01', '2015-03-01'),
        (2, '2012-06-30', '2012-07-31'),
        (3, '2018-12-31', '2020-01-31'),
        (4, '2005-05-05', '2005-05-05');

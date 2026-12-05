@@ -110,7 +110,14 @@ macro_rules! exec_tests {
     )*};
 }
 
-exec_tests!(obs_periods, concept_labels, visit_windows, drug_totals);
+exec_tests!(
+    obs_periods,
+    concept_labels,
+    visit_windows,
+    drug_totals,
+    dateadd_month_end,
+    datediff_time_units
+);
 
 mod datediff_month_boundary {
     use super::*;

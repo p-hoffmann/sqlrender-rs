@@ -98,11 +98,11 @@ fn guarded_passes_value_through() {
 fn unsupported_dialect_errors() {
     let err = translate(
         "SELECT 1",
-        TargetDialect::Oracle,
+        TargetDialect::BigQuery,
         &TranslateOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(err, TranslateError::UnsupportedDialect("oracle".into()));
+    assert_eq!(err, TranslateError::UnsupportedDialect("bigquery".into()));
 }
 
 #[test]
@@ -272,4 +272,136 @@ fn options_builders() {
     assert_eq!(opts.temp_emulation_schema.as_deref(), Some("scratch"));
     assert_eq!(opts.session_id.as_deref(), Some("abcdefgh"));
     assert_eq!(TranslateOptions::new(), TranslateOptions::default());
+}
+
+/// Blank statements (`;;`, or only a comment between two `;`) keep their `;` on every target,
+/// as before Snowflake's dropped statements were added.
+#[test]
+fn blank_statements_keep_their_semicolon() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    for t in [
+        TargetDialect::DuckDb,
+        TargetDialect::PostgreSql,
+        TargetDialect::SqlServer,
+    ] {
+        let out = |sql: &str| translate(sql, t, &opts).unwrap();
+        assert_eq!(
+            out("SELECT 1;;SELECT 2;"),
+            "SELECT 1;\n;\nSELECT 2;",
+            "{}",
+            t.name()
+        );
+        assert_eq!(
+            out("SELECT 1;/*c*/;SELECT 2;"),
+            "SELECT 1;\n;\nSELECT 2;",
+            "{}",
+            t.name()
+        );
+        // A leading `;` is its own statement in SqlRender's split (`;`), which does not parse:
+        // the same error as before.
+        assert!(
+            matches!(
+                translate(";/*c*/;", t, &opts),
+                Err(TranslateError::Parse { statement: 1, .. })
+            ),
+            "{}",
+            t.name()
+        );
+    }
+}
+
+/// A statement Snowflake drops (`UPDATE STATISTICS`, SqlRender's empty replacement) goes with
+/// its `;` and its SqlRender-stripped hints; a blank one stays.
+#[test]
+fn snowflake_drops_a_statement_with_its_semicolon() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    let sf = |sql: &str| translate(sql, TargetDialect::Snowflake, &opts).unwrap();
+    assert_eq!(sf("UPDATE STATISTICS t;"), "");
+    assert_eq!(
+        sf("SELECT 1;\nUPDATE STATISTICS t;\nSELECT 2;"),
+        "SELECT 1;\nSELECT 2;"
+    );
+    assert_eq!(sf("SELECT 1;\nUPDATE STATISTICS t"), "SELECT 1;");
+    assert_eq!(
+        sf("SELECT 1;\n--HINT DISTRIBUTE_ON_KEY(a)\nUPDATE STATISTICS t;\nSELECT 2;"),
+        "SELECT 1;\nSELECT 2;"
+    );
+    assert_eq!(sf("SELECT 1;;SELECT 2;"), "SELECT 1;\n;\nSELECT 2;");
+    assert_eq!(
+        sf("--HINT DISTRIBUTE_ON_KEY(a)\nCREATE TABLE t (a INT);"),
+        "CREATE TABLE t (a INT);"
+    );
+}
+
+/// `IF <condition> <statement>` without a rule is an error (not untranslated T-SQL) on every
+/// target but the T-SQL family, also through `translate_single_statement` and `transpile`.
+#[test]
+fn untranslatable_if_errors_through_every_entry_point() {
+    let sql = "IF (1=1) SELECT a INTO #t FROM b";
+    for t in [
+        TargetDialect::DuckDb,
+        TargetDialect::PostgreSql,
+        TargetDialect::Sqlite,
+        TargetDialect::Redshift,
+        TargetDialect::Snowflake,
+        TargetDialect::Oracle,
+    ] {
+        let opts = TranslateOptions::default();
+        for got in [
+            translate(sql, t, &opts),
+            translate_single_statement(sql, t, &opts),
+        ] {
+            match got {
+                Err(TranslateError::Parse { message, .. }) => {
+                    assert!(
+                        message.contains("IF") && message.contains(t.name()),
+                        "{message}"
+                    )
+                }
+                other => panic!("{}: expected an error, got {other:?}", t.name()),
+            }
+        }
+        assert!(sqlrender_core::transpile(sql, "ohdsi", t.name()).is_err());
+    }
+    assert_eq!(
+        translate(sql, TargetDialect::SqlServer, &TranslateOptions::default()).unwrap(),
+        sql
+    );
+}
+
+/// SqlRender's `...@([0-9]+|y)a` → `xxx@a` rows (duckdb, trexdb, postgresql and sqlite share
+/// the plain form; SQL Server and Snowflake also join a qualified name in front with `x`).
+/// SQLite extended has no such row, so `...1` stays and does not parse.
+#[test]
+fn dbplyr_aliases_follow_sqlrender() {
+    let opts = TranslateOptions::default();
+    for t in [
+        TargetDialect::DuckDb,
+        TargetDialect::TrexDb,
+        TargetDialect::PostgreSql,
+        TargetDialect::Sqlite,
+        TargetDialect::Redshift,
+        TargetDialect::Oracle,
+        TargetDialect::Pdw,
+        TargetDialect::Synapse,
+    ] {
+        assert_eq!(
+            translate("SELECT a AS a...1, b AS q01...y FROM t", t, &opts).unwrap(),
+            "SELECT a AS axxx1, b AS q01xxxy FROM t",
+            "{}",
+            t.name()
+        );
+        assert_eq!(
+            translate("SELECT 'a...1' AS x FROM t", t, &opts).unwrap(),
+            "SELECT 'a...1' AS x FROM t",
+            "{}",
+            t.name()
+        );
+    }
+    assert!(translate(
+        "SELECT a AS a...1 FROM t",
+        TargetDialect::SqliteExtended,
+        &opts
+    )
+    .is_err());
 }

@@ -20,7 +20,7 @@ use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
 /// The `inferred_type` tag of an `Add` that is a string concatenation.
-const CONCAT_MARK: &str = "ohdsi:concat";
+pub(super) const CONCAT_MARK: &str = "ohdsi:concat";
 
 pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_all(e, &|n| match n {

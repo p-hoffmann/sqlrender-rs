@@ -1,11 +1,14 @@
 //! Corpus leak test: OHDSI transforms use markers inside polyglot's tree (see the "polyglot
 //! contract" section of `ast/mod.rs`). None may reach the output, and no T-SQL temp table
-//! name (`#name`) may survive translation to a target with real temp tables.
+//! name (`#name`) may survive translation to a target with real temp tables other than the
+//! T-SQL family, which keeps them.
 
 mod common;
 use common::fixtures_dir;
 use serde::Deserialize;
-use sqlrender_core::{supported_dialects, translate, TargetDialect, TranslateOptions};
+use sqlrender_core::{
+    __internal_markers, supported_dialects, translate, TargetDialect, TranslateOptions,
+};
 
 #[derive(Deserialize)]
 struct Case {
@@ -74,6 +77,20 @@ const PROBES: &[&str] = &[
     "SELECT STRING_AGG(ISNULL(a,'x') + 'y', ',') FROM #t",
     "SELECT a INTO #x FROM #t UNION SELECT b FROM #u",
     "SELECT * FROM @schema.#t",
+    // Global temp names, also parameter-led and aliased (Oracle keeps `##` behind a marker).
+    "SELECT ##g.a FROM ##g",
+    "SELECT * FROM @s.##g",
+    "SELECT * FROM @s.##g x",
+    "SELECT * FROM @s.##g AS x",
+    "SELECT x.a, y.b FROM @s.##g x JOIN @s.##h AS y ON x.a = y.a",
+    "SELECT * FROM @s.#t x JOIN @s.##g y ON x.a = y.a",
+    // `IF`: translated (`IF OBJECT_ID …`), kept on the T-SQL family, an error elsewhere.
+    "IF (1=1) SELECT a INTO #t FROM b",
+    "IF DATEPART(w, @d) = 1 SELECT a INTO #t FROM b",
+    "IF OBJECT_ID('tempdb..##g', 'U') IS NOT NULL DROP TABLE ##g",
+    "IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t (a INT)",
+    // Date calls kept as written (their name is marked while polyglot parses them).
+    "SELECT DATEPART(w, a), DATEADD(dy, 1, b), DATEDIFF(wk, c, d) FROM #t",
 ];
 
 fn corpus() -> Vec<(String, TargetDialect)> {
@@ -148,16 +165,46 @@ fn code_only(sql: &str) -> String {
     out
 }
 
-/// A `#name` temp table reference in code (not in a literal or comment).
+/// The T-SQL family keeps `#name` temp tables.
+fn is_tsql(t: TargetDialect) -> bool {
+    matches!(
+        t,
+        TargetDialect::SqlServer | TargetDialect::Pdw | TargetDialect::Synapse
+    )
+}
+
+/// The T-SQL family and Redshift (whose own temp tables are `#name`) keep `#name` temp tables.
+fn keeps_hash_temp_tables(t: TargetDialect) -> bool {
+    is_tsql(t) || t == TargetDialect::Redshift
+}
+
+/// Whether the `#` run ending just before byte `i` follows a name character (`c##name`).
+fn in_word(code: &str, i: usize) -> bool {
+    code[..i]
+        .trim_end_matches('#')
+        .chars()
+        .next_back()
+        .is_some_and(|c| c.is_alphanumeric() || c == '_')
+}
+
+/// A `#name` temp table reference in code (not in a literal or comment). A `#` inside a name
+/// (Oracle's common users, `c##name`) is not one.
 fn temp_name(code: &str) -> Option<String> {
     let mut chars = code.char_indices().peekable();
+    let mut prev: Option<char> = None;
     while let Some((i, c)) = chars.next() {
+        let in_name = prev.is_some_and(|p| p.is_alphanumeric() || p == '_')
+            || (prev == Some('#') && in_word(code, i));
+        prev = Some(c);
         if c == '#'
+            && !in_name
             && chars
                 .peek()
                 .is_some_and(|(_, n)| n.is_alphanumeric() || *n == '_')
         {
-            let rest: String = code[i..]
+            // The whole `#` run: `##g` is a global temp name.
+            let start = code[..i].trim_end_matches('#').len();
+            let rest: String = code[start..]
                 .chars()
                 .take_while(|ch| *ch == '#' || ch.is_alphanumeric() || *ch == '_')
                 .collect();
@@ -165,6 +212,30 @@ fn temp_name(code: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The first of the crate's internal markers (every one, whatever its prefix) in `out`,
+/// else the generic `ohdsi:` prefix, which catches a marker missing from the list.
+fn leaked_marker(out: &str) -> Option<&'static str> {
+    __internal_markers()
+        .iter()
+        .copied()
+        .find(|m| out.contains(m))
+        .or_else(|| out.contains("ohdsi:").then_some("ohdsi:"))
+}
+
+#[test]
+fn leak_check_covers_every_marker() {
+    let markers = __internal_markers();
+    assert!(markers.contains(&"ohdsi:concat"), "{markers:?}");
+    // Redshift's temp-table stand-in has no `ohdsi:` prefix.
+    assert_eq!(
+        leaked_marker("SELECT * FROM ohdsi_temp__t"),
+        Some("ohdsi_temp__")
+    );
+    assert_eq!(leaked_marker("SELECT * FROM t"), None);
+    // A marker nobody listed still fails through the generic prefix.
+    assert_eq!(leaked_marker("SELECT 'ohdsi:unlisted'"), Some("ohdsi:"));
 }
 
 #[test]
@@ -175,6 +246,8 @@ fn code_only_drops_literals_and_comments() {
     );
     assert_eq!(temp_name("SELECT '' FROM t"), None);
     assert_eq!(temp_name("SELECT a FROM #t1 x"), Some("#t1".into()));
+    assert_eq!(temp_name("SELECT a FROM c##blah.t"), None);
+    assert_eq!(temp_name("SELECT a FROM ##g x"), Some("##g".into()));
 }
 
 #[test]
@@ -188,13 +261,19 @@ fn no_marker_or_temp_name_leaks() {
             continue;
         };
         translated += 1;
-        if out.contains("ohdsi:") {
+        if let Some(m) = leaked_marker(&out) {
             leaks.push(format!(
-                "{}: marker in {out:?}\n  from {sql:?}",
+                "{}: marker {m} in {out:?}\n  from {sql:?}",
                 target.name()
             ));
         }
-        if let Some(name) = temp_name(&code_only(&out)) {
+        if keeps_hash_temp_tables(*target) {
+            continue;
+        }
+        let name = temp_name(&code_only(&out))
+            // Oracle keeps a global temp name (`##t`) as written, as SqlRender does.
+            .filter(|n| !(*target == TargetDialect::Oracle && n.starts_with("##")));
+        if let Some(name) = name {
             leaks.push(format!(
                 "{}: temp name {name} in {out:?}\n  from {sql:?}",
                 target.name()
@@ -215,7 +294,83 @@ fn realistic_script_translates_on_every_target() {
     let opts = TranslateOptions::new().with_session_id("abcdefgh");
     for t in supported_dialects() {
         let out = translate(SCRIPT, *t, &opts).unwrap_or_else(|e| panic!("{}: {e}", t.name()));
-        assert!(out.contains("ANALYZE included_events"), "{out}");
-        assert!(!out.contains("COUNT_BIG"), "{out}");
+        if is_tsql(*t) {
+            // T-SQL stays T-SQL.
+            assert!(out.contains("UPDATE STATISTICS #included_events"), "{out}");
+        } else if keeps_hash_temp_tables(*t) {
+            assert!(out.contains("ANALYZE #included_events"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Oracle {
+            // Emulated temp tables, dropped before they are created; SqlRender writes a
+            // comment for `UPDATE STATISTICS`.
+            assert!(out.contains("CREATE TABLE abcdefghcodesets"), "{out}");
+            assert!(
+                out.contains("EXECUTE IMMEDIATE 'DROP TABLE abcdefghincluded_events'"),
+                "{out}"
+            );
+            assert!(
+                out.contains("-- ANALYZE should not be used") && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Snowflake {
+            // Session-prefixed temp tables; SqlRender drops `UPDATE STATISTICS`.
+            assert!(out.contains("CREATE TEMP TABLE abcdefghcodesets"), "{out}");
+            assert!(
+                !out.contains("ANALYZE") && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else {
+            assert!(out.contains("ANALYZE included_events"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        }
+    }
+}
+
+/// A quoted column named `@x` is a column, not an unrendered parameter, on every target
+/// (DuckDB reads any `@`-led column as its absolute-value operator; see `spelling.rs`),
+/// including inside the containers some traversals skip (a CTE under `INSERT`, `||`).
+#[test]
+fn quoted_at_columns_stay_columns() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    let quoted = |out: &str, name: &str| {
+        out.contains(&format!("\"{name}\"")) || out.contains(&format!("[{name}]"))
+    };
+    for t in supported_dialects() {
+        for sql in [
+            "SELECT \"@x\", [@y] FROM t",
+            "WITH c AS (SELECT [@x] AS a, 'p' + \"@y\" AS b FROM t) INSERT INTO s SELECT * FROM c",
+        ] {
+            let out = translate(sql, *t, &opts).unwrap_or_else(|e| panic!("{}: {e}", t.name()));
+            let ctx = format!("{}: {sql} -> {out}", t.name());
+            assert!(quoted(&out, "@x") && quoted(&out, "@y"), "{ctx}");
+            assert!(!out.to_ascii_uppercase().contains("ABS"), "{ctx}");
+            assert_eq!(leaked_marker(&out), None, "{ctx}");
+        }
+    }
+}
+
+/// An `IF <condition> <statement>` that no rule translates is an error naming `IF` and the
+/// target on every target but the T-SQL family, which keeps it; the `IF OBJECT_ID …` forms
+/// SqlRender rewrites still translate everywhere.
+#[test]
+fn untranslatable_if_is_an_error() {
+    let opts = TranslateOptions::new().with_session_id("abcdefgh");
+    for t in supported_dialects() {
+        let got = translate("IF (1=1) SELECT a INTO #t FROM b;", *t, &opts);
+        if is_tsql(*t) {
+            assert!(got.is_ok(), "{}: {got:?}", t.name());
+        } else {
+            let err = got.expect_err(t.name()).to_string();
+            assert!(err.contains("`IF") && err.contains(t.name()), "{err}");
+        }
+        for sql in [
+            "IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t;",
+            "IF OBJECT_ID('t', 'U') IS NULL CREATE TABLE t (a INT);",
+        ] {
+            let out = translate(sql, *t, &opts);
+            assert!(out.is_ok(), "{}: {sql}: {out:?}", t.name());
+        }
     }
 }

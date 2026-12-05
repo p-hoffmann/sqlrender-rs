@@ -10,17 +10,24 @@
 //!    `preprocess_fn` first runs the per-target *source* transforms on the freshly parsed
 //!    T-SQL AST and then hands the tree to polyglot's built-in T-SQL source transform. Most
 //!    OHDSI rules live here: they see T-SQL as written (`DATEADD(day, 1, a)` is still a call).
-//! 2. **Target side.** `"ohdsi-duckdb"` / `"ohdsi-postgresql"` are write dialects based on the
-//!    built-in ones. Their `preprocess_fn` runs polyglot's built-in target transform and then
-//!    the per-target *target* transforms, so these see the tree exactly as the generator
-//!    will. They exist for output polyglot's tsql → target pass would otherwise rewrite again
-//!    (e.g. it turns `CEILING` into `CEIL` and adds `NULLS FIRST` to every `ORDER BY`). The
-//!    write dialects also adjust a few generator settings to SqlRender's spelling, e.g.
-//!    function names keep the case they are written in.
+//! 2. **Target side.** `"ohdsi-duckdb"`, `"ohdsi-postgresql"`, … (one per [`profile`]) are
+//!    write dialects based on the built-in ones. Their `preprocess_fn` runs polyglot's
+//!    built-in target transform and then the per-target *target* transforms, so these see the
+//!    tree exactly as the generator will. They exist for output polyglot's tsql → target pass
+//!    would otherwise rewrite again (e.g. it turns `CEILING` into `CEIL` and adds
+//!    `NULLS FIRST` to every `ORDER BY`). The write dialects also adjust a few generator
+//!    settings to SqlRender's spelling, e.g. function names keep the case they are written in.
 //!
-//! Before either, a statement the target needs as several statements (DuckDB's one change per
-//! `ALTER TABLE`) is expanded on its parse tree and each part translated on its own (see
+//! Before either, the target's text transforms rewrite what polyglot cannot parse (dbplyr's
+//! `...1` names), the T-SQL family passes an `IF <condition> <statement>` polyglot cannot
+//! parse through with its statement translated (see [`transforms::tsql::conditional`]), and a
+//! statement the target needs as several statements (DuckDB's one change per `ALTER TABLE`)
+//! is expanded on its parse tree and each part translated on its own (see
 //! [`transforms::expand`]).
+//!
+//! Which transforms run, and through which write dialect, is the target's
+//! [`profile::TargetProfile`]; targets that share a profile (trexdb and duckdb; sql server, pdw
+//! and synapse; sqlite and sqlite extended) are told apart through `TransformCtx::target`.
 //!
 //! The per-call [`TransformCtx`] and [`Pipeline`] reach both hooks through a thread-local set
 //! for the duration of the call.
@@ -28,7 +35,8 @@
 //! # The polyglot contract
 //!
 //! The pipeline relies on polyglot-sql behaviour that is not part of its documented API.
-//! polyglot is pinned to an exact version (`=0.14.4`); before upgrading, re-check every item
+//! polyglot is pinned to an exact version (`=0.14.4`), built from the patch-queue fork
+//! (`[patch.crates-io]` in the workspace `Cargo.toml`); before upgrading, re-check every item
 //! below. The unit tests named after each rule, the golden fixtures and `tests/leak.rs` (no
 //! marker and no `#temp` name in the output of a mixed corpus) catch most breakage.
 //!
@@ -37,6 +45,16 @@
 //!   then the write dialect's `preprocess_fn` once right before generation, synchronously on
 //!   the calling thread, and never caches transformed trees. The thread-local [`ACTIVE`]
 //!   context depends on that.
+//! - `transpile` skips the read dialect's transform, and so the source hook, when the write
+//!   dialect has the same base type: for T-SQL → T-SQL (the sql server family) only the
+//!   target hook runs, so that profile runs its source rewrites as pre-target transforms.
+//! - The pre-target transforms run first in the target hook, before the built-in target
+//!   transform: they see the tree after polyglot's tsql → target pass and can undo what it
+//!   did (`spelling::strip_added_null_ordering`, `snowflake::pinned_casts`).
+//! - polyglot's T-SQL parsing and normalization canonicalize date parts before any of our
+//!   passes run (`DATEPART(w, …)` becomes `WEEK`, `DATEADD(dy, …)` becomes `DAY`), so
+//!   `date_guard` marks every `DATEADD` / `DATEDIFF` / `DATEDIFF_BIG` / `DATEPART` call in the
+//!   text first (the `ohdsi_written_` name prefix) and reads the part as written.
 //! - `Dialect::get(base).transform` is the built-in dialect's whole transform, so calling it
 //!   from our `preprocess_fn` keeps every polyglot rewrite (`transform_fn(Ok)` disables the
 //!   second run).
@@ -54,11 +72,29 @@
 //!   that hands `ORDER BY` items to the closure as `Expression::Ordered`
 //!   (`transforms::containers`, `transforms::concat`, `transforms::spelling`).
 //!
-//! **Markers carried through polyglot's passes** (all removed before generation)
-//! - `inferred_type` is metadata polyglot's transforms copy along and its generator ignores.
-//!   It carries a `DataType::Custom { name: "ohdsi:concat" }` tag on an `Add` that is a string
-//!   concatenation (`transforms::concat`), and the pinned type name of a cast we build
-//!   (`build::cast`, restored by `transforms::spelling`).
+//! **Markers carried through polyglot's passes** (all removed before generation; every one is
+//! listed in `transforms::MARKERS`, which a unit test checks against the source and
+//! `tests/leak.rs` against the output)
+//! - `inferred_type` is metadata its generator ignores. Most of polyglot's transforms keep it
+//!   on a node they leave in place; it carries a `DataType::Custom { name: "ohdsi:concat" }`
+//!   tag on an `Add` that is a string concatenation (`transforms::concat`), and the pinned
+//!   type name of a cast we build (`build::cast`, restored by `transforms::spelling`). Not
+//!   every pass keeps the pin: polyglot's tsql → Snowflake pass rebuilds a cast's type (a
+//!   named `REAL` becomes `DOUBLE`), so the Snowflake profile writes the pin back into the cast
+//!   as a pre-target transform (`snowflake::pinned_casts`).
+//! - Table properties on a `CreateTable`, which polyglot's passes keep and the target's
+//!   statement pass removes: `ohdsi:select-into` / `ohdsi:oracle-select-into` (made from
+//!   `SELECT … INTO`, laid out as SqlRender writes it), `ohdsi:default-distribution` (an
+//!   inferred distribution a hint overrides), `ohdsi:emulated-temp` (an emulated temp table,
+//!   dropped first), and the hint properties `DISTRIBUTION` / `SORTKEY` (`transforms::hints`).
+//! - Name prefixes: `ohdsi_temp__` stands in for a Redshift temp table's `#` and
+//!   `ohdsi_global_temp__` for a global temp name's `##` on emulating targets (polyglot strips
+//!   both); `ohdsi_written_` marks a date call kept for `date_guard` (text, before parsing).
+//! - Function names: `ohdsi:call:NAME` is a call printed verbatim as `NAME(args)`
+//!   (`build::verbatim`), `ohdsi:cast:TYPE` Redshift's `CAST(arg as TYPE)`,
+//!   `ohdsi:extract:PART` Snowflake's `EXTRACT(PART FROM arg)`, `ohdsi:xor` Redshift's `a # b`.
+//! - A trailing comment `ohdsi:shielded-at` on an identifier made from a quoted `@` column
+//!   (`spelling::shield_quoted_at_columns`).
 //! - A `Paren` whose only trailing comment is `ohdsi:written-nulls` wraps an ordered
 //!   expression whose null ordering was written in the source (`transforms::spelling`).
 //!   polyglot's passes keep a `Paren`'s comments; only that pass adds or strips null
@@ -80,11 +116,21 @@
 //!   not (`spelling::shield_quoted_at_columns`).
 //! - `CreateIndex.clustered` holds T-SQL's `CLUSTERED` / `NONCLUSTERED` as written, and the
 //!   generator prints it for every target (`transforms::statements`).
+//! - The fork's T-SQL parser reads `IF OBJECT_ID(…) IS NOT NULL [BEGIN] DROP TABLE t [; END]`
+//!   as a `DropTable` with `if_exists` and `object_id_args` (the `OBJECT_ID` arguments as
+//!   written, for the T-SQL round trip), and `IF OBJECT_ID(…) IS NULL [BEGIN] CREATE TABLE t …
+//!   [; END]` as a `CreateTable` with `if_not_exists`; a `BEGIN … END` block matches only when
+//!   it holds just that statement. Any other `IF <condition> <statement>` is a `Command`, which
+//!   no tree hook sees: the T-SQL family passes it through (`tsql::conditional`), Oracle
+//!   rewrites the `IS NULL CREATE TABLE` form as text first (`oracle::conditional`), and every
+//!   other target rejects it (`statements::untranslatable_if`).
 //!
-//! **Generator settings** of the OHDSI write dialects: `normalize_functions` and DuckDB's
-//! `alter_table_include_column_keyword` (`ohdsi_dialect::writer_settings`).
+//! **Generator settings** of the OHDSI write dialects: `normalize_functions`, and
+//! `alter_table_include_column_keyword` off for DuckDB and SQLite
+//! (`ohdsi_dialect::writer_settings`).
 
 mod ohdsi_dialect;
+pub(crate) mod profile;
 pub(crate) mod transforms;
 
 use crate::dialect::TargetDialect;
@@ -101,14 +147,27 @@ pub(crate) struct TransformCtx {
     /// The text of the statement being translated; set per statement by
     /// [`translate_statement_with`]. Lets a transform read tokens polyglot keeps only as text.
     pub statement: String,
+    /// The statement's `--HINT` lines (see [`crate::hints`]); polyglot never sees them.
+    pub hints: Vec<String>,
+    /// Whether the statement ends in `;` in the input. SqlRender's statement patterns end in
+    /// `;`, so some of its rules (Redshift's table distribution) apply only to such statements.
+    pub terminated: bool,
+    /// Whether the tree is `SELECT <statement>` for a statement that is an expression fragment
+    /// (see [`translate_statement_with`]): its top `SELECT` is not part of the input.
+    pub fragment: bool,
 }
 
 /// One OHDSI rewrite over a whole statement tree.
 pub(crate) type Transform = fn(Expression, &TransformCtx) -> polyglot_sql::Result<Expression>;
 
+/// One OHDSI rewrite of a statement's text, for input polyglot cannot parse. `None`: unchanged.
+pub(crate) type TextTransform = fn(&str, &TransformCtx) -> Option<String>;
+
 /// Which OHDSI transforms run for one call, and through which write dialect.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pipeline {
+    /// Run on the statement text before it is parsed, in order.
+    pub text: &'static [TextTransform],
     /// Run on the parsed T-SQL AST, before polyglot's own rewrites, in order.
     pub source: &'static [Transform],
     /// Run after polyglot's cross-dialect normalisation, before the target dialect's own
@@ -125,6 +184,7 @@ pub(crate) struct Pipeline {
 impl Pipeline {
     /// No OHDSI transforms and polyglot's own write dialect: plain tsql → target.
     pub(crate) const EMPTY: Pipeline = Pipeline {
+        text: &[],
         source: &[],
         pre_target: &[],
         target: &[],
@@ -132,28 +192,38 @@ impl Pipeline {
     };
 }
 
-/// The OHDSI pipeline for `target`.
+/// Whether translated Oracle SQL ends in a PL/SQL block's `END` (see
+/// [`transforms::oracle::ends_in_block`]).
+pub(crate) fn ends_in_plsql_block(sql: &str) -> bool {
+    transforms::oracle::ends_in_block(sql)
+}
+
+/// The profile of a target that reached the AST layer. Only supported dialects get here
+/// (`translate` rejects the rest), and every supported dialect has a profile.
+fn profile_of(t: TargetDialect) -> &'static profile::TargetProfile {
+    profile::profile(t)
+        .unwrap_or_else(|| unreachable!("no target profile for dialect {}", t.name()))
+}
+
+/// The OHDSI pipeline for `target`, from its [`profile::TargetProfile`].
 pub(crate) fn pipeline(target: TargetDialect) -> Pipeline {
+    let p = profile_of(target);
     Pipeline {
-        source: transforms::source_for(target),
-        pre_target: transforms::pre_target_for(target),
-        target: transforms::target_for(target),
+        text: p.text,
+        source: p.source,
+        pre_target: p.pre_target,
+        target: p.target,
         ohdsi_writer: true,
     }
 }
 
 /// The polyglot write dialect for `t`: OHDSI's own (`ohdsi == true`) or the built-in one.
 pub(crate) fn polyglot_target(t: TargetDialect, ohdsi: bool) -> &'static str {
-    match (t, ohdsi) {
-        (TargetDialect::PostgreSql, false) => "postgresql",
-        (TargetDialect::PostgreSql, true) => ohdsi_dialect::POSTGRESQL_WRITER,
-        (TargetDialect::DuckDb | TargetDialect::TrexDb, false) => "duckdb",
-        (TargetDialect::DuckDb | TargetDialect::TrexDb, true) => ohdsi_dialect::DUCKDB_WRITER,
-        // Only supported dialects reach the AST layer; `translate` rejects the rest.
-        (other, _) => unreachable!(
-            "no polyglot target for unsupported dialect {}",
-            other.name()
-        ),
+    let p = profile_of(t);
+    if ohdsi {
+        p.writer
+    } else {
+        p.plain
     }
 }
 
@@ -219,6 +289,7 @@ pub(crate) fn translate_statement(
     statement: usize,
 ) -> Result<String, TranslateError> {
     translate_statement_with(stmt, ctx, pipeline(ctx.target), statement)
+        .map(transforms::date_guard::restore_date_calls)
 }
 
 pub(crate) fn translate_statement_with(
@@ -227,7 +298,24 @@ pub(crate) fn translate_statement_with(
     pipeline: Pipeline,
     statement: usize,
 ) -> Result<String, TranslateError> {
+    let mut text = std::borrow::Cow::Borrowed(stmt);
+    for t in pipeline.text {
+        if let Some(rewritten) = t(&text, ctx) {
+            text = std::borrow::Cow::Owned(rewritten);
+        }
+    }
+    let stmt: &str = &text;
     if pipeline.ohdsi_writer {
+        let body = |b: &str| translate_statement_with(b, ctx, pipeline, statement);
+        if let Some(out) = transforms::tsql::conditional(stmt, ctx, body) {
+            return out;
+        }
+        if let Some(out) = transforms::oracle::conditional(stmt, ctx, body) {
+            return out;
+        }
+        if let Some(message) = transforms::statements::untranslatable_if(stmt, ctx) {
+            return Err(TranslateError::Parse { statement, message });
+        }
         if let Some(x) = transforms::expand::expand(stmt, ctx) {
             let out = x
                 .parts
@@ -255,16 +343,24 @@ fn translate_unexpanded(
     let _active = ActiveGuard::set(ctx, pipeline);
     let target = polyglot_target(ctx.target, pipeline.ohdsi_writer);
     let first = match transpile(stmt, target) {
-        Ok(sql) => return Ok(sql),
+        Ok(sql) => return Ok(transforms::temp_tables::unhide_global(sql, ctx)),
         Err(e) if is_parse_error(&e) => e,
         Err(e) => return Err(engine_error(&e)),
     };
     // Not a statement: retry as an expression fragment such as `ISNULL(a, 0)`.
     let wrapped = format!("SELECT {stmt}");
     if is_fragment(&wrapped) {
+        let ctx = TransformCtx {
+            fragment: true,
+            ..ctx.clone()
+        };
+        let _fragment = ActiveGuard::set(&ctx, pipeline);
         if let Ok(sql) = transpile(&wrapped, target) {
             if let Some(fragment) = strip_select(&sql) {
-                return Ok(fragment.to_string());
+                return Ok(transforms::temp_tables::unhide_global(
+                    fragment.to_string(),
+                    &ctx,
+                ));
             }
         }
     }
@@ -422,6 +518,9 @@ mod tests {
             temp_prefix: String::new(),
             target: TargetDialect::DuckDb,
             statement: String::new(),
+            hints: Vec::new(),
+            terminated: false,
+            fragment: false,
         }
     }
 

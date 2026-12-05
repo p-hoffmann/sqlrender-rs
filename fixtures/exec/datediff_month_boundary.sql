@@ -1,5 +1,6 @@
 -- Known gap: SQL Server DATEDIFF(month) counts month boundaries crossed; the translation (SqlRender
--- parity) counts full elapsed months. Expected values below are the SQL Server answers.
+-- parity) counts full elapsed months on PostgreSQL, DuckDB and SQLite, and is Oracle's fractional
+-- MONTHS_BETWEEN on Oracle. Expected values below are the SQL Server answers.
 DROP TABLE IF EXISTS @cdm_database_schema.ex5_span;
 
 CREATE TABLE @cdm_database_schema.ex5_span (

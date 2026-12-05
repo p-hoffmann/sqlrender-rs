@@ -70,7 +70,7 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
 /// polyglot's T-SQL parser reads `[N]VARCHAR(MAX)` as `TEXT`, and its T-SQL normalisation
 /// turns `TEXT` back into `VARCHAR(MAX)` before the target sees it; a type named `TEXT`
 /// passes through.
-fn is_varchar_max(t: &DataType) -> bool {
+pub(super) fn is_varchar_max(t: &DataType) -> bool {
     match t {
         DataType::Text => true,
         DataType::Custom { name } => {

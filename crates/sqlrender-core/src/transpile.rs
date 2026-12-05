@@ -9,18 +9,22 @@ use crate::translate::guarded;
 /// `read` and `write` are sqlglot dialect names as polyglot knows them (`"tsql"`, `"duckdb"`,
 /// `"postgres"`, `"generic"`, ...); an unknown name is [`TranslateError::UnknownDialect`].
 /// No OHDSI transforms run, except when `read == "ohdsi"`: then the SqlRender pipeline runs
-/// and `write` is a SqlRender dialect name (`"duckdb"`, `"postgresql"`, `"trexdb"`; the
-/// dialects [`crate::supported_dialects`] lists). Other `write` names with `read == "ohdsi"`
+/// and `write` is a SqlRender dialect name (`"duckdb"`, `"sql server"`, …; the dialects
+/// [`crate::supported_dialects`] lists). Other `write` names with `read == "ohdsi"`
 /// are [`TranslateError::UnsupportedDialect`] (or `UnknownDialect` if SqlRender has no such
 /// dialect).
 ///
 /// With `read == "ohdsi"` the input goes through exactly what [`crate::translate()`] does
 /// (SqlRender's statement splitting, hint comments, statement expansion, then the pipeline),
 /// with [`crate::TranslateOptions::default`]: the process-global session id and no temp
-/// emulation schema. The result has one string per input statement, without a terminating
-/// `;`. A statement the target needs as several (e.g. `SELECT … INTO #t FROM …`, which is
-/// followed by `ANALYZE t`) stays one string holding all of them, joined as `translate` joins
-/// them. The names of the internal OHDSI dialects are not accepted anywhere else.
+/// emulation schema. The result has one string per input statement the target keeps: a
+/// statement the target drops entirely (such as Snowflake's `UPDATE STATISTICS`) has no string,
+/// so the result can be shorter than the input. Each string is what
+/// [`crate::translate_single_statement`] gives for its statement: without a terminating `;`,
+/// except that an Oracle PL/SQL block keeps the `;` after its `END`. A statement the target
+/// needs as several (e.g. `SELECT … INTO #t FROM …`, which is followed by `ANALYZE t`) stays
+/// one string holding all of them, joined as `translate` joins them. The names of the internal
+/// OHDSI dialects are not accepted anywhere else.
 pub fn transpile(sql: &str, read: &str, write: &str) -> Result<Vec<String>, TranslateError> {
     guarded(|| crate::ast::transpile_general(sql, read, write))?
 }
@@ -103,6 +107,53 @@ mod tests {
         );
     }
 
+    /// The same strings as `translate_single_statement`, statement by statement: Oracle blocks
+    /// end in `END;`, and a dropped statement has no string.
+    #[test]
+    fn ohdsi_matches_translate_single_statement() {
+        let stmts = [
+            "IF OBJECT_ID('t', 'U') IS NOT NULL DROP TABLE t",
+            "SELECT a FROM t",
+            "IF OBJECT_ID('u', 'U') IS NULL CREATE TABLE u (x INT)",
+        ];
+        let got = transpile(&stmts.join(";\n"), "ohdsi", "oracle").unwrap();
+        let expected: Vec<String> = stmts
+            .iter()
+            .map(|s| {
+                crate::translate_single_statement(
+                    s,
+                    crate::TargetDialect::Oracle,
+                    &Default::default(),
+                )
+                .unwrap()
+            })
+            .collect();
+        assert_eq!(got, expected);
+        assert!(got[0].ends_with("END;"), "{}", got[0]);
+        assert_eq!(got[1], "SELECT a FROM t");
+        assert!(got[2].ends_with("END;"), "{}", got[2]);
+
+        let dropped = "UPDATE STATISTICS t";
+        assert_eq!(
+            crate::translate_single_statement(
+                dropped,
+                crate::TargetDialect::Snowflake,
+                &Default::default()
+            )
+            .unwrap(),
+            ""
+        );
+        assert_eq!(
+            transpile(
+                &format!("SELECT 1;\n{dropped};\nSELECT 2;"),
+                "ohdsi",
+                "snowflake"
+            )
+            .unwrap(),
+            vec!["SELECT 1", "SELECT 2"]
+        );
+    }
+
     #[test]
     fn internal_dialect_names_are_unknown() {
         for name in ["ohdsi-duckdb", "ohdsi-postgresql", "OHDSI"] {
@@ -120,8 +171,8 @@ mod tests {
     #[test]
     fn ohdsi_unsupported_write() {
         assert_eq!(
-            transpile("SELECT 1", "ohdsi", "oracle"),
-            Err(TranslateError::UnsupportedDialect("oracle".into()))
+            transpile("SELECT 1", "ohdsi", "bigquery"),
+            Err(TranslateError::UnsupportedDialect("bigquery".into()))
         );
         assert!(matches!(
             transpile("SELECT 1", "ohdsi", "nope"),

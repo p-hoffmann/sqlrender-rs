@@ -35,20 +35,46 @@ use polyglot_sql::Expression;
 /// SqlRender's `ISNUMERIC` pattern: an optionally signed decimal number.
 const NUMERIC_PATTERN: &str = r"^[\-\+]?([0-9]+\.?[0-9]*|\.[0-9]+)$";
 
+/// The type SqlRender casts `ROUND(a, b)`'s value to on `target` (its per-target
+/// `ROUND(@a,@b)` rule), so ROUND rounds decimals, not floats. `None`: no cast.
+pub(crate) fn round_cast_type(target: TargetDialect) -> Option<&'static str> {
+    use TargetDialect as T;
+    match target {
+        T::PostgreSql | T::DuckDb | T::TrexDb | T::Netezza => Some("NUMERIC"),
+        T::Redshift => Some("FLOAT"),
+        T::Impala | T::Hive | T::Spark => Some("DOUBLE"),
+        T::Sqlite | T::SqliteExtended => Some("REAL"),
+        T::SqlServer | T::Oracle | T::Pdw | T::BigQuery | T::Snowflake | T::Synapse | T::Iris => {
+            None
+        }
+    }
+}
+
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let t = ctx.target;
     let duck = matches!(t, TargetDialect::DuckDb | TargetDialect::TrexDb);
+    // Redshift: `ISNUMERIC` and `DATETIMEFROMPARTS` are `redshift::rewrite`'s.
+    let redshift = t == TargetDialect::Redshift;
     let call = |name: &str, args: Vec<Expression>| target_func(t, name, args);
     transform_all(e, &|n| {
         Ok(match n {
             Expression::IfFunc(f) => case(f.condition, f.true_value, f.false_value),
+            Expression::Function(mut f)
+                if f.name.eq_ignore_ascii_case("ROUND") && f.args.len() == 2 =>
+            {
+                if let Some(ty) = round_cast_type(t) {
+                    let a = f.args.remove(0);
+                    f.args.insert(0, cast(a, named_type(ty)));
+                }
+                Expression::Function(f)
+            }
             Expression::Ceil(c) if c.decimals.is_none() && c.to.is_none() => {
                 call("CEILING", vec![c.this])
             }
             // T-SQL `LOG(n)` is the natural log; polyglot parses it as `Ln`.
             Expression::Ln(l) => call("LN", vec![cast(paren(l.this), real())]),
             Expression::Log(l) => match l.base {
-                Some(base) if duck => paren(div(
+                Some(base) if duck || redshift => paren(div(
                     call("LN", vec![cast(paren(l.this), real())]),
                     call("LN", vec![cast(paren(base), real())]),
                 )),
@@ -73,6 +99,11 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             n if call_args(&n, "NEWID", 0).is_some() => {
                 if duck {
                     call("uuid", vec![])
+                } else if redshift {
+                    // As SqlRender writes it; polyglot prints every cast as `CAST`.
+                    Expression::Raw(polyglot_sql::expressions::Raw {
+                        sql: "MD5(RANDOM()::TEXT || GETDATE()::TEXT)".to_string(),
+                    })
                 } else {
                     // SqlRender writes `RANDOM()::TEXT`; polyglot prints every cast as CAST.
                     let text = |e: Expression| cast(e, named_type("TEXT"));
@@ -86,7 +117,7 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                     )
                 }
             }
-            n if call_args(&n, "ISNUMERIC", 1).is_some() => {
+            n if !redshift && call_args(&n, "ISNUMERIC", 1).is_some() => {
                 let a = call_args(&n, "ISNUMERIC", 1).unwrap()[0].clone();
                 let matches = Expression::RegexpLike(Box::new(RegexpFunc {
                     options: None,
@@ -119,7 +150,7 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 let a = call_args(&n, "SQUARE", 1).unwrap()[0].clone();
                 paren(mul(paren(a.clone()), paren(a)))
             }
-            n if !duck && call_args(&n, "DATETIMEFROMPARTS", 7).is_some() => {
+            n if !duck && !redshift && call_args(&n, "DATETIMEFROMPARTS", 7).is_some() => {
                 let args = call_args(&n, "DATETIMEFROMPARTS", 7).unwrap();
                 datetime_from_parts(t, args)
             }
@@ -127,6 +158,8 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 let a = call_args(&n, "LOG10", 1).unwrap()[0].clone();
                 if duck {
                     call("LOG", vec![a])
+                } else if redshift {
+                    call("LOG", vec![cast(paren(a), real())])
                 } else {
                     call(
                         "LOG",
@@ -155,7 +188,7 @@ fn datetime_from_parts(t: TargetDialect, args: &[Expression]) -> Expression {
     target_func(t, "TO_DATE", vec![text, string("YYYY-MM-DD HH24:MI:SS")])
 }
 
-fn case(when: Expression, then: Expression, else_: Option<Expression>) -> Expression {
+pub(super) fn case(when: Expression, then: Expression, else_: Option<Expression>) -> Expression {
     Expression::Case(Box::new(Case {
         operand: None,
         whens: vec![(when, then)],
@@ -168,6 +201,81 @@ fn case(when: Expression, then: Expression, else_: Option<Expression>) -> Expres
 #[cfg(test)]
 mod tests {
     use crate::ast::transforms::test_util::{duck, pg};
+    use crate::ast::TransformCtx;
+    use crate::dialect::TargetDialect;
+    use polyglot_sql::expressions::DataType;
+    use polyglot_sql::Expression;
+
+    /// The type `functions::rewrite` casts ROUND's value to on `target`, if any.
+    fn round_cast_on(target: TargetDialect) -> Option<String> {
+        let ctx = TransformCtx {
+            session_id: "abcdefgh".into(),
+            temp_prefix: String::new(),
+            target,
+            statement: String::new(),
+            hints: Vec::new(),
+            terminated: false,
+            fragment: false,
+        };
+        let mut parsed = crate::ast::parse("SELECT ROUND(a, 2)", "tsql").unwrap();
+        let Expression::Select(s) = super::rewrite(parsed.remove(0), &ctx).unwrap() else {
+            panic!("not a select");
+        };
+        let Expression::Function(f) = &s.expressions[0] else {
+            panic!("not a call: {:?}", s.expressions[0]);
+        };
+        match &f.args[0] {
+            Expression::Cast(c) => match &c.to {
+                DataType::Custom { name } => Some(name.clone()),
+                other => panic!("unpinned cast type {other:?}"),
+            },
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn round_cast_type_follows_target() {
+        // SqlRender's per-target ROUND(@a,@b) rule (replacementPatterns.csv).
+        assert_eq!(
+            round_cast_on(TargetDialect::PostgreSql).as_deref(),
+            Some("NUMERIC")
+        );
+        assert_eq!(
+            round_cast_on(TargetDialect::Redshift).as_deref(),
+            Some("FLOAT")
+        );
+        assert_eq!(round_cast_on(TargetDialect::SqlServer), None);
+        for (t, ty) in [
+            (TargetDialect::DuckDb, Some("NUMERIC")),
+            (TargetDialect::TrexDb, Some("NUMERIC")),
+            (TargetDialect::Netezza, Some("NUMERIC")),
+            (TargetDialect::Impala, Some("DOUBLE")),
+            (TargetDialect::Hive, Some("DOUBLE")),
+            (TargetDialect::Spark, Some("DOUBLE")),
+            (TargetDialect::Sqlite, Some("REAL")),
+            (TargetDialect::SqliteExtended, Some("REAL")),
+            (TargetDialect::Oracle, None),
+            (TargetDialect::Snowflake, None),
+            (TargetDialect::BigQuery, None),
+            (TargetDialect::Pdw, None),
+            (TargetDialect::Synapse, None),
+            (TargetDialect::Iris, None),
+        ] {
+            assert_eq!(super::round_cast_type(t), ty, "{}", t.name());
+        }
+    }
+
+    #[test]
+    fn round_casts_to_numeric() {
+        assert_eq!(
+            duck("SELECT ROUND(a, 2)"),
+            "SELECT ROUND(CAST(a AS NUMERIC), 2)"
+        );
+        assert_eq!(
+            pg("SELECT ROUND(a, 2)"),
+            "SELECT ROUND(CAST(a AS NUMERIC), 2)"
+        );
+    }
 
     #[test]
     fn getdate_is_current_date() {

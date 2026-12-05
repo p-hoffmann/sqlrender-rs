@@ -1,13 +1,56 @@
-//! T-SQL temp tables (source side). DuckDB and PostgreSQL have real temp tables, so SqlRender
-//! just drops the `#`: `#name` → `name`, with `CREATE TABLE #t` / `SELECT ... INTO #t`
-//! becoming temporary. Only identifiers are touched; string literals such as `'#x'` are not.
+//! T-SQL temp tables (source side), by the target's [`TempStrategy`]. Only identifiers are
+//! touched; string literals such as `'#x'` are not.
+//!
+//! **Native** (DuckDB, PostgreSQL): the target has real temp tables, so SqlRender just drops
+//! the `#`: `#name` → `name`, with `CREATE TABLE #t` / `SELECT ... INTO #t` becoming
+//! temporary.
+//!
+//! **Emulated** (Oracle): temp tables are ordinary tables with a per-session name, SqlRender's
+//! `#` → `%temp_prefix%%session_id%` (`replacementPatterns.csv`, with `%temp_prefix%` the temp
+//! emulation schema and a `.`, or nothing; `SqlTranslate.translateSqlWithPath`):
+//! - a table `#t` → `<schema>.<session id>t` (`<session id>t` without a schema);
+//! - a column qualifier `#t.a` → `<session id>t.a` (SqlRender's `#@table.@field` row: the
+//!   qualifier names the table, not its schema);
+//! - `CREATE TABLE #t` (also from `SELECT … INTO #t`) is an ordinary `CREATE TABLE`, marked
+//!   [`EMULATED_TEMP`] so the target's statement pass drops a leftover table first;
+//! - a global temp name (`##t`) stays as written everywhere (table, column qualifier, `CREATE
+//!   TABLE`), as SqlRender protects `##` (`replacementPatterns.csv` oracle rows `##` →
+//!   `<hash><hash>` before its `#` rules and back after them). polyglot's T-SQL → Oracle pass
+//!   would strip the `#`s of a table name, so `##` is hidden behind [`GLOBAL_MARK`] here and
+//!   restored by [`restore_global`] on the target side, in the tree; a target pass that
+//!   prints part of the tree as text first (e.g. Oracle's aliased `@schema.##t x`) is caught
+//!   by [`unhide_global`], which restores every marker left in the generated SQL.
+//!
+//! Names are never shortened: an emulated name is exactly SqlRender's, `<session id><name>`
+//! whatever its length (SqlRender's `check` only warns about names over 63 characters), so a
+//! table made through SqlRender (e.g. DatabaseConnector's `insertTable(tempTable = TRUE)`) and
+//! one made here in the same session are the same table. Oracle 12.2 and later allow 128-byte
+//! names; on older versions a name over 30 bytes fails there, as SqlRender's does.
 
+use crate::ast::profile::{profile, TempStrategy};
 use crate::ast::TransformCtx;
 use polyglot_sql::expressions::{Identifier, TableRef};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
-pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+/// Table property marking the `CREATE TABLE` of an emulated temp table: the target's
+/// statement pass drops any table of that name first.
+pub(crate) const EMULATED_TEMP: &str = "ohdsi:emulated-temp";
+
+/// Stands in for a global temp name's `##` between [`rewrite`] and [`restore_global`] on
+/// emulating targets, so polyglot's T-SQL temp-table rewrite leaves the name alone.
+pub(crate) const GLOBAL_MARK: &str = "ohdsi_global_temp__";
+
+/// The emulated table name for temp table `name` (without its `#`): SqlRender's `#` →
+/// `%session_id%` (`replacementPatterns.csv`), unshortened.
+pub(crate) fn emulated_name(session: &str, name: &str) -> String {
+    format!("{session}{name}")
+}
+
+pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    if profile(ctx.target).is_some_and(|p| p.temp == TempStrategy::Emulated) {
+        return emulate(e, ctx);
+    }
     // Children are rewritten before their parents, so mark temp targets in a first pass,
     // while the `#` is still there.
     let e = transform_all(e, &|n| match n {
@@ -25,70 +68,173 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
         }
         other => Ok(other),
     })?;
+    rename(e, &strip, &strip_stage)
+}
+
+/// [`TempStrategy::Emulated`] (see the module docs).
+fn emulate(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    // Mark temp targets first, while the `#` is still there.
+    let e = transform_all(e, &|n| match n {
+        Expression::CreateTable(mut c) if is_local_temp(&c.name.name) => {
+            c.temporary = false;
+            c.with_properties
+                .push((EMULATED_TEMP.to_string(), String::new()));
+            Ok(Expression::CreateTable(c))
+        }
+        other => Ok(other),
+    })?;
+    let session = ctx.session_id.as_str();
+    let schema = ctx.temp_prefix.strip_suffix('.').filter(|s| !s.is_empty());
+    let ident = |i: &mut Identifier| {
+        if is_local_temp(i) {
+            i.name = emulated_name(session, &i.name[1..]);
+        } else if is_temp(i) {
+            i.name = format!("{GLOBAL_MARK}{}", &i.name[2..]);
+        }
+    };
+    let table = |t: &mut TableRef| {
+        if is_local_temp(&t.name) && t.schema.is_none() {
+            t.schema = schema.map(Identifier::new);
+        }
+        ident(&mut t.name);
+    };
+    let stage = |s: &mut String| {
+        if let Some(dot) = s.rfind('.') {
+            let name = &s[dot + 1..];
+            let renamed = if let Some(global) = name.strip_prefix("##") {
+                format!("{GLOBAL_MARK}{global}")
+            } else if let Some(local) = name.strip_prefix('#') {
+                emulated_name(session, local)
+            } else {
+                return;
+            };
+            s.truncate(dot + 1);
+            s.push_str(&renamed);
+        }
+    };
+    rename_tables(e, &table, &ident, &stage)
+}
+
+/// Target side, on emulating targets: [`GLOBAL_MARK`]`t` → `##t` (see the module docs).
+pub(crate) fn restore_global(
+    e: Expression,
+    _ctx: &TransformCtx,
+) -> polyglot_sql::Result<Expression> {
+    let ident = |i: &mut Identifier| {
+        if let Some(rest) = i.name.strip_prefix(GLOBAL_MARK) {
+            i.name = format!("##{rest}");
+        }
+    };
+    let stage = |s: &mut String| {
+        if let Some(at) = s.find(GLOBAL_MARK) {
+            s.replace_range(at..at + GLOBAL_MARK.len(), "##");
+        }
+    };
+    rename(e, &ident, &stage)
+}
+
+/// Backstop for [`restore_global`] on emulating targets: every [`GLOBAL_MARK`] still in the
+/// generated SQL (e.g. inside a `Raw` node a target pass printed before the restore) → `##`,
+/// so the marker cannot reach the output on any path. The marker is only ever made from a
+/// `##` name by [`rewrite`], so the text replacement restores exactly what it hid.
+pub(crate) fn unhide_global(sql: String, ctx: &TransformCtx) -> String {
+    let emulated = profile(ctx.target).is_some_and(|p| p.temp == TempStrategy::Emulated);
+    if emulated && sql.contains(GLOBAL_MARK) {
+        sql.replace(GLOBAL_MARK, "##")
+    } else {
+        sql
+    }
+}
+
+/// A local temp name (`#t`, not a global `##t`).
+fn is_local_temp(name: &Identifier) -> bool {
+    is_temp(name) && !name.name.starts_with("##")
+}
+
+/// Applies `ident` to every table name and column qualifier in `e`, and `stage` to the text of
+/// every parameter-led name (`@schema.#t`, see [`strip_stage`]). Only identifiers are
+/// touched; string literals are not.
+pub(crate) fn rename(
+    e: Expression,
+    ident: &dyn Fn(&mut Identifier),
+    stage: &dyn Fn(&mut String),
+) -> polyglot_sql::Result<Expression> {
+    rename_tables(e, &|t: &mut TableRef| ident(&mut t.name), ident, stage)
+}
+
+/// Like [`rename`], with `table` applied to every whole table reference (name and
+/// qualifiers) and `ident` only to column qualifiers.
+pub(crate) fn rename_tables(
+    e: Expression,
+    table: &dyn Fn(&mut TableRef),
+    ident: &dyn Fn(&mut Identifier),
+    stage: &dyn Fn(&mut String),
+) -> polyglot_sql::Result<Expression> {
+    let name_ref = table;
     transform_all(e, &|n| match n {
         Expression::Table(mut t) => {
-            strip_ref(&mut t);
+            name_ref(&mut t);
             Ok(Expression::Table(t))
         }
         Expression::Column(mut c) => {
             if let Some(t) = c.table.as_mut() {
-                strip(t);
+                ident(t);
             }
             Ok(Expression::Column(c))
         }
         Expression::CreateTable(mut c) => {
-            strip_ref(&mut c.name);
+            name_ref(&mut c.name);
             Ok(Expression::CreateTable(c))
         }
         Expression::CreateIndex(mut c) => {
-            strip_ref(&mut c.table);
+            name_ref(&mut c.table);
             Ok(Expression::CreateIndex(c))
         }
         Expression::DropIndex(mut d) => {
-            strip_ref(&mut d.name);
+            name_ref(&mut d.name);
             if let Some(t) = d.table.as_mut() {
-                strip_ref(t);
+                name_ref(t);
             }
             Ok(Expression::DropIndex(d))
         }
         Expression::DropTable(mut d) => {
-            d.names.iter_mut().for_each(strip_ref);
+            d.names.iter_mut().for_each(&name_ref);
             Ok(Expression::DropTable(d))
         }
         Expression::AlterTable(mut a) => {
-            strip_ref(&mut a.name);
+            name_ref(&mut a.name);
             Ok(Expression::AlterTable(a))
         }
         // polyglot does not descend into `ANALYZE`.
         Expression::Analyze(mut a) => {
             match a.this.as_deref_mut() {
-                Some(Expression::Table(t)) => strip_ref(t),
-                Some(Expression::StageReference(r)) => strip_stage(&mut r.name),
+                Some(Expression::Table(t)) => name_ref(t),
+                Some(Expression::StageReference(r)) => stage(&mut r.name),
                 _ => {}
             }
             Ok(Expression::Analyze(a))
         }
         Expression::StageReference(mut r) => {
-            strip_stage(&mut r.name);
+            stage(&mut r.name);
             Ok(Expression::StageReference(r))
         }
         Expression::Truncate(mut t) => {
-            strip_ref(&mut t.table);
+            name_ref(&mut t.table);
             Ok(Expression::Truncate(t))
         }
         Expression::Insert(mut i) => {
-            strip_ref(&mut i.table);
+            name_ref(&mut i.table);
             Ok(Expression::Insert(i))
         }
         Expression::Update(mut u) => {
-            strip_ref(&mut u.table);
-            u.extra_tables.iter_mut().for_each(strip_ref);
+            name_ref(&mut u.table);
+            u.extra_tables.iter_mut().for_each(&name_ref);
             Ok(Expression::Update(u))
         }
         Expression::Delete(mut d) => {
-            strip_ref(&mut d.table);
-            d.using.iter_mut().for_each(strip_ref);
-            d.tables.iter_mut().for_each(strip_ref);
+            name_ref(&mut d.table);
+            d.using.iter_mut().for_each(&name_ref);
+            d.tables.iter_mut().for_each(&name_ref);
             Ok(Expression::Delete(d))
         }
         other => Ok(other),
@@ -115,10 +261,6 @@ fn strip_stage(name: &mut String) {
             name.push_str(&table);
         }
     }
-}
-
-fn strip_ref(t: &mut TableRef) {
-    strip(&mut t.name);
 }
 
 #[cfg(test)]

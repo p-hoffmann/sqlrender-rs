@@ -4,6 +4,8 @@
 //! lands, so hint lines are taken out before parsing and put back in front of the translated
 //! statement unchanged.
 
+use crate::dialect::TargetDialect;
+
 /// Splits `stmt` into its hint lines and the remaining SQL. A hint line is a line whose
 /// first non-blank text is `--HINT` (case-insensitive, as in SqlRender's tokenizer).
 pub(crate) fn extract_hints(stmt: &str) -> (Vec<String>, String) {
@@ -21,6 +23,25 @@ pub(crate) fn extract_hints(stmt: &str) -> (Vec<String>, String) {
         }
     }
     (hints, body)
+}
+
+/// The hint lines `target` keeps. SqlRender removes `DISTRIBUTE_ON_KEY`, `BUCKET` and
+/// `PARTITION` hints on Snowflake (its `--HINT …` rows with an empty replacement); every other
+/// target, and every other hint, keeps them.
+pub(crate) fn kept(hints: &[String], target: TargetDialect) -> Vec<String> {
+    if target != TargetDialect::Snowflake {
+        return hints.to_vec();
+    }
+    hints
+        .iter()
+        .filter(|h| {
+            let rest = h[6..].trim_start().to_ascii_uppercase();
+            !["DISTRIBUTE_ON_KEY(", "BUCKET(", "PARTITION("]
+                .iter()
+                .any(|p| rest.starts_with(p))
+        })
+        .cloned()
+        .collect()
 }
 
 /// Puts hint lines back in front of a translated statement, one per line.
@@ -53,6 +74,23 @@ mod tests {
         let (hints, body) = extract_hints("-- note\nSELECT 1");
         assert!(hints.is_empty());
         assert_eq!(body, "-- note\nSELECT 1");
+    }
+
+    #[test]
+    fn snowflake_drops_sqlrenders_hints() {
+        let hints: Vec<String> = [
+            "--HINT DISTRIBUTE_ON_KEY(a)",
+            "--hint bucket(a, 4)",
+            "--HINT PARTITION(a int)",
+            "--HINT DISTRIBUTE_ON_RANDOM",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert_eq!(
+            kept(&hints, TargetDialect::Snowflake),
+            vec!["--HINT DISTRIBUTE_ON_RANDOM"]
+        );
+        assert_eq!(kept(&hints, TargetDialect::Redshift), hints);
     }
 
     #[test]

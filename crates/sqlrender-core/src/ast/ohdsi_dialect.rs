@@ -1,5 +1,6 @@
-//! The `"ohdsi"` read dialect (T-SQL plus the source-side hook) and the `"ohdsi-duckdb"` /
-//! `"ohdsi-postgresql"` write dialects (the built-in ones plus the target-side hook).
+//! The `"ohdsi"` read dialect (T-SQL plus the source-side hook) and one write dialect per
+//! target profile (`"ohdsi-duckdb"`, `"ohdsi-postgresql"`, …: the built-in ones plus the
+//! target-side hook; see [`super::profile`]).
 //!
 //! ## Read dialect
 //!
@@ -22,13 +23,14 @@
 //! ## Write dialects
 //!
 //! polyglot runs the *target* dialect's `preprocess` + per-node transform after its
-//! cross-dialect normalisation, then generates. A write dialect based on DuckDB/PostgreSQL
-//! with `preprocess_fn` = OHDSI pre-target pipeline, built-in target transform, then the OHDSI
-//! target pipeline, and
-//! `transform_fn` = identity therefore sees exactly the tree the generator will print. Its
-//! generator settings differ from the built-in ones only where SqlRender's spelling is
-//! equally valid on the target (see [`writer_settings`]).
+//! cross-dialect normalisation, then generates. A write dialect based on a built-in dialect
+//! (the profile's `base`) with `preprocess_fn` = OHDSI pre-target pipeline, built-in target
+//! transform, then the OHDSI target pipeline, and `transform_fn` = identity therefore sees
+//! exactly the tree the generator will print. Its generator settings differ from the built-in
+//! ones only where SqlRender's spelling is equally valid on the target (see
+//! [`writer_settings`]).
 
+use super::profile::PROFILES;
 use super::Side;
 use polyglot_sql::expressions::{Parameter, ParameterStyle};
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
@@ -37,13 +39,11 @@ use polyglot_sql::{CustomDialectBuilder, Dialect, DialectType, Expression};
 use std::sync::OnceLock;
 
 pub(super) const NAME: &str = "ohdsi";
-pub(super) const DUCKDB_WRITER: &str = "ohdsi-duckdb";
-pub(super) const POSTGRESQL_WRITER: &str = "ohdsi-postgresql";
 
 /// Whether `name` is one of the dialects this module registers with polyglot.
 pub(super) fn is_internal(name: &str) -> bool {
-    [NAME, DUCKDB_WRITER, POSTGRESQL_WRITER]
-        .iter()
+    std::iter::once(NAME)
+        .chain(PROFILES.iter().map(|p| p.writer))
         .any(|n| n.eq_ignore_ascii_case(name))
 }
 
@@ -54,8 +54,9 @@ pub(super) fn ensure_registered() -> polyglot_sql::Result<()> {
     REGISTERED
         .get_or_init(|| {
             register_reader()?;
-            register_writer(DUCKDB_WRITER, DialectType::DuckDB)?;
-            register_writer(POSTGRESQL_WRITER, DialectType::PostgreSQL)
+            PROFILES
+                .iter()
+                .try_for_each(|p| register_writer(p.writer, p.base))
         })
         .clone()
         .map_err(polyglot_sql::Error::Internal)
@@ -93,8 +94,8 @@ fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
 fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
     // Function names keep the case they were written (or emitted by a transform) in.
     c.normalize_functions = NormalizeFunctions::None;
-    if base == DialectType::DuckDB {
-        // `ALTER TABLE t ADD a INT`: DuckDB's COLUMN keyword is optional.
+    if matches!(base, DialectType::DuckDB | DialectType::SQLite) {
+        // `ALTER TABLE t ADD a INT`: DuckDB's and SQLite's COLUMN keyword is optional.
         c.alter_table_include_column_keyword = false;
     }
 }

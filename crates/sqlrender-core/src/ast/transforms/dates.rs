@@ -21,15 +21,26 @@
 //! counting, so the two units are not consistent with each other. See
 //! `fixtures/exec/datediff_month_boundary.sql` (an ignored exec test that keeps the gap visible).
 //!
-//! Date parts outside the table (e.g. `week`) are left to polyglot.
+//! Date parts outside the table (e.g. `week`) and `CONVERT` styles other than 112 never get
+//! here unless `date_guard` lets them through: it keeps every date call a target has no pinned
+//! translation for as written.
+//!
+//! Redshift has `DATEADD`, `DATEDIFF` and `DATEPART` of its own; SqlRender only spells out
+//! T-SQL's date part abbreviations (`dd` → `day`, `m`/`mm` → `month`, `yy`/`yyyy` → `year`,
+//! `q`/`qq` → `quarter`, `wk`/`ww` → `week`, `hh` → `hour`, `mi`/`n` → `minute`, `ss` →
+//! `second`, `mcs` → `microsecond`; Redshift reads `m` as minutes) and casts `DATEADD`'s count
+//! to `int`: `DATEADD(day,CAST(n as int),d)`, `DATEDIFF(day,s,e)`, `DATEPART(day,d)`.
+//! `DATEDIFF_BIG`, which Redshift lacks, is `DATEDIFF`. `CONVERT(DATE, x)` is `CAST(x AS DATE)`;
+//! `CONVERT(VARCHAR, d, 112)` and `YEAR(d)` / `MONTH(d)` / `DAY(d)` are as on PostgreSQL.
 
 use super::build::{
     add, call_args, cast, date_part_word, div, extract, integer, mul, number, paren, string,
     string_value, sub, target_func, timestamp,
 };
+use super::redshift::{cast_as, verbatim};
 use crate::ast::TransformCtx;
 use crate::dialect::TargetDialect;
-use polyglot_sql::expressions::{DataType, DateTimeField, Interval, Literal, UnaryFunc};
+use polyglot_sql::expressions::{DataType, DateTimeField, Interval, Literal, UnaryFunc, Var};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
@@ -76,6 +87,12 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             t.date_add(args)
         } else if let Some(args) = call_args(&n, "DATEDIFF", 3) {
             t.date_diff(args)
+        } else if let Some(args) = call_args(&n, "DATEDIFF_BIG", 3).filter(|_| t.redshift()) {
+            t.date_diff(args)
+        } else if let Some(args) =
+            call_args(&n, "DATEPART", 2).or_else(|| call_args(&n, "DATE_PART", 2))
+        {
+            t.date_part_call(args)
         } else if let Some(args) = call_args(&n, "CONVERT", 3) {
             t.convert_style(args)
         } else if let Some(args) = call_args(&n, "CONVERT", 2) {
@@ -106,8 +123,40 @@ impl Target {
         matches!(self.0, TargetDialect::DuckDb | TargetDialect::TrexDb)
     }
 
+    fn redshift(self) -> bool {
+        self.0 == TargetDialect::Redshift
+    }
+
     fn call(self, name: &str, args: Vec<Expression>) -> Expression {
         target_func(self.0, name, args)
+    }
+
+    /// Redshift: a date part argument with T-SQL's abbreviation spelled out (see the module
+    /// docs); `lower`: a word written otherwise in lower case.
+    fn redshift_part(self, e: &Expression, lower: bool) -> Expression {
+        let word = date_part_word(e);
+        let full = match word.as_deref() {
+            Some("dd") => Some("day"),
+            Some("m" | "mm") => Some("month"),
+            Some("yyyy" | "yy") => Some("year"),
+            Some("qq" | "q") => Some("quarter"),
+            Some("wk" | "ww") => Some("week"),
+            Some("hh") => Some("hour"),
+            Some("mi" | "n") => Some("minute"),
+            Some("ss") => Some("second"),
+            Some("mcs") => Some("microsecond"),
+            _ => None,
+        };
+        let var = |w: &str| {
+            Expression::Var(Box::new(Var {
+                this: w.to_string(),
+            }))
+        };
+        match (full, word) {
+            (Some(full), _) => var(full),
+            (None, Some(w)) if lower => var(&w),
+            _ => e.clone(),
+        }
     }
 
     /// `YEAR(d)` and friends: `EXTRACT` on PostgreSQL (which has no `YEAR`), the same call
@@ -126,8 +175,33 @@ impl Target {
         }
     }
 
+    /// `DATEPART(year|month|day, d)` (polyglot's parser spells it `DATE_PART`): on DuckDB the same `YEAR(CAST(d AS DATE))` as `YEAR(d)`.
+    /// Other targets and parts are left to polyglot.
+    fn date_part_call(self, args: &[Expression]) -> Option<Expression> {
+        if self.redshift() {
+            let part = self.redshift_part(&args[0], true);
+            return Some(verbatim("DATEPART", vec![part, args[1].clone()]));
+        }
+        if !self.duck() {
+            return None;
+        }
+        let d = self.date_cast(args[1].clone());
+        let u = |d| Box::new(UnaryFunc::new(d));
+        match Part::parse(&args[0])? {
+            Part::Year => Some(Expression::Year(u(d))),
+            Part::Month => Some(Expression::Month(u(d))),
+            Part::Day => Some(Expression::Day(u(d))),
+            _ => None,
+        }
+    }
+
     /// `DATEADD(part, n, d)`.
     fn date_add(self, args: &[Expression]) -> Option<Expression> {
+        if self.redshift() {
+            let part = self.redshift_part(&args[0], false);
+            let n = cast_as(args[1].clone(), "int");
+            return Some(verbatim("DATEADD", vec![part, n, args[2].clone()]));
+        }
         let part = Part::parse(&args[0])?;
         let (n, d) = (args[1].clone(), args[2].clone());
         let delta = if self.duck() {
@@ -152,6 +226,13 @@ impl Target {
 
     /// `DATEDIFF(part, start, end)`.
     fn date_diff(self, args: &[Expression]) -> Option<Expression> {
+        if self.redshift() {
+            let part = self.redshift_part(&args[0], false);
+            return Some(verbatim(
+                "DATEDIFF",
+                vec![part, args[1].clone(), args[2].clone()],
+            ));
+        }
         let part = Part::parse(&args[0])?;
         let (start, end) = (args[1].clone(), args[2].clone());
         let as_date = |e: Expression| self.date_cast(e);
@@ -214,6 +295,8 @@ impl Target {
         let x = args[1].clone();
         Some(if self.duck() {
             self.date_cast(x)
+        } else if self.redshift() {
+            cast_as(x, "DATE")
         } else {
             self.call("TO_DATE", vec![x, string("yyyymmdd")])
         })
@@ -371,6 +454,14 @@ mod tests {
     }
 
     #[test]
+    fn datepart_duckdb() {
+        assert_eq!(
+            duck("SELECT DATEPART(YEAR, d), DATEPART(month, d), DATEPART(DAY, d) FROM t"),
+            "SELECT YEAR(CAST(d AS DATE)), MONTH(CAST(d AS DATE)), DAY(CAST(d AS DATE)) FROM t"
+        );
+    }
+
+    #[test]
     fn year_month_day() {
         assert_eq!(
             pg("SELECT YEAR(d), MONTH(d), DAY(d) FROM t"),
@@ -384,5 +475,109 @@ mod tests {
             duck("SELECT YEAR('20200131')"),
             "SELECT YEAR(CAST(strptime('20200131', '%Y%m%d') AS DATE))"
         );
+    }
+}
+
+/// `CONVERT(VARCHAR, d, <style>)` on every target, pinned. 112 is SqlRender's own style (its
+/// rules, per target); 101 is a date-only style polyglot formats (see `date_guard`); 120 and
+/// 23 depend on the value's type in SQL Server and stay as written, as every style does on
+/// sql server, pdw, synapse and sqlite extended. `tests/date_coverage.rs` checks every style.
+#[cfg(test)]
+mod convert_styles {
+    use crate::ast::transforms::test_util::tr;
+    use crate::dialect::TargetDialect::{self, *};
+
+    fn check(target: TargetDialect, want: [&str; 4]) {
+        for (style, want) in ["112", "101", "120", "23"].into_iter().zip(want) {
+            let sql = format!("SELECT CONVERT(VARCHAR, d, {style})");
+            assert_eq!(tr(&sql, target), want, "{target:?} {sql}");
+        }
+    }
+
+    #[test]
+    fn duckdb_family() {
+        for t in [DuckDb, TrexDb] {
+            check(
+                t,
+                [
+                    "SELECT STRFTIME(d, '%Y%m%d')",
+                    "SELECT CAST(STRFTIME(d, '%m/%d/%Y') AS VARCHAR(30))",
+                    "SELECT CONVERT(VARCHAR, d, 120)",
+                    "SELECT CONVERT(VARCHAR, d, 23)",
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn postgresql_and_redshift() {
+        for t in [PostgreSql, Redshift] {
+            check(
+                t,
+                [
+                    "SELECT TO_CHAR(d, 'YYYYMMDD')",
+                    "SELECT CAST(TO_CHAR(d, 'MM/DD/YYYY') AS VARCHAR(30))",
+                    "SELECT CONVERT(VARCHAR, d, 120)",
+                    "SELECT CONVERT(VARCHAR, d, 23)",
+                ],
+            );
+        }
+    }
+
+    #[test]
+    fn snowflake() {
+        check(
+            Snowflake,
+            [
+                "SELECT TO_CHAR(d, 'YYYYMMDD')",
+                "SELECT CAST(TO_CHAR(d, 'mm/DD/yyyy') AS VARCHAR(30))",
+                "SELECT CONVERT(VARCHAR, d, 120)",
+                "SELECT CONVERT(VARCHAR, d, 23)",
+            ],
+        );
+    }
+
+    #[test]
+    fn oracle() {
+        check(
+            Oracle,
+            [
+                "SELECT TO_CHAR(d, 'YYYYMMDD') FROM DUAL",
+                "SELECT CAST(TO_CHAR(d, 'MM/DD/YYYY') AS VARCHAR2(30)) FROM DUAL",
+                "SELECT CONVERT(VARCHAR, d, 120) FROM DUAL",
+                "SELECT CONVERT(VARCHAR, d, 23) FROM DUAL",
+            ],
+        );
+    }
+
+    #[test]
+    fn sqlite() {
+        // 112: SqlRender's rule, without `'unixepoch'` (see the sqlite module docs). Other
+        // styles have no SqlRender rule and stay as written, so they fail when run instead of
+        // reading seconds as Julian days.
+        check(
+            Sqlite,
+            [
+                "SELECT CAST(STRFTIME('%Y%m%d', d) AS REAL)",
+                "SELECT CONVERT(VARCHAR, d, 101)",
+                "SELECT CONVERT(VARCHAR, d, 120)",
+                "SELECT CONVERT(VARCHAR, d, 23)",
+            ],
+        );
+    }
+
+    #[test]
+    fn kept_as_written() {
+        for t in [SqlServer, Pdw, Synapse, SqliteExtended] {
+            check(
+                t,
+                [
+                    "SELECT CONVERT(VARCHAR, d, 112)",
+                    "SELECT CONVERT(VARCHAR, d, 101)",
+                    "SELECT CONVERT(VARCHAR, d, 120)",
+                    "SELECT CONVERT(VARCHAR, d, 23)",
+                ],
+            );
+        }
     }
 }

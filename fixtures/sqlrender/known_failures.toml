@@ -1,11 +1,20 @@
-# Known translate failures, ratcheted by tests/golden_translate.rs.
-# Every reason is `upstream: ...`, `invalid input: ...` or `accepted difference: ...`.
+# Known failures, ratcheted by tests/golden_translate.rs ([translate]) and tests/golden_patterns.rs ([patterns]).
+# Every reason starts with one of four prefixes (tests/common checks it):
+# - `upstream: ...`: our output is wrong or missing because of a gap here or in polyglot. Only
+#   these count toward the gate (at most 5% of a supported target's cases in each suite).
+# - `invalid input: ...`: the fixture's input is not valid SQL.
+# - `accepted difference: ...`: our output means the same as SqlRender's, spelled differently.
+# - `deliberate difference: ...`: the recorded SqlRender output is wrong (it runs and gives a
+#   wrong result, or fails), and we write a different, correct translation on purpose. The
+#   reason says why SqlRender's output is wrong and how ours was checked. None at present: the
+#   fixtures come from SqlRender 1.20.0, whose Oracle DATEDIFF(hour | minute | second) rule
+#   (PR #414) we now match.
 
 [translate]
 "test-translate-duckdb:6" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
 "test-translate-duckdb:7" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
 "test-translate-duckdb:8" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
-"test-translate-duckdb:9" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+"test-translate-duckdb:9" = { reason = "accepted difference: newline placement only (whitespace); the `IF OBJECT_ID(...) IS NULL` guard becomes `CREATE TABLE IF NOT EXISTS` as in SqlRender" }
 "test-translate-duckdb:10" = { reason = "accepted difference: reserved words `column`/`table` quoted and `AS tmp` written; same statement" }
 "test-translate-duckdb:14" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
 "test-translate-duckdb:17" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
@@ -19,7 +28,7 @@
 "test-translate-postgresql:16" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
 "test-translate-postgresql:17" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
 "test-translate-postgresql:18" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
-"test-translate-postgresql:19" = { reason = "upstream: pending fork – polyglot tsql parser rejects `IF OBJECT_ID(...) IS NULL CREATE TABLE`" }
+"test-translate-postgresql:19" = { reason = "accepted difference: newline placement only (whitespace); the `IF OBJECT_ID(...) IS NULL` guard becomes `CREATE TABLE IF NOT EXISTS` as in SqlRender" }
 "test-translate-postgresql:20" = { reason = "accepted difference: reserved words `column`/`table` quoted and `AS tmp` written; same statement" }
 "test-translate-postgresql:21" = { reason = "invalid input: unbalanced parentheses" }
 "test-translate-postgresql:22" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
@@ -29,3 +38,318 @@
 "test-translate-postgresql:37" = { reason = "accepted difference: `AS` vs `as` keyword case and newlines only" }
 "test-translate-postgresql:38" = { reason = "accepted difference: `a > b` vs `a>b` spacing only" }
 "test-translate-postgresql:43" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER a TYPE t`; PostgreSQL accepts both with the same meaning" }
+
+
+# sql server, pdw, synapse (Task 3).
+"test-translate-pdw:3" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:4" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:5" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:6" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:7" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:8" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:9" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:10" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-pdw:17" = { reason = "accepted difference: keyword case (`insert into`, `values`, `select`, `from` written upper case) and the newline between the two statements only" }
+"test-translate-pdw:20" = { reason = "invalid input: `CREATE TABLE(row_id INT)` has no table name" }
+"test-translate-pdw:22" = { reason = "invalid input: `CREATE TABLE(row_id INT)` has no table name" }
+"test-translate-pdw:23" = { reason = "accepted difference: keyword case only (`bigint`, `date`, `int` written upper case)" }
+"test-translate-pdw:26" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing only" }
+"test-translate-synapse:4" = { reason = "accepted difference: whitespace only (`a > b` vs `a>b`)" }
+
+# sqlite, sqlite extended (Task 4).
+"test-translate-sqlite:10" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
+"test-translate-sqlite:11" = { reason = "accepted difference: newline placement only (whitespace); the `IF OBJECT_ID(...) IS NULL` guard becomes `CREATE TABLE IF NOT EXISTS` as in SqlRender" }
+"test-translate-sqlite:12" = { reason = "accepted difference: reserved words `column`/`table` quoted, `AS tmp` written, and spacing around `+` (`RANDOM() + 9223372036854775808`); same statement" }
+"test-translate-sqlite:16" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
+"test-translate-sqlite:19" = { reason = "accepted difference: reserved word `table` quoted and spacing around `/` (`LOG(number) / LOG(base)`); same statement" }
+"test-translate-sqlite:20" = { reason = "invalid input: CASE without END" }
+"test-translate-sqlite:21" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
+"test-translate-sqlite:30" = { reason = "accepted difference: keyword case (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`) and spacing around `*` (` * 12` vs `*12`); same statement" }
+"test-translate-sqlite:31" = { reason = "accepted difference: keyword case (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`) and spacing around `*` (` * 12` vs `*12`); same statement" }
+"test-translate-sqlite:37" = { reason = "accepted difference: reserved word `table` quoted and `a > b` spacing" }
+"test-translate-sqlite:42" = { reason = "accepted difference: whitespace only (SqlRender keeps the input's line breaks and indentation)" }
+"test-translate-sqlite-extended:6" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
+"test-translate-sqlite-extended:7" = { reason = "accepted difference: newline placement only (whitespace); the `IF OBJECT_ID(...) IS NULL` guard becomes `CREATE TABLE IF NOT EXISTS` as in SqlRender" }
+"test-translate-sqlite-extended:8" = { reason = "accepted difference: reserved words `column`/`table` quoted and `AS tmp` written; same statement" }
+"test-translate-sqlite-extended:12" = { reason = "accepted difference: reserved word `table` quoted and spacing around `/` (`LOG(number) / LOG(base)`); same statement" }
+"test-translate-sqlite-extended:13" = { reason = "invalid input: CASE without END" }
+"test-translate-sqlite-extended:14" = { reason = "accepted difference: reserved word `table` quoted; same identifier" }
+
+# redshift (Task 5).
+"test-translate-redshift:2" = { reason = "accepted difference: newline placement only (whitespace); the `IF OBJECT_ID(...) IS NULL` guard becomes `CREATE TABLE IF NOT EXISTS` as in SqlRender" }
+"test-translate-redshift:3" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:4" = { reason = "accepted difference: reserved words `column`/`table` quoted, the optional `AS` written before a table alias; same statement" }
+"test-translate-redshift:5" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-redshift:6" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-redshift:11" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:12" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:13" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:80" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:81" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:82" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:83" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:85" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:86" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:87" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:88" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:89" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:90" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:91" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:92" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:93" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:94" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:95" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:96" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`max`, `not`, `null` written upper case); same statement" }
+"test-translate-redshift:97" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`max`, `not`, `null` written upper case); same statement" }
+"test-translate-redshift:98" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`not`, `null` written upper case); same statement" }
+"test-translate-redshift:99" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:100" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:101" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:102" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:103" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:104" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:106" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:108" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:109" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:110" = { reason = "accepted difference: reserved words `column`/`table` quoted, keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:111" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:112" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:113" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:114" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:115" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:116" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:117" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:118" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:119" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:120" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:121" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:122" = { reason = "invalid input: `WITH a AS b` is not a common table expression (no parenthesised query)" }
+"test-translate-redshift:124" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:125" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`as` written upper case); same statement" }
+"test-translate-redshift:126" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`as` written upper case); same statement" }
+"test-translate-redshift:127" = { reason = "accepted difference: reserved word `table` quoted, the optional `AS` written before the column alias; same statement" }
+"test-translate-redshift:128" = { reason = "accepted difference: reserved word `table` quoted, the optional `AS` written before the column alias; same statement" }
+"test-translate-redshift:129" = { reason = "accepted difference: bracket-quoted `[name]` identifiers written with double quotes, keyword case (`bigint`, `date`, `int` written upper case); same statement" }
+"test-translate-redshift:130" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:131" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:132" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`case`, `when`, `and`, `then`, `else`, `end` written upper case); same statement" }
+"test-translate-redshift:134" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:136" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:138" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:139" = { reason = "accepted difference: keyword case (`int`, `not`, `null`, `varchar`, `max` written upper case); same statement" }
+"test-translate-redshift:140" = { reason = "accepted difference: reserved word `table` quoted, keyword case (`int`, `not`, `null`, `varchar`, `max` written upper case); same statement" }
+"test-translate-redshift:141" = { reason = "accepted difference: newline placement (whitespace) and keyword case (`int`, `varchar`, `bigint` written upper case); the `IF OBJECT_ID(...) IS NULL` guard becomes `CREATE TABLE IF NOT EXISTS` as in SqlRender" }
+"test-translate-redshift:142" = { reason = "accepted difference: reserved word `table` quoted; same statement" }
+"test-translate-redshift:143" = { reason = "accepted difference: keyword case (`select`, `from`, `where` written upper case); same statement" }
+"test-translate-redshift:144" = { reason = "accepted difference: keyword case (`select`, `from` written upper case), line breaks; same statement" }
+"test-translate-redshift:145" = { reason = "accepted difference: keyword case (`select`, `from` written upper case), line breaks; same statement" }
+"test-translate-redshift:150" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-redshift:151" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-redshift:152" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:153" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:154" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:155" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-redshift:156" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:157" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:158" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:159" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:160" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:161" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:162" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:163" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:164" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:165" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:166" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:167" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:168" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:169" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:170" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:171" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:172" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:173" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:174" = { reason = "accepted difference: keyword case (`select`, `as` written upper case); same statement" }
+"test-translate-redshift:175" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-redshift:176" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-redshift:177" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-redshift:178" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-redshift:182" = { reason = "accepted difference: line breaks; same statement" }
+
+# snowflake (Task 6).
+"test-translate-snowflake:1" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-snowflake:2" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-snowflake:3" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-snowflake:4" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-snowflake:5" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-snowflake:6" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-snowflake:11" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-snowflake:12" = { reason = "accepted difference: keyword case (`select`, `from`, `join`, `as`, `where`, `in` written upper case) and spacing; same statement" }
+"test-translate-snowflake:16" = { reason = "upstream: polyglot 0.14.4 parses a column constraint name (`CONSTRAINT a_c1_def DEFAULT …`) but keeps no field for it, so the name is dropped" }
+"test-translate-snowflake:25" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing (`(  VALUES` becomes `(VALUES`); SqlRender keeps the input's layout" }
+
+# oracle (Task 7).
+"test-translate-oracle:20" = { reason = "accepted difference: keyword case (`distinct`, `cast`, `as`, `varchar` written upper case) and whitespace (no space before the final `;`, `observation_period ;` → `observation_period;`); same statement" }
+"test-translate-oracle:22" = { reason = "accepted difference: keyword case (`varchar`, `as` written upper case) and spacing around `,` and `||`; same statement" }
+"test-translate-oracle:24" = { reason = "invalid input: `UNION 2` has no query after `UNION`" }
+"test-translate-oracle:31" = { reason = "upstream: SqlRender's own output for three rows has a stray `)` line between the INTO clauses (invalid SQL); we write one INTO clause per row" }
+"test-translate-oracle:34" = { reason = "invalid input: INSERT column list contains a type (`INSERT INTO c (d int)`), not parseable SQL" }
+"test-translate-oracle:35" = { reason = "accepted difference: whitespace only (the line break before `(` inside the EXECUTE IMMEDIATE text is a space)" }
+"test-translate-oracle:39" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-oracle:40" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-oracle:52" = { reason = "accepted difference: the optional `AS` before the column alias `id` is not written, and whitespace: `b=2` is spaced `b = 2`, `a   WHERE` → `a WHERE`, `2 )` → `2)`; same statement" }
+"test-translate-oracle:53" = { reason = "invalid input: CASE without END" }
+"test-translate-oracle:56" = { reason = "invalid input: CASE without WHEN (`CASE COUNT(*) = 1 THEN`)" }
+"test-translate-oracle:57" = { reason = "invalid input: CASE without WHEN (`CASE COUNT(*) = 1 THEN`)" }
+"test-translate-oracle:62" = { reason = "accepted difference: whitespace only (line breaks before `)` and spacing after `,`); SqlRender keeps the input's layout" }
+"test-translate-oracle:66" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-oracle:68" = { reason = "accepted difference: whitespace only (SqlRender's statement keeps a trailing space)" }
+"test-translate-oracle:69" = { reason = "upstream: polyglot 0.14.4 does not parse a T-SQL `BEGIN … END` block (it keeps it as an unparsed command, which the translator rejects)" }
+"test-translate-oracle:78" = { reason = "accepted difference: whitespace only (`a>b` spaced `a > b`, and no space before the final `;`: `table ;` → `table;`)" }
+"test-translate-oracle:79" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing; SqlRender keeps the input's layout" }
+
+[patterns]
+"postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
+"postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"postgresql:190" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"postgresql:191" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"postgresql:200" = { reason = "accepted difference: `MAKE_DATE(y, m, d)` instead of TO_DATE over formatted strings; same date" }
+"postgresql:208" = { reason = "accepted difference: end-of-month via DATE_TRUNC with the interval arithmetic split into two intervals; same date" }
+"postgresql:212" = { reason = "accepted difference: LENGTH vs CHAR_LENGTH; synonyms in PostgreSQL" }
+"postgresql:213" = { reason = "accepted difference: POSITION(a IN b) vs STRPOS(b, a); same function in PostgreSQL" }
+"postgresql:222" = { reason = "accepted difference: CAST(x AS TEXT) vs `x::TEXT`; same cast" }
+"postgresql:228" = { reason = "accepted difference: `TEMPORARY` vs `TEMP` (same keyword)" }
+"postgresql:240" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"postgresql:241" = { reason = "accepted difference: whitespace/newline placement only" }
+"postgresql:242" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"postgresql:243" = { reason = "accepted difference: whitespace/newline placement only" }
+"postgresql:244" = { reason = "accepted difference: whitespace/newline placement only" }
+"postgresql:252" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; PostgreSQL accepts both with the same meaning" }
+"duckdb:1279" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"duckdb:1280" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"duckdb:1281" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"duckdb:1298" = { reason = "accepted difference: `MAKE_DATE(y, m, d)` instead of concatenating a string and casting; same date" }
+"duckdb:1299" = { reason = "upstream: SqlRender's DuckDB DATETIMEFROMPARTS rule concatenates with '-' and casts to DATE, dropping the time part; we emit MAKE_TIMESTAMP" }
+"duckdb:1306" = { reason = "accepted difference: `LAST_DAY(CAST(d AS DATE))` instead of DATE_TRUNC arithmetic; both give the month's last day" }
+"duckdb:1317" = { reason = "accepted difference: REGEXP_MATCHES with an anchored pattern instead of `~`; both are a full regex match in DuckDB" }
+"duckdb:1326" = { reason = "accepted difference: `TEMPORARY` vs `TEMP` (same keyword)" }
+"duckdb:1338" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"duckdb:1339" = { reason = "accepted difference: whitespace/newline placement only" }
+"duckdb:1340" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"duckdb:1341" = { reason = "accepted difference: whitespace/newline placement only" }
+"duckdb:1342" = { reason = "accepted difference: whitespace/newline placement only" }
+"duckdb:1350" = { reason = "accepted difference: TRUNCATE TABLE kept; DuckDB supports it and empties the table like DELETE FROM" }
+"duckdb:1351" = { reason = "upstream: SqlRender rebuilds the table to drop a constraint on DuckDB; we pass `DROP CONSTRAINT` through unchanged (unsupported by DuckDB)" }
+"duckdb:1353" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; DuckDB accepts both with the same meaning" }
+"trexdb:1596" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"trexdb:1597" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"trexdb:1598" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
+"trexdb:1615" = { reason = "accepted difference: `MAKE_DATE(y, m, d)` instead of concatenating a string and casting; same date" }
+"trexdb:1616" = { reason = "upstream: SqlRender's DuckDB DATETIMEFROMPARTS rule concatenates with '-' and casts to DATE, dropping the time part; we emit MAKE_TIMESTAMP" }
+"trexdb:1623" = { reason = "accepted difference: `LAST_DAY(CAST(d AS DATE))` instead of DATE_TRUNC arithmetic; both give the month's last day" }
+"trexdb:1634" = { reason = "accepted difference: REGEXP_MATCHES with an anchored pattern instead of `~`; both are a full regex match in DuckDB" }
+"trexdb:1643" = { reason = "accepted difference: `TEMPORARY` vs `TEMP` (same keyword)" }
+"trexdb:1655" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"trexdb:1656" = { reason = "accepted difference: whitespace/newline placement only" }
+"trexdb:1657" = { reason = "accepted difference: whitespace only and `TEMPORARY` vs `TEMP`" }
+"trexdb:1658" = { reason = "accepted difference: whitespace/newline placement only" }
+"trexdb:1659" = { reason = "accepted difference: whitespace/newline placement only" }
+"trexdb:1667" = { reason = "accepted difference: TRUNCATE TABLE kept; DuckDB supports it and empties the table like DELETE FROM" }
+"trexdb:1668" = { reason = "upstream: SqlRender rebuilds the table to drop a constraint on DuckDB; we pass `DROP CONSTRAINT` through unchanged (unsupported by DuckDB)" }
+"trexdb:1670" = { reason = "accepted difference: `ALTER COLUMN a SET DATA TYPE t` vs `ALTER COLUMN a TYPE t`; DuckDB accepts both with the same meaning" }
+
+# sql server, pdw, synapse (Task 3).
+"sql server:480" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:481" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:482" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:486" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:487" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:488" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"sql server:491" = { reason = "invalid input: `CREATE TABLE … AS` without a query" }
+"sql server:494" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"sql server:495" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"sql server:496" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"sql server:502" = { reason = "invalid input: `TRUNCATE TABLE` without a table name" }
+"sql server:503" = { reason = "invalid input: `DROP TABLE` without a table name" }
+"sql server:504" = { reason = "invalid input: `CREATE TABLE` without a table name or columns" }
+"pdw:480" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:481" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:482" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:486" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:487" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:488" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`), and spacing; same select list" }
+"pdw:491" = { reason = "invalid input: `CREATE TABLE … AS` without a query" }
+"pdw:494" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"pdw:495" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"pdw:496" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"pdw:502" = { reason = "invalid input: `TRUNCATE TABLE` without a table name" }
+"pdw:503" = { reason = "invalid input: `DROP TABLE` without a table name" }
+"pdw:504" = { reason = "invalid input: `CREATE TABLE` without a table name or columns" }
+"synapse:480" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:481" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:482" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:486" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:487" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:488" = { reason = "accepted difference: the optional `AS` written before the column alias (`c1 AS subject_id`); same select list" }
+"synapse:491" = { reason = "invalid input: `CREATE TABLE … AS` without a query" }
+"synapse:494" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"synapse:495" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"synapse:496" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"synapse:502" = { reason = "invalid input: `TRUNCATE TABLE` without a table name" }
+"synapse:503" = { reason = "invalid input: `DROP TABLE` without a table name" }
+"synapse:504" = { reason = "invalid input: `CREATE TABLE` without a table name or columns" }
+"pdw:476" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"pdw:1444" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"synapse:476" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"synapse:1444" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"sql server:510" = { reason = "invalid input: `SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1` is not a select list" }
+"sql server:1445" = { reason = "invalid input: `SELECT CONSTRAINT c1 DEFAULT GETDATE() FROM t1` is not a select list" }
+
+# sqlite, sqlite extended (Task 4).
+"sqlite:892" = { reason = "accepted difference: keyword case (`THEN 0 ELSE -1 END` vs `then 0 else -1 end`) and spacing around `*` (` * 12` vs `*12`); same statement" }
+
+# redshift (Task 5).
+"redshift:274" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"redshift:275" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"redshift:276" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"redshift:290" = { reason = "accepted difference: keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"redshift:389" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"redshift:390" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"redshift:391" = { reason = "invalid input: column definition `c1 <key> c2` has a stray word after its type" }
+"redshift:398" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+"redshift:401" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:404" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:407" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:416" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:419" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:422" = { reason = "invalid input: select item `c1 <key> c2` has a stray word after its alias" }
+"redshift:430" = { reason = "invalid input: `SELECT DISTINCT TOP 1` has no select list" }
+"redshift:439" = { reason = "invalid input: `DATETIMEOFFSET(c1)` uses a type name as a function" }
+"redshift:454" = { reason = "accepted difference: keyword case (`case`, `when`, `then`, `else`, `end` written upper case); same statement" }
+"redshift:461" = { reason = "accepted difference: keyword case (`case`, `when`, `and`, `then`, `else`, `end` written upper case); same statement" }
+
+# snowflake (Task 6).
+"snowflake:1415" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1416" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1417" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1418" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1419" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"snowflake:1426" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+
+# oracle (Task 7).
+"oracle:78" = { reason = "invalid input: `WHERE c2` has a column, not a condition (polyglot writes Oracle's `c2 <> 0` for it)" }
+"oracle:80" = { reason = "invalid input: `UNION` with no query after it" }
+"oracle:83" = { reason = "invalid input: `UNION` with no query after it" }
+"oracle:94" = { reason = "invalid input: CASE without WHEN/THEN (`CASE c2 COUNT(c3) c4 END`)" }
+"oracle:95" = { reason = "invalid input: CASE without WHEN/THEN (`CASE c2 COUNT(c3) c4 END`)" }
+"oracle:106" = { reason = "invalid input: `CREATE CLUSTERED INDEX` without an index name, table or columns" }
+"oracle:121" = { reason = "invalid input: `CREATE TABLE #c1` without a column list" }
+"oracle:143" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"oracle:145" = { reason = "invalid input: `WHERE` without a condition, and `(c2)` is not a query" }
+"oracle:146" = { reason = "invalid input: `ORDER BY` without an ordering, and `(c2)` is not a query" }
+"oracle:147" = { reason = "invalid input: `FETCH FIRST` without a row count, and `(c2)` is not a query" }
+"oracle:149" = { reason = "invalid input: `(c2)` is not a query (T-SQL has no parenthesised table name in FROM)" }
+"oracle:150" = { reason = "invalid input: `WHERE` without a condition" }
+"oracle:151" = { reason = "invalid input: `ORDER BY` without an ordering" }
+"oracle:152" = { reason = "invalid input: `FETCH FIRST` without a row count" }
+"oracle:155" = { reason = "invalid input: `WHERE` without a condition" }
+"oracle:156" = { reason = "invalid input: `ORDER BY` without an ordering" }
+"oracle:157" = { reason = "invalid input: `FETCH FIRST` without a row count" }

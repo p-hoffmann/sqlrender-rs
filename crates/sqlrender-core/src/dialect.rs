@@ -42,11 +42,22 @@ const ALL: [TargetDialect; 17] = [
     TargetDialect::TrexDb,
 ];
 
-/// Dialects the translator currently supports end to end. Only the Task 5 gate may extend this.
-const SUPPORTED: [TargetDialect; 3] = [
+/// Dialects the translator currently supports end to end: each meets the M2 gate (at most 5%
+/// of its SqlRender test and pattern cases fail for a reason other than invalid input, an
+/// accepted, equivalent spelling, or a deliberate difference where SqlRender's recorded output
+/// is wrong; `fixtures/sqlrender/known_failures.toml` documents the kinds).
+const SUPPORTED: [TargetDialect; 11] = [
     TargetDialect::DuckDb,
     TargetDialect::TrexDb,
     TargetDialect::PostgreSql,
+    TargetDialect::SqlServer,
+    TargetDialect::Pdw,
+    TargetDialect::Synapse,
+    TargetDialect::Sqlite,
+    TargetDialect::SqliteExtended,
+    TargetDialect::Redshift,
+    TargetDialect::Snowflake,
+    TargetDialect::Oracle,
 ];
 
 impl TargetDialect {

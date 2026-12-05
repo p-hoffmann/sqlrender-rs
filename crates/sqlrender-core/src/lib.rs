@@ -2,12 +2,19 @@
 //!
 //! # Coverage
 //!
-//! The supported targets ([`supported_dialects`]: DuckDB, TrexDB, PostgreSQL) are validated
-//! against SqlRender's test suite fixtures and by executing translated SQL on DuckDB and
-//! PostgreSQL. They are not yet validated against SqlRender's full rule set (its
-//! `replacementPatterns.csv`). SQL that relies on a SqlRender pattern no test covers may
-//! translate differently, or return an error. A corpus derived from every pattern is planned
-//! for the next milestone.
+//! The supported targets ([`supported_dialects`]: DuckDB, TrexDB, PostgreSQL, SQL Server, PDW,
+//! Synapse, SQLite, SQLite extended, Redshift, Snowflake, Oracle) are validated against
+//! SqlRender's test suite fixtures and against a pattern corpus
+//! (`fixtures/sqlrender/patterns.json`, recorded from SqlRender's `replacementPatterns.csv` by
+//! running SqlRender itself), and DuckDB, PostgreSQL, SQLite, SQL Server and Oracle also by
+//! executing translated SQL. Each supported target must translate
+//! all but a small, listed share of both: at most 5% of its cases may fail because our output
+//! is wrong; the rest of the listed failures are invalid inputs, equivalent spellings, or
+//! deliberate differences where SqlRender's recorded output is wrong (none at present). The
+//! corpus samples SqlRender's rules, one
+//! instantiation per pattern, rather than covering every input a pattern matches, so SQL that
+//! relies on a pattern in a shape the corpus does not record may translate differently, or
+//! return an error.
 
 pub(crate) mod ast;
 pub mod dialect;
@@ -29,3 +36,10 @@ pub use split::split_sql;
 pub use translate::{__translate_statement_empty_pipeline, guarded};
 pub use translate::{translate, translate_single_statement};
 pub use transpile::transpile;
+
+/// Every marker the translator puts into polyglot's tree while it works. None may appear in
+/// translated SQL; `tests/leak.rs` checks that. Not part of the API.
+#[doc(hidden)]
+pub fn __internal_markers() -> &'static [&'static str] {
+    ast::transforms::MARKERS
+}
