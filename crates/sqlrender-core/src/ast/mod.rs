@@ -198,11 +198,9 @@ pub(crate) fn ends_in_plsql_block(sql: &str) -> bool {
     transforms::oracle::ends_in_block(sql)
 }
 
-/// The profile of a target that reached the AST layer. Only supported dialects get here
-/// (`translate` rejects the rest), and every supported dialect has a profile.
+/// The profile of a target that reached the AST layer.
 fn profile_of(t: TargetDialect) -> &'static profile::TargetProfile {
     profile::profile(t)
-        .unwrap_or_else(|| unreachable!("no target profile for dialect {}", t.name()))
 }
 
 /// The OHDSI pipeline for `target`, from its [`profile::TargetProfile`].

@@ -78,7 +78,7 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
 
 /// The target's [`TempDrop`], [`TempGlobal`] and [`TempPrefix`] if it emulates temp tables.
 fn emulated_strategy(ctx: &TransformCtx) -> Option<(TempDrop, TempGlobal, TempPrefix)> {
-    match profile(ctx.target)?.temp {
+    match profile(ctx.target).temp {
         TempStrategy::Emulated {
             drop,
             global,

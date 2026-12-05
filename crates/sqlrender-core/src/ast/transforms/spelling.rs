@@ -61,9 +61,9 @@ pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<E
     })
 }
 
-/// Pre-target for DuckDB, source for Spark: a quoted `@x` column becomes an identifier node
-/// until [`rewrite`] (polyglot's T-SQL to Spark normalisation makes any `@x` column a `${x}`
-/// parameter).
+/// Pre-target for DuckDB and TrexDB, source for Spark, Hive and Impala: a quoted `@x` column
+/// becomes an identifier node until [`rewrite`] (polyglot's T-SQL to Spark normalisation makes
+/// any `@x` column a `${x}` parameter).
 pub(crate) fn shield_quoted_at_columns(
     e: Expression,
     ctx: &TransformCtx,

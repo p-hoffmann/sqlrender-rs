@@ -67,9 +67,6 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
     })
 }
 
-/// polyglot's T-SQL parser reads `[N]VARCHAR(MAX)` as `TEXT`, and its T-SQL normalisation
-/// turns `TEXT` back into `VARCHAR(MAX)` before the target sees it; a type named `TEXT`
-/// passes through.
 /// `t` as T-SQL writes it, for a target whose types stay as written: polyglot's own `Int`
 /// prints `INTEGER` for `INT`, `FLOAT` for `REAL` and `VARCHAR(MAX)` for `TEXT` through its
 /// T-SQL generator, so those are spelled out here; `NUMERIC` and `NTEXT`, which polyglot parses
@@ -111,6 +108,9 @@ pub(super) fn as_written(t: &DataType) -> Option<String> {
     })
 }
 
+/// polyglot's T-SQL parser reads `[N]VARCHAR(MAX)` as `TEXT`, and its T-SQL normalisation
+/// turns `TEXT` back into `VARCHAR(MAX)` before the target sees it; a type named `TEXT`
+/// passes through.
 pub(super) fn is_varchar_max(t: &DataType) -> bool {
     match t {
         DataType::Text => true,

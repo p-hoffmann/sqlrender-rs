@@ -599,23 +599,23 @@ pub(crate) static PROFILES: [&TargetProfile; 13] = [
     &IRIS,
 ];
 
-/// The profile for `t`; `None` for a target that has none yet.
-pub(crate) fn profile(t: TargetDialect) -> Option<&'static TargetProfile> {
+/// The profile for `t`: every SqlRender dialect has one.
+pub(crate) fn profile(t: TargetDialect) -> &'static TargetProfile {
     use TargetDialect as T;
     match t {
-        T::DuckDb | T::TrexDb => Some(&DUCKDB),
-        T::PostgreSql => Some(&POSTGRESQL),
-        T::SqlServer | T::Pdw | T::Synapse => Some(&SQLSERVER),
-        T::Sqlite | T::SqliteExtended => Some(&SQLITE),
-        T::Redshift => Some(&REDSHIFT),
-        T::Snowflake => Some(&SNOWFLAKE),
-        T::Oracle => Some(&ORACLE),
-        T::Spark => Some(&SPARK),
-        T::BigQuery => Some(&BIGQUERY),
-        T::Hive => Some(&HIVE),
-        T::Impala => Some(&IMPALA),
-        T::Netezza => Some(&NETEZZA),
-        T::Iris => Some(&IRIS),
+        T::DuckDb | T::TrexDb => &DUCKDB,
+        T::PostgreSql => &POSTGRESQL,
+        T::SqlServer | T::Pdw | T::Synapse => &SQLSERVER,
+        T::Sqlite | T::SqliteExtended => &SQLITE,
+        T::Redshift => &REDSHIFT,
+        T::Snowflake => &SNOWFLAKE,
+        T::Oracle => &ORACLE,
+        T::Spark => &SPARK,
+        T::BigQuery => &BIGQUERY,
+        T::Hive => &HIVE,
+        T::Impala => &IMPALA,
+        T::Netezza => &NETEZZA,
+        T::Iris => &IRIS,
     }
 }
 
@@ -625,9 +625,9 @@ mod tests {
     use crate::ast::transforms::test_util::tr;
 
     #[test]
-    fn every_m1_target_has_a_profile() {
+    fn every_target_has_a_profile() {
         for t in crate::supported_dialects() {
-            let p = profile(*t).unwrap_or_else(|| panic!("no profile for {}", t.name()));
+            let p = profile(*t);
             // The T-SQL family's source rewrites run before the target (see SQLSERVER).
             assert!(
                 !p.source.is_empty() || p.base == DialectType::TSQL,
@@ -638,8 +638,8 @@ mod tests {
         }
         // trexdb translates exactly like duckdb.
         assert!(std::ptr::eq(
-            profile(TargetDialect::TrexDb).unwrap(),
-            profile(TargetDialect::DuckDb).unwrap()
+            profile(TargetDialect::TrexDb),
+            profile(TargetDialect::DuckDb)
         ));
     }
 
@@ -686,7 +686,7 @@ mod tests {
         );
         assert_eq!(spark("DROP TABLE #t;"), "DROP TABLE abcdefght;");
         assert_eq!(
-            profile(TargetDialect::Spark).unwrap().temp,
+            profile(TargetDialect::Spark).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::IfExists,
                 global: TempGlobal::Emulated,
@@ -720,7 +720,7 @@ mod tests {
              select abcdefghabcdefghg.a from abcdefghabcdefghg;"
         );
         assert_eq!(
-            profile(TargetDialect::BigQuery).unwrap().temp,
+            profile(TargetDialect::BigQuery).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::IfExists,
                 global: TempGlobal::Emulated,
@@ -777,7 +777,7 @@ mod tests {
             "CREATE TABLE ##g (a INT);\nSELECT ##g.a FROM ##g;"
         );
         assert_eq!(
-            profile(TargetDialect::Impala).unwrap().temp,
+            profile(TargetDialect::Impala).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::Keep,
                 global: TempGlobal::AsWritten,
@@ -834,10 +834,7 @@ mod tests {
             hive("CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g; DROP TABLE ##g;"),
             "CREATE TEMPORARY TABLE IF NOT EXISTS g (a INT);\nSELECT g.a FROM g;\nDROP TABLE g;"
         );
-        assert_eq!(
-            profile(TargetDialect::Hive).unwrap().temp,
-            TempStrategy::Native
-        );
+        assert_eq!(profile(TargetDialect::Hive).temp, TempStrategy::Native);
     }
 
     /// SqlRender 1.20.0's iris output (fixtures `test-translate-iris:9`, `:22`, `:23`, the
@@ -932,7 +929,7 @@ mod tests {
             "SELECT * FROM s.ts.abcdefght;"
         );
         assert_eq!(
-            profile(TargetDialect::Iris).unwrap().temp,
+            profile(TargetDialect::Iris).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::Target,
                 global: TempGlobal::Emulated,
@@ -944,10 +941,8 @@ mod tests {
     #[test]
     fn writer_names_are_registered() {
         crate::ast::ohdsi_dialect::ensure_registered().unwrap();
-        let mut seen = 0;
         for t in TargetDialect::all() {
-            let Some(p) = profile(*t) else { continue };
-            seen += 1;
+            let p = profile(*t);
             assert!(
                 polyglot_sql::Dialect::get_by_name(p.writer).is_some(),
                 "{}: writer {} is not registered",
@@ -963,11 +958,10 @@ mod tests {
             assert!(p.writer.starts_with("ohdsi-") && !p.writer.contains(' '));
             assert!(crate::ast::ohdsi_dialect::is_internal(p.writer));
         }
-        assert!(seen > 0, "no profiles");
     }
 
     #[test]
-    fn m2_targets_have_profiles() {
+    fn shared_profiles() {
         for t in [
             TargetDialect::SqlServer,
             TargetDialect::Pdw,
@@ -978,17 +972,17 @@ mod tests {
             TargetDialect::Snowflake,
             TargetDialect::Oracle,
         ] {
-            assert!(profile(t).is_some(), "no profile for {}", t.name());
+            let _ = profile(t);
         }
         for (a, b) in [
             (TargetDialect::Pdw, TargetDialect::SqlServer),
             (TargetDialect::Synapse, TargetDialect::SqlServer),
             (TargetDialect::SqliteExtended, TargetDialect::Sqlite),
         ] {
-            assert!(std::ptr::eq(profile(a).unwrap(), profile(b).unwrap()));
+            assert!(std::ptr::eq(profile(a), profile(b)));
         }
         assert_eq!(
-            profile(TargetDialect::Oracle).unwrap().temp,
+            profile(TargetDialect::Oracle).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::Target,
                 global: TempGlobal::AsWritten,

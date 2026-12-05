@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn ohdsi_write() {
-        // Every SqlRender dialect is supported (the last, iris, since M3).
+        // Every SqlRender dialect is supported.
         assert_eq!(
             transpile("SELECT 1", "ohdsi", "iris"),
             Ok(vec!["SELECT 1".to_string()])

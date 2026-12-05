@@ -8,7 +8,7 @@ not SqlRender's regex replacement patterns.
 - `crates/sqlrender-core`: the library (`render`, `split_sql`, `translate`, `transpile`).
 - `crates/sqlrender-cli`: a command-line front end.
 
-## Status (milestone 2)
+## Status
 
 Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `postgresql`,
 `sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake`,
@@ -72,21 +72,31 @@ Oracle against SQL Server (`fixtures/exec/datediff_time_units.sql`). We also wri
 abbreviations (`hh`, `mi`, `n`, `ss`, `s`), which SqlRender keeps as written.
 
 `fixtures/sqlglot/known_failures.toml` lists where polyglot's output differs from sqlglot's.
-Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server, Oracle, the
-BigQuery emulator (`ghcr.io/goccy/bigquery-emulator`) and InterSystems IRIS Community
-(`intersystems/iris-community`, through the `iris session` terminal, in a container), and,
-nightly, on Spark with Delta Lake (`spark-sql` in a container) and on Hive 4.0 (HiveServer2
-through `beeline`, in a container).
-Impala has no execution tier: a working Impala needs Apache Impala's multi-container quickstart
-(statestore, catalog and impalad on a Hive metastore and shared storage), which is more than a
-test job should start. Impala's translation is checked by the golden suites and unit tests
-only, and a
-behaviour beyond SqlRender's on Impala rests on Impala's documented grammar, not on a run.
-Netezza has no execution tier either: there is no Netezza image a test job could start (IBM
-Netezza Performance Server is a proprietary appliance and cloud service). Netezza's
-translation is checked by the golden suites and unit tests only, and a behaviour beyond
-SqlRender's on Netezza rests on Netezza's documented grammar or on what the T-SQL means
-(a `#` temp table stays temporary), not on a run.
+Translated SQL is also executed against real databases, per target (`.github/workflows/db-exec.yml`
+and `db-exec-nightly.yml`):
+
+| target | executed on | when |
+|---|---|---|
+| duckdb, trexdb | DuckDB (embedded; trexdb translates like duckdb) | every test run (`cargo test --workspace`) |
+| sqlite, sqlite extended | SQLite (embedded) | every test run |
+| postgresql | PostgreSQL 16 | each pull request |
+| sql server | SQL Server 2022 | each pull request |
+| oracle | Oracle Free (`gvenzl/oracle-free:slim`) | each pull request |
+| bigquery | BigQuery emulator (`ghcr.io/goccy/bigquery-emulator`) | each pull request |
+| iris | InterSystems IRIS Community (`intersystems/iris-community`, through `iris session`, in a container) | each pull request |
+| spark | Spark with Delta Lake (`spark-sql`, in a container) | nightly |
+| hive | Hive 4.0 (HiveServer2 through `beeline`, in a container) | nightly |
+| impala, netezza, redshift, snowflake, pdw, synapse | none | checked by the golden suites and unit tests only |
+
+The targets with no execution tier have no image a test job can start, or are cloud services:
+Impala needs Apache Impala's multi-container quickstart (statestore, catalog and impalad on a
+Hive metastore and shared storage); IBM Netezza Performance Server is a proprietary appliance
+and cloud service; Redshift, Snowflake, PDW and Synapse are cloud or appliance products. A behaviour beyond
+SqlRender's on Impala or Netezza rests on the target's documented grammar or on what the T-SQL
+means (a `#` temp table stays temporary), not on a run.
+
+SqlRender's `sparkHandleInsert` is out of scope: it inspects the target table through a live
+connection, which is a DatabaseConnector concern, so `translate` never calls it.
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.
