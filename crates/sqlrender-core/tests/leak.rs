@@ -355,6 +355,20 @@ fn realistic_script_translates_on_every_target() {
                 "{out}"
             );
             assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Hive {
+            // Native temp tables without a session prefix; SqlRender writes a comment for
+            // `UPDATE STATISTICS` and drops `NOT NULL` from typed columns.
+            assert!(
+                out.contains("CREATE TEMPORARY TABLE IF NOT EXISTS codesets"),
+                "{out}"
+            );
+            assert!(
+                out.contains("-- hive does not support COMPUTE STATS")
+                    && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("NOT NULL"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else {
             assert!(out.contains("ANALYZE included_events"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");
@@ -363,7 +377,8 @@ fn realistic_script_translates_on_every_target() {
 }
 
 /// A quoted column named `@x` is a column, not an unrendered parameter, on every target
-/// (DuckDB reads any `@`-led column as its absolute-value operator; see `spelling.rs`),
+/// (DuckDB reads any `@`-led column as its absolute-value operator, Spark and Hive as a
+/// `${x}` variable; see `spelling.rs`),
 /// including inside the containers some traversals skip (a CTE under `INSERT`, `||`).
 #[test]
 fn quoted_at_columns_stay_columns() {

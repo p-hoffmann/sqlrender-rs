@@ -98,11 +98,11 @@ fn guarded_passes_value_through() {
 fn unsupported_dialect_errors() {
     let err = translate(
         "SELECT 1",
-        TargetDialect::Hive,
+        TargetDialect::Iris,
         &TranslateOptions::default(),
     )
     .unwrap_err();
-    assert_eq!(err, TranslateError::UnsupportedDialect("hive".into()));
+    assert_eq!(err, TranslateError::UnsupportedDialect("iris".into()));
 }
 
 #[test]

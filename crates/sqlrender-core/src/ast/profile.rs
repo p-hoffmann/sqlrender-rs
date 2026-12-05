@@ -4,8 +4,8 @@
 //! read this table; nothing else in the crate matches on the target to pick a pipeline.
 
 use super::transforms::{
-    bigquery, concat, containers, date_guard, dates, functions, hints, oracle, redshift, set_ops,
-    snowflake, spark, spelling, sqlite, statements, temp_tables, tsql, types,
+    bigquery, concat, containers, date_guard, dates, functions, hints, hive, oracle, redshift,
+    set_ops, snowflake, spark, spelling, sqlite, statements, temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -389,8 +389,45 @@ static BIGQUERY: TargetProfile = TargetProfile {
     ],
 };
 
+/// Hive: SqlRender's hive rules (see `transforms::hive`) with the shared passes where they
+/// agree. Temp tables are Hive's own (`CREATE TEMPORARY TABLE`); CTEs stay after
+/// `INSERT INTO` (no `unhoist`).
+static HIVE: TargetProfile = TargetProfile {
+    base: DialectType::Hive,
+    writer: "ohdsi-hive",
+    plain: "hive",
+    temp: TempStrategy::Native,
+    text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
+    source: &[
+        statements::check,
+        date_guard::guard,
+        statements::drop_dbo,
+        containers::hoist,
+        spelling::mark,
+        statements::rewrite,
+        temp_tables::rewrite,
+        concat::mark,
+        hive::rewrite,
+        set_ops::balance,
+        // In the source pass: polyglot's T-SQL to Hive normalisation, which runs before the
+        // pre-target pass, makes every `@x` column a `${x}` variable.
+        spelling::shield_quoted_at_columns,
+    ],
+    pre_target: &[spelling::strip_added_null_ordering],
+    target: &[
+        concat::rewrite,
+        spelling::rewrite,
+        spelling::unmark,
+        set_ops::flatten,
+        date_guard::as_written,
+        hive::spelling,
+        // Last: may turn the statement into a `Command`, which no later pass can see into.
+        hive::statements,
+    ],
+};
+
 /// Every profile once, e.g. to register each write dialect.
-pub(crate) static PROFILES: [&TargetProfile; 9] = [
+pub(crate) static PROFILES: [&TargetProfile; 10] = [
     &DUCKDB,
     &POSTGRESQL,
     &SQLSERVER,
@@ -400,6 +437,7 @@ pub(crate) static PROFILES: [&TargetProfile; 9] = [
     &ORACLE,
     &SPARK,
     &BIGQUERY,
+    &HIVE,
 ];
 
 /// The profile for `t`; `None` for a target that has none yet.
@@ -415,7 +453,8 @@ pub(crate) fn profile(t: TargetDialect) -> Option<&'static TargetProfile> {
         T::Oracle => Some(&ORACLE),
         T::Spark => Some(&SPARK),
         T::BigQuery => Some(&BIGQUERY),
-        T::Impala | T::Netezza | T::Hive | T::Iris => None,
+        T::Hive => Some(&HIVE),
+        T::Impala | T::Netezza | T::Iris => None,
     }
 }
 
@@ -527,6 +566,60 @@ mod tests {
         );
     }
 
+    /// SqlRender 1.20.0's hive output (fixtures `test-translate-hive:72`, `:74`, and R), up to
+    /// spaces and keyword case: Hive has temp tables of its own, so `#name` loses its `#` and
+    /// gets no session prefix or temp schema, and the `CREATE` is `TEMPORARY … IF NOT EXISTS`.
+    #[test]
+    fn hive_temp_native() {
+        let hive = |sql| tr(sql, TargetDialect::Hive);
+        assert_eq!(
+            hive("CREATE TABLE #raw_706 (coh_id int)"),
+            "CREATE TEMPORARY TABLE IF NOT EXISTS raw_706 (coh_id INT)"
+        );
+        assert_eq!(
+            hive("select coh_id into #raw_706 from cteRawData;"),
+            "CREATE TEMPORARY TABLE IF NOT EXISTS raw_706 AS\nSELECT\ncoh_id\nFROM\ncteRawData;"
+        );
+        // A permanent table: `IF NOT EXISTS` too, not `TEMPORARY`.
+        assert_eq!(
+            hive("SELECT a INTO t2 FROM s WHERE x = 1;"),
+            "CREATE TABLE IF NOT EXISTS t2 AS\nSELECT\na\nFROM\ns WHERE x = 1;"
+        );
+        assert_eq!(
+            hive("SELECT #t.a FROM #t JOIN s.p ON #t.a = p.a;"),
+            "SELECT t.a FROM t JOIN s.p ON t.a = p.a;"
+        );
+        assert_eq!(
+            hive("SELECT * FROM @schema.#t;"),
+            "SELECT * FROM @schema.t;"
+        );
+        assert_eq!(hive("DROP TABLE #t;"), "DROP TABLE t;");
+        // A temp emulation schema is not used (SqlRender's hive rows have no `%temp_prefix%`).
+        let opts = crate::TranslateOptions {
+            temp_emulation_schema: Some("tmp".into()),
+            session_id: Some("abcdefgh".into()),
+        };
+        assert_eq!(
+            crate::translate::translate_any_target(
+                "CREATE TABLE #t (a INT); SELECT #t.a FROM #t;",
+                TargetDialect::Hive,
+                &opts
+            )
+            .unwrap(),
+            "CREATE TEMPORARY TABLE IF NOT EXISTS t (a INT);\nSELECT t.a FROM t;"
+        );
+        // A global temp name: SqlRender creates `g` for `CREATE TABLE ##g` but keeps `##g`
+        // elsewhere, which Hive cannot parse; here it is `g` everywhere.
+        assert_eq!(
+            hive("CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g; DROP TABLE ##g;"),
+            "CREATE TEMPORARY TABLE IF NOT EXISTS g (a INT);\nSELECT g.a FROM g;\nDROP TABLE g;"
+        );
+        assert_eq!(
+            profile(TargetDialect::Hive).unwrap().temp,
+            TempStrategy::Native
+        );
+    }
+
     #[test]
     fn writer_names_are_registered() {
         crate::ast::ohdsi_dialect::ensure_registered().unwrap();
@@ -583,7 +676,6 @@ mod tests {
         for t in [
             TargetDialect::Impala,
             TargetDialect::Netezza,
-            TargetDialect::Hive,
             TargetDialect::Iris,
         ] {
             assert!(profile(t).is_none(), "{}", t.name());

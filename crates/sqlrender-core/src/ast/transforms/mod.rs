@@ -21,6 +21,7 @@ pub(super) mod dates;
 pub(crate) mod expand;
 pub(super) mod functions;
 pub(super) mod hints;
+pub(super) mod hive;
 pub(super) mod oracle;
 pub(super) mod redshift;
 pub(super) mod set_ops;

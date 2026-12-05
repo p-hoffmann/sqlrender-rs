@@ -19,7 +19,7 @@
 //!   - `CREATE INDEX` columns cannot carry a null ordering in T-SQL, so any there was added.
 //! - No `x AS x` self-aliases, which polyglot's T-SQL normalisation adds to derived-table
 //!   columns (an alias written without `AS` that names its own column is a no-op as well).
-//! - DuckDB and Spark: a quoted column named `@x` (`[@x]`, `"@x"`) stays a column. polyglot's DuckDB
+//! - DuckDB, Spark and Hive: a quoted column named `@x` (`[@x]`, `"@x"`) stays a column. polyglot's DuckDB
 //!   transform reads every column whose name starts with `@` as DuckDB's `@` (absolute value)
 //!   operator, quoted or not, so [`shield_quoted_at_columns`] (pre-target) hides such columns
 //!   as plain identifier nodes, tagged with a marker comment, and [`rewrite`] turns exactly
@@ -70,7 +70,7 @@ pub(crate) fn shield_quoted_at_columns(
 ) -> polyglot_sql::Result<Expression> {
     if !matches!(
         ctx.target,
-        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::Spark
+        TargetDialect::DuckDb | TargetDialect::TrexDb | TargetDialect::Spark | TargetDialect::Hive
     ) {
         return Ok(e);
     }

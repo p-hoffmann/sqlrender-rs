@@ -11,7 +11,9 @@
 //! `m`, `mm`, `yy`, `yyyy`) spelled out, `DATEPART` as `DATE_PART('<part>', …)` for the parts
 //! Spark reads with T-SQL's meaning, `CONVERT(VARCHAR, d, 112)` as `d`; bigquery: `DATEADD` /
 //! `DATEDIFF` with the year, month and day words and abbreviations and `hour`, `minute`,
-//! `second`, `DATEPART` with `year`, `month`, `day`; oracle, postgresql, duckdb, sqlite: the
+//! `second`, `DATEPART` with `year`, `month`, `day`; hive: `DATEADD` / `DATEDIFF` with the
+//! year, month and day words and abbreviations, `DATEPART` with `year`, `month`, `day` as
+//! `year(d)` / `month(d)` / `day(d)`; oracle, postgresql, duckdb, sqlite: the
 //! year, month, day, hour, minute and second rules), `CONVERT` formats checked against the target's format
 //! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
 //! `DATEDIFF(hour | minute | second)`, SqlRender 1.20.0's rule (OHDSI/SqlRender PR #414,
@@ -1486,6 +1488,64 @@ const EXPECTED: &[Row] = &[
         call: "SELECT DATEPART({}, d) FROM t",
         args: &["day"],
         out: "select EXTRACT(DAY FROM d) from t",
+    },
+    // SqlRender's hive rules (recorded through SqlRender 1.20.0): `DATEADD` / `DATEDIFF` with
+    // the year, month and day words and their abbreviations. `DATEPART` with `year`, `month`,
+    // `day` keeps its date (SqlRender's rows write the current date's part instead; see
+    // `transforms::hive`).
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "SELECT CAST(ADD_MONTHS(CAST(d AS TIMESTAMP), 12 * 1) AS TIMESTAMP) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["month", "mm", "m"],
+        out: "SELECT CAST(ADD_MONTHS(CAST(d AS TIMESTAMP), 1) AS TIMESTAMP) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["day", "dd", "d"],
+        out: "SELECT DATE_ADD(CAST(d AS TIMESTAMP), 1) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "SELECT (YEAR(CAST(b AS TIMESTAMP)) - YEAR(CAST(a AS TIMESTAMP))) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["month", "mm", "m"],
+        out: "SELECT CAST(MONTHS_BETWEEN(CAST(b AS TIMESTAMP), CAST(a AS TIMESTAMP)) AS INT) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["day", "dd", "d"],
+        out: "SELECT day(CAST(b AS TIMESTAMP) - CAST(a AS TIMESTAMP)) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: "SELECT year(d) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: "SELECT month(d) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: "SELECT day(d) FROM t",
     },
 ];
 

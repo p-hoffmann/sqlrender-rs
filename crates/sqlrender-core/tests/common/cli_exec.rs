@@ -1,10 +1,10 @@
 #![allow(dead_code)]
 //! Runs a SQL script through a database's command-line client inside a Docker container, for
-//! the execution tests of databases without a Rust driver (`exec_spark`).
+//! the execution tests of databases without a Rust driver (`exec_spark`, `exec_hive`).
 //!
 //! The script goes to the client's standard input (`docker exec -i <container> <cli…>`), so
-//! the client must read a whole script from there (`spark-sql -f /dev/stdin`) and print each
-//! result as tab-separated lines with a header line. A client that stops at the first failing
+//! the client must read a whole script from there (`spark-sql -f /dev/stdin`, `beeline -f
+//! /dev/stdin`) and print each result as tab-separated lines with a header line. A client that stops at the first failing
 //! statement with a non-zero exit status fails the run.
 //!
 //! The client prints the results of every statement that returns rows, with whatever else it

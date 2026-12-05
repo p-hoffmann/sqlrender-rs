@@ -27,3 +27,28 @@ jobs:
       - run: cargo test -p sqlrender-core --test exec_spark -- --include-ignored --skip obs_periods --skip datediff_month_boundary --skip datediff_time_units
       - if: always()
         run: docker rm -f spark
+
+  hive:
+    runs-on: ubuntu-latest
+    env:
+      HIVE_CONTAINER: hive
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - run: docker run -d --name hive -e SERVICE_NAME=hiveserver2 apache/hive:4.0.1
+      # Wait for HiveServer2 to accept connections.
+      - run: |
+          for i in $(seq 1 60); do
+            docker exec hive beeline -u jdbc:hive2://localhost:10000 -e 'SELECT 1;' >/dev/null 2>&1 && exit 0
+            sleep 5
+          done
+          docker logs hive | tail -50
+          exit 1
+      # `--include-ignored` runs every test, the scripts Hive runs differently from SQL Server
+      # included (`known_gaps` pins how); nothing is skipped.
+      - run: cargo test -p sqlrender-core --test exec_hive -- --include-ignored
+      - if: always()
+        run: docker rm -f hive

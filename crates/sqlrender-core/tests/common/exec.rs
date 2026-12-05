@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 //! Shared helpers for the real-database execution tests (`exec_duckdb`, `exec_postgres`,
-//! `exec_sqlite`, `exec_mssql`, `exec_oracle`, `exec_spark`, `exec_bigquery`).
+//! `exec_sqlite`, `exec_mssql`, `exec_oracle`, `exec_spark`, `exec_bigquery`, `exec_hive`).
 //!
 //! Corpus: `fixtures/exec/<name>.sql` (T-SQL, OHDSI style, last statement is a `SELECT ... ORDER BY`)
 //! with `<name>.expected.csv` (header row + result rows, written by hand from SQL Server semantics).

@@ -12,7 +12,7 @@ not SqlRender's regex replacement patterns.
 
 Translation targets: `duckdb`, `trexdb` (translated exactly like `duckdb`), `postgresql`,
 `sql server`, `pdw`, `synapse`, `sqlite`, `sqlite extended`, `redshift`, `snowflake`,
-`oracle`, `spark` and `bigquery`.
+`oracle`, `spark`, `bigquery` and `hive`.
 
 Translation is checked by three golden suites. Two of them are per target (counts: cases
 whose output matches exactly, up to SqlRender's whitespace rules); the third, sqlglot's pairs,
@@ -33,7 +33,8 @@ is summarised below the table:
 | oracle | 66 / 84 | 82 / 100 |
 | spark | 44 / 83 | 41 / 50 |
 | bigquery | 62 / 89 | 65 / 92 |
-| **total** | **437 / 686** | **697 / 869** |
+| hive | 25 / 89 | 58 / 77 |
+| **total** | **462 / 775** | **755 / 946** |
 
 Both SqlRender suites are recorded from SqlRender 1.20.0 (commit `0a35655`, `main` and
 `develop`). That release has no `trexdb` dialect, so it was recorded with the `trexdb` dialect
@@ -55,7 +56,8 @@ Every case that does not match is listed with its reason. In
 output is wrong or missing), `invalid input:` (the fixture is not valid SQL), `accepted
 difference:` (the same statement, spelled differently: keyword case, whitespace, quoting) and
 `deliberate difference:` (the recorded SqlRender output is wrong and we write a correct one;
-two on bigquery, both run on the BigQuery emulator). Nearly all are accepted differences or invalid input. Only `upstream:` counts
+two on bigquery, both run on the BigQuery emulator, and three on hive, run on Hive 4.0).
+Nearly all are accepted differences or invalid input. Only `upstream:` counts
 toward the gate: at most 5% of each supported target's cases in each suite (the golden tests
 check it).
 
@@ -68,7 +70,7 @@ abbreviations (`hh`, `mi`, `n`, `ss`, `s`), which SqlRender keeps as written.
 `fixtures/sqlglot/known_failures.toml` lists where polyglot's output differs from sqlglot's.
 Translated SQL is also executed on DuckDB, PostgreSQL, SQLite, SQL Server, Oracle and the
 BigQuery emulator (`ghcr.io/goccy/bigquery-emulator`), and, nightly, on Spark with Delta Lake
-(`spark-sql` in a container).
+(`spark-sql` in a container) and on Hive 4.0 (HiveServer2 through `beeline`, in a container).
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.

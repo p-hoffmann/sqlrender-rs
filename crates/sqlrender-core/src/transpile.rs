@@ -171,8 +171,8 @@ mod tests {
     #[test]
     fn ohdsi_unsupported_write() {
         assert_eq!(
-            transpile("SELECT 1", "ohdsi", "hive"),
-            Err(TranslateError::UnsupportedDialect("hive".into()))
+            transpile("SELECT 1", "ohdsi", "iris"),
+            Err(TranslateError::UnsupportedDialect("iris".into()))
         );
         assert!(matches!(
             transpile("SELECT 1", "ohdsi", "nope"),
