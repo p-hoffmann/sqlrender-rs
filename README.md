@@ -65,11 +65,8 @@ Nearly all are accepted differences or invalid input. Only `upstream:` counts
 toward the gate: at most 5% of each supported target's cases in each suite (the golden tests
 check it).
 
-Oracle's `DATEDIFF(hour | minute | second)` is SqlRender 1.20.0's rule (OHDSI/SqlRender PR
-#414), SQL Server's boundary count, e.g.
-`ROUND((TRUNC(CAST(e AS DATE), 'HH24') - TRUNC(CAST(s AS DATE), 'HH24')) * 24)`, checked on
-Oracle against SQL Server (`fixtures/exec/datediff_time_units.sql`). We also write it for the
-abbreviations (`hh`, `mi`, `n`, `ss`, `s`), which SqlRender keeps as written.
+See [Where output differs from SqlRender](#where-output-differs-from-sqlrender) for every
+place the translation is not SqlRender's on purpose.
 
 `fixtures/sqlglot/known_failures.toml` lists where polyglot's output differs from sqlglot's.
 Translated SQL is also executed against real databases, per target (`.github/workflows/db-exec.yml`
@@ -100,6 +97,114 @@ connection, which is a DatabaseConnector concern, so `translate` never calls it.
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.
+
+## Where output differs from SqlRender
+
+Parity with SqlRender 1.20.0 is the rule. We go beyond it only where its output is silently
+wrong (it runs and gives another result), or invalid and blocking (the target rejects it, and
+nothing written in OHDSI SQL avoids that). Where SqlRender's output fails loudly (the target
+rejects it, and the author can write it another way), we keep SqlRender's output, so the
+same script fails in the same place. Each difference is checked on the target where there is
+a container for it (the `exec_*` test named), and otherwise rests on the target's documented
+grammar (Impala, Netezza). The module docs of `crates/sqlrender-core/src/ast/transforms/`
+give the details.
+
+One rule applies to several targets: **statements without a `;`**. SqlRender's statement rows
+end in `;`, so it leaves an unterminated `SELECT … INTO`, `CREATE TABLE #t (…)`, `CREATE
+INDEX` or `UPDATE STATISTICS` as written. On spark, bigquery, hive, impala, netezza and iris,
+whose grammars have no `SELECT … INTO` (and where the other statements are rejected too),
+they get the same translation as terminated ones.
+
+**Backslashes.** On spark, bigquery, impala and hive a backslash in a string literal is
+doubled, in every literal: `'a\b'` → `'a\\b'`. These engines read `\` in a literal as an
+escape (Spark and Hive read `'a\b'` as `a` and a backspace, BigQuery rejects `'a\q'`), so
+doubling keeps the value. SqlRender doubles it only in a literal that holds a quote (spark,
+bigquery, impala) or never (hive), which silently changes the value. Checked by
+`exec_spark::statements`, `exec_bigquery::deliberate_differences` and
+`exec_hive::differences_from_sqlrender`; on Impala by its documented grammar (string
+literals: `\` escapes, `\\` is a backslash).
+
+### spark
+
+| Behaviour | SqlRender writes | Why | Checked by |
+|---|---|---|---|
+| `NVARCHAR(n)`, `NCHAR(n)`, `TEXT`, `NTEXT` → `STRING` | the type as written | Spark has none of them | `exec_spark::statements` |
+| `##g` with a temp emulation schema → `<schema>.<session><session>g` | `<schema>.<session><schema>.<session>g` | Spark reads the three-part name as a catalog | `exec_spark::statements` |
+| A CTE column list stays on the view the CTE becomes (`SELECT … INTO` with `WITH`) | the list dropped | every reference to those columns breaks | `spark::tests::select_into_ctes_become_views` |
+| `CREATE TABLE #t (c1)` (a column without a type) | an error (`ArrayIndexOutOfBoundsException`) | parity, fails loudly: an error, not `CAST(NULL AS )` | `spark::tests::typeless_column_is_an_error` |
+
+### bigquery
+
+| Behaviour | SqlRender writes | Why | Checked by |
+|---|---|---|---|
+| `GROUP BY` / `ORDER BY` ordinals: an equal select-list expression first; a bare column only for an equal expression | the first expression that contains the element: `SELECT f(a), a … GROUP BY f(a), a` → `GROUP BY 1, 1` | silently groups or orders by something else | `exec_bigquery::deliberate_differences`, `exec_bigquery::concept_labels` |
+| `NVARCHAR(n)`, `NCHAR(n)`, `TEXT`, `NTEXT` → `STRING` | the type as written | BigQuery has none of them | `exec_bigquery::deliberate_differences` |
+| `##g` with a temp emulation schema: the schema written once | `<schema>.<session><schema>.<session>g` | BigQuery rejects the three-part name | `exec_bigquery::deliberate_differences` |
+| A chain of `+` → one `CONCAT` of every operand | a nested `CONCAT`, dropping the space before a later literal's first word | silently wrong text (`Persons aged 5to 9`) | `exec_bigquery::deliberate_differences` (`test-translate-bigquery:72`) |
+| Unterminated `SELECT … INTO` translated | as written | BigQuery has no `SELECT … INTO` | `exec_bigquery::deliberate_differences` (`test-translate-bigquery:7`) |
+| A clustered, nonclustered or unique index → the "does not support indexes" comment | the index as written | BigQuery has no `CREATE INDEX` | `exec_bigquery::deliberate_differences` |
+| `SUBSTR(s,-(a + 1))` for `RIGHT(s, a + 1)`; `[a b]` quoted; every column named like a renamed `qN` alias renamed | `-a + 1`; the brackets; only the one after `(` | wrong result, rejected, broken reference | unit tests in `transforms/bigquery.rs` |
+| A starred CTE with a column list: `WITH c (x) AS (SELECT * …)` → `SELECT * AS x` | the same | parity, fails loudly: dropping the list would silently bind the names to other columns | `bigquery::tests::bigquery_cte_alias` |
+
+### hive
+
+| Behaviour | SqlRender writes | Why | Checked by |
+|---|---|---|---|
+| `LOG(a, b)` → `LOG(b, a)` | `LN(a, b)` | rejected | `exec_hive::differences_from_sqlrender` |
+| `DATEPART(year \| month \| day, d)` → `year(d)`, … | `year(from_unixtime(unix_timestamp()))` | silently the current year (`hive:1015`–`1017`) | `exec_hive::differences_from_sqlrender` |
+| String `+` → `\|\|` | `+` | Hive adds the strings as numbers (`'a' + 'b'` is `NULL`) | `exec_hive::differences_from_sqlrender` |
+| `NVARCHAR(n)` / `NCHAR(n)` → `VARCHAR(n)` / `CHAR(n)`; `TEXT`, `NTEXT`, `[N]VARCHAR(MAX)` → `STRING` | the type as written | rejected | `exec_hive::differences_from_sqlrender` |
+| `ALTER TABLE t ADD a INT` → `ADD COLUMNS (a INT)` (a column's `NOT NULL` dropped, as SqlRender does) | `ADD a INT` | rejected | `exec_hive::differences_from_sqlrender` |
+| `##g` → `g` in every statement | `g` in its `CREATE TABLE`, `##g` elsewhere | rejected | `exec_hive::differences_from_sqlrender` |
+| `--HINT PARTITION(p)` partitions by the column `p`, with its type | the first column, without a type | rejected | `exec_hive::differences_from_sqlrender` |
+| A CTE column list names the columns of the temp table the CTE becomes | the list dropped | wrong column names | `exec_hive::differences_from_sqlrender` |
+| `RIGHT(s, a + 1)` → `SUBSTR(s, -(a + 1))`, `DATEADD(year, a + 1, d)` → `12 * (a + 1)` | `-a + 1`, `12 * a + 1` | silently wrong result | `hive::tests::functions` |
+
+### impala
+
+Impala has no container tier, so its behaviour stays SqlRender's even where SqlRender's
+output is known to be invalid, as long as it fails loudly:
+
+| Behaviour | SqlRender writes | Why | Checked by |
+|---|---|---|---|
+| `NVARCHAR(10)`, `TEXT`, `VARCHAR(MAX)`, `ISNULL` kept | the same | parity, fails loudly on Impala | documented grammar |
+| String `+` kept | the same | parity, fails loudly on Impala (no `+` on strings) | documented grammar |
+| `CREATE TABLE ##g …`, `##g` kept | the same | parity, fails loudly on Impala | documented grammar |
+| Unterminated `SELECT … INTO` translated, like a terminated one | as written | the exception: Impala's grammar has no `SELECT … INTO`, so no spelling of it runs; the output is SqlRender's own for the terminated statement | documented grammar |
+| `RIGHT(s, a + 1)` → `SUBSTR(s, -(a + 1))`, `DATEADD(year, a + 1, d)` → `12 * (a + 1)` | `-a + 1`, `12 * a + 1` | silently wrong result | `impala::tests::functions` |
+
+### netezza
+
+| Behaviour | SqlRender writes | Why | Checked by |
+|---|---|---|---|
+| Unterminated `SELECT … INTO #t`, `CREATE TABLE #t (…)`, `DROP TABLE IF EXISTS`, `SELECT TOP` translated; a temp table stays temporary | as written, `#` dropped (a permanent table) | invalid, or a permanent table that leaks across sessions | documented grammar; `netezza::tests::temp_tables_stay_temporary` |
+| `--HINT DISTRIBUTE_ON_…` before `CREATE TABLE #t (…)`: `CREATE TEMP TABLE t (…) DISTRIBUTE ON …` | a permanent `CREATE TABLE t (…)` | a permanent table that leaks across sessions | `netezza::tests::temp_tables_stay_temporary` |
+| `IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t (…)` → `CREATE TEMP TABLE IF NOT EXISTS t (…) DISTRIBUTE ON RANDOM` | `IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TEMP TABLE t (…)` (temporary, but Netezza has no `IF`) | rejected | documented grammar; `netezza::tests::temp_tables_stay_temporary` |
+| A distribution hint only on a `CREATE TABLE` | `DISTRIBUTE ON` after any statement | rejected | documented grammar |
+| `FLOAT(n)` → `FLOAT(6)` | `FLOAT(6)(n)` | rejected | `netezza::tests::types` |
+| `CREATE NONCLUSTERED INDEX`, an index with `INCLUDE` → the "does not support indexes" comment; a `UNIQUE` index kept | the index as written | Netezza has no indexes; the unique one is parity, fails loudly (dropping it would drop the uniqueness) | `netezza::tests::statements` |
+| A `+` next to a cast to `NVARCHAR`, `CHAR` or `TEXT` → `\|\|` | `+` | rejected on strings | `netezza::tests::functions` |
+| `RIGHT(s, a + 1)`, `DATEADD(month, a + 1, d)` applied to the tree | `LENGTH(s)-a+1+1`, `a+1*INTERVAL…` | silently wrong result | `netezza::tests::functions`, `netezza::tests::dates` |
+| A reserved word (`user`, `column`) stays unquoted, as in SqlRender; a name the statement quotes stays quoted | the same | parity; known divergence: the same name written bare and bracketed in the same case (`user, [user]`) is quoted both times | `netezza::tests::reserved_words_stay_unquoted` |
+
+### iris
+
+| Behaviour | SqlRender writes | Why | Checked by |
+|---|---|---|---|
+| Unterminated `SELECT … INTO`, `TRUNCATE`, `UPDATE STATISTICS`, `CREATE CLUSTERED INDEX`, `GROUP BY` translated | as written | rejected | `iris::tests::statements` |
+| Multi-row `INSERT … VALUES` → `INSERT … SELECT … UNION ALL SELECT …` | the `VALUES` list | IRIS rejects a `VALUES` list of more than one row. IRIS 2026.1 itself crashes compiling a `UNION ALL` of about 2000 branches, so split longer inserts | `exec_iris::differences_from_sqlrender`, `exec_iris::many_values_rows` |
+| `SELECT DISTINCT` of a literal, an alias without `AS`, `TOP n`, `a % 2`, a parameter: valid `%EXACT(…)` items | invalid items (`%EXACT('x') AS 'x'`, `AS TOP 10 a`, …) | rejected | `exec_iris::differences_from_sqlrender` |
+| `%EXACT` around `GROUP BY` items only; `ROLLUP` / `CUBE` / `GROUPING SETS` kept | `%EXACT(a EXCEPT SELECT …)`, `%EXACT(ROLLUP(a))` | rejected; the kept `ROLLUP` is parity, fails loudly | `iris::tests::exact` |
+| `IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t` → `CREATE GLOBAL TEMPORARY TABLE IF NOT EXISTS t` | the `IF …` text in front | rejected | `exec_iris::differences_from_sqlrender` |
+| `drvd.a` of a `VALUES` table → `values_table.a` | `drvd.a` | names no table | `exec_iris::differences_from_sqlrender` |
+| `[name]` → `"name"`; a table hint dropped; `CONVERT(DATE, a, 112)` kept | `[name]`; the hint; `TO_DATE(a, 112, 'YYYYMMDD')` | rejected | `exec_iris::differences_from_sqlrender` |
+
+### oracle
+
+| Behaviour | SqlRender writes | Why | Checked by |
+|---|---|---|---|
+| `DATEDIFF(hh \| mi \| n \| ss \| s, …)` get SqlRender's `DATEDIFF(hour \| minute \| second)` rule (OHDSI/SqlRender PR #414), e.g. `ROUND((TRUNC(CAST(e AS DATE), 'HH24') - TRUNC(CAST(s AS DATE), 'HH24')) * 24)` | the abbreviations as written | rejected | `exec_oracle` (`fixtures/exec/datediff_time_units.sql`, against SQL Server) |
+| `NVARCHAR(MAX)`, `TEXT` → `VARCHAR2(1024)` | as written (its row matches `VARCHAR(MAX)` as a whole token) | rejected | unit tests in `transforms/oracle.rs` |
 
 ## Development
 

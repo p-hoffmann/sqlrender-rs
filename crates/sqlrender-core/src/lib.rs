@@ -16,6 +16,14 @@
 //! instantiation per pattern, rather than covering every input a pattern matches, so SQL that
 //! relies on a pattern in a shape the corpus does not record may translate differently, or
 //! return an error.
+//!
+//! # Differences from SqlRender
+//!
+//! Parity with SqlRender is the rule. Translation goes beyond it only where SqlRender's output
+//! is silently wrong, or invalid and blocking on the target; where SqlRender's output fails
+//! loudly it is kept. Every intentional difference, per target, with why and how it was
+//! checked, is listed in the README section
+//! ["Where output differs from SqlRender"](https://github.com/p-hoffmann/sqlrender-rs#where-output-differs-from-sqlrender).
 
 pub(crate) mod ast;
 pub mod dialect;
