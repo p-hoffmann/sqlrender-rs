@@ -249,6 +249,14 @@ fn differences_from_sqlrender() {
         "CREATE TABLE t (a INT)",
         "ALTER TABLE t ADD c TIMESTAMP"
     ]));
+    // `NOT NULL` is dropped there, as SqlRender does (and as in `CREATE TABLE`): Hive rejects it.
+    let mut stmts = hive("CREATE TABLE t (a INT); ALTER TABLE t ADD c INT NOT NULL;");
+    stmts.extend(hive("INSERT INTO t VALUES (1, 2); SELECT a, c FROM t;"));
+    assert_eq!(rows(&stmts), vec![vec![some("1"), some("2")]]);
+    assert!(fails(&[
+        "CREATE TABLE t (a INT)",
+        "ALTER TABLE t ADD COLUMNS (c INT NOT NULL)"
+    ]));
 
     // A global temp table `##g` is `g` everywhere; SqlRender keeps `##g` after its CREATE.
     let stmts = hive(

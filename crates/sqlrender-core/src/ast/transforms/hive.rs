@@ -152,8 +152,8 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
             }
             Expression::AlterTable(mut a) => {
                 for action in &mut a.actions {
-                    if let AlterTableAction::AddColumn { column, .. } = action {
-                        hive_type(&mut column.data_type);
+                    if let AlterTableAction::AddColumn { column: col, .. } = action {
+                        column(col);
                     }
                 }
                 Expression::AlterTable(a)
@@ -791,6 +791,20 @@ mod tests {
         assert_eq!(
             hive("ALTER TABLE t ADD a INT, b VARCHAR(10);"),
             "ALTER TABLE t ADD COLUMNS (a INT, b VARCHAR(10));"
+        );
+        // SqlRender 1.20.0 drops the nullability and the `GETDATE()` default here, as in
+        // `CREATE TABLE` (Hive rejects `NOT NULL` in `ADD COLUMNS`).
+        assert_eq!(
+            hive("ALTER TABLE t ADD c INT NOT NULL;"),
+            "ALTER TABLE t ADD COLUMNS (c INT);"
+        );
+        assert_eq!(
+            hive("ALTER TABLE t ADD a VARCHAR(10) NOT NULL, b DATE NULL;"),
+            "ALTER TABLE t ADD COLUMNS (a VARCHAR(10), b TIMESTAMP);"
+        );
+        assert_eq!(
+            hive("ALTER TABLE t ADD c DATETIME NOT NULL DEFAULT GETDATE();"),
+            "ALTER TABLE t ADD COLUMNS (c TIMESTAMP);"
         );
     }
 
