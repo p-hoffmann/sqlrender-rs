@@ -5,7 +5,8 @@
 //! or kept exactly as written (it then fails when run). Nothing else may reach the output.
 //!
 //! The rows of [`EXPECTED`] are SqlRender's rules for the target (redshift: its date part
-//! spellings and `CAST(n as int)`; oracle, postgresql, duckdb, sqlite: the year, month, day,
+//! spellings and `CAST(n as int)`; snowflake: `DATEADD` / `DATEDIFF` with `m`, `qq`, `ww`, `n`,
+//! `ss`, `mcs` spelled out; oracle, postgresql, duckdb, sqlite: the year, month, day,
 //! hour, minute and second rules), `CONVERT` formats checked against the target's format
 //! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
 //! `DATEDIFF(hour | minute | second)`, SqlRender `develop`'s rule (OHDSI/SqlRender PR #414,
@@ -1213,6 +1214,80 @@ const EXPECTED: &[Row] = &[
         args: &["day", "dd", "d"],
         out: "SELECT CAST(STRFTIME('%d', d, 'unixepoch') AS INT) FROM t",
     },
+    // SqlRender's Snowflake rules spell out these abbreviations (Snowflake has none of them;
+    // its `m` is the minute).
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["m"],
+        out: "SELECT DATEADD(month, 1, d) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["qq"],
+        out: "SELECT DATEADD(quarter, 1, d) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["ww"],
+        out: "SELECT DATEADD(week, 1, d) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["n"],
+        out: "SELECT DATEADD(minute, 1, d) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["ss"],
+        out: "SELECT DATEADD(second, 1, d) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["mcs"],
+        out: "SELECT DATEADD(microsecond, 1, d) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["m"],
+        out: "SELECT DATEDIFF(month, a, b) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["qq"],
+        out: "SELECT DATEDIFF(quarter, a, b) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["ww"],
+        out: "SELECT DATEDIFF(week, a, b) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["n"],
+        out: "SELECT DATEDIFF(minute, a, b) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["ss"],
+        out: "SELECT DATEDIFF(second, a, b) FROM t",
+    },
+    Row {
+        targets: &["snowflake"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["mcs"],
+        out: "SELECT DATEDIFF(microsecond, a, b) FROM t",
+    },
 ];
 
 const REJECTED: &[Row] = &[
@@ -1223,21 +1298,9 @@ const REJECTED: &[Row] = &[
         out: "",
     },
     Row {
-        targets: &["snowflake"],
-        call: "SELECT DATEADD({}, 1, d) FROM t",
-        args: &["m"],
-        out: "",
-    },
-    Row {
         targets: &["redshift", "snowflake"],
         call: "SELECT DATEDIFF({}, a, b) FROM t",
         args: &["y", "w"],
-        out: "",
-    },
-    Row {
-        targets: &["snowflake"],
-        call: "SELECT DATEDIFF({}, a, b) FROM t",
-        args: &["m"],
         out: "",
     },
     Row {

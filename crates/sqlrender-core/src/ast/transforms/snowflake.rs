@@ -37,9 +37,11 @@
 //! | `(VALUES …) AS drvd(…)` | `(VALUES …) AS values_table(…)` |
 //! | `a.dbo.t` | `a.t` |
 //!
-//! `DATEADD`, `DATEDIFF` and any other `DATEPART` stay exactly as written (Snowflake reads
-//! T-SQL's date parts and their abbreviations; see `date_guard`, which also rejects the
-//! abbreviations Snowflake reads differently: `y`, `w`, `m`, and `DATEPART`'s weekday).
+//! `DATEADD`, `DATEDIFF` and any other `DATEPART` stay as written (Snowflake reads most of
+//! T-SQL's date parts and abbreviations; see `date_guard`), except that `DATEADD` / `DATEDIFF`
+//! with `m`, `qq`, `ww`, `n`, `ss` or `mcs` get the full name, as in SqlRender's rules.
+//! `date_guard` rejects the other abbreviations Snowflake reads differently: `y`, `w`, `m`
+//! outside those calls, and `DATEPART`'s weekday.
 //!
 //! Types keep their written spelling (polyglot's passes turn `FLOAT` and `REAL` into `DOUBLE`,
 //! `TIMESTAMP` into `DATETIME2` and `BOOLEAN` into `BIT`), except `DATETIME` / `DATETIME2` →

@@ -14,14 +14,15 @@
 //! | duckdb, trexdb, postgresql, sqlite, oracle | `DATEADD` / `DATEDIFF`: year, month, day, hour, minute, second; `DATEPART`: year, month, day; `CONVERT(<string>, d, 112)` | the other parts and styles |
 //! | duckdb, trexdb, postgresql, oracle | also `CONVERT(<string>, d, 101 \| 102 \| 103 \| 104 \| 105 \| 110)` (date-only formats) | |
 //! | redshift | every part (SqlRender's Redshift rules spell out the abbreviations); `CONVERT` as duckdb | |
-//! | snowflake | `DATEPART`: year, month, day; `CONVERT` as duckdb | `DATEADD`, `DATEDIFF`, the other `DATEPART`s (Snowflake has them, as SqlRender assumes) |
+//! | snowflake | `DATEPART`: year, month, day; `CONVERT` as duckdb; `DATEADD` / `DATEDIFF` with `m`, `qq`, `ww`, `n`, `ss`, `mcs` keep their call, the date part spelled out (SqlRender's rules) | the other `DATEADD`s, `DATEDIFF`s and `DATEPART`s (Snowflake has them, as SqlRender assumes) |
 //!
 //! A date part is read with T-SQL's meaning (`w` and `dw` are the weekday, `y` and `dy` the day
 //! of the year, `m` the month, `n` the minute). Redshift and Snowflake have `DATEADD`,
 //! `DATEDIFF` and `DATEPART` of their own, where some of T-SQL's abbreviations mean something
 //! else (`y` is the year, `w` the week; on Snowflake `m` is the minute) and the weekday is
 //! numbered from 0: there a call with such a part is rejected, as written it would run and
-//! give a different answer.
+//! give a different answer (except Snowflake's `DATEADD(m, …)` / `DATEDIFF(m, …)`, which
+//! SqlRender spells out as `month`).
 //!
 //! Styles other than the ones above depend on the value's type in SQL Server (style 120 of a
 //! `DATE` has no time; 121, 126 and 127 print 3 or 7 fractional digits, 126 none when they
@@ -150,6 +151,8 @@ enum Verdict {
     Translate,
     /// It stays exactly as written.
     AsWritten,
+    /// It stays as written, its date part spelled out as this full name.
+    Respell(&'static str),
     /// It is an error: as written it would run on the target with another meaning.
     Reject(String),
 }
@@ -157,6 +160,9 @@ enum Verdict {
 /// The date parts SqlRender's `DATEADD` / `DATEDIFF` rules translate (duckdb, trexdb,
 /// postgresql, sqlite, oracle).
 const SQLRENDER_PARTS: [&str; 6] = ["year", "month", "day", "hour", "minute", "second"];
+
+/// The `DATEADD` / `DATEDIFF` abbreviations SqlRender's Snowflake rules spell out.
+const SNOWFLAKE_RESPELLED: [&str; 6] = ["m", "qq", "ww", "n", "ss", "mcs"];
 
 /// The date parts SqlRender's `DATEPART` rules translate.
 const SQLRENDER_DATEPART: [&str; 3] = ["year", "month", "day"];
@@ -182,6 +188,14 @@ fn date_verdict(target: TargetDialect, func: Func, word: &str) -> Verdict {
             Func::DiffBig => false,
         }),
         T::Redshift | T::Snowflake => {
+            // SqlRender's Snowflake rules spell out these `DATEADD` / `DATEDIFF` abbreviations
+            // (`m` is the minute on Snowflake, the others are not Snowflake's).
+            if target == T::Snowflake
+                && matches!(func, Func::Add | Func::Diff)
+                && SNOWFLAKE_RESPELLED.contains(&word)
+            {
+                return Verdict::Respell(part);
+            }
             let other_meaning = match (target, word) {
                 (_, "y") => Some("the year"),
                 (_, "w") => Some("the week"),
@@ -334,6 +348,12 @@ pub(crate) fn guard(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<E
                 }
                 Ok(verbatim(target, &written, args))
             }
+            Verdict::Respell(part) => {
+                args[0] = Expression::Var(Box::new(Var {
+                    this: part.to_string(),
+                }));
+                Ok(verbatim(target, &written, args))
+            }
             Verdict::Translate => {
                 // As polyglot's parser would have read it: the date part a `Var`; `DATEPART`
                 // as `DATE_PART` with T-SQL's full date part name (on Redshift as written,
@@ -460,7 +480,8 @@ mod tests {
             (Redshift, "SELECT DATEADD(y, 1, d) FROM t"),
             (Redshift, "SELECT DATEPART(w, d) FROM t"),
             (Redshift, "SELECT DATEPART(dw, d) FROM t"),
-            (Snowflake, "SELECT DATEADD(m, 1, d) FROM t"),
+            (Snowflake, "SELECT DATEPART(m, d) FROM t"),
+            (Snowflake, "SELECT DATEDIFF_BIG(m, a, b) FROM t"),
             (Snowflake, "SELECT DATEDIFF(w, a, b) FROM t"),
             (Snowflake, "SELECT DATEPART(weekday, d) FROM t"),
         ] {
@@ -470,6 +491,18 @@ mod tests {
                 "{err}"
             );
         }
+    }
+
+    #[test]
+    fn snowflake_spells_out_sqlrenders_abbreviations() {
+        assert_eq!(
+            tr(
+                "SELECT DATEADD(M, 1, DATEADD(ss, 2, d)), DATEDIFF(mcs, a, b), DATEADD(mm, 1, d) FROM t",
+                Snowflake
+            ),
+            "SELECT DATEADD(month, 1, DATEADD(second, 2, d)), DATEDIFF(microsecond, a, b), \
+             DATEADD(mm, 1, d) FROM t"
+        );
     }
 
     #[test]
