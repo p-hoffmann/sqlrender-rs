@@ -2,12 +2,23 @@
 //! `DATEADD` / `DATEDIFF` / `DATEDIFF_BIG` / `DATEPART` with every SQL Server date part and
 //! abbreviation, and `CONVERT` with every style polyglot formats (plus some it does not), is
 //! either translated to the output pinned in [`EXPECTED`], rejected as listed in [`REJECTED`],
-//! or kept exactly as written (it then fails when run). Nothing else may reach the output.
+//! or kept exactly as written (it then fails when run; on bigquery, which writes keywords in
+//! lower case, up to the case of `select` and `from`). Nothing else may reach the output.
 //!
 //! The rows of [`EXPECTED`] are SqlRender's rules for the target (redshift: its date part
 //! spellings and `CAST(n as int)`; snowflake: `DATEADD` / `DATEDIFF` with `m`, `qq`, `ww`, `n`,
-//! `ss`, `mcs` spelled out; oracle, postgresql, duckdb, sqlite: the year, month, day,
-//! hour, minute and second rules), `CONVERT` formats checked against the target's format
+//! `ss`, `mcs` spelled out; spark: `DATEADD` / `DATEDIFF` with `d`, `dd` (and `DATEADD` with
+//! `m`, `mm`, `yy`, `yyyy`) spelled out, `DATEPART` as `DATE_PART('<part>', …)` for the parts
+//! Spark reads with T-SQL's meaning, `CONVERT(VARCHAR, d, 112)` as `d`; bigquery: `DATEADD` /
+//! `DATEDIFF` with the year, month and day words and abbreviations and `hour`, `minute`,
+//! `second`, `DATEPART` with `year`, `month`, `day`; hive: `DATEADD` / `DATEDIFF` with the
+//! year, month and day words and abbreviations, `DATEPART` with `year`, `month`, `day` as
+//! `year(d)` / `month(d)` / `day(d)`; impala: `DATEADD` / `DATEDIFF` with the year, month and
+//! day words and abbreviations, `DATEPART` with `year`, `month`, `day`, each date read through
+//! SqlRender's `CAST(@a AS DATE)` rule; netezza: `DATEADD` / `DATEDIFF` with the year, month
+//! and day words and abbreviations, `DATEPART` with `year`, `month`, `day`,
+//! `CONVERT(VARCHAR, d, 112)`; oracle, postgresql, duckdb, sqlite: the
+//! year, month, day, hour, minute and second rules), `CONVERT` formats checked against the target's format
 //! grammar (date-only styles 101–105, 110 and SqlRender's 112), or, for Oracle's
 //! `DATEDIFF(hour | minute | second)`, SqlRender 1.20.0's rule (OHDSI/SqlRender PR #414,
 //! SQL Server's boundary count, checked on Oracle against SQL Server in
@@ -100,6 +111,17 @@ fn matching<'a>(rows: &'a [Row], target: &str, call: &str, arg: &str) -> Vec<(us
         .collect()
 }
 
+/// `sql` as written on `target`: bigquery writes keywords in lower case (SqlRender's
+/// `bigQueryLowerCase`), here `select` and `from`.
+fn as_written(target: &str, sql: &str) -> String {
+    if target == "bigquery" {
+        sql.replace("SELECT ", "select ")
+            .replace(" FROM ", " from ")
+    } else {
+        sql.to_string()
+    }
+}
+
 #[test]
 fn every_date_construct_is_pinned_or_as_written() {
     let opts = TranslateOptions::new().with_session_id("abcdefgh".to_string());
@@ -129,7 +151,7 @@ fn every_date_construct_is_pinned_or_as_written() {
             match (expected.as_slice(), rejected.as_slice(), &got) {
                 ([(i, row)], [], Ok(out)) if out == row.out => used_expected[*i] = true,
                 ([], [(i, _)], Err(_)) => used_rejected[*i] = true,
-                ([], [], Ok(out)) if *out == sql => {}
+                ([], [], Ok(out)) if *out == as_written(name, &sql) => {}
                 ([], [], _) => problems.push(format!(
                     "{name}: {sql}\n  neither pinned nor as written: {got:?}"
                 )),
@@ -162,6 +184,25 @@ fn every_date_construct_is_pinned_or_as_written() {
     }
     assert!(checked > 2000, "{checked}");
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// SqlRender's impala text for `CAST(x AS DATE)`.
+macro_rules! impala_date {
+    ($($x:tt)+) => {
+        concat!(
+            "CASE TYPEOF(",
+            $($x)+,
+            ") WHEN 'TIMESTAMP' THEN CAST(",
+            $($x)+,
+            " AS TIMESTAMP) ELSE TO_UTC_TIMESTAMP(CONCAT_WS('-', SUBSTR(CAST(",
+            $($x)+,
+            " AS STRING), 1, 4), SUBSTR(CAST(",
+            $($x)+,
+            " AS STRING), 5, 2), SUBSTR(CAST(",
+            $($x)+,
+            " AS STRING), 7, 2)), 'UTC') END"
+        )
+    };
 }
 
 const EXPECTED: &[Row] = &[
@@ -1288,6 +1329,388 @@ const EXPECTED: &[Row] = &[
         call: "SELECT DATEDIFF({}, a, b) FROM t",
         args: &["mcs"],
         out: "SELECT DATEDIFF(microsecond, a, b) FROM t",
+    },
+    // SqlRender's spark rules: `DATEADD` spells out `d`, `dd`, `m`, `mm`, `yy`, `yyyy` (the
+    // other parts stay as written, Spark's `DATEADD` takes T-SQL's full names), `DATEDIFF`
+    // spells out `d` and `dd`, and `DATEPART` is `DATE_PART('<part>', …)`, here only for the
+    // words Spark's `DATE_PART` reads with T-SQL's meaning.
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["d", "dd"],
+        out: "SELECT DATEADD(day, 1, d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["m", "mm"],
+        out: "SELECT DATEADD(month, 1, d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["yy", "yyyy"],
+        out: "SELECT DATEADD(year, 1, d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["d", "dd"],
+        out: "SELECT datediff(day, a, b) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: "SELECT DATE_PART('year', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["quarter"],
+        out: "SELECT DATE_PART('quarter', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: "SELECT DATE_PART('month', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: "SELECT DATE_PART('day', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["d"],
+        out: "SELECT DATE_PART('d', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["hour"],
+        out: "SELECT DATE_PART('hour', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["minute"],
+        out: "SELECT DATE_PART('minute', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["second"],
+        out: "SELECT DATE_PART('second', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["s"],
+        out: "SELECT DATE_PART('s', d) FROM t",
+    },
+    Row {
+        targets: &["spark"],
+        call: "SELECT CONVERT(VARCHAR, d, {}) FROM t",
+        args: &["112"],
+        out: "SELECT d FROM t",
+    },
+    // SqlRender's bigquery rules (recorded through SqlRender 1.20.0): `DATEADD` / `DATEDIFF`
+    // with the year, month and day words and their abbreviations, and with `hour`, `minute`,
+    // `second`; `DATEPART` with `year`, `month`, `day`. A date argument goes through SqlRender's
+    // `IF(SAFE_CAST(… AS DATE) IS NULL, PARSE_DATE('%Y%m%d', …), …)` where its rule writes one.
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "select DATE_ADD(d, INTERVAL 1 YEAR) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["month", "mm", "m"],
+        out: "select DATE_ADD(IF(SAFE_CAST(d  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(d  AS STRING)),SAFE_CAST(d  AS DATE)), INTERVAL 1 MONTH) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["day", "dd", "d"],
+        out: "select DATE_ADD(IF(SAFE_CAST(d  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(d  AS STRING)),SAFE_CAST(d  AS DATE)), INTERVAL 1 DAY) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["hour"],
+        out: "select DATETIME_ADD(CAST(d AS DATETIME), INTERVAL 1 HOUR) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["minute"],
+        out: "select DATETIME_ADD(CAST(d AS DATETIME), INTERVAL 1 MINUTE) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["second"],
+        out: "select DATETIME_ADD(CAST(d AS DATETIME), INTERVAL 1 SECOND) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "select (EXTRACT(YEAR from IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE))) - EXTRACT(YEAR from IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE)))) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["month", "mm", "m"],
+        out: "select ((12 * EXTRACT(YEAR FROM IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE))) + EXTRACT(MONTH FROM IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE)))) - (12 * EXTRACT(YEAR FROM IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE))) + EXTRACT(MONTH FROM IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE)))) + IF(EXTRACT(DAY FROM IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE))) >= EXTRACT(DAY FROM IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE))), 0, -1)) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["day", "dd", "d"],
+        out: "select DATE_DIFF(IF(SAFE_CAST(b  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(b  AS STRING)),SAFE_CAST(b  AS DATE)), IF(SAFE_CAST(a  AS DATE) IS NULL,PARSE_DATE('%Y%m%d', cast(a  AS STRING)),SAFE_CAST(a  AS DATE)), DAY) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["hour"],
+        out: "select DATETIME_DIFF(DATETIME_TRUNC(CAST(b AS DATETIME), HOUR), DATETIME_TRUNC(CAST(a AS DATETIME), HOUR), HOUR) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["minute"],
+        out: "select DATETIME_DIFF(DATETIME_TRUNC(CAST(b AS DATETIME), MINUTE), DATETIME_TRUNC(CAST(a AS DATETIME), MINUTE), MINUTE) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["second"],
+        out: "select DATETIME_DIFF(DATETIME_TRUNC(CAST(b AS DATETIME), SECOND), DATETIME_TRUNC(CAST(a AS DATETIME), SECOND), SECOND) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: "select EXTRACT(YEAR FROM d) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: "select EXTRACT(MONTH FROM d) from t",
+    },
+    Row {
+        targets: &["bigquery"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: "select EXTRACT(DAY FROM d) from t",
+    },
+    // SqlRender's hive rules (recorded through SqlRender 1.20.0): `DATEADD` / `DATEDIFF` with
+    // the year, month and day words and their abbreviations. `DATEPART` with `year`, `month`,
+    // `day` keeps its date (SqlRender's rows write the current date's part instead; see
+    // `transforms::hive`).
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "SELECT CAST(ADD_MONTHS(CAST(d AS TIMESTAMP), 12 * 1) AS TIMESTAMP) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["month", "mm", "m"],
+        out: "SELECT CAST(ADD_MONTHS(CAST(d AS TIMESTAMP), 1) AS TIMESTAMP) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["day", "dd", "d"],
+        out: "SELECT DATE_ADD(CAST(d AS TIMESTAMP), 1) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "SELECT (YEAR(CAST(b AS TIMESTAMP)) - YEAR(CAST(a AS TIMESTAMP))) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["month", "mm", "m"],
+        out: "SELECT CAST(MONTHS_BETWEEN(CAST(b AS TIMESTAMP), CAST(a AS TIMESTAMP)) AS INT) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["day", "dd", "d"],
+        out: "SELECT day(CAST(b AS TIMESTAMP) - CAST(a AS TIMESTAMP)) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: "SELECT year(d) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: "SELECT month(d) FROM t",
+    },
+    Row {
+        targets: &["hive"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: "SELECT day(d) FROM t",
+    },
+    // SqlRender's impala rules (recorded through SqlRender 1.20.0, the patterns fixtures
+    // `impala:539`–`impala:565`): `DATEADD` / `DATEDIFF` with the year, month and day words and
+    // their abbreviations, `DATEPART` with `year`, `month`, `day`; each date is read through
+    // SqlRender's `CAST(@a AS DATE)` row ([`impala_date!`]), the years of `DATEDIFF(year, …)`
+    // twice (its `YEAR(@date)` row wraps the `YEAR(CAST(… AS DATE))` its `DATEDIFF` rows write).
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: concat!("SELECT ADD_MONTHS(", impala_date!("d"), ", 12 * 1) FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["month", "mm", "m"],
+        out: concat!("SELECT ADD_MONTHS(", impala_date!("d"), ", 1) FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["day", "dd", "d"],
+        out: concat!("SELECT DATE_ADD(", impala_date!("d"), ", 1) FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: concat!(
+            "SELECT (YEAR(",
+            impala_date!(impala_date!("b")),
+            ") - YEAR(",
+            impala_date!(impala_date!("a")),
+            ")) FROM t"
+        ),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["month", "mm", "m"],
+        out: concat!(
+            "SELECT INT_MONTHS_BETWEEN(",
+            impala_date!("b"),
+            ", ",
+            impala_date!("a"),
+            ") FROM t"
+        ),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["day", "dd", "d"],
+        out: concat!(
+            "SELECT DATEDIFF(",
+            impala_date!("b"),
+            ", ",
+            impala_date!("a"),
+            ") FROM t"
+        ),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: concat!("SELECT YEAR(", impala_date!("d"), ") FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: concat!("SELECT MONTH(", impala_date!("d"), ") FROM t"),
+    },
+    Row {
+        targets: &["impala"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: concat!("SELECT DAY(", impala_date!("d"), ") FROM t"),
+    },
+    // SqlRender's netezza rules (recorded through SqlRender 1.20.0, the patterns fixtures
+    // `netezza:648`–`netezza:665` and `netezza:672`–`netezza:674`, `netezza:647`): `DATEADD` /
+    // `DATEDIFF` with the year, month and day words and their abbreviations, `DATEPART` with
+    // `year`, `month`, `day`, `CONVERT(VARCHAR, d, 112)` (a `VARCHAR` without a length).
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "SELECT CAST((d + 1 * INTERVAL '1 year') AS DATE) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["month", "mm", "m"],
+        out: "SELECT CAST((d + 1 * INTERVAL '1 month') AS DATE) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEADD({}, 1, d) FROM t",
+        args: &["day", "dd", "d"],
+        out: "SELECT (d + 1) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["year", "yy", "yyyy"],
+        out: "SELECT (DATE_PART('YEAR', CAST(b AS DATE)) - DATE_PART('YEAR', CAST(a AS DATE))) \
+              FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["month", "mm", "m"],
+        out: "SELECT MONTHS_BETWEEN(CAST(b AS DATE), CAST(a AS DATE)) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEDIFF({}, a, b) FROM t",
+        args: &["day", "dd", "d"],
+        out: "SELECT (CAST(b AS DATE) - CAST(a AS DATE)) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["year"],
+        out: "SELECT DATEPART('YEAR', d) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["month"],
+        out: "SELECT DATEPART('MONTH', d) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT DATEPART({}, d) FROM t",
+        args: &["day"],
+        out: "SELECT DATEPART('DAY', d) FROM t",
+    },
+    Row {
+        targets: &["netezza"],
+        call: "SELECT CONVERT(VARCHAR, d, {}) FROM t",
+        args: &["112"],
+        out: "SELECT TO_CHAR(d, 'YYYYMMDD') FROM t",
     },
 ];
 

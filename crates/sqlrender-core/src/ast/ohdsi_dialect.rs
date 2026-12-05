@@ -30,7 +30,7 @@
 //! ones only where SqlRender's spelling is equally valid on the target (see
 //! [`writer_settings`]).
 
-use super::profile::PROFILES;
+use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER, PROFILES};
 use super::Side;
 use polyglot_sql::expressions::{Parameter, ParameterStyle};
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
@@ -75,7 +75,7 @@ fn register_reader() -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
+fn register_writer(name: &'static str, base: DialectType) -> Result<(), String> {
     CustomDialectBuilder::new(name)
         .based_on(base)
         .preprocess_fn(move |expr| {
@@ -84,19 +84,34 @@ fn register_writer(name: &str, base: DialectType) -> Result<(), String> {
             super::run_active(Side::Target, expr)
         })
         .transform_fn(Ok)
-        .generator_config_modifier(move |c| writer_settings(c, base))
+        .generator_config_modifier(move |c| writer_settings(c, base, name))
         .register()
         .map_err(|e| e.to_string())
 }
 
-/// Generator settings of the OHDSI write dialects. SqlRender rewrites text, so whatever it
-/// does not replace keeps its spelling; each change here is equally valid on the target.
-fn writer_settings(c: &mut GeneratorConfig, base: DialectType) {
+/// Generator settings of the OHDSI write dialects, by base dialect and writer name (impala,
+/// netezza and iris are written through Hive, PostgreSQL and generic SQL with their settings,
+/// except where SqlRender's impala, netezza or iris output differs). SqlRender rewrites text,
+/// so whatever it does not replace keeps its spelling; each change here is equally valid on the target, or
+/// (impala, netezza, iris) keeps SqlRender's spelling.
+fn writer_settings(c: &mut GeneratorConfig, base: DialectType, writer: &str) {
     // Function names keep the case they were written (or emitted by a transform) in.
     c.normalize_functions = NormalizeFunctions::None;
     if matches!(base, DialectType::DuckDB | DialectType::SQLite) {
         // `ALTER TABLE t ADD a INT`: DuckDB's and SQLite's COLUMN keyword is optional.
         c.alter_table_include_column_keyword = false;
+    }
+    if writer == IMPALA_WRITER || writer == NETEZZA_WRITER || writer == IRIS_WRITER {
+        // `ALTER TABLE t ADD a INT`, as SqlRender keeps it (it has no impala, netezza or iris
+        // row for it; IRIS rejects the generic `ADD COLUMN a INT, ADD COLUMN b INT`).
+        c.alter_table_include_column_keyword = false;
+    }
+    if base == DialectType::BigQuery {
+        // SqlRender lower-cases the whole statement before its BigQuery rules
+        // (`bigQueryLowerCase`); the text a rule writes keeps its case (`transforms::bigquery`
+        // prints it as written).
+        c.uppercase_keywords = false;
+        c.normalize_functions = NormalizeFunctions::Lower;
     }
 }
 

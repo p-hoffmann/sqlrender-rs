@@ -42,11 +42,12 @@ const ALL: [TargetDialect; 17] = [
     TargetDialect::TrexDb,
 ];
 
-/// Dialects the translator currently supports end to end: each meets the M2 gate (at most 5%
-/// of its SqlRender test and pattern cases fail for a reason other than invalid input, an
-/// accepted, equivalent spelling, or a deliberate difference where SqlRender's recorded output
-/// is wrong; `fixtures/sqlrender/known_failures.toml` documents the kinds).
-const SUPPORTED: [TargetDialect; 11] = [
+/// Dialects the translator supports end to end (every SqlRender dialect): each meets the
+/// gate (at most 5% of its SqlRender test and pattern cases fail for a reason other
+/// than invalid input, an accepted, equivalent spelling, or a deliberate difference where
+/// SqlRender's recorded output is wrong; `fixtures/sqlrender/known_failures.toml` documents the
+/// kinds).
+const SUPPORTED: [TargetDialect; 17] = [
     TargetDialect::DuckDb,
     TargetDialect::TrexDb,
     TargetDialect::PostgreSql,
@@ -58,6 +59,12 @@ const SUPPORTED: [TargetDialect; 11] = [
     TargetDialect::Redshift,
     TargetDialect::Snowflake,
     TargetDialect::Oracle,
+    TargetDialect::Spark,
+    TargetDialect::BigQuery,
+    TargetDialect::Hive,
+    TargetDialect::Impala,
+    TargetDialect::Netezza,
+    TargetDialect::Iris,
 ];
 
 impl TargetDialect {

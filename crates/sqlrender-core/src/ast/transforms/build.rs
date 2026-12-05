@@ -49,10 +49,9 @@ pub(super) fn verbatim_text(
     Some(args.map(|a| format!("{name}({})", a.join(", "))))
 }
 
-/// The polyglot dialect `target` is written in: its profile's base. Transforms only run for
-/// targets with a profile.
+/// The polyglot dialect `target` is written in: its profile's base.
 fn polyglot_dialect(target: TargetDialect) -> DialectType {
-    crate::ast::profile::profile(target).map_or(DialectType::Generic, |p| p.base)
+    crate::ast::profile::profile(target).base
 }
 
 /// `CAST(this AS to)`. A [`named_type`] is pinned: the cast also records it as its

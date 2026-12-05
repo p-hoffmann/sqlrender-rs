@@ -198,11 +198,9 @@ pub(crate) fn ends_in_plsql_block(sql: &str) -> bool {
     transforms::oracle::ends_in_block(sql)
 }
 
-/// The profile of a target that reached the AST layer. Only supported dialects get here
-/// (`translate` rejects the rest), and every supported dialect has a profile.
+/// The profile of a target that reached the AST layer.
 fn profile_of(t: TargetDialect) -> &'static profile::TargetProfile {
     profile::profile(t)
-        .unwrap_or_else(|| unreachable!("no target profile for dialect {}", t.name()))
 }
 
 /// The OHDSI pipeline for `target`, from its [`profile::TargetProfile`].
@@ -460,10 +458,13 @@ fn is_guard_error(message: &str) -> bool {
     message.starts_with("E_GUARD_")
 }
 
-/// A non-syntax polyglot error as [`TranslateError::Engine`]; a complexity limit says so.
+/// A non-syntax polyglot error as [`TranslateError::Engine`]; a complexity limit says so,
+/// whether the parser or the generator hit it.
 fn engine_error(e: &polyglot_sql::Error) -> TranslateError {
     match e {
-        polyglot_sql::Error::Parse { message, .. } if is_guard_error(message) => {
+        polyglot_sql::Error::Parse { message, .. } | polyglot_sql::Error::Generate(message)
+            if is_guard_error(message) =>
+        {
             TranslateError::Engine(format!(
                 "statement exceeds the SQL engine's complexity limits: {message}"
             ))
@@ -614,6 +615,27 @@ mod tests {
             }
             assert!(ACTIVE.with(|a| a.borrow().is_none()));
         }
+    }
+
+    /// A complexity limit is reported the same way whether the parser or the generator hits it.
+    #[test]
+    fn complexity_limits_are_engine_errors() {
+        let message = "E_GUARD_AST_DEPTH_EXCEEDED: value 4097 exceeds configured limit 4096";
+        let want = TranslateError::Engine(format!(
+            "statement exceeds the SQL engine's complexity limits: {message}"
+        ));
+        assert_eq!(
+            engine_error(&polyglot_sql::Error::Generate(message.into())),
+            want
+        );
+        assert_eq!(
+            engine_error(&polyglot_sql::Error::parse(message, 1, 1, 0, 0)),
+            want
+        );
+        assert_eq!(
+            engine_error(&polyglot_sql::Error::Generate("other".into())),
+            TranslateError::Engine("Generation error: other".into())
+        );
     }
 
     #[test]

@@ -6,9 +6,9 @@
 # - `accepted difference: ...`: our output means the same as SqlRender's, spelled differently.
 # - `deliberate difference: ...`: the recorded SqlRender output is wrong (it runs and gives a
 #   wrong result, or fails), and we write a different, correct translation on purpose. The
-#   reason says why SqlRender's output is wrong and how ours was checked. None at present: the
-#   fixtures come from SqlRender 1.20.0, whose Oracle DATEDIFF(hour | minute | second) rule
-#   (PR #414) we now match.
+#   reason says why SqlRender's output is wrong and how ours was checked. Five at present: two
+#   bigquery, three hive. (The fixtures come from SqlRender 1.20.0, whose Oracle
+#   DATEDIFF(hour | minute | second) rule (PR #414) we now match.)
 
 [translate]
 "test-translate-duckdb:6" = { reason = "accepted difference: CREATE TABLE AS newline placement only (whitespace)" }
@@ -206,6 +206,178 @@
 "test-translate-oracle:78" = { reason = "accepted difference: whitespace only (`a>b` spaced `a > b`, and no space before the final `;`: `table ;` → `table;`)" }
 "test-translate-oracle:79" = { reason = "accepted difference: whitespace only: line breaks, indentation and spacing; SqlRender keeps the input's layout" }
 
+# spark (M3 Task 1).
+"test-translate-spark:2" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-spark:3" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-spark:22" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:23" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:24" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:25" = { reason = "accepted difference: keyword case (`select`, `cast`, `as` written upper case); same statement" }
+"test-translate-spark:26" = { reason = "accepted difference: keyword case (`select` written upper case, `cast` and `as` written upper case in every `cast(… as string)`); same statement" }
+"test-translate-spark:27" = { reason = "accepted difference: keyword case (`select` written upper case, `cast` and `as` written upper case in every `cast(… as string)`); same statement" }
+"test-translate-spark:28" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:29" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:30" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:31" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:32" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:33" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:34" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:35" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:36" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:37" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:38" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:39" = { reason = "accepted difference: keyword case (`select` written upper case) and spacing around `*`; same statement" }
+"test-translate-spark:40" = { reason = "accepted difference: keyword case (`select` written upper case); same statement" }
+"test-translate-spark:43" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-spark:44" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-spark:45" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-spark:48" = { reason = "invalid input: `PRIMARY KEY NONCLUSTERED` is a constraint fragment, not a statement or expression" }
+"test-translate-spark:50" = { reason = "invalid input: a bare type name (`DATETIME`) is not a statement or expression" }
+"test-translate-spark:51" = { reason = "invalid input: a bare type name (`DATETIME2`) is not a statement or expression" }
+"test-translate-spark:52" = { reason = "invalid input: a bare type name (`VARCHAR(MAX)`) is not a statement or expression" }
+"test-translate-spark:53" = { reason = "invalid input: a bare type name (`VARCHAR`) is not a statement or expression" }
+"test-translate-spark:54" = { reason = "invalid input: a bare type name (`VARCHAR(100)`) is not a statement or expression" }
+"test-translate-spark:55" = { reason = "accepted difference: keyword case (`select` written upper case) and whitespace (spacing before `;`, no space after the line break before `CREATE TABLE`); same statements" }
+"test-translate-spark:58" = { reason = "accepted difference: keyword case (`select`, `from`, `cross join` written upper case) and the optional `AS` written before each subquery alias; same statement" }
+"test-translate-spark:60" = { reason = "accepted difference: whitespace only (SqlRender keeps the line break before each CTE's closing `)` and the input's spacing); same statements" }
+"test-translate-spark:61" = { reason = "accepted difference: whitespace only (`a > b` vs `a>b`)" }
+"test-translate-spark:62" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-spark:63" = { reason = "accepted difference: keyword case (`select`, `from` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:64" = { reason = "accepted difference: keyword case (`select`, `from` written upper case) and spacing after `,`; same statement" }
+"test-translate-spark:67" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing; same statements" }
+"test-translate-spark:82" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing; same statements" }
+
+# bigquery (M3 Task 2).
+"test-translate-bigquery:1" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-bigquery:2" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-bigquery:3" = { reason = "accepted difference: whitespace only (`x.z = @camelCaseVar` vs `x.z=@camelCaseVar`)" }
+"test-translate-bigquery:5" = { reason = "invalid input: `(CAST(1 AS INT) x)` puts an alias inside parentheses" }
+"test-translate-bigquery:7" = { reason = "deliberate difference: the input has no `;`, so SqlRender's bigquery rows leave `SELECT … INTO cte2` in place, which BigQuery rejects (it has no SELECT INTO); we write `CREATE TABLE cte2 AS WITH … SELECT … FROM cte2`, checked on the BigQuery emulator (tests/exec_bigquery.rs)" }
+"test-translate-bigquery:9" = { reason = "accepted difference: keyword case (`string` written `STRING`) and whitespace (`a + b`, spacing around `group by` and before `;`); same statement" }
+"test-translate-bigquery:10" = { reason = "accepted difference: keyword case (`string` written `STRING`) and whitespace (`a + b`, spacing around `group by` and before `;`); same statement" }
+"test-translate-bigquery:14" = { reason = "accepted difference: keyword case (`string` written `STRING`), whitespace (`a + b`, spacing inside the parentheses and around `group by`) and the optional `AS` before `dt`; same statement" }
+"test-translate-bigquery:15" = { reason = "invalid input: `cast(… string string)` has no `AS`" }
+"test-translate-bigquery:16" = { reason = "accepted difference: keyword case (`INT64` written `int64`) and whitespace (spacing around `from`, `where`, `group by` and before `;`); same statement" }
+"test-translate-bigquery:34" = { reason = "invalid input: `as:float` is not a cast" }
+"test-translate-bigquery:48" = { reason = "accepted difference: keyword case (`INTERSECT DISTINCT` written lower case); same statement" }
+"test-translate-bigquery:49" = { reason = "accepted difference: keyword case (`INTERSECT DISTINCT` written lower case); same statement" }
+"test-translate-bigquery:57" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-bigquery:58" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-bigquery:59" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-bigquery:65" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-bigquery:68" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-bigquery:69" = { reason = "accepted difference: keyword case (`FROM` written lower case) and spacing before `,` and `)`; same statement" }
+"test-translate-bigquery:70" = { reason = "accepted difference: keyword case (`CAST`, `AS`, `FROM` written lower case) and spacing before `,`, `AS` and `)`; same statement" }
+"test-translate-bigquery:71" = { reason = "accepted difference: keyword case (`CAST`, `AS`, `FROM` written lower case) and spacing before `,`, `AS` and `)`; same statement" }
+"test-translate-bigquery:72" = { reason = "deliberate difference: SqlRender nests a second `CONCAT` and drops the leading space of `' to '` and `' with gender = '`, so its result reads `Persons aged 5to 9with gender = …` (checked on the BigQuery emulator, tests/exec_bigquery.rs); we keep every literal in one `CONCAT`" }
+"test-translate-bigquery:74" = { reason = "accepted difference: keyword case (`numeric` written `NUMERIC`); same statement" }
+"test-translate-bigquery:76" = { reason = "accepted difference: keyword case (`AS` written lower case), whitespace (the line break before `from`) and the optional `AS` before `q01`; same statement" }
+"test-translate-bigquery:77" = { reason = "accepted difference: whitespace only (`a > b` vs `a>b`)" }
+"test-translate-bigquery:78" = { reason = "accepted difference: keyword case (`CAST`, `FROM` written lower case) and whitespace (line breaks and indentation, spacing before `as`); same statement" }
+"test-translate-bigquery:85" = { reason = "accepted difference: keyword case (`create table` written upper case); same statement" }
+
+# hive (M3 Task 3).
+"test-translate-hive:2" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-hive:3" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-hive:4" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-hive:5" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-hive:6" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-hive:24" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing before `(`; same statement" }
+"test-translate-hive:26" = { reason = "invalid input: `ORDER BY` without an expression" }
+"test-translate-hive:27" = { reason = "invalid input: `HINT PARTITION(…)` without the `--` that makes it a hint, and a trailing `,` in the column list" }
+"test-translate-hive:28" = { reason = "invalid input: `HINT PARTITION(…)` without the `--` that makes it a hint, and a trailing `,` in the column list" }
+"test-translate-hive:29" = { reason = "invalid input: `HINT BUCKET(…)` without the `--` that makes it a hint, and a trailing `,` in the column list" }
+"test-translate-hive:30" = { reason = "invalid input: `HINT BUCKET(…)` without the `--` that makes it a hint, and a trailing `,` in the column list" }
+"test-translate-hive:31" = { reason = "invalid input: `.dbo.` is not a statement" }
+"test-translate-hive:32" = { reason = "accepted difference: keyword case (`select`, `from`, `join`, `as`, `where`, `in` written upper case) and whitespace (spacing after `SELECT` and after `,` in the `IN` list); same statement" }
+"test-translate-hive:33" = { reason = "accepted difference: keyword case (`select`, `from`, `join`, `as`, `where`, `in` written upper case) and whitespace (spacing after `SELECT` and after `,` in the `IN` list); same statement" }
+"test-translate-hive:34" = { reason = "invalid input: a bare type name is not a statement" }
+"test-translate-hive:35" = { reason = "invalid input: a bare type name is not a statement" }
+"test-translate-hive:36" = { reason = "invalid input: a bare type name is not a statement" }
+"test-translate-hive:37" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:38" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:39" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:40" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:41" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:42" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:43" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:44" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:45" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:46" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:47" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:48" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:49" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:50" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:51" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:52" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:53" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:54" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:55" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:56" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:57" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:58" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:59" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:60" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:61" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:62" = { reason = "invalid input: a bare type with `NULL` / `NOT NULL` is a column-definition fragment, not a statement" }
+"test-translate-hive:63" = { reason = "invalid input: a bare `CHAR` followed by `,`, `+` or `)` is a column-definition fragment, not a statement" }
+"test-translate-hive:64" = { reason = "invalid input: a bare `CHAR` followed by `,`, `+` or `)` is a column-definition fragment, not a statement" }
+"test-translate-hive:65" = { reason = "invalid input: a bare `CHAR` followed by `,`, `+` or `)` is a column-definition fragment, not a statement" }
+"test-translate-hive:66" = { reason = "invalid input: a bare `DEFAULT` constraint is a column-definition fragment, not a statement" }
+"test-translate-hive:67" = { reason = "invalid input: a bare `DEFAULT` constraint is a column-definition fragment, not a statement" }
+"test-translate-hive:68" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-hive:71" = { reason = "accepted difference: keyword case (`select`, `from`, `as`, `join`, `on` written upper case), whitespace (spacing before `;` and `AS`, the line break before `join`) and the optional `AS` before the aliases `D`, `s` and `o`; same statements" }
+"test-translate-hive:74" = { reason = "accepted difference: keyword case (`int` written `INT`) and spacing before `(`; same statement" }
+"test-translate-hive:75" = { reason = "invalid input: `CREATE TEMPORARY TABLE … AS (…), name AS (…)` is not T-SQL (a list of common table expressions after a CREATE TABLE)" }
+"test-translate-hive:76" = { reason = "invalid input: `CREATE TEMPORARY TABLE … AS (…), name AS (…)` is not T-SQL (a list of common table expressions after a CREATE TABLE)" }
+"test-translate-hive:77" = { reason = "invalid input: `DROP TABLE … (id int)` has a column list" }
+"test-translate-hive:78" = { reason = "accepted difference: keyword case (`as` written `AS`) and spacing before `AS` and before the line break; same statement" }
+"test-translate-hive:79" = { reason = "accepted difference: keyword case (`as` written `AS`) and spacing before `AS` and before the line break; same statement" }
+"test-translate-hive:82" = { reason = "invalid input: `#` alone is not a statement" }
+"test-translate-hive:83" = { reason = "invalid input: a column list and `AS select …` without `CREATE TABLE` is a fragment, not a statement" }
+"test-translate-hive:84" = { reason = "invalid input: `CREATE TABLE t (cols) AS SELECT` is not T-SQL (T-SQL has no CREATE TABLE AS); it stays as written" }
+"test-translate-hive:85" = { reason = "invalid input: `WHEN .123456 *` is a fragment, not a statement" }
+"test-translate-hive:86" = { reason = "invalid input: `WHEN .123456 *` is a fragment, not a statement" }
+"test-translate-hive:87" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-hive:88" = { reason = "invalid input: `as \"test_variable\"` is a fragment, not a statement" }
+"test-translate-hive:89" = { reason = "accepted difference: keyword case (`as` written `AS`); same statement" }
+
+# impala (M3 Task 4).
+"test-translate-impala:1" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-impala:2" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-impala:3" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-impala:4" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-impala:5" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-impala:6" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-impala:15" = { reason = "accepted difference: newline placement only (whitespace); the `IF OBJECT_ID(...) IS NULL` guard becomes `CREATE TABLE IF NOT EXISTS` as in SqlRender" }
+"test-translate-impala:21" = { reason = "accepted difference: keyword case (`select`, `from` written upper case); same statement" }
+"test-translate-impala:22" = { reason = "accepted difference: keyword case (`select`, `from`, `join`, `as`, `where`, `in` written upper case) and whitespace (spacing after `SELECT` and after `,` in the `IN` list); same statement" }
+
+# netezza (M3 Task 5).
+"test-translate-netezza:1" = { reason = "accepted difference: optional `AS` written (`AS tmp`); same statement" }
+"test-translate-netezza:2" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-netezza:3" = { reason = "invalid input: `OVER CONVERT(...)` without a window specification" }
+"test-translate-netezza:21" = { reason = "accepted difference: keyword case (`delete`, `from`, `where` written upper case); same statement" }
+"test-translate-netezza:30" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-netezza:31" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-netezza:32" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"test-translate-netezza:33" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+
+# iris (M3 Task 6).
+"test-translate-iris:3" = { reason = "accepted difference: keyword case (`varchar(10)` written `VARCHAR(10)`) and spacing only" }
+"test-translate-iris:7" = { reason = "accepted difference: the optional `AS` written before the table alias (`cdm.person AS p`)" }
+"test-translate-iris:20" = { reason = "invalid input: unbalanced parentheses" }
+"test-translate-iris:21" = { reason = "invalid input: `UNION b` names a CTE where a query is required" }
+"test-translate-iris:22" = { reason = "invalid input: `UNION b` names a CTE where a query is required" }
+"test-translate-iris:23" = { reason = "accepted difference: keyword case (`as` written `AS`) and spacing only" }
+"test-translate-iris:30" = { reason = "accepted difference: keyword case (`select`, `distinct`, `cast`, `as`, `varchar` written upper case) and spacing only" }
+"test-translate-iris:33" = { reason = "invalid input: trailing comma before GROUP BY" }
+"test-translate-iris:34" = { reason = "invalid input: trailing comma before GROUP BY" }
+"test-translate-iris:35" = { reason = "accepted difference: the optional `AS` written before the derived-table alias (`AS tmp`)" }
+"test-translate-iris:36" = { reason = "accepted difference: the optional `AS` written before the derived-table alias (`AS tmp`)" }
+"test-translate-iris:38" = { reason = "invalid input: trailing comma before GROUP BY" }
+"test-translate-iris:41" = { reason = "accepted difference: newline placement only (whitespace)" }
+
 [patterns]
 "postgresql:166" = { reason = "upstream: SqlRender renders CONVERT(VARBINARY, x, 1) as a hex-string BIT(32) cast; we cast to BYTEA" }
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
@@ -353,3 +525,107 @@
 "oracle:155" = { reason = "invalid input: `WHERE` without a condition" }
 "oracle:156" = { reason = "invalid input: `ORDER BY` without an ordering" }
 "oracle:157" = { reason = "invalid input: `FETCH FIRST` without a row count" }
+
+# spark (M3 Task 1).
+"spark:1118" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+"spark:1129" = { reason = "invalid input: `CREATE TABLE #c1` without a column list" }
+"spark:1134" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"spark:1135" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"spark:1140" = { reason = "invalid input: `c1` is not a T-SQL date part" }
+"spark:1157" = { reason = "accepted difference: keyword case (`cast` and `as` written upper case in every `cast(… as string)`); same statement" }
+"spark:1158" = { reason = "accepted difference: keyword case (`cast` and `as` written upper case in every `cast(… as string)`); same statement" }
+"spark:1189" = { reason = "invalid input: `(c2)` is not a query (T-SQL has no parenthesised table name in FROM)" }
+
+# bigquery (M3 Task 2).
+"bigquery:729" = { reason = "accepted difference: keyword case (`SELECT` written lower case, `LIMIT` lower case) and spacing; same statement" }
+"bigquery:731" = { reason = "accepted difference: keyword case (`SELECT DISTINCT` written lower case, `LIMIT` lower case) and spacing; same statement" }
+"bigquery:769" = { reason = "accepted difference: keyword case (`CAST`, `AS` written lower case) and spacing before `AS`; same statement" }
+"bigquery:770" = { reason = "invalid input: `c1(SELECT …)` passes a bare query as a function argument" }
+"bigquery:771" = { reason = "accepted difference: keyword case (`CAST`, `AS` written lower case) and spacing before `AS`; same statement" }
+"bigquery:772" = { reason = "invalid input: `c1(SELECT …)` passes a bare query as a function argument" }
+"bigquery:774" = { reason = "invalid input: `c1(SELECT …)` passes a bare query as a function argument" }
+"bigquery:775" = { reason = "invalid input: `FROM FROM`" }
+"bigquery:777" = { reason = "invalid input: `FROM FROM`" }
+"bigquery:778" = { reason = "invalid input: `CAST(SELECT …)` casts a bare query" }
+"bigquery:779" = { reason = "invalid input: `FROM FROM`" }
+"bigquery:780" = { reason = "invalid input: `CAST(SELECT …)` casts a bare query" }
+"bigquery:782" = { reason = "invalid input: `c1(SELECT …)` passes a bare query as a function argument" }
+"bigquery:783" = { reason = "invalid input: `FROM FROM`" }
+"bigquery:784" = { reason = "invalid input: `CONCAT(SELECT …)` passes a bare query as a function argument" }
+"bigquery:785" = { reason = "invalid input: `CONCAT(SELECT …)` passes a bare query as a function argument" }
+"bigquery:796" = { reason = "invalid input: `as:string` is not a cast" }
+"bigquery:797" = { reason = "invalid input: `as:integer` is not a cast" }
+"bigquery:798" = { reason = "invalid input: `as:float` is not a cast" }
+"bigquery:800" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+"bigquery:803" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+"bigquery:824" = { reason = "invalid input: `decimal(SELECT …)` is not a type" }
+"bigquery:825" = { reason = "invalid input: column definition `c1` has no type" }
+"bigquery:848" = { reason = "invalid input: `CREATE TABLE #c1` without a column list" }
+"bigquery:851" = { reason = "invalid input: `CREATE INDEX` without a column list" }
+"bigquery:852" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"bigquery:856" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+
+# hive (M3 Task 3).
+"hive:969" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"hive:970" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"hive:971" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"hive:972" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"hive:1015" = { reason = "deliberate difference: SqlRender writes `year(from_unixtime(unix_timestamp()))`, the current year whatever the date, which is a wrong result; we write `year(c1)`, the part of the given date (checked on Hive 4.0, tests/exec_hive.rs)" }
+"hive:1016" = { reason = "deliberate difference: SqlRender writes `month(from_unixtime(unix_timestamp()))`, the current month whatever the date, which is a wrong result; we write `month(c1)`, the part of the given date (checked on Hive 4.0, tests/exec_hive.rs)" }
+"hive:1017" = { reason = "deliberate difference: SqlRender writes `day(from_unixtime(unix_timestamp()))`, the current day whatever the date, which is a wrong result; we write `day(c1)`, the part of the given date (checked on Hive 4.0, tests/exec_hive.rs)" }
+"hive:1025" = { reason = "invalid input: `FROM;` without a table, and `c2 AS (c3)` is not a query" }
+"hive:1026" = { reason = "invalid input: `FROM;` without a table, and `c2 AS (c3)` is not a query" }
+"hive:1027" = { reason = "invalid input: `FROM;` without a table, and `c2 AS (c3)` is not a query" }
+"hive:1028" = { reason = "invalid input: `FROM;` without a table" }
+"hive:1032" = { reason = "invalid input: `FROM;` without a table, and `c2 AS (c3)` is not a query" }
+"hive:1033" = { reason = "invalid input: `FROM;` without a table, and `c2 AS (c3)` is not a query" }
+"hive:1034" = { reason = "invalid input: `FROM;` without a table, and `c2 AS (c3)` is not a query" }
+"hive:1035" = { reason = "invalid input: `FROM;` without a table" }
+"hive:1036" = { reason = "invalid input: `CREATE TEMPORARY TABLE … AS (…), name AS (…)` is not T-SQL (a list of common table expressions after a CREATE TABLE)" }
+"hive:1037" = { reason = "invalid input: `CREATE TEMPORARY TABLE … AS (…), name AS (…)` is not T-SQL (a list of common table expressions after a CREATE TABLE)" }
+"hive:1038" = { reason = "invalid input: `DROP TABLE IF EXISTS t1 (SELECT …)` has a query after the table name" }
+"hive:1089" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+
+# impala (M3 Task 4).
+"impala:516" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"impala:517" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"impala:518" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+
+# netezza (M3 Task 5).
+"netezza:688" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"netezza:689" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"netezza:690" = { reason = "accepted difference: the statement's `;` follows the replacement comment on its line, inside the comment; same (empty) statement" }
+"netezza:708" = { reason = "invalid input: `WITH c1` without `AS (query)` is not a common table expression" }
+
+# iris (M3 Task 6).
+"iris:1469" = { reason = "accepted difference: whitespace/newline placement only" }
+"iris:1484" = { reason = "invalid input: `WITH c3` without a CTE body, and `AS c1` without a query" }
+"iris:1485" = { reason = "invalid input: `WITH c2` without a CTE body, and `AS c1` without a query" }
+"iris:1486" = { reason = "invalid input: `WITH c2` without a CTE body, and `AS c1` without a query" }
+"iris:1509" = { reason = "accepted difference: keyword case (`case`, `when`, `then`, `else`, `end`, `as`, `select` written upper case) and spacing (`CAST (` vs `CAST(`) only" }
+"iris:1510" = { reason = "accepted difference: keyword case (`select`, `as` written upper case) and spacing only" }
+"iris:1511" = { reason = "accepted difference: keyword case (`select`, `as` written upper case) and spacing only" }
+"iris:1512" = { reason = "accepted difference: keyword case (`select`, `as` written upper case) and spacing only" }
+"iris:1535" = { reason = "invalid input: `__GB_WRAP__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1536" = { reason = "invalid input: `__GB_WRAP__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1545" = { reason = "invalid input: `__ENDSD__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1546" = { reason = "invalid input: `__ENDSD__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1548" = { reason = "invalid input: `__SD_WRAP__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1549" = { reason = "invalid input: `__SD_WRAP__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1550" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1551" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1552" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1553" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1554" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1555" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1556" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1557" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1558" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1559" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1560" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1561" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1562" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1563" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1564" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1565" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
+"iris:1566" = { reason = "invalid input: `%EXACT` is IRIS syntax, not T-SQL" }

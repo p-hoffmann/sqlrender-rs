@@ -2,10 +2,10 @@
 //!
 //! - `UPDATE STATISTICS s.t` → `ANALYZE s.t`
 //! - `DROP INDEX [IF EXISTS] i ON s.t` → `DROP INDEX [IF EXISTS] s.i` (the index lives in the
-//!   table's schema on DuckDB/PostgreSQL)
+//!   table's schema on DuckDB/PostgreSQL; IRIS keeps `ON s.t`)
 //! - `PRIMARY KEY NONCLUSTERED` / `UNIQUE CLUSTERED` constraints → no clustering modifier
-//! - `USE s` → `SET search_path TO s` (Snowflake keeps `USE s`; Oracle: `ALTER SESSION SET
-//!   current_schema = s`)
+//! - `USE s` → `SET search_path TO s` (Snowflake, Impala and IRIS keep `USE s`; Oracle: `ALTER
+//!   SESSION SET current_schema = s`)
 //! - Snowflake: `UPDATE STATISTICS t` → nothing (an empty statement, see `translate`); Oracle:
 //!   a comment saying `ANALYZE` should not be used
 //! - Oracle: `DROP INDEX [IF EXISTS] i ON t` → `DROP INDEX [IF EXISTS] i` (SqlRender drops the
@@ -171,6 +171,10 @@ pub(crate) fn drop_dbo(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resu
 pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let snowflake = ctx.target == TargetDialect::Snowflake;
     let oracle = ctx.target == TargetDialect::Oracle;
+    let iris = ctx.target == TargetDialect::Iris;
+    // Snowflake and Impala have `USE <schema>` of their own; SqlRender keeps it there and on
+    // IRIS.
+    let keeps_use = snowflake || ctx.target == TargetDialect::Impala || iris;
     let e = into_as_create_table(e);
     transform_all(e, &|n| match n {
         // Snowflake gathers statistics itself: SqlRender drops the statement.
@@ -186,18 +190,19 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             })))
         }
         Expression::Command(c) if is_update_statistics(&c) => update_statistics(&ctx.statement),
-        // Snowflake has `USE <schema>` of its own.
         Expression::Use(u) if u.kind.is_none() && oracle => {
             Ok(Expression::Command(Box::new(Command {
                 this: format!("ALTER SESSION SET current_schema = {}", identifier(&u.this)),
             })))
         }
-        Expression::Use(u) if u.kind.is_none() && !snowflake => Ok(set_search_path(&u.this)),
+        Expression::Use(u) if u.kind.is_none() && !keeps_use => Ok(set_search_path(&u.this)),
         // Oracle: SqlRender drops the table (`DROP INDEX @index_name ON @table;`).
         Expression::DropIndex(mut d) if oracle => {
             d.table = None;
             Ok(Expression::DropIndex(d))
         }
+        // IRIS: an index is named per table, and SqlRender keeps `ON t`.
+        Expression::DropIndex(d) if iris => Ok(Expression::DropIndex(d)),
         Expression::DropIndex(d) => Ok(Expression::DropIndex(Box::new(drop_index(*d)))),
         Expression::AlterTable(mut a) => {
             for action in &mut a.actions {
@@ -212,9 +217,13 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             Ok(Expression::CreateTable(c))
         }
         Expression::CreateIndex(mut c) => {
-            // PostgreSQL keeps `CLUSTERED` until the target side, where [`cluster`] reads it.
-            let keep = ctx.target == TargetDialect::PostgreSql
-                && c.clustered.as_deref() == Some(CLUSTERED);
+            // PostgreSQL keeps `CLUSTERED` until the target side, where [`cluster`] reads it;
+            // so do Spark and IRIS, whose statement passes (`spark::statements`,
+            // `iris::statements`) read it.
+            let keep = (ctx.target == TargetDialect::PostgreSql
+                && c.clustered.as_deref() == Some(CLUSTERED))
+                || ctx.target == TargetDialect::Spark
+                || iris;
             if !keep && matches!(c.clustered.as_deref(), Some(CLUSTERED | NONCLUSTERED)) {
                 c.clustered = None;
             }

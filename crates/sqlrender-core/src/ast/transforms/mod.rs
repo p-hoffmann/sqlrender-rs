@@ -12,6 +12,7 @@
 //! extra: it hands `ORDER BY` items to the closure as `Expression::Ordered` (see
 //! [`spelling`]).
 
+pub(super) mod bigquery;
 mod build;
 pub(super) mod concat;
 pub(super) mod containers;
@@ -20,10 +21,16 @@ pub(super) mod dates;
 pub(crate) mod expand;
 pub(super) mod functions;
 pub(super) mod hints;
+pub(super) mod hive;
+pub(super) mod impala;
+pub(super) mod iris;
+pub(super) mod netezza;
 pub(super) mod oracle;
 pub(super) mod redshift;
 pub(super) mod set_ops;
+mod shared;
 pub(super) mod snowflake;
+pub(super) mod spark;
 pub(super) mod spelling;
 pub(super) mod sqlite;
 pub(super) mod statements;
@@ -52,6 +59,10 @@ pub(crate) const MARKERS: &[&str] = &[
     oracle::FROM_SELECT_INTO,
     temp_tables::EMULATED_TEMP,
     temp_tables::GLOBAL_MARK,
+    bigquery::TEMPLATE,
+    impala::VARBINARY,
+    impala::TYPE_PLACEHOLDER,
+    netezza::FROM_OBJECT_ID,
 ];
 
 #[cfg(test)]

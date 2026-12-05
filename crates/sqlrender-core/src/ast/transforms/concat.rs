@@ -13,9 +13,13 @@
 //!
 //! A `||` node built on the source side would freeze its operands: polyglot's own T-SQL
 //! transform (`transform_recursive`) does not descend into `DPipe`.
+//!
+//! [`replace_with_concat`] (target side; Spark, BigQuery, Impala) writes a string literal
+//! holding a quote as a `CONCAT` of its pieces, as SqlRender's `StringUtils.replaceWithConcat`
+//! does on those targets.
 
 use crate::ast::TransformCtx;
-use polyglot_sql::expressions::{BinaryOp, DPipe, DataType, Literal};
+use polyglot_sql::expressions::{BinaryOp, DPipe, DataType, Literal, Raw};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
@@ -46,6 +50,47 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
         }))),
         other => Ok(other),
     })
+}
+
+/// Target side, before any pass that prints part of the tree as text: a string literal whose
+/// value holds a quote (`'it''s'`) becomes `CONCAT('it','\047','s')`, SqlRender's
+/// `StringUtils.replaceWithConcat` (run after its replacement patterns on spark, bigquery and
+/// impala): the value is split at each quote, each piece is written with `\` → `\\`, `"` →
+/// `\042` and `/` → `\/`, and the pieces are joined by `'\047'` (the quote as an octal
+/// escape). A literal without a quote is left to the generator.
+///
+/// SqlRender splits the literal's text at each `''`, so for a value made of quotes alone
+/// (`''''`, the value `'`) it writes one `'\047'` too many; here every quote in the value is
+/// one `'\047'`.
+pub(crate) fn replace_with_concat(
+    e: Expression,
+    _ctx: &TransformCtx,
+) -> polyglot_sql::Result<Expression> {
+    transform_all(e, &|n| match n {
+        Expression::Literal(l) => match l.as_ref() {
+            Literal::String(v) if v.contains('\'') => Ok(Expression::Raw(Raw {
+                sql: concat_pieces(v),
+            })),
+            _ => Ok(Expression::Literal(l)),
+        },
+        other => Ok(other),
+    })
+}
+
+/// `CONCAT('<piece>','\047','<piece>',…)` for a string value holding a quote (see
+/// [`replace_with_concat`]).
+fn concat_pieces(value: &str) -> String {
+    let pieces: Vec<String> = value
+        .split('\'')
+        .map(|p| {
+            let escaped = p
+                .replace('\\', "\\\\")
+                .replace('"', "\\042")
+                .replace('/', "\\/");
+            format!("'{escaped}'")
+        })
+        .collect();
+    format!("CONCAT({})", pieces.join(",'\\047',"))
 }
 
 /// `l || r` built on the source side: a tagged `+` that [`rewrite`] turns into `||`, so the
@@ -165,6 +210,72 @@ mod tests {
         assert_eq!(
             pg("SELECT 'a' + LEN(b) FROM t"),
             "SELECT 'a' || LENGTH(b) FROM t"
+        );
+    }
+
+    /// SqlRender's `replaceWithConcat` on spark: `test-translate-spark` has no case with a
+    /// quote in a literal, so the expected values are SqlRender 1.20.0's output.
+    #[test]
+    fn quote_in_literal_becomes_concat() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect::Spark;
+        assert_eq!(
+            tr("SELECT 'it''s', 'x\"y/z''w' FROM t;", Spark),
+            "SELECT CONCAT('it','\\047','s'), CONCAT('x\\042y\\/z','\\047','w') FROM t;"
+        );
+        assert_eq!(
+            tr("SELECT 'it''s' + a FROM t;", Spark),
+            "SELECT CONCAT('it','\\047','s') || a FROM t;"
+        );
+        assert_eq!(
+            tr("SELECT a FROM t WHERE b LIKE 'x%';", Spark),
+            "SELECT a FROM t WHERE b LIKE 'x%';"
+        );
+        // A quote and a backslash: SqlRender escapes the backslash inside the CONCAT.
+        assert_eq!(
+            tr("SELECT 'a\\b''c' FROM t;", Spark),
+            "SELECT CONCAT('a\\\\b','\\047','c') FROM t;"
+        );
+        // Every quote of the value is one `'\047'` (SqlRender writes two for `''''`).
+        assert_eq!(
+            tr("SELECT '''' FROM t;", Spark),
+            "SELECT CONCAT('','\\047','') FROM t;"
+        );
+        // Other targets keep the literal.
+        assert_eq!(duck("SELECT 'it''s'"), "SELECT 'it''s'");
+    }
+
+    /// On spark, `+` is a concatenation only next to a string (SqlRender's `+ '@a'` and
+    /// `'@a' +` rows); a numeric `+` stays.
+    #[test]
+    fn concat_plus_only_for_strings() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect::Spark;
+        assert_eq!(tr("SELECT 'a' + c FROM t", Spark), "SELECT 'a' || c FROM t");
+        assert_eq!(tr("SELECT 1 + c FROM t", Spark), "SELECT 1 + c FROM t");
+        assert_eq!(tr("SELECT a + b FROM t", Spark), "SELECT a + b FROM t");
+        // BigQuery: SqlRender's `'@a' + @b FROM` / `@a + '@b'` rows write a `CONCAT`.
+        use crate::TargetDialect::BigQuery;
+        assert_eq!(
+            tr("SELECT 'a' + c FROM t", BigQuery),
+            "select CONCAT('a', c) from t"
+        );
+        assert_eq!(tr("SELECT 1 + c FROM t", BigQuery), "select 1 + c from t");
+        assert_eq!(tr("SELECT a + b FROM t", BigQuery), "select a + b from t");
+        // SqlRender writes `CONCAT('a', c + 'b' + d )`, which BigQuery rejects (`c + 'b'`).
+        assert_eq!(
+            tr("SELECT 'a' + c + 'b' + d FROM t", BigQuery),
+            "select CONCAT('a', c, 'b', d) from t"
+        );
+        // Impala: SqlRender has no concatenation row, so every `+` stays `+` (Impala rejects
+        // `+` on a string, as it rejects SqlRender's output).
+        use crate::TargetDialect::Impala;
+        assert_eq!(tr("SELECT 'a' + c FROM t", Impala), "SELECT 'a' + c FROM t");
+        assert_eq!(tr("SELECT 1 + c FROM t", Impala), "SELECT 1 + c FROM t");
+        assert_eq!(tr("SELECT a + b FROM t", Impala), "SELECT a + b FROM t");
+        assert_eq!(
+            tr("SELECT 'a' + c + 'b' + d FROM t", Impala),
+            "SELECT 'a' + c + 'b' + d FROM t"
         );
     }
 

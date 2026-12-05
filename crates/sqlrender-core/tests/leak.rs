@@ -89,6 +89,9 @@ const PROBES: &[&str] = &[
     "IF DATEPART(w, @d) = 1 SELECT a INTO #t FROM b",
     "IF OBJECT_ID('tempdb..##g', 'U') IS NOT NULL DROP TABLE ##g",
     "IF OBJECT_ID('tempdb..#t', 'U') IS NULL CREATE TABLE #t (a INT)",
+    // `CREATE TABLE … LIKE`, which no statement pass rewrites (its markers must still go).
+    "CREATE TABLE #t LIKE s;",
+    "IF OBJECT_ID('tempdb..#t','U') IS NULL CREATE TABLE #t LIKE s;",
     // Date calls kept as written (their name is marked while polyglot parses them).
     "SELECT DATEPART(w, a), DATEADD(dy, 1, b), DATEDIFF(wk, c, d) FROM #t",
 ];
@@ -271,13 +274,33 @@ fn no_marker_or_temp_name_leaks() {
             continue;
         }
         let name = temp_name(&code_only(&out))
-            // Oracle keeps a global temp name (`##t`) as written, as SqlRender does.
-            .filter(|n| !(*target == TargetDialect::Oracle && n.starts_with("##")));
+            // Oracle and Impala keep a global temp name (`##t`) as written, as SqlRender does.
+            .filter(|n| {
+                !(matches!(target, TargetDialect::Oracle | TargetDialect::Impala)
+                    && n.starts_with("##"))
+            });
         if let Some(name) = name {
             leaks.push(format!(
                 "{}: temp name {name} in {out:?}\n  from {sql:?}",
                 target.name()
             ));
+        }
+    }
+    // The probes again with a temp emulation schema, which the emulated targets write.
+    let opts = opts.with_temp_emulation_schema("ts");
+    for sql in PROBES {
+        for target in supported_dialects() {
+            if let Some(m) = translate(sql, *target, &opts)
+                .ok()
+                .and_then(|out| leaked_marker(&out).map(|m| (m, out)))
+            {
+                leaks.push(format!(
+                    "{} (schema ts): marker {} in {:?}\n  from {sql:?}",
+                    target.name(),
+                    m.0,
+                    m.1
+                ));
+            }
         }
     }
     assert!(leaks.is_empty(), "{}", leaks.join("\n"));
@@ -313,6 +336,40 @@ fn realistic_script_translates_on_every_target() {
                 "{out}"
             );
             assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Spark {
+            // Emulated temp tables as Delta tables, dropped if they exist before they are
+            // created.
+            assert!(
+                out.contains("CREATE TABLE abcdefghcodesets\nUSING DELTA"),
+                "{out}"
+            );
+            assert!(
+                out.contains("DROP TABLE IF EXISTS abcdefghincluded_events"),
+                "{out}"
+            );
+            assert!(
+                out.contains("ANALYZE TABLE abcdefghincluded_events COMPUTE STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::BigQuery {
+            // Emulated temp tables, dropped if they exist before they are created; SqlRender
+            // writes a comment for `UPDATE STATISTICS` and `TRUNCATE` as a `DELETE`.
+            assert!(out.contains("CREATE TABLE abcdefghcodesets ("), "{out}");
+            assert!(
+                out.contains("DROP TABLE IF EXISTS abcdefghincluded_events"),
+                "{out}"
+            );
+            assert!(
+                out.contains("-- big query does not support such functionality")
+                    && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(
+                out.contains("DELETE FROM abcdefghincluded_events WHERE True"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
         } else if *t == TargetDialect::Snowflake {
             // Session-prefixed temp tables; SqlRender drops `UPDATE STATISTICS`.
             assert!(out.contains("CREATE TEMP TABLE abcdefghcodesets"), "{out}");
@@ -320,6 +377,65 @@ fn realistic_script_translates_on_every_target() {
                 !out.contains("ANALYZE") && !out.contains("STATISTICS"),
                 "{out}"
             );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Hive {
+            // Native temp tables without a session prefix; SqlRender writes a comment for
+            // `UPDATE STATISTICS` and drops `NOT NULL` from typed columns.
+            assert!(
+                out.contains("CREATE TEMPORARY TABLE IF NOT EXISTS codesets"),
+                "{out}"
+            );
+            assert!(
+                out.contains("-- hive does not support COMPUTE STATS")
+                    && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("NOT NULL"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Impala {
+            // Emulated temp tables as Parquet tables whose statistics are computed; SqlRender writes `COMPUTE STATS` for `UPDATE STATISTICS` and drops
+            // `NOT NULL` from typed columns.
+            assert!(
+                out.contains("CREATE TABLE abcdefghcodesets (codeset_id INT, concept_id BIGINT)")
+                    && out.contains("CREATE TABLE abcdefghincluded_events STORED AS PARQUET"),
+                "{out}"
+            );
+            assert!(
+                out.contains("COMPUTE STATS abcdefghincluded_events")
+                    && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(!out.contains("NOT NULL"), "{out}");
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Netezza {
+            // Native temp tables (`#` dropped, `CREATE TEMP TABLE`) distributed as the hint
+            // says; SqlRender writes `GENERATE STATISTICS ON` for `UPDATE STATISTICS`.
+            assert!(
+                out.contains("CREATE TEMP TABLE codesets (")
+                    && out.contains("CREATE TEMP TABLE included_events\nAS\n")
+                    && out.contains("\nDISTRIBUTE ON (person_id);"),
+                "{out}"
+            );
+            assert!(
+                out.contains("GENERATE STATISTICS ON included_events") && !out.contains("ANALYZE"),
+                "{out}"
+            );
+            assert!(!out.contains("COUNT_BIG"), "{out}");
+        } else if *t == TargetDialect::Iris {
+            // Emulated temp tables as global temporary tables, dropped if they exist before
+            // `CREATE TABLE #t (…)`; SqlRender writes `TUNE TABLE` for `UPDATE STATISTICS`.
+            assert!(
+                out.contains(
+                    "DROP TABLE IF EXISTS abcdefghcodesets;\n\
+                     CREATE GLOBAL TEMPORARY TABLE abcdefghcodesets ("
+                ) && out.contains("CREATE GLOBAL TEMPORARY TABLE abcdefghincluded_events AS"),
+                "{out}"
+            );
+            assert!(
+                out.contains("TUNE TABLE abcdefghincluded_events") && !out.contains("STATISTICS"),
+                "{out}"
+            );
+            assert!(out.contains("GROUP BY %EXACT(person_id)"), "{out}");
             assert!(!out.contains("COUNT_BIG"), "{out}");
         } else {
             assert!(out.contains("ANALYZE included_events"), "{out}");
@@ -329,13 +445,16 @@ fn realistic_script_translates_on_every_target() {
 }
 
 /// A quoted column named `@x` is a column, not an unrendered parameter, on every target
-/// (DuckDB reads any `@`-led column as its absolute-value operator; see `spelling.rs`),
+/// (DuckDB reads any `@`-led column as its absolute-value operator, Spark, Hive and Impala as a
+/// `${x}` variable; see `spelling.rs`),
 /// including inside the containers some traversals skip (a CTE under `INSERT`, `||`).
 #[test]
 fn quoted_at_columns_stay_columns() {
     let opts = TranslateOptions::new().with_session_id("abcdefgh");
     let quoted = |out: &str, name: &str| {
-        out.contains(&format!("\"{name}\"")) || out.contains(&format!("[{name}]"))
+        out.contains(&format!("\"{name}\""))
+            || out.contains(&format!("[{name}]"))
+            || out.contains(&format!("`{name}`"))
     };
     for t in supported_dialects() {
         for sql in [

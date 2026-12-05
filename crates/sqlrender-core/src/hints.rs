@@ -26,19 +26,19 @@ pub(crate) fn extract_hints(stmt: &str) -> (Vec<String>, String) {
 }
 
 /// The hint lines `target` keeps. SqlRender removes `DISTRIBUTE_ON_KEY`, `BUCKET` and
-/// `PARTITION` hints on Snowflake (its `--HINT …` rows with an empty replacement); every other
-/// target, and every other hint, keeps them.
+/// `PARTITION` hints on Snowflake, and `BUCKET` and `PARTITION` hints on Spark (its `--HINT …`
+/// rows with an empty replacement); every other target, and every other hint, keeps them.
 pub(crate) fn kept(hints: &[String], target: TargetDialect) -> Vec<String> {
-    if target != TargetDialect::Snowflake {
-        return hints.to_vec();
-    }
+    let removed: &[&str] = match target {
+        TargetDialect::Snowflake => &["DISTRIBUTE_ON_KEY(", "BUCKET(", "PARTITION("],
+        TargetDialect::Spark => &["BUCKET(", "PARTITION("],
+        _ => return hints.to_vec(),
+    };
     hints
         .iter()
         .filter(|h| {
             let rest = h[6..].trim_start().to_ascii_uppercase();
-            !["DISTRIBUTE_ON_KEY(", "BUCKET(", "PARTITION("]
-                .iter()
-                .any(|p| rest.starts_with(p))
+            !removed.iter().any(|p| rest.starts_with(p))
         })
         .cloned()
         .collect()
@@ -91,6 +91,10 @@ mod tests {
             vec!["--HINT DISTRIBUTE_ON_RANDOM"]
         );
         assert_eq!(kept(&hints, TargetDialect::Redshift), hints);
+        assert_eq!(
+            kept(&hints, TargetDialect::Spark),
+            vec!["--HINT DISTRIBUTE_ON_KEY(a)", "--HINT DISTRIBUTE_ON_RANDOM"]
+        );
     }
 
     #[test]
