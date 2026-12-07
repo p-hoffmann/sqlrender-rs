@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/sqlrender-core", "crates/sqlrender-cli"]
+members = ["crates/sqlrender-core", "crates/sqlrender-cli", "crates/sqlrender-jni"]
 # The R package's crate has its own workspace and lockfile.
 exclude = ["bindings/r/src/rust"]
 
