@@ -35,7 +35,9 @@ public class SqlRender {
 	 * <p>Deliberate difference from SqlRender: {@code parameters} and {@code values} must have the
 	 * same length, otherwise a {@link RuntimeException} is thrown (as in the sqlrender-rs R
 	 * binding). SqlRender ignores extra values and throws {@link ArrayIndexOutOfBoundsException}
-	 * when there are too few. A {@code null} array means no parameters.
+	 * when there are too few. A {@code null} array counts as an empty one: both arrays
+	 * {@code null} means no parameters, but one {@code null} array next to a non-empty one is a
+	 * length mismatch.
 	 *
 	 * @param sql        The parameterized SQL
 	 * @param parameters The names of the parameters (without the {@code @} sign)

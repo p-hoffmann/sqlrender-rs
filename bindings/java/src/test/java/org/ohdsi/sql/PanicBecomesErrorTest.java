@@ -70,18 +70,15 @@ class PanicBecomesErrorTest {
 
 	@Test
 	void deepNestingOnASmallStackNeverCrashes() throws Exception {
-		// The native library must not overflow a small Java thread stack (that kills the JVM):
-		// a correct result or a RuntimeException. Without the native side switching to a larger
-		// stack, even the shallow statement crashed the JVM on a debug build.
+		// The native library must not overflow a small Java thread stack (that kills the JVM).
+		// It runs the core on a stack of its own when the caller's is short, so these depths give
+		// the same result on a 256 KB stack as on a 256 MB one. Without that, even the shallow
+		// statement crashed the JVM on a debug build.
 		for (int depth : new int[] { 1, 300 }) {
 			String sql = nested(depth);
 			Object reference = translateOnThread(sql, 256L * 1024 * 1024);
 			assertTrue(reference instanceof String, "on a large stack: " + reference);
-			Object result = translateOnThread(sql, 256L * 1024);
-			if (result instanceof String)
-				assertEquals(reference, result, "depth " + depth);
-			else
-				assertEquals(RuntimeException.class, result.getClass(), "depth " + depth + ": " + result);
+			assertEquals(reference, translateOnThread(sql, 256L * 1024), "depth " + depth);
 		}
 		assertEquals("SELECT 1;", SqlTranslate.translateSql("SELECT 1;", "postgresql"));
 	}

@@ -41,6 +41,10 @@ class UnsupportedMethodsTest {
 		// SqlRender's R API has always spelled it "sql server"; case is ignored.
 		assertEquals(SqlTranslate.translateSql(sql, "postgresql"),
 				SqlTranslate.translateSql(sql, "SQL Server", "postgresql"));
+		// SqlRender ignores the argument, so null means the default, SQL Server.
+		assertEquals(SqlTranslate.translateSql(sql, "postgresql"), SqlTranslate.translateSql(sql, null, "postgresql"));
+		assertEquals(SqlTranslate.translateSql(sql, "oracle", "abcd1234", "scratch"),
+				SqlTranslate.translateSql(sql, null, "oracle", "abcd1234", "scratch"));
 	}
 
 	@Test
@@ -48,7 +52,7 @@ class UnsupportedMethodsTest {
 	void otherSourceDialectsThrow() {
 		assertUnsupported(() -> SqlTranslate.translateSql("SELECT 1;", "postgresql", "oracle"));
 		assertUnsupported(() -> SqlTranslate.translateSql("SELECT 1;", "sqlserver", "oracle"));
-		assertUnsupported(() -> SqlTranslate.translateSql("SELECT 1;", null, "oracle"));
+		assertUnsupported(() -> SqlTranslate.translateSql("SELECT 1;", "", "oracle"));
 		assertUnsupported(() -> SqlTranslate.translateSql("SELECT 1;", "oracle", "postgresql", null, null));
 	}
 }

@@ -64,6 +64,10 @@ const STACK_SIZE: usize = 8 * 1024 * 1024;
 /// Runs `f` under the core's panic guard, on a stack with at least [`RED_ZONE`] left: a core
 /// error or a panic becomes its message.
 fn call<T>(f: impl FnOnce() -> CoreResult<T>) -> CoreResult<T> {
+    // Cost: a JVM thread has a 1 MiB stack by default, which never has the 1 MiB release red zone
+    // left, so in release nearly every call maps (and then unmaps) a fresh 8 MiB stack. That is
+    // an mmap/munmap pair per call, small next to a translation, and polyglot's parser would
+    // switch stacks on such a thread anyway.
     stacker::maybe_grow(RED_ZONE, STACK_SIZE, || {
         match sqlrender_core::guarded(AssertUnwindSafe(f)) {
             Ok(result) => result,

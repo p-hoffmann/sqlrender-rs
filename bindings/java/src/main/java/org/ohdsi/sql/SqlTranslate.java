@@ -29,8 +29,9 @@ public class SqlTranslate {
 	private static final String NO_PATTERNS = "sqlrender-rs translates with its own engine, not with "
 			+ "SqlRender's replacement patterns, so a replacement pattern file cannot be used";
 
+	/** SqlRender ignores the source dialect, so null is taken as its only value, "sql server". */
 	private static void requireSqlServerSource(String sourceDialect) {
-		if (sourceDialect == null || !SQL_SERVER.equalsIgnoreCase(sourceDialect.trim()))
+		if (sourceDialect != null && !SQL_SERVER.equalsIgnoreCase(sourceDialect.trim()))
 			throw new UnsupportedOperationException("Source dialect '" + sourceDialect
 					+ "' is not supported: sqlrender-rs, like SqlRender, only translates from '" + SQL_SERVER
 					+ "'");
@@ -40,8 +41,8 @@ public class SqlTranslate {
 	 * Translates SQL from one dialect into another.
 	 *
 	 * @param sql           The SQL to be translated
-	 * @param sourceDialect The source dialect. Only "sql server" (case ignored) is supported; any
-	 *                      other value throws {@link UnsupportedOperationException}
+	 * @param sourceDialect The source dialect. Only "sql server" (case ignored) or null is
+	 *                      supported; any other value throws {@link UnsupportedOperationException}
 	 * @param targetDialect The target dialect, for example "oracle", "postgresql" or "redshift"
 	 * @return The translated SQL
 	 * @deprecated Use {@link #translateSql(String, String)}; the source dialect is always SQL Server.
@@ -68,8 +69,8 @@ public class SqlTranslate {
 	 * Translates SQL from one dialect into another.
 	 *
 	 * @param sql              The SQL to be translated
-	 * @param sourceDialect    The source dialect. Only "sql server" (case ignored) is supported; any
-	 *                         other value throws {@link UnsupportedOperationException}
+	 * @param sourceDialect    The source dialect. Only "sql server" (case ignored) or null is
+	 *                         supported; any other value throws {@link UnsupportedOperationException}
 	 * @param targetDialect    The target dialect, for example "oracle", "postgresql" or "redshift"
 	 * @param sessionId        An alphanumeric string used to make temp table names unique, preferably
 	 *                         from {@link #generateSessionId()}. If null, the global session id is used.
