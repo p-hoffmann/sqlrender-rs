@@ -152,10 +152,11 @@ test_that("camelCaseToSnakeCaseNames", {
 test_that("loadRenderTranslateSql uses inst/sql/<dbms> as is, without translating", {
   # inst/sql/oracle/test.sql has no '#', so it was not translated from sql_server/test.sql.
   sql <- loadRenderTranslateSql("test.sql", "SqlRenderRs", "oracle", some_id = 5)
-  expect_identical(sql, "SELECT a FROM my_table WHERE my_id = 5;\n")
+  # Untranslated, so the file's line ending stays: strip "\r" in case of a CRLF checkout.
+  expect_identical(gsub("\r", "", sql), "SELECT a FROM my_table WHERE my_id = 5;\n")
   expect_null(attr(sql, "sqlDialect"))
   sql <- loadRenderTranslateSql("test.sql", "SqlRenderRs", "sql server")
-  expect_identical(sql, "SELECT a FROM #my_table WHERE my_id = 123;\n")
+  expect_identical(gsub("\r", "", sql), "SELECT a FROM #my_table WHERE my_id = 123;\n")
 })
 
 test_that("loadRenderTranslateSql translates inst/sql/sql_server or inst/sql for other dialects", {
@@ -222,7 +223,8 @@ test_that("createRWrapperForSql writes SqlRender's wrapper, calling SqlRenderRs"
     "",
     "}"
   )
-  expect_identical(readSql(fileName), paste(expected, collapse = "\n"))
+  # sink() writes text-mode line endings (CRLF on Windows).
+  expect_identical(gsub("\r", "", readSql(fileName)), paste(expected, collapse = "\n"))
   file.remove(fileName)
 })
 

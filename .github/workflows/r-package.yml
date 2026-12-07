@@ -81,6 +81,7 @@ jobs:
   # in an image.
   offline:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -114,6 +115,10 @@ jobs:
           cd "$RUNNER_TEMP"
           R CMD check --no-manual "$GITHUB_WORKSPACE/target/r-package/SqlRenderRs_0.1.0.tar.gz" || true
           echo "CARGO_HOME entries after: $(ls -A "$CARGO_HOME" | wc -l)"
+          if [ -e "$CARGO_HOME/registry" ] || [ -e "$CARGO_HOME/git" ]; then
+            echo "cargo fetched crates into CARGO_HOME: $(ls -A "$CARGO_HOME")" >&2
+            exit 1
+          fi
           log=SqlRenderRs.Rcheck/00check.log
           cat SqlRenderRs.Rcheck/00install.out | tail -n 30
           status=$(grep '^Status:' "$log")

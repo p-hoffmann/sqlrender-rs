@@ -1,0 +1,2 @@
+# SQL files the R tests read byte for byte: keep LF on every checkout (Windows CI included).
+bindings/r/inst/sql/** text eol=lf
