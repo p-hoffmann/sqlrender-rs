@@ -24,7 +24,8 @@ $(SHLIB): $(STATLIB)
 #
 # With vendored crates, cargo builds offline: vendor-config.toml replaces the sources, and the
 # second --config gives their directory as an absolute path (cargo would read a relative one
-# against the parent of the config file's directory).
+# against the parent of the config file's directory). It must be a Windows path (pwd -W):
+# cargo reads the MSYS form /d/a/... as D:\d\a\...
 $(STATLIB):
 	if [ ! -f ./rust/sqlrender-core/Cargo.toml ] && \
 	   [ ! -f ./rust/../../../../crates/sqlrender-core/Cargo.toml ]; then \
@@ -37,8 +38,9 @@ $(STATLIB):
 	  rm -rf ./rust/vendor && tar -xJf ./rust/vendor.tar.xz -C ./rust; \
 	fi
 	if [ -d ./rust/vendor ]; then \
+	  vendor_dir=$$(cd ./rust/vendor && (pwd -W 2>/dev/null || pwd)); \
 	  set -- --offline --config vendor-config.toml \
-	    --config "source.vendored-sources.directory='$(CURDIR)/rust/vendor'"; \
+	    --config "source.vendored-sources.directory='$$vendor_dir'"; \
 	fi; \
 	cd ./rust && \
 	export PATH="$(PATH):$(USERPROFILE)/.cargo/bin" && \
