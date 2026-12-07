@@ -26,6 +26,7 @@
 //! ["Where output differs from SqlRender"](https://github.com/p-hoffmann/sqlrender-rs#where-output-differs-from-sqlrender).
 
 pub(crate) mod ast;
+mod check;
 pub mod dialect;
 pub mod error;
 pub(crate) mod hints;
@@ -36,7 +37,8 @@ pub(crate) mod tokenize;
 mod translate;
 mod transpile;
 
-pub use dialect::{supported_dialects, TargetDialect};
+pub use check::translate_check;
+pub use dialect::{supported_dialects, temp_table_prefix, TargetDialect};
 pub use error::{RenderError, TranslateError};
 pub use options::{generate_session_id, global_session_id, TranslateOptions};
 pub use render::{render, render_check};

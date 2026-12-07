@@ -430,6 +430,11 @@ fn transpile_ohdsi(sql: &str, target: &str) -> polyglot_sql::Result<Vec<String>>
     polyglot_sql::transpile_with_by_name(sql, ohdsi_dialect::NAME, target, &opts)
 }
 
+/// One statement of OHDSI SQL parsed as the translator reads it, before any transform.
+pub(crate) fn parse_source(sql: &str) -> polyglot_sql::Result<Vec<Expression>> {
+    parse(sql, ohdsi_dialect::NAME)
+}
+
 /// `polyglot_sql::parse_by_name(sql, dialect)` under [`complexity_guard`].
 pub(crate) fn parse(sql: &str, dialect: &str) -> polyglot_sql::Result<Vec<Expression>> {
     ohdsi_dialect::ensure_registered()?;
