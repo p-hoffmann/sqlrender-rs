@@ -1,0 +1,40 @@
+# Builds the Rust static library in src/rust with cargo.
+#
+# SQLRENDERRS_CARGO_PROFILE  cargo profile: release (the default) or dev
+# SQLRENDERRS_TARGET_DIR     cargo target directory (default: rust/target in the build tree)
+#
+# In a package tarball built by tools/vendor.R, rust/vendor.tar.xz holds every crate the
+# library needs, and cargo builds offline from it.
+
+CARGO_PROFILE = $(if $(SQLRENDERRS_CARGO_PROFILE),$(SQLRENDERRS_CARGO_PROFILE),release)
+PROFILE_DIR = $(if $(filter dev,$(CARGO_PROFILE)),debug,$(CARGO_PROFILE))
+TARGET_DIR = $(if $(SQLRENDERRS_TARGET_DIR),$(SQLRENDERRS_TARGET_DIR),$(CURDIR)/rust/target)
+LIBDIR = $(TARGET_DIR)/$(PROFILE_DIR)
+STATLIB = $(LIBDIR)/libsqlrenderrs.a
+PKG_LIBS = -L$(LIBDIR) -lsqlrenderrs
+
+all: $(SHLIB) rust_clean
+
+.PHONY: $(STATLIB)
+
+$(SHLIB): $(STATLIB)
+
+# With vendored crates, cargo builds offline: vendor-config.toml replaces the sources, and the
+# second --config gives their directory as an absolute path (cargo would read a relative one
+# against the parent of the config file's directory).
+$(STATLIB):
+	if [ -f ./rust/vendor.tar.xz ]; then \
+	  rm -rf ./rust/vendor && tar -xJf ./rust/vendor.tar.xz -C ./rust; \
+	fi
+	if [ -d ./rust/vendor ]; then \
+	  set -- --offline --config vendor-config.toml \
+	    --config "source.vendored-sources.directory='$(CURDIR)/rust/vendor'"; \
+	fi; \
+	cd ./rust && \
+	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
+	  cargo build --lib --profile $(CARGO_PROFILE) \
+	    --target-dir "$(TARGET_DIR)" "$$@"
+
+rust_clean: $(SHLIB)
+	rm -rf ./rust/vendor
+	if [ -z "$(SQLRENDERRS_TARGET_DIR)" ]; then rm -rf ./rust/target; fi

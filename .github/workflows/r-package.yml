@@ -1,0 +1,56 @@
+name: r-package
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_BUILD_JOBS: 4
+
+# R CMD check of the SqlRenderRs package (bindings/r), built as a self-contained tarball:
+# tools/vendor.R copies sqlrender-core into the package and vendors every other crate, as for a
+# release. The tests compare R translate() with fixtures/snapshots/, found via SQLRENDERRS_REPO.
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      SQLRENDERRS_REPO: ${{ github.workspace }}
+      R_KEEP_PKG_SOURCE: yes
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+          # R on Windows links with the GNU toolchain of Rtools.
+          targets: ${{ runner.os == 'Windows' && 'x86_64-pc-windows-gnu' || '' }}
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      # Keep cargo's output out of the check directory so it can be cached across runs.
+      - name: Cargo target directory
+        shell: bash
+        run: |
+          dir="${GITHUB_WORKSPACE//\\//}/target/r-package-cargo"
+          echo "SQLRENDERRS_TARGET_DIR=$dir" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: target/r-package-cargo
+          key: r-cargo-${{ runner.os }}-${{ hashFiles('bindings/r/src/rust/Cargo.lock', 'bindings/r/src/rust/Cargo.toml') }}
+          restore-keys: r-cargo-${{ runner.os }}-
+      - name: Vendor the crates into a package copy
+        shell: bash
+        run: Rscript bindings/r/tools/vendor.R "${GITHUB_WORKSPACE//\\//}/target/r-package"
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: target/r-package/SqlRenderRs
+          extra-packages: any::rcmdcheck
+          needs: check
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: target/r-package/SqlRenderRs
+          args: 'c("--no-manual")'
+          build_args: 'c("--no-manual")'
+          error-on: '"warning"'

@@ -1,0 +1,4 @@
+^src/rust/target$
+^src/rust/vendor$
+^tools/vendor\.R$
+^\.lintr$

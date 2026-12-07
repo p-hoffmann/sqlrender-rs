@@ -1,0 +1,30 @@
+Package: SqlRenderRs
+Type: Package
+Title: Rendering Parameterized SQL and Translation to Dialects, in Rust
+Version: 0.1.0
+Authors@R: c(
+    person("Peter", "Hoffmann", , "954078+p-hoffmann@users.noreply.github.com",
+           role = c("aut", "cre")),
+    person("Martijn", "Schuemie", role = "ctb",
+           comment = "author of SqlRender, whose R functions and documentation are ported"),
+    person("Marc", "Suchard", role = "ctb",
+           comment = "author of SqlRender, whose R functions and documentation are ported"),
+    person("Observational Health Data Sciences and Informatics", role = "cph",
+           comment = "SqlRender")
+  )
+Description: A drop-in replacement for the 'SqlRender' package: renders
+    parameterized SQL and translates it into the SQL dialects 'SqlRender'
+    supports, with the same functions and arguments. Translation is done by
+    'sqlrender-core', a SQL translator written in Rust, instead of Java.
+License: Apache License (== 2.0)
+Encoding: UTF-8
+Imports:
+    checkmate,
+    rlang
+Suggests:
+    jsonlite,
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.93), GNU make
+Roxygen: list(markdown = FALSE)
+RoxygenNote: 7.3.2

@@ -1,0 +1,34 @@
+[package]
+name = "sqlrenderrs"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+name = "sqlrenderrs"
+
+[dependencies]
+extendr-api = "0.9"
+# In the package tarball built by tools/vendor.R this path is rewritten to the copy of the
+# crate that the tarball carries.
+sqlrender-core = { path = "../../../../crates/sqlrender-core" }
+
+# Its own workspace (and lockfile), so the repository's workspace build is unaffected; the root
+# Cargo.toml excludes this directory.
+[workspace]
+
+# Must equal the pin in the repository's root Cargo.toml (tools/vendor.R checks this).
+[patch.crates-io]
+polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "fb11429a5eb54767cedd28282c6bbd1f81f9ea50" }
+
+# As the root workspace: never polyglot's own release profile (whole-program LTO), and keep
+# panics unwinding so sqlrender-core's guard turns them into errors.
+[profile.release]
+lto = "thin"
+opt-level = 2
+panic = "unwind"
+
+[profile.dev]
+opt-level = 0
+debug = 0
