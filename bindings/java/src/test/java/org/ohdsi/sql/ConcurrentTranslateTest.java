@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
 
 /** Many threads translating, rendering and splitting at once get the single-threaded results. */
 class ConcurrentTranslateTest {
-	static final int THREADS = 8;
-	static final int ROUNDS = 100;
+	static final int THREADS = 16;
+	static final int ROUNDS = 200;
 
 	static final String[] DIALECTS = { "postgresql", "oracle", "sql server", "redshift", "duckdb", "spark",
 			"bigquery", "snowflake" };
@@ -63,7 +63,7 @@ class ConcurrentTranslateTest {
 		} finally {
 			pool.shutdownNow();
 		}
-		// Random 8-character ids: collisions are possible in theory, not in 800 draws in practice.
+		// Random 8-character ids: collisions are possible in theory, not in 3200 draws in practice.
 		assertTrue(generated.size() > THREADS * ROUNDS - 2, "distinct generated ids: " + generated.size());
 	}
 
