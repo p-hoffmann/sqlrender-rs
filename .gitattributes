@@ -1,2 +1,4 @@
 # SQL files the R tests read byte for byte: keep LF on every checkout (Windows CI included).
 bindings/r/inst/sql/** text eol=lf
+# Fixtures the tests read byte for byte (the Java snapshot parser among them): LF everywhere.
+fixtures/** text eol=lf

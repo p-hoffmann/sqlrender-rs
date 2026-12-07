@@ -3,3 +3,4 @@
 /docs/plans/
 /docs/specs/
 /bindings/java/target/
+/bindings/java/src/main/resources/native/
