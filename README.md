@@ -107,12 +107,24 @@ attaches the R source tarball and the jar to its GitHub Release (`.github/workfl
 nothing is published to CRAN, R-universe or Maven Central.
 
 **R.** The package `SqlRenderRs` exports SqlRender's functions with the same names, arguments
-and defaults. Building it needs a Rust toolchain (rustc 1.93 or newer, and cargo):
+and defaults. Building it needs a Rust toolchain (rustc 1.93 or newer, and cargo). Install the
+source tarball attached to a GitHub Release: its crates are vendored, so it builds offline.
 
 ```r
-remotes::install_github("p-hoffmann/sqlrender-rs", subdir = "bindings/r")
-# or the release tarball, whose crates are vendored, so it builds offline (still with rustc and cargo):
 install.packages("SqlRenderRs_<version>.tar.gz", repos = NULL, type = "source")
+```
+
+From git, the package must be installed in place, because it builds `crates/sqlrender-core` from
+the repository by a relative path. A package tarball built from `bindings/r` alone (what
+`remotes::install_github` does by default) does not contain that crate, and its install stops
+with "sqlrender-core not found". Either skip that build step, or install from a clone:
+
+```r
+remotes::install_github("p-hoffmann/sqlrender-rs", subdir = "bindings/r", build = FALSE)
+```
+
+```sh
+git clone https://github.com/p-hoffmann/sqlrender-rs && R CMD INSTALL sqlrender-rs/bindings/r
 ```
 
 To migrate, replace `SqlRender::` with `SqlRenderRs::`, or call `library(SqlRenderRs)` before

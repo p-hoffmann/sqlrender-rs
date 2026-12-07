@@ -19,10 +19,20 @@ all: $(SHLIB) rust_clean
 
 $(SHLIB): $(STATLIB)
 
+# sqlrender-core is either in the package (a tarball built by tools/vendor.R) or, for an install
+# from a repository clone, at the path src/rust/Cargo.toml names. A tarball built without
+# tools/vendor.R (such as remotes::install_github's default build) has neither: say so instead
+# of cargo's error about a missing path dependency.
+#
 # With vendored crates, cargo builds offline: vendor-config.toml replaces the sources, and the
 # second --config gives their directory as an absolute path (cargo would read a relative one
 # against the parent of the config file's directory).
 $(STATLIB):
+	if [ ! -f ./rust/sqlrender-core/Cargo.toml ] && \
+	   [ ! -f ./rust/../../../../crates/sqlrender-core/Cargo.toml ]; then \
+	  echo "sqlrender-core not found: install from the release tarball or a repository clone; see README" >&2; \
+	  exit 1; \
+	fi
 	if [ -f ./rust/vendor.tar.xz ]; then \
 	  rm -rf ./rust/vendor && tar -xJf ./rust/vendor.tar.xz -C ./rust; \
 	fi
