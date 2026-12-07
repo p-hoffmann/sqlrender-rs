@@ -69,3 +69,61 @@ jobs:
           args: 'c("--no-manual")'
           build_args: 'c("--no-manual")'
           error-on: '"warning"'
+
+  # The release tarball must build with no network: R CMD check of the vendored tarball with the
+  # network off and an empty cargo home, so every crate comes from src/rust/vendor.tar.xz.
+  #
+  # The network is turned off with `sudo unshare --net`, which gives the check a network namespace
+  # holding only a loopback device that is down. Plain `unshare -rn` needs unprivileged user
+  # namespaces, which Ubuntu 24.04 (ubuntu-latest) restricts through AppArmor; the runner's
+  # passwordless sudo creates the namespace as root, and `sudo -u` drops back to the runner user
+  # inside it. Docker's `--network none` would also work, but needs R, Rust and the R packages
+  # in an image.
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Vendor the crates and build the tarball
+        run: |
+          Rscript bindings/r/tools/vendor.R "$GITHUB_WORKSPACE/target/r-package"
+          cd target/r-package && R CMD build --no-manual SqlRenderRs
+      # The R packages the check needs, installed while the network is still on.
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: target/r-package/SqlRenderRs
+          needs: check
+      - name: R CMD check with the network off and an empty CARGO_HOME
+        run: |
+          cat > "$RUNNER_TEMP/offline-check.sh" <<'SCRIPT'
+          set -eu
+          echo "network interfaces:"
+          tail -n +3 /proc/net/dev | cut -d: -f1
+          if curl -sS -m 10 -o /dev/null https://index.crates.io/config.json; then
+            echo "the network is reachable" >&2
+            exit 1
+          fi
+          export CARGO_HOME="$RUNNER_TEMP/empty-cargo-home"
+          rm -rf "$CARGO_HOME" && mkdir -p "$CARGO_HOME"
+          echo "CARGO_HOME entries before: $(ls -A "$CARGO_HOME" | wc -l)"
+          cd "$RUNNER_TEMP"
+          R CMD check --no-manual "$GITHUB_WORKSPACE/target/r-package/SqlRenderRs_0.1.0.tar.gz" || true
+          echo "CARGO_HOME entries after: $(ls -A "$CARGO_HOME" | wc -l)"
+          log=SqlRenderRs.Rcheck/00check.log
+          cat SqlRenderRs.Rcheck/00install.out | tail -n 30
+          status=$(grep '^Status:' "$log")
+          echo "$status"
+          case "$status" in
+            *ERROR*|*WARNING*) exit 1 ;;
+          esac
+          SCRIPT
+          sudo unshare --net -- sudo -u "$USER" env \
+            PATH="$HOME/.cargo/bin:$PATH" HOME="$HOME" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" \
+            R_LIBS_USER="$R_LIBS_USER" RUNNER_TEMP="$RUNNER_TEMP" GITHUB_WORKSPACE="$GITHUB_WORKSPACE" \
+            SQLRENDERRS_REPO="$GITHUB_WORKSPACE" CARGO_BUILD_JOBS=4 \
+            bash "$RUNNER_TEMP/offline-check.sh"

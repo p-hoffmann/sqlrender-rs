@@ -150,16 +150,12 @@ fn rs_temp_prefix() -> Robj {
     call(|| Ok(sqlrender_core::global_session_id().to_string()))
 }
 
-/// Test hook: panics, inside the core's guard when `guarded` is `TRUE`, otherwise straight into
-/// extendr's wrapper, so the tests can check that neither aborts the R session.
+/// Test hook: panics inside the core's guard, so the tests can check that a panic becomes an R
+/// error and does not abort the R session.
 /// @noRd
 #[extendr]
-fn rs_test_panic(guarded: bool) -> Robj {
-    if guarded {
-        call::<String>(|| panic!("test panic"))
-    } else {
-        panic!("test panic outside the guard")
-    }
+fn rs_test_panic() -> Robj {
+    call::<String>(|| panic!("test panic"))
 }
 
 extendr_module! {

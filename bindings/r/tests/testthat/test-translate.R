@@ -152,9 +152,8 @@ test_that("panic_becomes_error", {
       paste(sprintf("SELECT %d", seq_len(5000)), collapse = " UNION ALL ")
     )
   )
-  # A panic inside the core's guard is an R error. (A panic outside the guard is caught by
-  # extendr too, but Rust's default panic hook prints it to stderr, so it is not tested here.)
-  expect_error(SqlRenderRs:::.unwrap(SqlRenderRs:::rs_test_panic(TRUE)), "test panic")
+  # A panic inside the core's guard is an R error.
+  expect_error(SqlRenderRs:::.unwrap(SqlRenderRs:::rs_test_panic()), "test panic")
   # The session goes on.
   expect_equal(as.character(translate("SELECT 1;", "postgresql")), "SELECT 1;")
 })

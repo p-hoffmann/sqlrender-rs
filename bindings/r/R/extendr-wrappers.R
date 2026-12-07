@@ -26,7 +26,7 @@ rs_supported <- function() .Call(wrap__rs_supported)
 
 rs_temp_prefix <- function() .Call(wrap__rs_temp_prefix)
 
-rs_test_panic <- function(guarded) .Call(wrap__rs_test_panic, guarded)
+rs_test_panic <- function() .Call(wrap__rs_test_panic)
 
 
 # nolint end

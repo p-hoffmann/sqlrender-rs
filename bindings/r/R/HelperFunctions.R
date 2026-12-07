@@ -451,6 +451,9 @@ camelCaseToSnakeCaseNames <- function(object) {
 #' assumes the SQL will be used inside a package. To use inside a package, the SQL file should be
 #' placed in the inst/sql/sql_server folder of the package.
 #'
+#' Unlike SqlRender's, the generated function calls \code{SqlRenderRs::loadRenderTranslateSql},
+#' so a package using it needs SqlRenderRs only, not SqlRender.
+#'
 #' @param sqlFilename             The SQL file.
 #' @param rFilename               The name of the R file to be generated. Defaults to the name of the
 #'                                SQL file with the extension reset to R.

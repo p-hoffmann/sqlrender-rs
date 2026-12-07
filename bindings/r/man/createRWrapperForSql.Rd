@@ -31,6 +31,9 @@ This function reads the declarations of defaults in the parameterized SQL file, 
 function that exposes the parameters. It uses the \code{loadRenderTranslateSql} function, and
 assumes the SQL will be used inside a package. To use inside a package, the SQL file should be
 placed in the inst/sql/sql_server folder of the package.
+
+Unlike SqlRender's, the generated function calls \code{SqlRenderRs::loadRenderTranslateSql},
+so a package using it needs SqlRenderRs only, not SqlRender.
 }
 \examples{
 \dontrun{
