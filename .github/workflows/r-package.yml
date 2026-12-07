@@ -1,7 +1,22 @@
 name: r-package
 on:
   push:
+    branches: [main]
+    paths:
+      - bindings/r/**
+      - crates/sqlrender-core/**
+      - Cargo.toml
+      - Cargo.lock
+      - fixtures/**
+      - .github/workflows/r-package.yml
   pull_request:
+    paths:
+      - bindings/r/**
+      - crates/sqlrender-core/**
+      - Cargo.toml
+      - Cargo.lock
+      - fixtures/**
+      - .github/workflows/r-package.yml
 
 env:
   CARGO_BUILD_JOBS: 4

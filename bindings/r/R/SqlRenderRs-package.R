@@ -2,7 +2,7 @@
 "_PACKAGE"
 
 #' @useDynLib SqlRenderRs, .registration = TRUE
-#' @importFrom rlang abort warn
+#' @importFrom rlang abort inform warn
 NULL
 
 # Not exported, unlike in SqlRender:

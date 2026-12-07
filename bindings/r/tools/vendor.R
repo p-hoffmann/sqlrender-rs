@@ -13,7 +13,8 @@
 #   Cargo.lock (so the polyglot fork at the pinned rev), and src/rust/vendor-config.toml makes
 #   cargo use it; src/Makevars then builds offline.
 #
-# It first checks that the package's polyglot pin equals the root workspace's. Then:
+# It first checks that the package's polyglot pin equals the root workspace's, and that the
+# package's Cargo.lock resolves polyglot-sql to that rev. Then:
 #
 #   R CMD build <out-dir>/SqlRenderRs
 #
@@ -73,12 +74,27 @@ if (!identical(rootPin, pkgPin)) {
 }
 message("polyglot pin: ", pkgPin)
 
-# A clean copy of the package, without build outputs.
+# The package's Cargo.lock must resolve polyglot-sql to the pinned fork rev, so `cargo vendor
+# --locked` vendors exactly that.
+pinRev <- regmatches(pkgPin, regexec('rev = "([0-9a-f]+)"', pkgPin))[[1]][2]
+pinGit <- regmatches(pkgPin, regexec('git = "([^"]+)"', pkgPin))[[1]][2]
+if (is.na(pinRev) || is.na(pinGit)) {
+  stop("the polyglot pin has no git url and rev: ", pkgPin)
+}
+lockSource <- sprintf('source = "git+%s?rev=%s#%s"', pinGit, pinRev, pinRev)
+lock <- trimws(readLines(file.path(pkgDir, "src", "rust", "Cargo.lock")))
+polyglotLock <- which(lock == 'name = "polyglot-sql"')
+if (length(polyglotLock) != 1 || !identical(lock[polyglotLock + 2], lockSource)) {
+  stop("bindings/r/src/rust/Cargo.lock does not resolve polyglot-sql to ", lockSource)
+}
+
+# A clean copy of the package: its files in git's index (committed or staged) only, so neither
+# build outputs nor local scratch files ship. The generated files are added below.
 stage <- file.path(outDir, "SqlRenderRs")
 unlink(stage, recursive = TRUE)
 dir.create(outDir, recursive = TRUE, showWarnings = FALSE)
 tracked <- run(
-  "git", c("-C", shQuote(repo), "ls-files", "--cached", "--others", "--exclude-standard", "--", "bindings/r"),
+  "git", c("-C", shQuote(repo), "ls-files", "--cached", "--", "bindings/r"),
   stdout = TRUE
 )
 if (length(tracked) == 0) {
@@ -128,7 +144,7 @@ polyglot <- list.files(file.path(rustDir, "vendor"), pattern = "^polyglot-sql-")
 if (length(polyglot) == 0) {
   stop("the vendored crates do not include polyglot-sql")
 }
-run("tar", c("-cJf", "vendor.tar.xz", "vendor"), wd = rustDir)
+invisible(run("tar", c("-cJf", "vendor.tar.xz", "vendor"), wd = rustDir))
 unlink(file.path(rustDir, "vendor"), recursive = TRUE)
 unlink(file.path(rustDir, "target"), recursive = TRUE)
 

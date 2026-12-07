@@ -69,9 +69,11 @@ test_that("fixtures_match_core", {
     expect_equal(got, expected, label = case$id)
     checked <- checked + 1L
   }
-  expect_equal(checked, length(fixture$cases))
-  message(sprintf(
-    "fixtures_match_core: %d cases checked (%d expected core errors, %d unknown dialects)",
-    checked, errors, unknown
-  ))
+  expect_equal(
+    checked, length(fixture$cases),
+    label = sprintf(
+      "fixtures_match_core: cases checked (%d expected core errors, %d unknown dialects)",
+      errors, unknown
+    )
+  )
 })

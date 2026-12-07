@@ -4,12 +4,17 @@ Parts of this package are ported from SqlRender
 (https://github.com/OHDSI/SqlRender), Copyright Observational Health Data
 Sciences and Informatics, licensed under the Apache License, Version 2.0:
 
-  - the R functions in R/RenderSql.R and their documentation (from SqlRender's
-    R/RenderSql.R and R/HelperFunctions.R), whose behaviour this package keeps
-  - the test cases in tests/testthat/test-render.R (from SqlRender's
-    tests/testthat/test-renderSql.R)
+  - the R functions in R/RenderSql.R and R/HelperFunctions.R and their
+    documentation in man/ (from SqlRender's R/RenderSql.R and
+    R/HelperFunctions.R), whose behaviour this package keeps
+  - the test cases in tests/testthat/test-render.R, test-helperFunctions.R,
+    test-splitSql.R and setup.R (from SqlRender's tests/testthat/
+    test-renderSql.R, test-helperFunctions.R, test-splitSql.R and setup.R)
+  - the SQL files in inst/sql (from SqlRender's inst/sql), used by the tests of
+    loadRenderTranslateSql and createRWrapperForSql
 
-Each ported file names its origin at its top. No SqlRender runtime code (its
+Each ported R file names its origin at its top (the SQL files cannot: a comment
+would change the SQL the tests read). No SqlRender runtime code (its
 Java library or its replacement patterns) is part of this package: translation
 and rendering are done by sqlrender-core.
 
