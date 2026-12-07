@@ -854,7 +854,9 @@ pub(crate) fn in_before_union(
 /// The condition written last in `e`: the right side of trailing `AND` / `OR`s.
 fn last_condition(e: &mut Expression) -> &mut Expression {
     match e {
-        Expression::And(op) | Expression::Or(op) => last_condition(&mut op.right),
+        Expression::And(op) | Expression::Or(op) => {
+            crate::stack::grow(|| last_condition(&mut op.right))
+        }
         other => other,
     }
 }

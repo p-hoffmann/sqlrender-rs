@@ -33,6 +33,7 @@ pub(crate) mod hints;
 pub mod options;
 pub mod render;
 pub mod split;
+mod stack;
 pub(crate) mod tokenize;
 mod translate;
 mod transpile;

@@ -304,7 +304,9 @@ pub(crate) fn translate_statement_with(
     }
     let stmt: &str = &text;
     if pipeline.ohdsi_writer {
-        let body = |b: &str| translate_statement_with(b, ctx, pipeline, statement);
+        // Recursion: the body of an `IF` (T-SQL) or of a PL/SQL block, one level per nesting.
+        let body =
+            |b: &str| crate::stack::grow(|| translate_statement_with(b, ctx, pipeline, statement));
         if let Some(out) = transforms::tsql::conditional(stmt, ctx, body) {
             return out;
         }

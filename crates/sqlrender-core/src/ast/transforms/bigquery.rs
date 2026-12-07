@@ -900,7 +900,9 @@ fn has_concat_operand(e: &Expression) -> bool {
 fn concat_operands(e: Expression, out: &mut Vec<Expression>) {
     match e {
         Expression::Function(f) if f.name.eq_ignore_ascii_case("CONCAT") => out.extend(f.args),
-        Expression::Paren(p) if is_concat_call(&p.this) => concat_operands(p.this, out),
+        Expression::Paren(p) if is_concat_call(&p.this) => {
+            crate::stack::grow(|| concat_operands(p.this, out))
+        }
         other => out.push(other),
     }
 }

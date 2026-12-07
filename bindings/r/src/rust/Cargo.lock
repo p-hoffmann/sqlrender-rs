@@ -225,6 +225,7 @@ name = "sqlrender-core"
 version = "0.1.0"
 dependencies = [
  "polyglot-sql",
+ "stacker",
  "thiserror 2.0.21",
 ]
 

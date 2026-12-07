@@ -329,7 +329,9 @@ fn is_date_text(x: &Expression) -> bool {
 
 fn leftmost_is_string(e: &Expression) -> bool {
     match e {
-        Expression::Add(op) | Expression::Sub(op) => leftmost_is_string(&op.left),
+        Expression::Add(op) | Expression::Sub(op) => {
+            crate::stack::grow(|| leftmost_is_string(&op.left))
+        }
         other => string_value(other).is_some(),
     }
 }
@@ -339,7 +341,7 @@ fn has_plus(e: &Expression) -> bool {
     match e {
         Expression::Add(_) => true,
         Expression::Sub(op) | Expression::Mul(op) | Expression::Div(op) => {
-            has_plus(&op.left) || has_plus(&op.right)
+            crate::stack::grow(|| has_plus(&op.left) || has_plus(&op.right))
         }
         _ => false,
     }

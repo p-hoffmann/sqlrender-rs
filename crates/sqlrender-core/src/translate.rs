@@ -183,12 +183,16 @@ thread_local! {
 }
 
 /// Runs `f`, turning a panic into [`TranslateError::Engine`] so it never aborts the host.
-/// The default panic message is not printed for panics caught here.
+/// The default panic message is not printed for panics caught here. `f` runs with enough stack
+/// for the deepest SQL polyglot's complexity guard accepts, on a new stack segment if the
+/// calling thread has too little left (see `stack.rs`), so a deeply nested statement cannot
+/// overflow the caller's stack either.
 #[doc(hidden)]
 pub fn guarded<T>(f: impl FnOnce() -> T + UnwindSafe) -> Result<T, TranslateError> {
     install_quiet_hook();
     GUARD_DEPTH.with(|d| d.set(d.get() + 1));
-    let res = panic::catch_unwind(f);
+    // Inside the catch, so a failure to allocate the segment (a panic in `stacker`) is caught.
+    let res = panic::catch_unwind(|| crate::stack::deep(f));
     GUARD_DEPTH.with(|d| d.set(d.get() - 1));
     res.map_err(|payload| {
         let msg = payload

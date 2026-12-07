@@ -296,9 +296,9 @@ fn set_operation_into(mut e: Expression) -> Expression {
 pub(crate) fn leftmost_select(e: &mut Expression) -> Option<&mut Select> {
     match e {
         Expression::Select(s) => Some(s),
-        Expression::Union(u) => leftmost_select(&mut u.left),
-        Expression::Intersect(i) => leftmost_select(&mut i.left),
-        Expression::Except(x) => leftmost_select(&mut x.left),
+        Expression::Union(u) => crate::stack::grow(|| leftmost_select(&mut u.left)),
+        Expression::Intersect(i) => crate::stack::grow(|| leftmost_select(&mut i.left)),
+        Expression::Except(x) => crate::stack::grow(|| leftmost_select(&mut x.left)),
         _ => None,
     }
 }
