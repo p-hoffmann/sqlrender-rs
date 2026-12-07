@@ -20,6 +20,8 @@ on:
       - fixtures/**
       - .github/workflows/java.yml
   workflow_dispatch:
+  # release.yml calls this workflow to build the jar it attaches to a release.
+  workflow_call:
 
 # The Java binding (bindings/java) as one jar that carries the sqlrender-jni library of four
 # platforms under native/<os>-<arch>/, where NativeLoader extracts it from:

@@ -1,0 +1,103 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# On a v* tag: builds the R source tarball (crates vendored, so it builds offline) and the Java jar,
+# and attaches both to the GitHub Release of the tag. Nothing is published anywhere else.
+#   version:   the tag (without its v) must equal every crate, pom and DESCRIPTION version
+#   java:      java.yml itself (native libraries, jar, tests on each platform), as a reusable workflow
+#   r-tarball: tools/vendor.R and R CMD build, as in r-package.yml
+#   publish:   creates the release, or adds the assets to one that exists
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag version equals the crate, pom and DESCRIPTION versions
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, sys, tomllib, xml.etree.ElementTree as ET
+          tag = os.environ["TAG"].removeprefix("v")
+          with open("Cargo.toml", "rb") as f:
+              workspace = tomllib.load(f).get("workspace", {})
+          ws_version = workspace.get("package", {}).get("version")
+          files = [f"{m}/Cargo.toml" for m in workspace["members"]] + ["bindings/r/src/rust/Cargo.toml"]
+          versions = {}
+          for path in files:
+              with open(path, "rb") as f:
+                  v = tomllib.load(f)["package"]["version"]
+              versions[path] = ws_version if isinstance(v, dict) else v
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          versions["bindings/java/pom.xml"] = (
+              ET.parse("bindings/java/pom.xml").getroot().find("m:version", ns).text.strip())
+          with open("bindings/r/DESCRIPTION") as f:
+              versions["bindings/r/DESCRIPTION"] = next(
+                  l.split(":", 1)[1].strip() for l in f if l.startswith("Version:"))
+          bad = False
+          for path, v in versions.items():
+              print(f"{path}: {v}")
+              if v != tag:
+                  print(f"::error file={path}::version {v} differs from the tag version {tag}")
+                  bad = True
+          sys.exit(1 if bad else 0)
+          PY
+
+  java:
+    needs: version
+    uses: ./.github/workflows/java.yml
+
+  r-tarball:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Vendor the crates and build the tarball
+        run: |
+          Rscript bindings/r/tools/vendor.R "$GITHUB_WORKSPACE/target/r-package"
+          cd target/r-package && R CMD build --no-manual SqlRenderRs
+          tarball="SqlRenderRs_${GITHUB_REF_NAME#v}.tar.gz"
+          tar -tzf "$tarball" | grep -x 'SqlRenderRs/src/rust/vendor.tar.xz'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r-tarball
+          path: target/r-package/SqlRenderRs_*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [java, r-tarball]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sqlrender-rs-jar
+          path: assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: r-tarball
+          path: assets
+      - name: Attach the assets to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          ls -l assets
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --clobber
+          else
+            gh release create "$TAG" assets/* --verify-tag --title "$TAG" --generate-notes
+          fi
