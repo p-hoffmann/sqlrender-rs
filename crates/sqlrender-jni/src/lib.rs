@@ -27,144 +27,23 @@
 //! - `globalSessionId` backs `getGlobalSessionId` and `getTempTablePrefix`.
 //!
 //! None of these adds translation behaviour: each converts its arguments and calls
-//! sqlrender-core. Strings cross the boundary through `GetStringUTFChars`/`NewStringUTF` with
-//! jni's modified-UTF-8 conversion, so any Java string (including supplementary characters)
-//! round-trips.
+//! `sqlrender_core::bindings`, which the R package uses too. Strings cross the boundary through
+//! `GetStringUTFChars`/`NewStringUTF` with jni's modified-UTF-8 conversion, so any well-formed
+//! Java string (including supplementary characters) round-trips; a lone surrogate is not valid
+//! Unicode and is replaced by U+FFFD.
 //!
 //! Errors: a core error, a `null` where a value is required and a JNI failure throw
 //! `java.lang.RuntimeException` whose message is the error text (for a core error, exactly the
 //! core's message); the method then returns `null`. Every core call runs under
-//! `sqlrender_core::guarded`, so a panic in the engine becomes such an error; `with_env`'s
-//! `catch_unwind` is the backstop for any other panic, so no panic unwinds into the JVM.
+//! `sqlrender_core::bindings::guarded_call`, so a panic in the engine becomes such an error and
+//! the core has enough stack whatever the Java thread's stack size; `with_env`'s `catch_unwind`
+//! is the backstop for any other panic, so no panic unwinds into the JVM.
 
 use jni::errors::ErrorPolicy;
 use jni::objects::{JClass, JObjectArray, JString};
 use jni::strings::JNIString;
 use jni::{jni_str, Env, EnvUnowned};
-use sqlrender_core::{TargetDialect, TranslateOptions};
-use std::panic::AssertUnwindSafe;
-
-type CoreResult<T> = Result<T, String>;
-
-// ---------------------------------------------------------------------------------------------
-// Pure functions behind the exports (unit tested in `tests.rs`).
-// ---------------------------------------------------------------------------------------------
-
-/// Stack that must remain before the core runs on the calling thread; below it, `call` switches
-/// to a fresh stack of [`STACK_SIZE`]. Java threads can be small (`-Xss`, or a `Thread` created
-/// with a stack size), and a native stack overflow on a JVM thread kills the JVM. The values are
-/// polyglot's own `stacker` red zones (larger in debug builds, whose frames are larger).
-const RED_ZONE: usize = if cfg!(debug_assertions) {
-    4 * 1024 * 1024
-} else {
-    1024 * 1024
-};
-const STACK_SIZE: usize = 8 * 1024 * 1024;
-
-/// Runs `f` under the core's panic guard, on a stack with at least [`RED_ZONE`] left: a core
-/// error or a panic becomes its message.
-fn call<T>(f: impl FnOnce() -> CoreResult<T>) -> CoreResult<T> {
-    // Cost: a JVM thread has a 1 MiB stack by default, which never has the 1 MiB release red zone
-    // left, so in release nearly every call maps (and then unmaps) a fresh 8 MiB stack. That is
-    // an mmap/munmap pair per call, small next to a translation, and polyglot's parser would
-    // switch stacks on such a thread anyway.
-    stacker::maybe_grow(RED_ZONE, STACK_SIZE, || {
-        match sqlrender_core::guarded(AssertUnwindSafe(f)) {
-            Ok(result) => result,
-            Err(panic) => Err(panic.to_string()),
-        }
-    })
-}
-
-fn dialect(name: &str) -> CoreResult<TargetDialect> {
-    TargetDialect::from_name(name).map_err(|e| e.to_string())
-}
-
-fn options(session_id: Option<String>, temp_schema: Option<String>) -> TranslateOptions {
-    let mut opts = TranslateOptions::new();
-    if let Some(schema) = temp_schema {
-        opts = opts.with_temp_emulation_schema(schema);
-    }
-    if let Some(id) = session_id {
-        opts = opts.with_session_id(id);
-    }
-    opts
-}
-
-fn params<'a>(names: &'a [String], values: &'a [String]) -> CoreResult<Vec<(&'a str, &'a str)>> {
-    if names.len() != values.len() {
-        return Err(format!(
-            "{} parameter names but {} values",
-            names.len(),
-            values.len()
-        ));
-    }
-    Ok(names
-        .iter()
-        .map(String::as_str)
-        .zip(values.iter().map(String::as_str))
-        .collect())
-}
-
-fn translate(
-    sql: &str,
-    target: &str,
-    session_id: Option<String>,
-    temp_schema: Option<String>,
-) -> CoreResult<String> {
-    call(|| {
-        sqlrender_core::translate(sql, dialect(target)?, &options(session_id, temp_schema))
-            .map_err(|e| e.to_string())
-    })
-}
-
-fn translate_single(
-    sql: &str,
-    target: &str,
-    session_id: Option<String>,
-    temp_schema: Option<String>,
-) -> CoreResult<String> {
-    call(|| {
-        sqlrender_core::translate_single_statement(
-            sql,
-            dialect(target)?,
-            &options(session_id, temp_schema),
-        )
-        .map_err(|e| e.to_string())
-    })
-}
-
-fn render(sql: &str, names: &[String], values: &[String]) -> CoreResult<String> {
-    call(|| sqlrender_core::render(sql, &params(names, values)?).map_err(|e| e.to_string()))
-}
-
-/// SqlRender's `check` ignores the values, so each name is paired with an empty one.
-fn render_check(sql: &str, names: &[String]) -> CoreResult<Vec<String>> {
-    call(|| {
-        let pairs: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "")).collect();
-        Ok(sqlrender_core::render_check(sql, &pairs))
-    })
-}
-
-fn split(sql: &str) -> CoreResult<Vec<String>> {
-    call(|| Ok(sqlrender_core::split_sql(sql)))
-}
-
-fn check(sql: &str, target: &str) -> CoreResult<Vec<String>> {
-    call(|| Ok(sqlrender_core::translate_check(sql, dialect(target)?)))
-}
-
-fn generate_session_id() -> CoreResult<String> {
-    call(|| Ok(sqlrender_core::generate_session_id()))
-}
-
-fn global_session_id() -> CoreResult<String> {
-    call(|| Ok(sqlrender_core::global_session_id().to_string()))
-}
-
-// ---------------------------------------------------------------------------------------------
-// JNI glue.
-// ---------------------------------------------------------------------------------------------
+use sqlrender_core::bindings;
 
 /// Why a native method failed: the core's (or this crate's) message, or a JNI failure.
 #[derive(Debug)]
@@ -307,12 +186,11 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_translate<'caller>(
 ) -> JString<'caller> {
     unowned_env
         .with_env(|env| -> Result<_, Failure> {
-            let out = translate(
-                &required(env, &sql, "sql")?,
-                &required(env, &target, "target")?,
-                optional(env, &session_id)?,
-                optional(env, &temp_schema)?,
-            )?;
+            let sql = required(env, &sql, "sql")?;
+            let target = required(env, &target, "target")?;
+            let session_id = optional(env, &session_id)?;
+            let opts = bindings::options(optional(env, &temp_schema)?, session_id);
+            let out = bindings::translate(&sql, &target, &opts)?;
             new_string(env, &out)
         })
         .resolve::<ThrowRuntimeException>()
@@ -329,12 +207,11 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_translateSingle<'caller>(
 ) -> JString<'caller> {
     unowned_env
         .with_env(|env| -> Result<_, Failure> {
-            let out = translate_single(
-                &required(env, &sql, "sql")?,
-                &required(env, &target, "target")?,
-                optional(env, &session_id)?,
-                optional(env, &temp_schema)?,
-            )?;
+            let sql = required(env, &sql, "sql")?;
+            let target = required(env, &target, "target")?;
+            let session_id = optional(env, &session_id)?;
+            let opts = bindings::options(optional(env, &temp_schema)?, session_id);
+            let out = bindings::translate_single(&sql, &target, &opts)?;
             new_string(env, &out)
         })
         .resolve::<ThrowRuntimeException>()
@@ -353,7 +230,7 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_render<'caller>(
             let sql = required(env, &sql, "sql")?;
             let names = strings(env, &names, "names")?;
             let values = strings(env, &values, "values")?;
-            let out = render(&sql, &names, &values)?;
+            let out = bindings::render(&sql, &names, &values)?;
             new_string(env, &out)
         })
         .resolve::<ThrowRuntimeException>()
@@ -371,7 +248,8 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_renderCheck<'caller>(
         .with_env(|env| -> Result<_, Failure> {
             let sql = required(env, &sql, "sql")?;
             let names = strings(env, &names, "names")?;
-            let out = render_check(&sql, &names)?;
+            // SqlRender's `check` does not use the values.
+            let out = bindings::render_check(&sql, &names)?;
             string_array(env, &out)
         })
         .resolve::<ThrowRuntimeException>()
@@ -385,7 +263,7 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_split<'caller>(
 ) -> JObjectArray<'caller, JString<'caller>> {
     unowned_env
         .with_env(|env| -> Result<_, Failure> {
-            let out = split(&required(env, &sql, "sql")?)?;
+            let out = bindings::split(&required(env, &sql, "sql")?)?;
             string_array(env, &out)
         })
         .resolve::<ThrowRuntimeException>()
@@ -400,7 +278,7 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_check<'caller>(
 ) -> JObjectArray<'caller, JString<'caller>> {
     unowned_env
         .with_env(|env| -> Result<_, Failure> {
-            let out = check(
+            let out = bindings::translate_check(
                 &required(env, &sql, "sql")?,
                 &required(env, &target, "target")?,
             )?;
@@ -416,7 +294,7 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_generateSessionId<'caller>(
 ) -> JString<'caller> {
     unowned_env
         .with_env(|env| -> Result<_, Failure> {
-            let out = generate_session_id()?;
+            let out = bindings::guarded_call(|| Ok(sqlrender_core::generate_session_id()))?;
             new_string(env, &out)
         })
         .resolve::<ThrowRuntimeException>()
@@ -429,11 +307,9 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_globalSessionId<'caller>(
 ) -> JString<'caller> {
     unowned_env
         .with_env(|env| -> Result<_, Failure> {
-            let out = global_session_id()?;
+            let out =
+                bindings::guarded_call(|| Ok(sqlrender_core::global_session_id().to_string()))?;
             new_string(env, &out)
         })
         .resolve::<ThrowRuntimeException>()
 }
-
-#[cfg(test)]
-mod tests;

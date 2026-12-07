@@ -26,6 +26,7 @@
 //! ["Where output differs from SqlRender"](https://github.com/p-hoffmann/sqlrender-rs#where-output-differs-from-sqlrender).
 
 pub(crate) mod ast;
+pub mod bindings;
 mod check;
 pub mod dialect;
 pub mod error;

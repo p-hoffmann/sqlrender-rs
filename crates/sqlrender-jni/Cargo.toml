@@ -6,11 +6,10 @@ publish = false
 description = "JNI library behind the Java binding (class org.ohdsi.sql.Native)"
 
 [lib]
-# cdylib is the library Java loads; rlib lets `cargo test` build and run the unit tests.
-crate-type = ["cdylib", "rlib"]
+# The library Java loads. Its logic is in sqlrender_core::bindings (unit tested there); the
+# exports are tested from Java.
+crate-type = ["cdylib"]
 
 [dependencies]
 sqlrender-core = { path = "../sqlrender-core" }
 jni = "=0.22.4"
-# Runs the core on a large enough stack whatever the calling Java thread's stack size.
-stacker = "0.1.25"
