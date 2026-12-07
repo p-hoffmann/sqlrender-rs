@@ -71,9 +71,9 @@ class PanicBecomesErrorTest {
 	@Test
 	void deepNestingOnASmallStackNeverCrashes() throws Exception {
 		// The native library must not overflow a small Java thread stack (that kills the JVM).
-		// It runs the core on a stack of its own when the caller's is short, so these depths give
+		// The core runs on a stack of its own when the caller's is short, so these depths give
 		// the same result on a 256 KB stack as on a 256 MB one. Without that, even the shallow
-		// statement crashed the JVM on a debug build.
+		// statement crashed the JVM on a debug build. DeepNestingTest covers the deepest SQL.
 		for (int depth : new int[] { 1, 300 }) {
 			String sql = nested(depth);
 			Object reference = translateOnThread(sql, 256L * 1024 * 1024);
