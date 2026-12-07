@@ -128,9 +128,10 @@ public static methods and fields of SqlRender 1.20.0's `org.ohdsi.sql.SqlTransla
 
 - `sparkHandleInsert` (R and Java): it inspects the target table through a live connection,
   which is a DatabaseConnector concern.
-- Custom replacement patterns: `SqlTranslate.setReplacementPatterns` and the `*WithPath`
-  methods throw `UnsupportedOperationException`. Translation is an AST transpiler, so there
-  are no pattern rows to replace.
+- Custom replacement patterns: `SqlTranslate.setReplacementPatterns`, and the `*WithPath`
+  methods given a path, throw `UnsupportedOperationException`. Translation is an AST
+  transpiler, so there are no pattern rows to replace. A `*WithPath` method given `null` (in
+  SqlRender: the built-in patterns) translates as the method without the path.
 - Source dialects other than T-SQL: the deprecated `sourceDialect` overloads throw
   `UnsupportedOperationException` for anything but `"sql server"`. A null `sourceDialect` is
   accepted as `"sql server"`. The transpiler reads T-SQL only.

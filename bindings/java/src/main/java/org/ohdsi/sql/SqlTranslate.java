@@ -5,9 +5,10 @@ package org.ohdsi.sql;
  *
  * <p>The public static API is that of SqlRender 1.20.0's {@code org.ohdsi.sql.SqlTranslate}, so this
  * class is a drop-in replacement. Translation is done by the sqlrender-rs core through a native
- * library, not by SqlRender's replacement patterns. Consequently the methods that load replacement
- * patterns ({@link #setReplacementPatterns(String)}, {@link #translateSqlWithPath} and
- * {@link #translateSingleStatementSqlWithPath}) throw {@link UnsupportedOperationException}.
+ * library, not by SqlRender's replacement patterns. Consequently loading replacement patterns
+ * throws {@link UnsupportedOperationException}: {@link #setReplacementPatterns(String)} always,
+ * {@link #translateSqlWithPath} and {@link #translateSingleStatementSqlWithPath} for a non-null
+ * path. A {@code null} path means the built-in translation, as in SqlRender.
  *
  * <p>Errors from the native library, including the core's errors and an out-of-memory condition
  * inside a native call, are thrown as {@link RuntimeException} whose message is the core's error
@@ -134,38 +135,44 @@ public class SqlTranslate {
 	}
 
 	/**
-	 * Not supported: always throws {@link UnsupportedOperationException}, because sqlrender-rs does
-	 * not translate with replacement patterns. Use
-	 * {@link #translateSingleStatementSql(String, String, String, String)}.
+	 * With a {@code null} {@code pathToReplacementPatterns} (SqlRender: use the built-in patterns),
+	 * the same as {@link #translateSingleStatementSql(String, String, String, String)}. Any other
+	 * path throws {@link UnsupportedOperationException}, because sqlrender-rs does not translate
+	 * with replacement patterns.
 	 *
 	 * @param sql                       The SQL to be translated
 	 * @param targetDialect             The target dialect
 	 * @param sessionId                 The session id
 	 * @param tempEmulationSchema       The temp emulation schema
-	 * @param pathToReplacementPatterns The path of a replacement pattern csv file
-	 * @return never returns
+	 * @param pathToReplacementPatterns Must be {@code null}
+	 * @return The translated SQL
 	 */
 	public static String translateSingleStatementSqlWithPath(String sql, String targetDialect, String sessionId,
 			String tempEmulationSchema, String pathToReplacementPatterns) {
+		if (pathToReplacementPatterns == null)
+			return translateSingleStatementSql(sql, targetDialect, sessionId, tempEmulationSchema);
 		throw new UnsupportedOperationException("translateSingleStatementSqlWithPath is not supported: "
 				+ NO_PATTERNS + ". Use translateSingleStatementSql(sql, targetDialect, sessionId, "
 				+ "tempEmulationSchema) instead.");
 	}
 
 	/**
-	 * Not supported: always throws {@link UnsupportedOperationException}, because sqlrender-rs does
-	 * not translate with replacement patterns. Use
-	 * {@link #translateSql(String, String, String, String)}.
+	 * With a {@code null} {@code pathToReplacementPatterns} (SqlRender: use the built-in patterns),
+	 * the same as {@link #translateSql(String, String, String, String)}. Any other path throws
+	 * {@link UnsupportedOperationException}, because sqlrender-rs does not translate with
+	 * replacement patterns.
 	 *
 	 * @param sql                       The SQL to be translated
 	 * @param targetDialect             The target dialect
 	 * @param sessionId                 The session id
 	 * @param tempEmulationSchema       The temp emulation schema
-	 * @param pathToReplacementPatterns The path of a replacement pattern csv file
-	 * @return never returns
+	 * @param pathToReplacementPatterns Must be {@code null}
+	 * @return The translated SQL
 	 */
 	public static String translateSqlWithPath(String sql, String targetDialect, String sessionId,
 			String tempEmulationSchema, String pathToReplacementPatterns) {
+		if (pathToReplacementPatterns == null)
+			return translateSql(sql, targetDialect, sessionId, tempEmulationSchema);
 		throw new UnsupportedOperationException("translateSqlWithPath is not supported: " + NO_PATTERNS
 				+ ". Use translateSql(sql, targetDialect, sessionId, tempEmulationSchema) instead.");
 	}
