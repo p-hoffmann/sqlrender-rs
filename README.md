@@ -267,7 +267,7 @@ permanent, or the target's documented grammar settles the fix.
 | Behaviour | SqlRender | Why |
 |---|---|---|
 | `translate_check`, `SqlTranslate.check` and R's long-name warnings work on the parsed SQL: no warning for a name inside a string or comment, and none for SQL that does not parse | scans the raw text | the check shares the translator's parser |
-| `SqlRender.renderSql` with fewer values than names, or more, throws `RuntimeException` | ignores extra values | a mismatch is a caller error |
+| `SqlRender.renderSql` with fewer values than names, or more, throws `RuntimeException` | ignores extra values; throws `ArrayIndexOutOfBoundsException` when there are fewer values than names | a mismatch is a caller error |
 | `createRWrapperForSql` generates `SqlRenderRs::` calls | `SqlRender::` | the wrapper should not need SqlRender installed |
 | Every error from the native library (a core error, a panic, a failed JNI call, out-of-memory included) arrives in Java as `RuntimeException`, with the core's error text for a core error | Java's own exception types (`OutOfMemoryError` for out-of-memory) | the JNI layer turns every native failure into one exception type, so none unwinds into the JVM |
 

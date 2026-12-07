@@ -55,6 +55,7 @@ jobs:
   r-tarball:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
