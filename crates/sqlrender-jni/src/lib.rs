@@ -50,12 +50,26 @@ type CoreResult<T> = Result<T, String>;
 // Pure functions behind the exports (unit tested in `tests.rs`).
 // ---------------------------------------------------------------------------------------------
 
-/// Runs `f` under the core's panic guard: a core error or a panic becomes its message.
+/// Stack that must remain before the core runs on the calling thread; below it, `call` switches
+/// to a fresh stack of [`STACK_SIZE`]. Java threads can be small (`-Xss`, or a `Thread` created
+/// with a stack size), and a native stack overflow on a JVM thread kills the JVM. The values are
+/// polyglot's own `stacker` red zones (larger in debug builds, whose frames are larger).
+const RED_ZONE: usize = if cfg!(debug_assertions) {
+    4 * 1024 * 1024
+} else {
+    1024 * 1024
+};
+const STACK_SIZE: usize = 8 * 1024 * 1024;
+
+/// Runs `f` under the core's panic guard, on a stack with at least [`RED_ZONE`] left: a core
+/// error or a panic becomes its message.
 fn call<T>(f: impl FnOnce() -> CoreResult<T>) -> CoreResult<T> {
-    match sqlrender_core::guarded(AssertUnwindSafe(f)) {
-        Ok(result) => result,
-        Err(panic) => Err(panic.to_string()),
-    }
+    stacker::maybe_grow(RED_ZONE, STACK_SIZE, || {
+        match sqlrender_core::guarded(AssertUnwindSafe(f)) {
+            Ok(result) => result,
+            Err(panic) => Err(panic.to_string()),
+        }
+    })
 }
 
 fn dialect(name: &str) -> CoreResult<TargetDialect> {

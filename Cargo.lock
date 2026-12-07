@@ -2186,6 +2186,7 @@ version = "0.1.0"
 dependencies = [
  "jni",
  "sqlrender-core",
+ "stacker",
 ]
 
 [[package]]

@@ -12,3 +12,5 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 sqlrender-core = { path = "../sqlrender-core" }
 jni = "=0.22.4"
+# Runs the core on a large enough stack whatever the calling Java thread's stack size.
+stacker = "0.1.25"
