@@ -1,0 +1,180 @@
+name: java
+on:
+  push:
+    branches: [main]
+    paths:
+      - bindings/java/**
+      - crates/sqlrender-jni/**
+      - crates/sqlrender-core/**
+      - Cargo.*
+      - rust-toolchain.toml
+      - fixtures/**
+      - .github/workflows/java.yml
+  pull_request:
+    paths:
+      - bindings/java/**
+      - crates/sqlrender-jni/**
+      - crates/sqlrender-core/**
+      - Cargo.*
+      - rust-toolchain.toml
+      - fixtures/**
+      - .github/workflows/java.yml
+  workflow_dispatch:
+  # release.yml calls this workflow to build the jar it attaches to a release.
+  workflow_call:
+
+# The Java binding (bindings/java) as one jar that carries the sqlrender-jni library of four
+# platforms under native/<os>-<arch>/, where NativeLoader extracts it from:
+#   native:  builds the library in release mode on each platform's runner
+#   jar:     puts the four libraries into the jar (mvn -Pbundle fails if one is missing)
+#   test:    runs the Java tests against that jar on each platform, plus Java 8 on linux x64.
+#            The tests take the classes and the native library from the jar, not from
+#            target/classes or a sqlrender.native.path (the pom's jar-under-test profile).
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The pom's version is written out, not generated; it must follow the crate's.
+      - name: The pom version equals the sqlrender-jni crate version
+        run: |
+          python3 - <<'PY'
+          import sys, tomllib, xml.etree.ElementTree as ET
+          with open("crates/sqlrender-jni/Cargo.toml", "rb") as f:
+              crate = tomllib.load(f)["package"]["version"]
+          if isinstance(crate, dict):  # version.workspace = true
+              with open("Cargo.toml", "rb") as f:
+                  crate = tomllib.load(f)["workspace"]["package"]["version"]
+          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
+          pom = ET.parse("bindings/java/pom.xml").getroot().find("m:version", ns).text.strip()
+          print(f"crates/sqlrender-jni: {crate}, bindings/java/pom.xml: {pom}")
+          if pom != crate:
+              print(f"::error file=bindings/java/pom.xml::pom version {pom} differs from the crate version {crate}")
+              sys.exit(1)
+          PY
+
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built on Ubuntu 22.04, so the library needs glibc 2.35 or newer, not the latest.
+          - platform: linux-x86_64
+            os: ubuntu-22.04
+            lib: libsqlrender_jni.so
+          - platform: linux-aarch64
+            os: ubuntu-22.04-arm
+            lib: libsqlrender_jni.so
+          - platform: macos-aarch64
+            os: macos-15
+            lib: libsqlrender_jni.dylib
+          # The C runtime is linked statically, so the DLL needs no Visual C++ redistributable.
+          - platform: windows-x86_64
+            os: windows-latest
+            lib: sqlrender_jni.dll
+            rustflags: -C target-feature=+crt-static
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: jni-${{ matrix.platform }}
+      - name: cargo build --release -p sqlrender-jni
+        shell: bash
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+        run: cargo build --release --locked -p sqlrender-jni
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: target/release/${{ matrix.lib }}
+          if-no-files-found: error
+
+  jar:
+    needs: [version, native]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: bindings/java/pom.xml
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: bindings/java/src/main/resources/native
+      # Each artifact lands in a directory named after it: native-<platform> becomes <platform>.
+      - name: Arrange the libraries as native/<os>-<arch>/
+        working-directory: bindings/java/src/main/resources/native
+        run: |
+          for dir in native-*; do mv "$dir" "${dir#native-}"; done
+          find . -type f | sort
+      - name: mvn package -Pbundle
+        working-directory: bindings/java
+        run: |
+          mvn -B -ntp package -Pbundle -DskipTests
+          unzip -l target/sqlrender-rs-*.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sqlrender-rs-jar
+          path: bindings/java/target/sqlrender-rs-*.jar
+          if-no-files-found: error
+
+  test:
+    needs: jar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            java: "21"
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+            java: "21"
+          - name: macos-aarch64
+            os: macos-15
+            java: "21"
+          - name: windows-x86_64
+            os: windows-latest
+            java: "21"
+          - name: linux-x86_64 java 8
+            os: ubuntu-latest
+            java: "8"
+    name: test (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    steps:
+      # The tests read fixtures/ from the checkout (FixturesMatchCoreTest).
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-dependency-path: bindings/java/pom.xml
+      - name: Install Maven if the runner image has none
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v mvn >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends maven
+          fi
+          mvn -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: sqlrender-rs-jar
+          path: jar
+      - name: mvn test against the jar
+        shell: bash
+        working-directory: bindings/java
+        run: |
+          jar=$(cd ../../jar && echo "$PWD"/sqlrender-rs-*.jar)
+          test -f "$jar"
+          if command -v cygpath >/dev/null; then jar=$(cygpath -m "$jar"); fi
+          mvn -B -ntp test "-Dsqlrender.jar=$jar" "-Dsqlrender.native.path="

@@ -115,6 +115,29 @@ pub fn supported_dialects() -> &'static [TargetDialect] {
     &SUPPORTED
 }
 
+/// What [`crate::translate()`] with the global session id puts in front of a temp table's
+/// name (without its `#`) on `target` when it prefixes temp tables, as the targets that
+/// emulate them and Snowflake do: `<schema>.<session id>`, or the session id alone without a
+/// schema; `""` on the other targets, which keep the name. SqlRender's
+/// `getTempTablePrefix()` takes no target and returns the session id:
+/// `temp_table_prefix(TargetDialect::Oracle, None)`.
+pub fn temp_table_prefix(target: TargetDialect, temp_emulation_schema: Option<&str>) -> String {
+    use crate::ast::profile::{profile, TempStrategy};
+    // Snowflake's temp tables are its own, but SqlRender names them as an emulating target
+    // does (see `ast::transforms::snowflake`).
+    let prefixed = target == TargetDialect::Snowflake
+        || matches!(profile(target).temp, TempStrategy::Emulated { .. });
+    if !prefixed {
+        return String::new();
+    }
+    let session = crate::options::global_session_id();
+    // An empty schema is no schema, as in `translate`.
+    match temp_emulation_schema.filter(|s| !s.is_empty()) {
+        Some(schema) => format!("{schema}.{session}"),
+        None => session.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -134,6 +157,59 @@ mod tests {
         let msg = err.to_string();
         for d in TargetDialect::all() {
             assert!(msg.contains(d.name()), "missing {} in {msg}", d.name());
+        }
+    }
+
+    /// Recorded from SqlRender 1.20.0: `translate("SELECT * INTO #foo FROM bar;", d,
+    /// tempEmulationSchema)` writes `#foo` as `<prefix>foo`.
+    #[test]
+    fn temp_table_prefix_per_dialect() {
+        let sid = crate::global_session_id();
+        assert_eq!(temp_table_prefix(TargetDialect::Oracle, None), sid);
+        assert_eq!(
+            temp_table_prefix(TargetDialect::Oracle, Some("scratch")),
+            format!("scratch.{sid}")
+        );
+        assert_eq!(temp_table_prefix(TargetDialect::Oracle, Some("")), sid);
+        for d in [
+            TargetDialect::Impala,
+            TargetDialect::BigQuery,
+            TargetDialect::Spark,
+            TargetDialect::Snowflake,
+            TargetDialect::Iris,
+        ] {
+            assert_eq!(temp_table_prefix(d, None), sid, "{}", d.name());
+            assert_eq!(
+                temp_table_prefix(d, Some("scratch")),
+                format!("scratch.{sid}"),
+                "{}",
+                d.name()
+            );
+        }
+        for d in [
+            TargetDialect::PostgreSql,
+            TargetDialect::SqlServer,
+            TargetDialect::DuckDb,
+            TargetDialect::Hive,
+        ] {
+            assert_eq!(temp_table_prefix(d, Some("scratch")), "", "{}", d.name());
+            assert_eq!(temp_table_prefix(d, None), "", "{}", d.name());
+        }
+    }
+
+    /// The prefix is what `translate` really writes.
+    #[test]
+    fn temp_table_prefix_matches_translate() {
+        let opts = crate::TranslateOptions::new().with_temp_emulation_schema("scratch");
+        for &d in TargetDialect::all() {
+            let prefix = temp_table_prefix(d, Some("scratch"));
+            let out = crate::translate("SELECT * INTO #foo FROM bar;", d, &opts).unwrap();
+            if prefix.is_empty() {
+                let sid = crate::global_session_id();
+                assert!(!out.contains(sid), "{}: {out}", d.name());
+            } else {
+                assert!(out.contains(&format!("{prefix}foo")), "{}: {out}", d.name());
+            }
         }
     }
 

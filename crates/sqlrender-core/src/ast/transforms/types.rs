@@ -142,7 +142,8 @@ pub(super) fn cte_literals_as(with: &mut Option<With>, ty: &str) {
 
 /// String literals selected as columns of `query` (every branch of a set operation).
 fn literal_columns_as(query: &mut Expression, ty: &str) {
-    match query {
+    // One level per set operation or parenthesis.
+    crate::stack::grow(|| match query {
         Expression::Select(s) => {
             for item in &mut s.expressions {
                 let slot = match item {
@@ -169,7 +170,7 @@ fn literal_columns_as(query: &mut Expression, ty: &str) {
         }
         Expression::Paren(p) => literal_columns_as(&mut p.this, ty),
         _ => {}
-    }
+    })
 }
 
 #[cfg(test)]

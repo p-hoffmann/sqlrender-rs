@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.github.p-hoffmann</groupId>
+  <artifactId>sqlrender-rs</artifactId>
+  <!-- Keep in step with the Cargo workspace version. -->
+  <version>0.1.0</version>
+  <packaging>jar</packaging>
+
+  <name>sqlrender-rs</name>
+  <description>SqlRender's org.ohdsi.sql Java API, backed by the sqlrender-rs native library.</description>
+
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+    </license>
+  </licenses>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- Java 8 bytecode. JDK 9+ builds use release 8 (profile release-8), which also checks
+         the API; JDK 8 has no release flag and uses source and target. -->
+    <maven.compiler.source>1.8</maven.compiler.source>
+    <maven.compiler.target>1.8</maven.compiler.target>
+    <junit.version>5.10.5</junit.version>
+    <!-- Development default: the debug build of crates/sqlrender-jni (the macos and windows
+         profiles change the file name). Override with -Dsqlrender.native.path=... ; an empty
+         value makes NativeLoader use the libraries in the jar (or in target/classes). -->
+    <sqlrender.native.path>${project.basedir}/../../target/debug/libsqlrender_jni.so</sqlrender.native.path>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.google.code.gson</groupId>
+      <artifactId>gson</artifactId>
+      <version>2.10.1</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <compilerArgs>
+            <!-- JDK 21 warns that release 8 is obsolete; Java 8 is the target on purpose. -->
+            <arg>-Xlint:-options</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.2.5</version>
+        <configuration>
+          <systemPropertyVariables>
+            <sqlrender.native.path>${sqlrender.native.path}</sqlrender.native.path>
+          </systemPropertyVariables>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <profile>
+      <id>release-8</id>
+      <activation>
+        <jdk>[9,)</jdk>
+      </activation>
+      <properties>
+        <maven.compiler.release>8</maven.compiler.release>
+      </properties>
+    </profile>
+    <profile>
+      <id>macos</id>
+      <activation>
+        <os>
+          <family>mac</family>
+        </os>
+      </activation>
+      <properties>
+        <sqlrender.native.path>${project.basedir}/../../target/debug/libsqlrender_jni.dylib</sqlrender.native.path>
+      </properties>
+    </profile>
+    <profile>
+      <id>windows</id>
+      <activation>
+        <os>
+          <family>windows</family>
+        </os>
+      </activation>
+      <properties>
+        <sqlrender.native.path>${project.basedir}/../../target/debug/sqlrender_jni.dll</sqlrender.native.path>
+      </properties>
+    </profile>
+
+    <!-- The released jar: -Pbundle fails the build unless src/main/resources/native holds the
+         library of every platform NativeLoader.SUPPORTED names. CI puts them there. -->
+    <profile>
+      <id>bundle</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-enforcer-plugin</artifactId>
+            <version>3.5.0</version>
+            <executions>
+              <execution>
+                <id>native-libraries</id>
+                <phase>prepare-package</phase>
+                <goals>
+                  <goal>enforce</goal>
+                </goals>
+                <configuration>
+                  <rules>
+                    <requireFilesExist>
+                      <message>The bundle needs the native library of all four platforms.</message>
+                      <files>
+                        <file>${project.build.outputDirectory}/native/linux-x86_64/libsqlrender_jni.so</file>
+                        <file>${project.build.outputDirectory}/native/linux-aarch64/libsqlrender_jni.so</file>
+                        <file>${project.build.outputDirectory}/native/macos-aarch64/libsqlrender_jni.dylib</file>
+                        <file>${project.build.outputDirectory}/native/windows-x86_64/sqlrender_jni.dll</file>
+                      </files>
+                    </requireFilesExist>
+                  </rules>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+
+    <!-- -Dsqlrender.jar=<jar>: the tests run against that jar instead of target/classes, and
+         load the native library from it (sqlrender.native.path is emptied). -->
+    <profile>
+      <id>jar-under-test</id>
+      <activation>
+        <property>
+          <name>sqlrender.jar</name>
+        </property>
+      </activation>
+      <properties>
+        <sqlrender.native.path></sqlrender.native.path>
+      </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+              <classesDirectory>${sqlrender.jar}</classesDirectory>
+              <systemPropertyVariables>
+                <sqlrender.jar>${sqlrender.jar}</sqlrender.jar>
+              </systemPropertyVariables>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>

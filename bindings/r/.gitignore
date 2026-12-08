@@ -1,0 +1,9 @@
+# Build outputs: the vendored crates (tools/vendor.R) and cargo's target directory.
+/src/rust/vendor/
+/src/rust/vendor.tar.xz
+/src/rust/vendor-config.toml
+/src/rust/sqlrender-core/
+/src/rust/target/
+/src/*.o
+/src/*.so
+/src/*.dll

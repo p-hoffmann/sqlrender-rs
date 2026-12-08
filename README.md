@@ -7,6 +7,8 @@ not SqlRender's regex replacement patterns.
 
 - `crates/sqlrender-core`: the library (`render`, `split_sql`, `translate`, `transpile`).
 - `crates/sqlrender-cli`: a command-line front end.
+- `crates/sqlrender-jni` and `bindings/java`: the Java binding, a jar with the `org.ohdsi.sql` API.
+- `bindings/r`: the R binding, the package `SqlRenderRs`.
 
 ## Status
 
@@ -97,6 +99,62 @@ connection, which is a DatabaseConnector concern, so `translate` never calls it.
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.
+
+## R and Java bindings
+
+Both bindings translate through `sqlrender-core`, so their output is the core's. Each `v*` tag
+attaches the R source tarball and the jar to its GitHub Release (`.github/workflows/release.yml`);
+nothing is published to CRAN, R-universe or Maven Central.
+
+**R.** The package `SqlRenderRs` exports SqlRender's functions with the same names, arguments
+and defaults. Building it needs a Rust toolchain (rustc 1.93 or newer, and cargo). Install the
+source tarball attached to a GitHub Release: its crates are vendored, so it builds offline.
+
+```r
+install.packages("SqlRenderRs_<version>.tar.gz", repos = NULL, type = "source")
+```
+
+From git, the package must be installed in place, because it builds `crates/sqlrender-core` from
+the repository by a relative path. A package tarball built from `bindings/r` alone (what
+`remotes::install_github` does by default) does not contain that crate, and its install stops
+with "sqlrender-core not found". Either skip that build step, or install from a clone:
+
+```r
+remotes::install_github("p-hoffmann/sqlrender-rs", subdir = "bindings/r", build = FALSE)
+```
+
+```sh
+git clone https://github.com/p-hoffmann/sqlrender-rs && R CMD INSTALL sqlrender-rs/bindings/r
+```
+
+To migrate, replace `SqlRender::` with `SqlRenderRs::`, or call `library(SqlRenderRs)` before
+code that calls the functions unqualified.
+
+**Java.** The jar `sqlrender-rs-<version>.jar` (Maven coordinates
+`io.github.p-hoffmann:sqlrender-rs`) replaces the SqlRender jar on the classpath. It has the
+public static methods and fields of SqlRender 1.20.0's `org.ohdsi.sql.SqlTranslate`,
+`SqlRender` and `SqlSplit`, and carries the native library for linux-x86_64, linux-aarch64
+(glibc 2.35 or newer), macos-aarch64 and windows-x86_64. It runs on Java 8 or newer.
+
+**Not supported:**
+
+- `sparkHandleInsert` (R and Java): it inspects the target table through a live connection,
+  which is a DatabaseConnector concern.
+- Custom replacement patterns: `SqlTranslate.setReplacementPatterns`, and the `*WithPath`
+  methods given a path, throw `UnsupportedOperationException`. Translation is an AST
+  transpiler, so there are no pattern rows to replace. A `*WithPath` method given `null` (in
+  SqlRender: the built-in patterns) translates as the method without the path.
+- Source dialects other than T-SQL: the deprecated `sourceDialect` overloads throw
+  `UnsupportedOperationException` for anything but `"sql server"`. A null `sourceDialect` is
+  accepted as `"sql server"`. The transpiler reads T-SQL only.
+- In R, `launchSqlRenderDeveloper` (a Shiny app) and `supportsJava8` (there is no Java).
+
+**Known gaps.** The jar contains only `SqlTranslate`, `SqlRender` and `SqlSplit`. WebAPI also
+uses `org.ohdsi.sql.BigQuerySparkTranslate.sparkHandleInsert` and `org.ohdsi.sql.StringUtils`,
+so the jar is not yet a full WebAPI drop-in.
+
+Where the bindings behave differently from SqlRender is listed under
+[Bindings (R and Java)](#bindings-r-and-java).
 
 ## Where output differs from SqlRender
 
@@ -216,6 +274,15 @@ permanent, or the target's documented grammar settles the fix.
 |---|---|---|---|
 | `DATEDIFF(hh \| mi \| n \| ss \| s, …)` get SqlRender's `DATEDIFF(hour \| minute \| second)` rule (OHDSI/SqlRender PR #414), e.g. `ROUND((TRUNC(CAST(e AS DATE), 'HH24') - TRUNC(CAST(s AS DATE), 'HH24')) * 24)` | the abbreviations as written | rejected | `exec_oracle` (`fixtures/exec/datediff_time_units.sql`, against SQL Server) |
 | `NVARCHAR(MAX)`, `TEXT` → `VARCHAR2(1024)` | as written (its row matches `VARCHAR(MAX)` as a whole token) | rejected | unit tests in `transforms/oracle.rs` |
+
+### Bindings (R and Java)
+
+| Behaviour | SqlRender | Why |
+|---|---|---|
+| `translate_check`, `SqlTranslate.check` and R's long-name warnings work on the parsed SQL: no warning for a name inside a string or comment, and none for SQL that does not parse | scans the raw text | the check shares the translator's parser |
+| `SqlRender.renderSql` with fewer values than names, or more, throws `RuntimeException` | ignores extra values; throws `ArrayIndexOutOfBoundsException` when there are fewer values than names | a mismatch is a caller error |
+| `createRWrapperForSql` generates `SqlRenderRs::` calls | `SqlRender::` | the wrapper should not need SqlRender installed |
+| Every error from the native library (a core error, a panic, a failed JNI call, out-of-memory included) arrives in Java as `RuntimeException`, with the core's error text for a core error | Java's own exception types (`OutOfMemoryError` for out-of-memory) | the JNI layer turns every native failure into one exception type, so none unwinds into the JVM |
 
 ## Development
 

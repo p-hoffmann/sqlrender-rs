@@ -1,0 +1,53 @@
+# Windows variant of Makevars: builds for the GNU toolchain R uses (Rtools).
+#
+# SQLRENDERRS_CARGO_PROFILE  cargo profile: release (the default) or dev
+# SQLRENDERRS_TARGET_DIR     cargo target directory (default: rust/target in the build tree)
+
+TARGET = $(subst 64,x86_64,$(subst 32,i686,$(WIN)))-pc-windows-gnu
+CARGO_PROFILE = $(if $(SQLRENDERRS_CARGO_PROFILE),$(SQLRENDERRS_CARGO_PROFILE),release)
+PROFILE_DIR = $(if $(filter dev,$(CARGO_PROFILE)),debug,$(CARGO_PROFILE))
+TARGET_DIR = $(if $(SQLRENDERRS_TARGET_DIR),$(SQLRENDERRS_TARGET_DIR),$(CURDIR)/rust/target)
+LIBDIR = $(TARGET_DIR)/$(TARGET)/$(PROFILE_DIR)
+STATLIB = $(LIBDIR)/libsqlrenderrs.a
+PKG_LIBS = -L$(LIBDIR) -lsqlrenderrs -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll
+
+all: $(SHLIB) rust_clean
+
+.PHONY: $(STATLIB)
+
+$(SHLIB): $(STATLIB)
+
+# sqlrender-core is either in the package (a tarball built by tools/vendor.R) or, for an install
+# from a repository clone, at the path src/rust/Cargo.toml names. A tarball built without
+# tools/vendor.R (such as remotes::install_github's default build) has neither: say so instead
+# of cargo's error about a missing path dependency.
+#
+# With vendored crates, cargo builds offline: vendor-config.toml replaces the sources, and the
+# second --config gives their directory as an absolute path (cargo would read a relative one
+# against the parent of the config file's directory). It must be a Windows path (pwd -W):
+# cargo reads the MSYS form /d/a/... as D:\d\a\...
+$(STATLIB):
+	if [ ! -f ./rust/sqlrender-core/Cargo.toml ] && \
+	   [ ! -f ./rust/../../../../crates/sqlrender-core/Cargo.toml ]; then \
+	  echo "sqlrender-core not found: install from the release tarball or a repository clone; see README" >&2; \
+	  exit 1; \
+	fi
+	mkdir -p "$(TARGET_DIR)/libgcc_mock"
+	touch "$(TARGET_DIR)/libgcc_mock/libgcc_eh.a"
+	if [ -f ./rust/vendor.tar.xz ]; then \
+	  rm -rf ./rust/vendor && tar -xJf ./rust/vendor.tar.xz -C ./rust; \
+	fi
+	if [ -d ./rust/vendor ]; then \
+	  vendor_dir=$$(cd ./rust/vendor && (pwd -W 2>/dev/null || pwd)); \
+	  set -- --offline --config vendor-config.toml \
+	    --config "source.vendored-sources.directory='$$vendor_dir'"; \
+	fi; \
+	cd ./rust && \
+	export PATH="$(PATH):$(USERPROFILE)/.cargo/bin" && \
+	  RUSTFLAGS="$(RUSTFLAGS) -L$(TARGET_DIR)/libgcc_mock" \
+	  cargo build --target=$(TARGET) --lib --profile $(CARGO_PROFILE) \
+	    --target-dir "$(TARGET_DIR)" "$$@"
+
+rust_clean: $(SHLIB)
+	rm -rf ./rust/vendor
+	if [ -z "$(SQLRENDERRS_TARGET_DIR)" ]; then rm -rf ./rust/target; fi

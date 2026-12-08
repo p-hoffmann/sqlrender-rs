@@ -304,7 +304,9 @@ pub(crate) fn translate_statement_with(
     }
     let stmt: &str = &text;
     if pipeline.ohdsi_writer {
-        let body = |b: &str| translate_statement_with(b, ctx, pipeline, statement);
+        // Recursion: the body of an `IF` (T-SQL) or of a PL/SQL block, one level per nesting.
+        let body =
+            |b: &str| crate::stack::grow(|| translate_statement_with(b, ctx, pipeline, statement));
         if let Some(out) = transforms::tsql::conditional(stmt, ctx, body) {
             return out;
         }
@@ -428,6 +430,11 @@ fn transpile_ohdsi(sql: &str, target: &str) -> polyglot_sql::Result<Vec<String>>
     ohdsi_dialect::ensure_registered()?;
     let opts = polyglot_sql::TranspileOptions::default().with_complexity_guard(complexity_guard());
     polyglot_sql::transpile_with_by_name(sql, ohdsi_dialect::NAME, target, &opts)
+}
+
+/// One statement of OHDSI SQL parsed as the translator reads it, before any transform.
+pub(crate) fn parse_source(sql: &str) -> polyglot_sql::Result<Vec<Expression>> {
+    parse(sql, ohdsi_dialect::NAME)
 }
 
 /// `polyglot_sql::parse_by_name(sql, dialect)` under [`complexity_guard`].

@@ -117,7 +117,7 @@ fn is_stringy(e: &Expression) -> bool {
         Expression::Literal(l) => matches!(l.as_ref(), Literal::String(_)),
         Expression::Cast(c) => is_string_type(&c.to),
         Expression::Add(op) => is_marked(op),
-        Expression::Paren(p) => is_stringy(&p.this),
+        Expression::Paren(p) => crate::stack::grow(|| is_stringy(&p.this)),
         _ => false,
     }
 }

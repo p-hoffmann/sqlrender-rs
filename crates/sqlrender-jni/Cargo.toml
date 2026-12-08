@@ -1,0 +1,15 @@
+[package]
+name = "sqlrender-jni"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "JNI library behind the Java binding (class org.ohdsi.sql.Native)"
+
+[lib]
+# The library Java loads. Its logic is in sqlrender_core::bindings (unit tested there); the
+# exports are tested from Java.
+crate-type = ["cdylib"]
+
+[dependencies]
+sqlrender-core = { path = "../sqlrender-core" }
+jni = "=0.22.4"

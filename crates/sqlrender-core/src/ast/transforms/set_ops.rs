@@ -161,7 +161,7 @@ fn balanced(op: Op, mut operands: Vec<Expression>) -> Expression {
     }
     let mid = operands.len() / 2;
     let right = operands.split_off(mid);
-    plain_union(op, balanced(op, operands), balanced(op, right))
+    crate::stack::grow(|| plain_union(op, balanced(op, operands), balanced(op, right)))
 }
 
 /// `left <op> right` with no modifiers.

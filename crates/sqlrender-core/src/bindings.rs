@@ -1,0 +1,210 @@
+//! What the language bindings (the R package and the JNI library) share: argument handling,
+//! error texts and the guarded call. A binding converts its host's values, calls one of these,
+//! and converts the result back, so both bindings behave alike and add no translation
+//! behaviour.
+//!
+//! Errors are message strings: a core error's `Display` text, or this module's own text for an
+//! argument error. Every function runs under [`guarded_call`].
+
+use crate::{TargetDialect, TranslateOptions};
+use std::panic::AssertUnwindSafe;
+
+/// A binding call's outcome: the value or the error message.
+pub type Result<T> = std::result::Result<T, String>;
+
+/// Runs `f` under the core's panic guard ([`crate::guarded`]), with enough stack for the
+/// deepest SQL the engine accepts whatever the calling thread's stack size: a panic becomes its
+/// message, so nothing unwinds into or overflows the host.
+pub fn guarded_call<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+    match crate::guarded(AssertUnwindSafe(f)) {
+        Ok(result) => result,
+        Err(panic) => Err(panic.to_string()),
+    }
+}
+
+/// The target dialect named `name` (SqlRender's names).
+pub fn dialect(name: &str) -> Result<TargetDialect> {
+    TargetDialect::from_name(name).map_err(|e| e.to_string())
+}
+
+/// Translate options from the binding's optional arguments; `None` means not set (no temp
+/// emulation schema; the global session id).
+pub fn options(temp_schema: Option<String>, session_id: Option<String>) -> TranslateOptions {
+    let mut opts = TranslateOptions::new();
+    if let Some(schema) = temp_schema {
+        opts = opts.with_temp_emulation_schema(schema);
+    }
+    if let Some(id) = session_id {
+        opts = opts.with_session_id(id);
+    }
+    opts
+}
+
+/// Parameters given as parallel name and value lists, paired; different lengths are an error.
+pub fn params<'a, S: AsRef<str>>(
+    names: &'a [S],
+    values: &'a [S],
+) -> Result<Vec<(&'a str, &'a str)>> {
+    if names.len() != values.len() {
+        return Err(format!(
+            "{} parameter names but {} values",
+            names.len(),
+            values.len()
+        ));
+    }
+    Ok(names
+        .iter()
+        .map(AsRef::as_ref)
+        .zip(values.iter().map(AsRef::as_ref))
+        .collect())
+}
+
+/// [`crate::translate()`] to the dialect named `target`.
+pub fn translate(sql: &str, target: &str, opts: &TranslateOptions) -> Result<String> {
+    guarded_call(|| crate::translate(sql, dialect(target)?, opts).map_err(|e| e.to_string()))
+}
+
+/// [`crate::translate_single_statement()`] to the dialect named `target`.
+pub fn translate_single(sql: &str, target: &str, opts: &TranslateOptions) -> Result<String> {
+    guarded_call(|| {
+        crate::translate_single_statement(sql, dialect(target)?, opts).map_err(|e| e.to_string())
+    })
+}
+
+/// [`crate::render()`] with the parameters as parallel name and value lists ([`params`]).
+pub fn render<S: AsRef<str>>(sql: &str, names: &[S], values: &[S]) -> Result<String> {
+    guarded_call(|| crate::render(sql, &params(names, values)?).map_err(|e| e.to_string()))
+}
+
+/// [`crate::render_check()`] for the parameter names: SqlRender's `check` does not use the
+/// values.
+pub fn render_check<S: AsRef<str>>(sql: &str, names: &[S]) -> Result<Vec<String>> {
+    guarded_call(|| {
+        let pairs: Vec<(&str, &str)> = names.iter().map(|n| (n.as_ref(), "")).collect();
+        Ok(crate::render_check(sql, &pairs))
+    })
+}
+
+/// [`crate::translate_check()`] for the dialect named `target`.
+pub fn translate_check(sql: &str, target: &str) -> Result<Vec<String>> {
+    guarded_call(|| Ok(crate::translate_check(sql, dialect(target)?)))
+}
+
+/// [`crate::split_sql()`].
+pub fn split(sql: &str) -> Result<Vec<String>> {
+    guarded_call(|| Ok(crate::split_sql(sql)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn guarded_call_passes_values_and_errors_through() {
+        assert_eq!(guarded_call(|| Ok::<_, String>(7)), Ok(7));
+        assert_eq!(
+            guarded_call(|| Err::<i32, _>("boom".to_string())),
+            Err("boom".to_string())
+        );
+    }
+
+    #[test]
+    fn guarded_call_turns_a_panic_into_an_error() {
+        let err = guarded_call::<String>(|| panic!("test panic")).unwrap_err();
+        assert!(err.contains("test panic"), "{err}");
+    }
+
+    #[test]
+    fn options_maps_none_to_unset() {
+        assert_eq!(options(None, None), TranslateOptions::new());
+        assert_eq!(
+            options(Some("scratch".into()), Some("abc".into())),
+            TranslateOptions::new()
+                .with_session_id("abc")
+                .with_temp_emulation_schema("scratch")
+        );
+    }
+
+    #[test]
+    fn params_pairs_names_with_values() {
+        let names = s(&["a", "b"]);
+        assert_eq!(
+            params(&names, &s(&["1", "2"])).unwrap(),
+            vec![("a", "1"), ("b", "2")]
+        );
+        assert_eq!(
+            params(&names, &s(&["1"])).unwrap_err(),
+            "2 parameter names but 1 values"
+        );
+    }
+
+    #[test]
+    fn translate_equals_core() {
+        let sql = "SELECT TOP 10 * FROM #tmp;";
+        let opts = options(Some("scratch".into()), Some("abcdefgh".into()));
+        for target in ["postgresql", "oracle", "sql server"] {
+            let d = TargetDialect::from_name(target).unwrap();
+            assert_eq!(
+                translate(sql, target, &opts),
+                crate::translate(sql, d, &opts).map_err(|e| e.to_string()),
+                "{target}"
+            );
+            assert_eq!(
+                translate_single(sql, target, &opts),
+                crate::translate_single_statement(sql, d, &opts).map_err(|e| e.to_string()),
+                "{target}"
+            );
+        }
+    }
+
+    #[test]
+    fn errors_are_the_core_error_texts() {
+        let unknown = TargetDialect::from_name("nosuchdb")
+            .unwrap_err()
+            .to_string();
+        let opts = TranslateOptions::new();
+        assert_eq!(
+            translate("SELECT 1;", "nosuchdb", &opts),
+            Err(unknown.clone())
+        );
+        assert_eq!(
+            translate_single("SELECT 1", "nosuchdb", &opts),
+            Err(unknown.clone())
+        );
+        assert_eq!(translate_check("SELECT 1", "nosuchdb"), Err(unknown));
+        let sql = "SELECT ROW_NUMBER() OVER CONVERT(VARBINARY, val, 1) rn WHERE rn <= 1";
+        let expected = crate::translate(sql, TargetDialect::PostgreSql, &opts)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(translate(sql, "postgresql", &opts), Err(expected));
+    }
+
+    #[test]
+    fn render_and_checks_equal_core() {
+        let sql = "SELECT * FROM @a WHERE x = @b;";
+        assert_eq!(
+            render(sql, &["a", "b"], &["t", "1"]),
+            Ok("SELECT * FROM t WHERE x = 1;".to_string())
+        );
+        assert_eq!(render::<&str>(sql, &[], &[]), Ok(sql.to_string()));
+        assert_eq!(
+            render(sql, &["a"], &[]),
+            Err("1 parameter names but 0 values".to_string())
+        );
+        assert_eq!(
+            render_check("SELECT @a;", &["a", "b"]),
+            Ok(vec!["Parameter 'b' not found in SQL".to_string()])
+        );
+        let long =
+            "CREATE TABLE #abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij (x INT);";
+        let expected = crate::translate_check(long, TargetDialect::Oracle);
+        assert!(!expected.is_empty());
+        assert_eq!(translate_check(long, "oracle"), Ok(expected));
+        let two = "SELECT 1; SELECT 2;";
+        assert_eq!(split(two), Ok(crate::split_sql(two)));
+    }
+}

@@ -34,7 +34,7 @@ pub(super) mod spark;
 pub(super) mod spelling;
 pub(super) mod sqlite;
 pub(super) mod statements;
-pub(super) mod temp_tables;
+pub(crate) mod temp_tables;
 pub(super) mod tsql;
 pub(super) mod types;
 

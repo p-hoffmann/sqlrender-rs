@@ -1,6 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/sqlrender-core", "crates/sqlrender-cli"]
+members = ["crates/sqlrender-core", "crates/sqlrender-cli", "crates/sqlrender-jni"]
+# The R package's crate has its own workspace and lockfile.
+exclude = ["bindings/r/src/rust"]
 
 [patch.crates-io]
 polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "fb11429a5eb54767cedd28282c6bbd1f81f9ea50" }
