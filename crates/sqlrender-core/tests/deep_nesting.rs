@@ -130,3 +130,35 @@ fn one_level_deeper_is_the_guard_error() {
     assert_guard_rejects(&nested_case(MAX_CASE + 1));
     assert_guard_rejects(&nested_parens(MAX_PARENS + 1));
 }
+
+/// Terms in the long AND and OR chains: far more than the depth guard's limit, which does not
+/// count AND/OR nesting. Polyglot's parser builds such a chain as a balanced tree (about 16
+/// levels for 50,000 terms); these tests fail if a chain ever becomes as deep as it is long on
+/// the way through any target's transforms, generation or drop.
+const CHAIN_TERMS: usize = 50_000;
+
+fn chain(op: &str, terms: usize) -> String {
+    let conds: Vec<String> = (0..terms).map(|i| format!("a = {i}")).collect();
+    format!("SELECT a FROM t WHERE {};", conds.join(&format!(" {op} ")))
+}
+
+/// A long `op` chain translates on a thread of [`RED_ZONE_PLUS_1_MIB`] for every target,
+/// keeping every term.
+fn assert_long_chain_translates(op: &str) {
+    let sql = chain(op, CHAIN_TERMS);
+    for (name, out) in translate_all(&sql, RED_ZONE_PLUS_1_MIB) {
+        let out = out.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let count = out.to_ascii_uppercase().matches(&format!(" {op} ")).count();
+        assert_eq!(count, CHAIN_TERMS - 1, "{name}: terms kept");
+    }
+}
+
+#[test]
+fn long_and_chain_translates_on_the_red_zone_plus_1_mib() {
+    assert_long_chain_translates("AND");
+}
+
+#[test]
+fn long_or_chain_translates_on_the_red_zone_plus_1_mib() {
+    assert_long_chain_translates("OR");
+}
