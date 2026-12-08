@@ -27,6 +27,10 @@ $(SHLIB): $(STATLIB)
 # With vendored crates, cargo builds offline: vendor-config.toml replaces the sources, and the
 # second --config gives their directory as an absolute path (cargo would read a relative one
 # against the parent of the config file's directory).
+#
+# On macOS, C code inside the crates (built by cc-rs) would otherwise target the SDK's macOS
+# version, newer than the one R links for, and R CMD check reports the linker's warning.
+# 11.0 is the oldest macOS that arm64 R supports. Other platforms ignore the variable.
 $(STATLIB):
 	if [ ! -f ./rust/sqlrender-core/Cargo.toml ] && \
 	   [ ! -f ./rust/../../../../crates/sqlrender-core/Cargo.toml ]; then \
@@ -42,6 +46,7 @@ $(STATLIB):
 	fi; \
 	cd ./rust && \
 	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
+	  export MACOSX_DEPLOYMENT_TARGET="$${MACOSX_DEPLOYMENT_TARGET:-11.0}" && \
 	  cargo build --lib --profile $(CARGO_PROFILE) \
 	    --target-dir "$(TARGET_DIR)" "$$@"
 
