@@ -50,6 +50,10 @@ pub use translate::{__translate_statement_empty_pipeline, guarded};
 pub use translate::{translate, translate_single_statement};
 pub use transpile::transpile;
 
+/// The red zone of the core's stack growth (`stack.rs`): polyglot's. Not part of the API.
+#[doc(hidden)]
+pub const __STACK_RED_ZONE: usize = stack::RED_ZONE;
+
 /// Every marker the translator puts into polyglot's tree while it works. None may appear in
 /// translated SQL; `tests/leak.rs` checks that. Not part of the API.
 #[doc(hidden)]

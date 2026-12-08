@@ -182,17 +182,25 @@ thread_local! {
     static GUARD_DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
-/// Runs `f`, turning a panic into [`TranslateError::Engine`] so it never aborts the host.
-/// The default panic message is not printed for panics caught here. `f` runs with enough stack
-/// for the deepest SQL polyglot's complexity guard accepts, on a new stack segment if the
-/// calling thread has too little left (see `stack.rs`), so a deeply nested statement cannot
-/// overflow the caller's stack either.
+/// Runs `f`, an entry into polyglot, turning a panic into [`TranslateError::Engine`] so it
+/// never aborts the host. The default panic message is not printed for panics caught here. `f`
+/// runs with at least polyglot's red zone of stack, on a new stack segment if the calling
+/// thread has less left (see `stack.rs`); polyglot grows the stack from there, so a deeply
+/// nested statement cannot overflow the caller's stack.
 #[doc(hidden)]
 pub fn guarded<T>(f: impl FnOnce() -> T + UnwindSafe) -> Result<T, TranslateError> {
+    // Inside the catch, so a failure to allocate the segment (a panic in `stacker`) is caught.
+    guarded_on_this_stack(|| crate::stack::grow(f))
+}
+
+/// [`guarded`] on the calling thread's stack, never switching: for calls that do not enter
+/// polyglot (or enter it only through [`guarded`]).
+pub(crate) fn guarded_on_this_stack<T>(
+    f: impl FnOnce() -> T + UnwindSafe,
+) -> Result<T, TranslateError> {
     install_quiet_hook();
     GUARD_DEPTH.with(|d| d.set(d.get() + 1));
-    // Inside the catch, so a failure to allocate the segment (a panic in `stacker`) is caught.
-    let res = panic::catch_unwind(|| crate::stack::deep(f));
+    let res = panic::catch_unwind(f);
     GUARD_DEPTH.with(|d| d.set(d.get() - 1));
     res.map_err(|payload| {
         let msg = payload

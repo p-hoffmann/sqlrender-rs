@@ -1,9 +1,13 @@
 //! The deepest statements polyglot's complexity guard accepts translate on a thread with a
-//! small stack, for every supported target: the core grows its own stack (`src/stack.rs`), so
-//! a caller's thread size (a JVM thread, R's main thread) cannot turn deep SQL into a stack
-//! overflow, which would abort the process.
+//! small stack, for every supported target: the core and polyglot grow the stack
+//! (`src/stack.rs`), so a caller's thread size (a JVM thread, R's main thread) cannot turn deep
+//! SQL into a stack overflow, which would abort the process.
 
-use sqlrender_core::{supported_dialects, translate, TranslateError, TranslateOptions};
+use sqlrender_core::{
+    supported_dialects, translate, TranslateError, TranslateOptions, __STACK_RED_ZONE,
+};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The deepest `CASE` nesting the guard accepts (511 gives `E_GUARD_AST_DEPTH_EXCEEDED`).
 const MAX_CASE: usize = 510;
@@ -11,8 +15,13 @@ const MAX_CASE: usize = 510;
 const MAX_PARENS: usize = 511;
 
 const SMALL_STACK: usize = 256 * 1024;
-/// Enough that the core never switches stacks on it (more than its largest red zone).
+/// Just more than the red zone: the core does not switch stacks when it enters polyglot, so
+/// only polyglot's own growth keeps the translation on this thread from overflowing.
+const RED_ZONE_PLUS_1_MIB: usize = __STACK_RED_ZONE + 1024 * 1024;
+/// Enough that neither the core nor polyglot ever switches stacks on it.
 const LARGE_STACK: usize = 512 * 1024 * 1024;
+
+type Results = Vec<(String, Result<String, TranslateError>)>;
 
 fn nested_case(depth: usize) -> String {
     let mut s = String::from("1");
@@ -27,7 +36,7 @@ fn nested_parens(depth: usize) -> String {
 }
 
 /// The translation of `sql` for every supported target, on a thread with `stack` bytes.
-fn translate_all(sql: &str, stack: usize) -> Vec<(String, Result<String, TranslateError>)> {
+fn translate_all(sql: &str, stack: usize) -> Results {
     let sql = sql.to_string();
     std::thread::Builder::new()
         .stack_size(stack)
@@ -45,11 +54,25 @@ fn translate_all(sql: &str, stack: usize) -> Vec<(String, Result<String, Transla
         .unwrap()
 }
 
-fn assert_translates_on_small_stack(sql: &str, marker: &str, depth: usize) {
-    let small = translate_all(sql, SMALL_STACK);
-    let large = translate_all(sql, LARGE_STACK);
-    assert_eq!(small.len(), 17);
-    for ((name, out), (_, reference)) in small.iter().zip(&large) {
+/// [`translate_all`] on [`LARGE_STACK`], computed once per statement.
+fn reference(sql: &str) -> Arc<Results> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<Results>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(r) = cache.lock().unwrap().get(sql) {
+        return r.clone();
+    }
+    let r = Arc::new(translate_all(sql, LARGE_STACK));
+    cache.lock().unwrap().insert(sql.to_string(), r.clone());
+    r
+}
+
+/// `sql` translates on a thread of `stack` bytes for every target, as on [`LARGE_STACK`],
+/// keeping all `depth` levels of `marker`.
+fn assert_translates_on(stack: usize, sql: &str, marker: &str, depth: usize) {
+    let out = translate_all(sql, stack);
+    let large = reference(sql);
+    assert_eq!(out.len(), 17);
+    for ((name, out), (_, reference)) in out.iter().zip(large.iter()) {
         let out = out
             .as_ref()
             .unwrap_or_else(|e| panic!("{name}: rejected at the guard's maximum depth: {e}"));
@@ -74,12 +97,32 @@ fn assert_guard_rejects(sql: &str) {
 
 #[test]
 fn deepest_nested_case_translates_on_a_small_stack() {
-    assert_translates_on_small_stack(&nested_case(MAX_CASE), "CASE", MAX_CASE);
+    assert_translates_on(SMALL_STACK, &nested_case(MAX_CASE), "CASE", MAX_CASE);
 }
 
 #[test]
 fn deepest_nested_parentheses_translate_on_a_small_stack() {
-    assert_translates_on_small_stack(&nested_parens(MAX_PARENS), "(", MAX_PARENS);
+    assert_translates_on(SMALL_STACK, &nested_parens(MAX_PARENS), "(", MAX_PARENS);
+}
+
+#[test]
+fn deepest_nested_case_translates_on_the_red_zone_plus_1_mib() {
+    assert_translates_on(
+        RED_ZONE_PLUS_1_MIB,
+        &nested_case(MAX_CASE),
+        "CASE",
+        MAX_CASE,
+    );
+}
+
+#[test]
+fn deepest_nested_parentheses_translate_on_the_red_zone_plus_1_mib() {
+    assert_translates_on(
+        RED_ZONE_PLUS_1_MIB,
+        &nested_parens(MAX_PARENS),
+        "(",
+        MAX_PARENS,
+    );
 }
 
 #[test]

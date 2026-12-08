@@ -12,11 +12,12 @@ use std::panic::AssertUnwindSafe;
 /// A binding call's outcome: the value or the error message.
 pub type Result<T> = std::result::Result<T, String>;
 
-/// Runs `f` under the core's panic guard ([`crate::guarded`]), with enough stack for the
-/// deepest SQL the engine accepts whatever the calling thread's stack size: a panic becomes its
-/// message, so nothing unwinds into or overflows the host.
+/// Runs `f` under the core's panic guard: a panic becomes its message, so nothing unwinds into
+/// the host. `f` runs on the calling thread's stack; the core switches to a larger stack only
+/// where it enters the SQL engine ([`crate::guarded`]), so deep SQL cannot overflow the host's
+/// stack either.
 pub fn guarded_call<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
-    match crate::guarded(AssertUnwindSafe(f)) {
+    match crate::translate::guarded_on_this_stack(AssertUnwindSafe(f)) {
         Ok(result) => result,
         Err(panic) => Err(panic.to_string()),
     }
@@ -116,6 +117,40 @@ mod tests {
     fn guarded_call_turns_a_panic_into_an_error() {
         let err = guarded_call::<String>(|| panic!("test panic")).unwrap_err();
         assert!(err.contains("test panic"), "{err}");
+    }
+
+    /// Runs `f` on a new thread with `stack` bytes of stack.
+    fn on_thread<T: Send + 'static>(stack: usize, f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(stack)
+            .spawn(f)
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn calls_that_do_not_enter_the_engine_run_on_a_small_stack_without_switching() {
+        const SMALL: usize = 256 * 1024;
+        on_thread(SMALL, || {
+            // No new segment: less stack left than the thread has.
+            let left = guarded_call(|| Ok(stacker::remaining_stack().unwrap())).unwrap();
+            assert!(left < SMALL, "switched stacks: {left} bytes left");
+
+            let depth = 500;
+            let template = format!(
+                "SELECT {}1{} FROM t;",
+                "{@a == 1}?{".repeat(depth),
+                "}:{0}".repeat(depth)
+            );
+            let rendered = render(&template, &["a"], &["1"]).unwrap();
+            assert_eq!(rendered, "SELECT 1 FROM t;");
+            assert_eq!(render_check(&template, &["a"]), Ok(vec![]));
+
+            let sql = "SELECT 1;\n".repeat(depth);
+            assert_eq!(split(&sql).unwrap().len(), depth);
+            assert_eq!(crate::split_sql(&sql).len(), depth);
+        });
     }
 
     #[test]
