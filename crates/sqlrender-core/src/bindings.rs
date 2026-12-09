@@ -12,11 +12,12 @@ use std::panic::AssertUnwindSafe;
 /// A binding call's outcome: the value or the error message.
 pub type Result<T> = std::result::Result<T, String>;
 
-/// Runs `f` under the core's panic guard ([`crate::guarded`]), with enough stack for the
-/// deepest SQL the engine accepts whatever the calling thread's stack size: a panic becomes its
-/// message, so nothing unwinds into or overflows the host.
+/// Runs `f` under the core's panic guard: a panic becomes its message, so nothing unwinds into
+/// the host. `f` runs on the calling thread's stack; the core switches to a larger stack only
+/// where it enters the SQL engine ([`crate::guarded`]), so deep SQL cannot overflow the host's
+/// stack either.
 pub fn guarded_call<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
-    match crate::guarded(AssertUnwindSafe(f)) {
+    match crate::translate::guarded_on_this_stack(AssertUnwindSafe(f)) {
         Ok(result) => result,
         Err(panic) => Err(panic.to_string()),
     }
@@ -95,6 +96,35 @@ pub fn split(sql: &str) -> Result<Vec<String>> {
     guarded_call(|| Ok(crate::split_sql(sql)))
 }
 
+/// [`crate::spark_insert_targets()`].
+pub fn spark_insert_targets(sql: &str) -> Result<Vec<String>> {
+    guarded_call(|| crate::spark_insert_targets(sql).map_err(|e| e.to_string()))
+}
+
+/// [`crate::spark_handle_insert()`] with the table columns given as parallel lists: the
+/// columns of `tables[i]` are `columns[i]`, `None` where the lookup failed. A target not in
+/// `tables` counts as a failed lookup; different lengths are an error.
+pub fn spark_handle_insert<S: AsRef<str>>(
+    sql: &str,
+    tables: &[S],
+    columns: &[Option<Vec<String>>],
+) -> Result<String> {
+    if tables.len() != columns.len() {
+        return Err(format!(
+            "{} tables but {} column lists",
+            tables.len(),
+            columns.len()
+        ));
+    }
+    let lookup = |target: &str| {
+        tables
+            .iter()
+            .position(|t| t.as_ref() == target)
+            .and_then(|i| columns[i].clone())
+    };
+    guarded_call(|| crate::spark_handle_insert(sql, &lookup).map_err(|e| e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,6 +146,40 @@ mod tests {
     fn guarded_call_turns_a_panic_into_an_error() {
         let err = guarded_call::<String>(|| panic!("test panic")).unwrap_err();
         assert!(err.contains("test panic"), "{err}");
+    }
+
+    /// Runs `f` on a new thread with `stack` bytes of stack.
+    fn on_thread<T: Send + 'static>(stack: usize, f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new()
+            .stack_size(stack)
+            .spawn(f)
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn calls_that_do_not_enter_the_engine_run_on_a_small_stack_without_switching() {
+        const SMALL: usize = 256 * 1024;
+        on_thread(SMALL, || {
+            // No new segment: less stack left than the thread has.
+            let left = guarded_call(|| Ok(stacker::remaining_stack().unwrap())).unwrap();
+            assert!(left < SMALL, "switched stacks: {left} bytes left");
+
+            let depth = 500;
+            let template = format!(
+                "SELECT {}1{} FROM t;",
+                "{@a == 1}?{".repeat(depth),
+                "}:{0}".repeat(depth)
+            );
+            let rendered = render(&template, &["a"], &["1"]).unwrap();
+            assert_eq!(rendered, "SELECT 1 FROM t;");
+            assert_eq!(render_check(&template, &["a"]), Ok(vec![]));
+
+            let sql = "SELECT 1;\n".repeat(depth);
+            assert_eq!(split(&sql).unwrap().len(), depth);
+            assert_eq!(crate::split_sql(&sql).len(), depth);
+        });
     }
 
     #[test]
@@ -181,6 +245,29 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert_eq!(translate(sql, "postgresql", &opts), Err(expected));
+    }
+
+    #[test]
+    fn spark_insert_equals_core() {
+        let sql = "INSERT INTO t (b) VALUES (1);\nINSERT INTO u (a) SELECT 1;";
+        assert_eq!(
+            spark_insert_targets(sql),
+            Ok(vec!["t".to_string(), "u".to_string()])
+        );
+        let cols = |t: &str| (t == "t").then(|| s(&["a", "b"]));
+        assert_eq!(
+            spark_handle_insert(sql, &["t", "u"], &[Some(s(&["a", "b"])), None]),
+            crate::spark_handle_insert(sql, &cols).map_err(|e| e.to_string())
+        );
+        // A target missing from the tables is a failed lookup.
+        assert_eq!(
+            spark_handle_insert(sql, &["t"], &[Some(s(&["a", "b"]))]),
+            crate::spark_handle_insert(sql, &cols).map_err(|e| e.to_string())
+        );
+        assert_eq!(
+            spark_handle_insert(sql, &["t"], &[]),
+            Err("1 tables but 0 column lists".to_string())
+        );
     }
 
     #[test]

@@ -131,6 +131,7 @@
 
 mod ohdsi_dialect;
 pub(crate) mod profile;
+pub(crate) mod spark_insert;
 pub(crate) mod transforms;
 
 use crate::dialect::TargetDialect;

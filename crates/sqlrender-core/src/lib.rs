@@ -33,6 +33,7 @@ pub mod error;
 pub(crate) mod hints;
 pub mod options;
 pub mod render;
+mod spark_insert;
 pub mod split;
 mod stack;
 pub(crate) mod tokenize;
@@ -44,11 +45,16 @@ pub use dialect::{supported_dialects, temp_table_prefix, TargetDialect};
 pub use error::{RenderError, TranslateError};
 pub use options::{generate_session_id, global_session_id, TranslateOptions};
 pub use render::{render, render_check};
+pub use spark_insert::{spark_handle_insert, spark_insert_targets};
 pub use split::split_sql;
 #[doc(hidden)]
 pub use translate::{__translate_statement_empty_pipeline, guarded};
 pub use translate::{translate, translate_single_statement};
 pub use transpile::transpile;
+
+/// The red zone of the core's stack growth (`stack.rs`): polyglot's. Not part of the API.
+#[doc(hidden)]
+pub const __STACK_RED_ZONE: usize = stack::RED_ZONE;
 
 /// Every marker the translator puts into polyglot's tree while it works. None may appear in
 /// translated SQL; `tests/leak.rs` checks that. Not part of the API.

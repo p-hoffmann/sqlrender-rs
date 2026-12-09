@@ -40,9 +40,13 @@ pub fn translate_check(sql: &str, _target: TargetDialect) -> Vec<String> {
         }
         // A panic in the engine is a statement that does not parse.
         let parsed = crate::guarded(|| crate::ast::parse_source(&body));
-        for e in parsed.into_iter().flatten().flatten() {
-            names.collect(e);
-        }
+        // The walks enter polyglot, and the trees are dropped here: with as much stack as
+        // `guarded` gives.
+        crate::stack::grow(|| {
+            for e in parsed.into_iter().flatten().flatten() {
+                names.collect(e);
+            }
+        });
     }
     let temps: Vec<String> = names
         .temps

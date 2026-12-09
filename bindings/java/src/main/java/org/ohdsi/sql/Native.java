@@ -33,4 +33,13 @@ final class Native {
 	static native String generateSessionId();
 
 	static native String globalSessionId();
+
+	/** The target of each INSERT {@link #sparkHandleInsert} would rewrite, as written. */
+	static native String[] sparkInsertTargets(String sql);
+
+	/**
+	 * The INSERTs of {@code sql} rewritten to name every table column; {@code columns[i]} are the
+	 * columns of {@code tables[i]}, {@code null} where the lookup failed.
+	 */
+	static native String sparkHandleInsert(String sql, String[] tables, String[][] columns);
 }

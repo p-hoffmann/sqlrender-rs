@@ -31,3 +31,15 @@ jobs:
         run: |
           cargo test --workspace
           { echo "## sqlglot compatibility (pinned fixture)"; echo; cat "$SQLGLOT_SUMMARY"; } >> "$GITHUB_STEP_SUMMARY"
+
+  # The stack tests in release too: frames and inlining differ from debug, and only the Java
+  # tests would otherwise see a release build.
+  deep-nesting-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --locked -p sqlrender-core --test deep_nesting
