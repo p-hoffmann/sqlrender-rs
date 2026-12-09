@@ -137,15 +137,18 @@ fn one_level_deeper_is_the_guard_error() {
 /// the way through any target's transforms, generation or drop.
 const CHAIN_TERMS: usize = 50_000;
 
-fn chain(op: &str, terms: usize) -> String {
+/// `a = 0 <op> a = 1 <op> …` with `terms` terms; `comment` goes before the first connector.
+fn chain(op: &str, terms: usize, comment: &str) -> String {
     let conds: Vec<String> = (0..terms).map(|i| format!("a = {i}")).collect();
-    format!("SELECT a FROM t WHERE {};", conds.join(&format!(" {op} ")))
+    let rest = conds[1..].join(&format!(" {op} "));
+    format!("SELECT a FROM t WHERE {}{comment} {op} {rest};", conds[0])
 }
 
 /// A long `op` chain translates on a thread of [`RED_ZONE_PLUS_1_MIB`] for every target,
-/// keeping every term.
-fn assert_long_chain_translates(op: &str) {
-    let sql = chain(op, CHAIN_TERMS);
+/// keeping every term. A `comment` on a connector does not stop the parser from rebalancing
+/// the chain (polyglot fork 9bc3685), so it stays about as shallow as without one.
+fn assert_long_chain_translates(op: &str, comment: &str) {
+    let sql = chain(op, CHAIN_TERMS, comment);
     for (name, out) in translate_all(&sql, RED_ZONE_PLUS_1_MIB) {
         let out = out.unwrap_or_else(|e| panic!("{name}: {e}"));
         let count = out.to_ascii_uppercase().matches(&format!(" {op} ")).count();
@@ -155,10 +158,30 @@ fn assert_long_chain_translates(op: &str) {
 
 #[test]
 fn long_and_chain_translates_on_the_red_zone_plus_1_mib() {
-    assert_long_chain_translates("AND");
+    assert_long_chain_translates("AND", "");
 }
 
 #[test]
 fn long_or_chain_translates_on_the_red_zone_plus_1_mib() {
-    assert_long_chain_translates("OR");
+    assert_long_chain_translates("OR", "");
+}
+
+#[test]
+fn long_and_chain_with_a_block_comment_translates_on_the_red_zone_plus_1_mib() {
+    assert_long_chain_translates("AND", " /* c */");
+}
+
+#[test]
+fn long_and_chain_with_a_line_comment_translates_on_the_red_zone_plus_1_mib() {
+    assert_long_chain_translates("AND", " --c\n");
+}
+
+#[test]
+fn long_or_chain_with_a_block_comment_translates_on_the_red_zone_plus_1_mib() {
+    assert_long_chain_translates("OR", " /* c */");
+}
+
+#[test]
+fn long_or_chain_with_a_line_comment_translates_on_the_red_zone_plus_1_mib() {
+    assert_long_chain_translates("OR", " --c\n");
 }
