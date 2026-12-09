@@ -235,3 +235,101 @@ fn expected_identity_rewrite(stmt: &str) -> Option<String> {
         ))
     }
 }
+
+/// Spark statements of the corpus below that are an `INSERT INTO <name> (` but that
+/// `spark_insert_targets` does not take, with the reason (id of the fixture case and the
+/// statement's index in its output).
+const CORPUS_EXCEPTIONS: &[(&str, &str)] = &[];
+
+/// Whether `stmt` (comments before it skipped) starts `INSERT INTO <name> (`.
+fn has_column_list(stmt: &str) -> bool {
+    let mut s = stmt.trim_start();
+    loop {
+        if let Some(rest) = s.strip_prefix("--") {
+            s = rest.split_once('\n').map_or("", |(_, r)| r).trim_start();
+        } else if let Some(rest) = s.strip_prefix("/*") {
+            s = rest.split_once("*/").map_or("", |(_, r)| r).trim_start();
+        } else {
+            break;
+        }
+    }
+    let mut words = s.split_whitespace();
+    let (Some(insert), Some(into)) = (words.next(), words.next()) else {
+        return false;
+    };
+    if !insert.eq_ignore_ascii_case("INSERT") || !into.eq_ignore_ascii_case("INTO") {
+        return false;
+    }
+    let after_into = &s[s.to_ascii_uppercase().find("INTO").unwrap() + 4..];
+    let rest = after_into.trim_start();
+    let name_end = rest
+        .find(|c: char| c.is_whitespace() || c == '(')
+        .unwrap_or(rest.len());
+    name_end > 0 && rest[name_end..].trim_start().starts_with('(')
+}
+
+/// Every Spark `INSERT INTO <name> (…)` statement of the translate fixtures, as SqlRender wrote
+/// it (`translate.json`'s spark outputs) and as we translate every fixture input (both
+/// `translate.json` and `patterns.json`) to spark, has exactly one target.
+#[test]
+fn every_corpus_insert_with_a_column_list_has_one_target() {
+    #[derive(Deserialize)]
+    struct Translate {
+        id: String,
+        sql: String,
+        dialect: String,
+        expected: Option<String>,
+    }
+    let mut spark: Vec<(String, String)> = Vec::new();
+    let opts = sqlrender_core::TranslateOptions::new()
+        .with_temp_emulation_schema("scratch")
+        .with_session_id("abcdefgh");
+    let mut seen = std::collections::HashSet::new();
+    for file in ["sqlrender/translate.json", "sqlrender/patterns.json"] {
+        for c in common::load::<Translate>(file).cases {
+            if c.dialect == "spark" {
+                if let Some(e) = &c.expected {
+                    spark.push((format!("{} (sqlrender)", c.id), e.clone()));
+                }
+            }
+            if seen.insert(c.sql.clone()) {
+                if let Ok(out) =
+                    sqlrender_core::translate(&c.sql, sqlrender_core::TargetDialect::Spark, &opts)
+                {
+                    spark.push((format!("{} (ours)", c.id), out));
+                }
+            }
+        }
+    }
+    let mut checked = 0;
+    let mut failures = Vec::new();
+    let mut exceptions_seen = Vec::new();
+    for (id, sql) in &spark {
+        for (i, stmt) in sqlrender_core::split_sql(sql).iter().enumerate() {
+            if !has_column_list(stmt) {
+                continue;
+            }
+            checked += 1;
+            let key = format!("{id} #{i}");
+            let targets =
+                sqlrender_core::spark_insert_targets(stmt).unwrap_or_else(|e| panic!("{key}: {e}"));
+            let listed = CORPUS_EXCEPTIONS.iter().any(|(k, _)| *k == key);
+            match (targets.len(), listed) {
+                (1, false) => {}
+                (1, true) => {
+                    failures.push(format!("{key}: listed as an exception but has a target"))
+                }
+                (_, true) => exceptions_seen.push(key),
+                (n, false) => failures.push(format!("{key}: {n} targets for {stmt:?}")),
+            }
+        }
+    }
+    eprintln!("{checked} INSERT statements with a column list checked");
+    assert!(checked >= 5, "only {checked} INSERT statements found");
+    assert_eq!(
+        exceptions_seen.len(),
+        CORPUS_EXCEPTIONS.len(),
+        "exceptions not seen: {CORPUS_EXCEPTIONS:?}"
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

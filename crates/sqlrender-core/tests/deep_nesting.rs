@@ -185,3 +185,77 @@ fn long_or_chain_with_a_block_comment_translates_on_the_red_zone_plus_1_mib() {
 fn long_or_chain_with_a_line_comment_translates_on_the_red_zone_plus_1_mib() {
     assert_long_chain_translates("OR", " --c\n");
 }
+
+/// `f` on a new thread of `stack` bytes.
+fn on_thread<T: Send + 'static>(stack: usize, f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(stack)
+        .spawn(f)
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// `INSERT INTO t (b) …` whose one value is `value(depth)`, as `VALUES` or as a query.
+fn deep_insert(values: bool, depth: usize, value: fn(usize) -> String) -> String {
+    let v = value(depth);
+    if values {
+        format!("INSERT INTO t (b) VALUES ({v});")
+    } else {
+        format!("INSERT INTO t (b) SELECT {v} FROM s;")
+    }
+}
+
+fn case_value(depth: usize) -> String {
+    let mut s = String::from("1");
+    for _ in 0..depth {
+        s = format!("CASE WHEN a = 1 THEN {s} ELSE 0 END");
+    }
+    s
+}
+
+fn paren_value(depth: usize) -> String {
+    format!("{}1{}", "(".repeat(depth), ")".repeat(depth))
+}
+
+/// The Spark INSERT rewrite at the deepest nesting the guard accepts inside an INSERT (within
+/// a few levels of the `SELECT` maximum) runs on a thread of [`RED_ZONE_PLUS_1_MIB`] as on
+/// [`LARGE_STACK`]: parsing, wrapping, generating and dropping the tree.
+fn assert_spark_insert_on_small_stack(values: bool, max: usize, value: fn(usize) -> String) {
+    let columns = |_: &str| Some(vec!["a".to_string(), "b".to_string()]);
+    let depth = (max - 8..=max)
+        .rev()
+        .find(|d| {
+            let sql = deep_insert(values, *d, value);
+            on_thread(LARGE_STACK, move || {
+                sqlrender_core::spark_insert_targets(&sql).map(|t| t.len()) == Ok(1)
+            })
+        })
+        .unwrap_or_else(|| panic!("no INSERT within 8 levels of {max} is rewritten"));
+    let sql = deep_insert(values, depth, value);
+    let run = move |stack: usize| {
+        let sql = sql.clone();
+        on_thread(stack, move || {
+            let targets = sqlrender_core::spark_insert_targets(&sql);
+            let out = sqlrender_core::spark_handle_insert(&sql, &columns);
+            (targets, out)
+        })
+    };
+    let (targets, out) = run(RED_ZONE_PLUS_1_MIB);
+    assert_eq!(targets, Ok(vec!["t".to_string()]), "depth {depth}");
+    let out = out.unwrap_or_else(|e| panic!("depth {depth}: {e}"));
+    assert!(out.starts_with("INSERT INTO t VALUES (NULL, ") || out.contains("cte_wrapper"));
+    assert_eq!(Ok(out), run(LARGE_STACK).1, "depth {depth}");
+}
+
+#[test]
+fn deepest_spark_insert_values_rewrite_on_the_red_zone_plus_1_mib() {
+    assert_spark_insert_on_small_stack(true, MAX_CASE, case_value);
+    assert_spark_insert_on_small_stack(true, MAX_PARENS, paren_value);
+}
+
+#[test]
+fn deepest_spark_insert_query_rewrite_on_the_red_zone_plus_1_mib() {
+    assert_spark_insert_on_small_stack(false, MAX_CASE, case_value);
+    assert_spark_insert_on_small_stack(false, MAX_PARENS, paren_value);
+}
