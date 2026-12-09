@@ -20,7 +20,7 @@ sqlrender-core = { path = "../../../../crates/sqlrender-core" }
 
 # Must equal the pin in the repository's root Cargo.toml (tools/vendor.R checks this).
 [patch.crates-io]
-polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "3b828dd8d761af9c1ba829c7d7a247b3385fb9cc" }
+polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "9bc3685398855dc2df40fd04bfae83f81ba02669" }
 
 # As the root workspace: never polyglot's own release profile (whole-program LTO), and keep
 # panics unwinding so sqlrender-core's guard turns them into errors.
