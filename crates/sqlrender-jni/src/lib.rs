@@ -13,6 +13,8 @@
 //!     static native String[] check(String sql, String target);
 //!     static native String   generateSessionId();
 //!     static native String   globalSessionId();
+//!     static native String[] sparkInsertTargets(String sql);
+//!     static native String   sparkHandleInsert(String sql, String[] tables, String[][] columns);
 //! }
 //! ```
 //!
@@ -25,6 +27,10 @@
 //!   each name not found as `@name` in `sql`. `values` is not used, as in SqlRender.
 //! - `check` is SqlRender's `SqlTranslate.check(sql, targetDialect)` (`translate_check`).
 //! - `globalSessionId` backs `getGlobalSessionId` and `getTempTablePrefix`.
+//! - `sparkInsertTargets` and `sparkHandleInsert` back `BigQuerySparkTranslate.sparkHandleInsert`
+//!   (`sqlrender_core::spark_insert_targets` / `spark_handle_insert`): Java looks up the columns
+//!   of each target over JDBC and passes them back as parallel arrays; a `null` `columns[i]`
+//!   means the lookup of `tables[i]` failed, and `null` arrays are empty.
 //!
 //! None of these adds translation behaviour: each converts its arguments and calls
 //! `sqlrender_core::bindings`, which the R package uses too. Strings cross the boundary through
@@ -312,4 +318,60 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_globalSessionId<'caller>(
             new_string(env, &out)
         })
         .resolve::<ThrowRuntimeException>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_ohdsi_sql_Native_sparkInsertTargets<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    sql: JString<'caller>,
+) -> JObjectArray<'caller, JString<'caller>> {
+    unowned_env
+        .with_env(|env| -> Result<_, Failure> {
+            let out = bindings::spark_insert_targets(&required(env, &sql, "sql")?)?;
+            string_array(env, &out)
+        })
+        .resolve::<ThrowRuntimeException>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_ohdsi_sql_Native_sparkHandleInsert<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    sql: JString<'caller>,
+    tables: JObjectArray<'caller, JString<'caller>>,
+    columns: JObjectArray<'caller, JObjectArray<'caller, JString<'caller>>>,
+) -> JString<'caller> {
+    unowned_env
+        .with_env(|env| -> Result<_, Failure> {
+            let sql = required(env, &sql, "sql")?;
+            let tables = strings(env, &tables, "tables")?;
+            let columns = column_lists(env, &columns)?;
+            let out = bindings::spark_handle_insert(&sql, &tables, &columns)?;
+            new_string(env, &out)
+        })
+        .resolve::<ThrowRuntimeException>()
+}
+
+/// A `String[][]` of column lists: a `null` array is empty, a `null` list `None` (its lookup
+/// failed), a `null` name an error.
+fn column_lists(
+    env: &mut Env<'_>,
+    array: &JObjectArray<'_, JObjectArray<'_, JString<'_>>>,
+) -> Result<Vec<Option<Vec<String>>>, Failure> {
+    if array.is_null() {
+        return Ok(Vec::new());
+    }
+    let len = array.len(env)?;
+    let mut out = Vec::with_capacity(len);
+    for i in 0..len {
+        let list = array.get_element(env, i)?;
+        if list.is_null() {
+            out.push(None);
+        } else {
+            out.push(Some(strings(env, &list, &format!("columns[{i}]"))?));
+        }
+        env.delete_local_ref(list);
+    }
+    Ok(out)
 }

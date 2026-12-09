@@ -131,15 +131,26 @@ To migrate, replace `SqlRender::` with `SqlRenderRs::`, or call `library(SqlRend
 code that calls the functions unqualified.
 
 **Java.** The jar `sqlrender-rs-<version>.jar` (Maven coordinates
-`io.github.p-hoffmann:sqlrender-rs`) replaces the SqlRender jar on the classpath. It has the
-public static methods and fields of SqlRender 1.20.0's `org.ohdsi.sql.SqlTranslate`,
-`SqlRender` and `SqlSplit`, and carries the native library for linux-x86_64, linux-aarch64
-(glibc 2.35 or newer), macos-aarch64 and windows-x86_64. It runs on Java 8 or newer.
+`io.github.p-hoffmann:sqlrender-rs`) replaces the SqlRender jar on the classpath, also in
+OHDSI WebAPI. It has the public static methods and fields of SqlRender 1.20.0's
+`org.ohdsi.sql.SqlTranslate`, `SqlRender`, `SqlSplit`, `BigQuerySparkTranslate` and
+`StringUtils` (with its public nested class `StringUtils.Token`), and carries the native
+library for linux-x86_64, linux-aarch64 (glibc 2.35 or newer), macos-aarch64 and
+windows-x86_64. It runs on Java 8 or newer.
+
+`BigQuerySparkTranslate.sparkHandleInsert` rewrites each `INSERT INTO t (columns) …` of Spark
+SQL to name every column of `t` (Spark rejects an insert into a Delta table that does not). As
+in SqlRender, it reads the columns with `show columns in <t>` over the given JDBC connection and
+leaves a statement unchanged if that query fails; the rewrite itself is done by the core
+(`sqlrender_core::spark_handle_insert`) on the parse tree. `StringUtils` is plain Java.
 
 **Not supported:**
 
-- `sparkHandleInsert` (R and Java): it inspects the target table through a live connection,
-  which is a DatabaseConnector concern.
+- R's `sparkHandleInsert`: it inspects the target table through a live connection, which is a
+  DatabaseConnector concern. (Java has it, see above.)
+- `BigQuerySparkTranslate.translatebigQuery` and `translateSpark` throw
+  `UnsupportedOperationException`: they are steps of SqlRender's own translation, which
+  `SqlTranslate.translateSql` already applies when translating to `bigquery` and `spark`.
 - Custom replacement patterns: `SqlTranslate.setReplacementPatterns`, and the `*WithPath`
   methods given a path, throw `UnsupportedOperationException`. Translation is an AST
   transpiler, so there are no pattern rows to replace. A `*WithPath` method given `null` (in
@@ -148,10 +159,6 @@ public static methods and fields of SqlRender 1.20.0's `org.ohdsi.sql.SqlTransla
   `UnsupportedOperationException` for anything but `"sql server"`. A null `sourceDialect` is
   accepted as `"sql server"`. The transpiler reads T-SQL only.
 - In R, `launchSqlRenderDeveloper` (a Shiny app) and `supportsJava8` (there is no Java).
-
-**Known gaps.** The jar contains only `SqlTranslate`, `SqlRender` and `SqlSplit`. WebAPI also
-uses `org.ohdsi.sql.BigQuerySparkTranslate.sparkHandleInsert` and `org.ohdsi.sql.StringUtils`,
-so the jar is not yet a full WebAPI drop-in.
 
 Where the bindings behave differently from SqlRender is listed under
 [Bindings (R and Java)](#bindings-r-and-java).
@@ -283,10 +290,18 @@ permanent, or the target's documented grammar settles the fix.
 | `SqlRender.renderSql` with fewer values than names, or more, throws `RuntimeException` | ignores extra values; throws `ArrayIndexOutOfBoundsException` when there are fewer values than names | a mismatch is a caller error |
 | `createRWrapperForSql` generates `SqlRenderRs::` calls | `SqlRender::` | the wrapper should not need SqlRender installed |
 | Every error from the native library (a core error, a panic, a failed JNI call, out-of-memory included) arrives in Java as `RuntimeException`, with the core's error text for a core error | Java's own exception types (`OutOfMemoryError` for out-of-memory) | the JNI layer turns every native failure into one exception type, so none unwinds into the JVM |
+| `sparkHandleInsert` writes the statements it rewrites with the Spark generator (keywords upper case, one line, table aliases with `AS`, the escaped quote `'\047'` as `'\''`) and keeps every other statement exactly as written | pastes text with `\r\n` line breaks; collapses runs of spaces and tabs and removes every `;` in every statement, also inside string literals (`'a;b'` becomes `'ab'`) | SqlRender's text handling changes string literals |
+| `sparkHandleInsert` rewrites every row of a multi-row `VALUES` | keeps only the first row | SqlRender's output silently loses rows |
+| `sparkHandleInsert` matches a quoted insert column (`` `a` ``) to its table column | gives that column `NULL` | SqlRender's output silently loses the value |
+| `sparkHandleInsert` keeps a `WITH` before the `INSERT` (`cte_wrapper` is added to it) | drops it | SqlRender's output refers to a CTE that is gone |
+| `sparkHandleInsert` leaves an `INSERT … VALUES` whose table it cannot read as written | adds a second `;` | `;;` is an empty statement |
+| `sparkHandleInsert` reads the columns of a table named in several statements once, and closes its statements and result sets (and, given a connection string, the connection) | queries each time, closes nothing | fewer round trips, no leaked JDBC objects |
+| `StringUtils.tokenizeSql` on SQL ending in `-` or `/` returns that character as a token; `StringUtils.replaceAll` with an empty search string returns the string; the copy constructor of `StringUtils.Token` copies `inQuotes` | throws `StringIndexOutOfBoundsException`; loops forever; leaves `inQuotes` false | SqlRender fails |
 
 ## Development
 
 ```sh
 cargo test -j 2 --workspace
 make fixtures   # re-record fixtures (needs R with SqlRender, and Python)
+make record-spark-insert   # re-record spark_insert.json (needs Java and the SqlRender R package)
 ```

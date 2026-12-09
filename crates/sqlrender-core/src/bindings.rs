@@ -96,6 +96,35 @@ pub fn split(sql: &str) -> Result<Vec<String>> {
     guarded_call(|| Ok(crate::split_sql(sql)))
 }
 
+/// [`crate::spark_insert_targets()`].
+pub fn spark_insert_targets(sql: &str) -> Result<Vec<String>> {
+    guarded_call(|| crate::spark_insert_targets(sql).map_err(|e| e.to_string()))
+}
+
+/// [`crate::spark_handle_insert()`] with the table columns given as parallel lists: the
+/// columns of `tables[i]` are `columns[i]`, `None` where the lookup failed. A target not in
+/// `tables` counts as a failed lookup; different lengths are an error.
+pub fn spark_handle_insert<S: AsRef<str>>(
+    sql: &str,
+    tables: &[S],
+    columns: &[Option<Vec<String>>],
+) -> Result<String> {
+    if tables.len() != columns.len() {
+        return Err(format!(
+            "{} tables but {} column lists",
+            tables.len(),
+            columns.len()
+        ));
+    }
+    let lookup = |target: &str| {
+        tables
+            .iter()
+            .position(|t| t.as_ref() == target)
+            .and_then(|i| columns[i].clone())
+    };
+    guarded_call(|| crate::spark_handle_insert(sql, &lookup).map_err(|e| e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,6 +245,29 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert_eq!(translate(sql, "postgresql", &opts), Err(expected));
+    }
+
+    #[test]
+    fn spark_insert_equals_core() {
+        let sql = "INSERT INTO t (b) VALUES (1);\nINSERT INTO u (a) SELECT 1;";
+        assert_eq!(
+            spark_insert_targets(sql),
+            Ok(vec!["t".to_string(), "u".to_string()])
+        );
+        let cols = |t: &str| (t == "t").then(|| s(&["a", "b"]));
+        assert_eq!(
+            spark_handle_insert(sql, &["t", "u"], &[Some(s(&["a", "b"])), None]),
+            crate::spark_handle_insert(sql, &cols).map_err(|e| e.to_string())
+        );
+        // A target missing from the tables is a failed lookup.
+        assert_eq!(
+            spark_handle_insert(sql, &["t"], &[Some(s(&["a", "b"]))]),
+            crate::spark_handle_insert(sql, &cols).map_err(|e| e.to_string())
+        );
+        assert_eq!(
+            spark_handle_insert(sql, &["t"], &[]),
+            Err("1 tables but 0 column lists".to_string())
+        );
     }
 
     #[test]

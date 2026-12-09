@@ -1,4 +1,6 @@
-# Known failures, ratcheted by tests/golden_translate.rs ([translate]) and tests/golden_patterns.rs ([patterns]).
+# Known failures, ratcheted by tests/golden_translate.rs ([translate]), tests/golden_patterns.rs ([patterns])
+# and tests/golden_spark_insert.rs ([spark_insert]; each entry also holds our exact output, `ours`, on
+# one line, which the Java test reads too).
 # Every reason starts with one of four prefixes (tests/common checks it):
 # - `upstream: ...`: our output is wrong or missing because of a gap here or in polyglot. Only
 #   these count toward the gate (at most 5% of a supported target's cases in each suite).
@@ -629,3 +631,16 @@
 "iris:1564" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
 "iris:1565" = { reason = "invalid input: `__SD_ITEM__` is a marker inside SqlRender's replacement pipeline, not SQL" }
 "iris:1566" = { reason = "invalid input: `%EXACT` is IRIS syntax, not T-SQL" }
+
+[spark_insert]
+# Ratcheted by tests/golden_spark_insert.rs, which also checks `ours` (our exact output).
+"values-quoted-columns" = { reason = "accepted difference: SqlRender compares the quoted name (`` `subject_id` ``) with the table's columns, finds none and writes NULL for both values, silently losing them; ours matches the name inside the quotes", ours = "INSERT INTO cohort VALUES (1, 2, NULL, NULL);" }
+"values-unknown-table" = { reason = "accepted difference: lookup failed: SqlRender returns the statement with a second `;` (`;;`); ours keeps it as written", ours = "INSERT INTO nosuch (a, b) VALUES (1, 2);" }
+"values-unknown-table-no-semicolon" = { reason = "accepted difference: lookup failed: SqlRender adds a `;` the input did not have; ours keeps the statement as written", ours = "INSERT INTO nosuch (a, b) VALUES (1, 2)" }
+"values-several-rows" = { reason = "accepted difference: SqlRender keeps only the first row of a multi-row VALUES, silently losing the others; ours rewrites every row", ours = "INSERT INTO cohort VALUES (1, 2, NULL, NULL), (1, 3, NULL, NULL);" }
+"select-join-group" = { reason = "accepted difference: the Spark generator writes table aliases with AS (`events AS e`); same query", ours = "WITH cte_wrapper(cohort_definition_id, subject_id, cohort_start_date) AS (SELECT 3, e.person_id, MIN(e.start_date) FROM events AS e JOIN persons AS p ON e.person_id = p.person_id GROUP BY e.person_id) INSERT INTO cohort SELECT cohort_definition_id, subject_id, cohort_start_date, NULL AS cohort_end_date FROM cte_wrapper;" }
+"select-quoted-columns" = { reason = "accepted difference: SqlRender does not match the quoted insert column (`` `subject_id` ``) and selects NULL for it, silently losing the value; ours matches the name inside the quotes", ours = "WITH cte_wrapper(`subject_id`, cohort_start_date) AS (SELECT person_id, start_date FROM events) INSERT INTO cohort SELECT NULL AS cohort_definition_id, `subject_id`, cohort_start_date, NULL AS cohort_end_date FROM cte_wrapper;" }
+"select-unknown-table" = { reason = "accepted difference: lookup failed: SqlRender returns the statement with a second `;` (`;;`); ours keeps it as written", ours = "INSERT INTO nosuch (a) SELECT 1;" }
+"select-cte-before-insert" = { reason = "accepted difference: SqlRender drops the WITH before the INSERT, so its output refers to a CTE that no longer exists; ours keeps it and adds cte_wrapper after it", ours = "WITH x AS (SELECT person_id FROM events), cte_wrapper(subject_id, cohort_definition_id) AS (SELECT person_id, 1 FROM x) INSERT INTO cohort SELECT cohort_definition_id, subject_id, NULL AS cohort_start_date, NULL AS cohort_end_date FROM cte_wrapper;" }
+"multi-statement-unknown-table" = { reason = "accepted difference: lookup failed for the first statement: SqlRender returns it with a second `;` (`;;`); ours keeps it as written", ours = "INSERT INTO nosuch (a) VALUES (1);\nINSERT INTO cohort VALUES (NULL, 1, NULL, NULL);" }
+"string-with-semicolon" = { reason = "accepted difference: SqlRender removes every `;` from the statement, also inside the string literal (`'a;b'` becomes `'ab'`); ours keeps the literal", ours = "INSERT INTO results.cohort_inclusion VALUES (NULL, NULL, 'a;b', 'c');" }

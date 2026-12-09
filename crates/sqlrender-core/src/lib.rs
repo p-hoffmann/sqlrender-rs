@@ -33,6 +33,7 @@ pub mod error;
 pub(crate) mod hints;
 pub mod options;
 pub mod render;
+mod spark_insert;
 pub mod split;
 mod stack;
 pub(crate) mod tokenize;
@@ -44,6 +45,7 @@ pub use dialect::{supported_dialects, temp_table_prefix, TargetDialect};
 pub use error::{RenderError, TranslateError};
 pub use options::{generate_session_id, global_session_id, TranslateOptions};
 pub use render::{render, render_check};
+pub use spark_insert::{spark_handle_insert, spark_insert_targets};
 pub use split::split_sql;
 #[doc(hidden)]
 pub use translate::{__translate_statement_empty_pipeline, guarded};
