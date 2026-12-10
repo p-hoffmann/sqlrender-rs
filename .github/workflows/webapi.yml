@@ -1,0 +1,96 @@
+name: webapi
+on:
+  push:
+    branches: [main]
+    paths:
+      - bindings/java/**
+      - crates/sqlrender-jni/**
+      - crates/sqlrender-core/**
+      - Cargo.*
+      - rust-toolchain.toml
+      - tools/webapi/**
+      - .github/workflows/webapi.yml
+  pull_request:
+    paths:
+      - bindings/java/**
+      - crates/sqlrender-jni/**
+      - crates/sqlrender-core/**
+      - Cargo.*
+      - rust-toolchain.toml
+      - tools/webapi/**
+      - .github/workflows/webapi.yml
+  workflow_dispatch:
+  # Weekly, to catch changes in the WebAPI and demo database images.
+  schedule:
+    - cron: "0 5 * * 2"
+
+# OHDSI WebAPI with the sqlrender-rs jar in place of SqlRender's, against the Broadsea demo
+# database (Eunomia CDM with Achilles results). For each WebAPI version, tools/webapi/run.sh runs
+# the same scenarios (cohort generation and reports, incidence rates, pathways, cohort
+# characterization, vocabulary, Data Sources reports, /sqlrender/translate) on stock WebAPI and on
+# WebAPI with our jar, and tools/webapi/compare.py requires equal results.
+jobs:
+  jar:
+    # The jar with the linux-x86_64 library only, built as java.yml builds it.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: jni-linux-x86_64
+      - run: cargo build --release --locked -p sqlrender-jni
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: bindings/java/pom.xml
+      - name: mvn package with the linux-x86_64 library
+        working-directory: bindings/java
+        run: |
+          mkdir -p src/main/resources/native/linux-x86_64
+          cp ../../target/release/libsqlrender_jni.so src/main/resources/native/linux-x86_64/
+          mvn -B -ntp package -DskipTests
+          unzip -l target/sqlrender-rs-*.jar | grep native/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webapi-jar
+          path: bindings/java/target/sqlrender-rs-*.jar
+          if-no-files-found: error
+
+  webapi:
+    needs: jar
+    strategy:
+      fail-fast: false
+      matrix:
+        # 2.15 is an exploded war on Java 8; 3.0 a Spring Boot executable jar on Java 21.
+        webapi: ["2.15.2", "3.0.2"]
+    name: webapi ${{ matrix.webapi }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webapi-jar
+          path: jar
+      - name: Pull the images
+        run: |
+          docker pull -q ohdsi/webapi:${{ matrix.webapi }}
+          docker pull -q ohdsi/broadsea-atlasdb:2.3.0
+      - name: Build WebAPI with the sqlrender-rs jar
+        run: tools/webapi/build_image.sh ohdsi/webapi:${{ matrix.webapi }} jar/sqlrender-rs-*.jar sqlrender-rs-webapi
+      - name: Scenarios on stock WebAPI
+        run: tools/webapi/run.sh ohdsi/webapi:${{ matrix.webapi }} out/stock
+      - name: Scenarios on WebAPI with sqlrender-rs
+        # Its failures are reported by the comparison.
+        run: tools/webapi/run.sh sqlrender-rs-webapi out/sqlrender-rs || true
+      - name: Compare
+        run: python3 tools/webapi/compare.py out/stock/results.json out/sqlrender-rs/results.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webapi-${{ matrix.webapi }}
+          path: out
