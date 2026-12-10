@@ -130,6 +130,34 @@ git clone https://github.com/p-hoffmann/sqlrender-rs && R CMD INSTALL sqlrender-
 To migrate, replace `SqlRender::` with `SqlRenderRs::`, or call `library(SqlRenderRs)` before
 code that calls the functions unqualified.
 
+The `hades` workflow runs the test suites of the OHDSI HADES packages DatabaseConnector,
+FeatureExtraction, CohortGenerator, Achilles and DataQualityDashboard (the CRAN releases, with
+the tests of each release) against PostgreSQL and SQL Server holding Eunomia's GiBleed data in
+CDM 5.4 tables (`tools/hades/load_cdm.R`); their SQLite and DuckDB tests run too. Each suite
+runs twice: with CRAN's SqlRender, and with `tools/hades/SqlRender`, a package named SqlRender
+that exports SqlRender 1.20.0's functions and forwards them to SqlRenderRs (`sparkHandleInsert`
+and `launchSqlRenderDeveloper` stop with an error). Achilles and DataQualityDashboard log
+failing SQL and carry on, so `tools/hades/patches` adds a test to each that fails on any
+analysis or check whose SQL failed (DataQualityDashboard's runs every check on both databases).
+Every test that passes with SqlRender must pass with SqlRenderRs (`tools/hades/compare.py`;
+`tools/hades/allow-list.txt` lists the exceptions and why). To run it locally (Docker, R with
+Java, Python 3; use a scratch R library, as it installs CRAN packages):
+
+```sh
+export R_LIBS_USER=/tmp/hades/lib DATABASECONNECTOR_JAR_FOLDER=/tmp/hades/jdbc DONT_DOWNLOAD_JDBC_DRIVERS=TRUE
+src=/tmp/hades/DatabaseConnector   # the package source at its release tag, v8.0.0
+Rscript tools/hades/install.R $R_LIBS_USER DatabaseConnector 8.0.0 $src
+mkdir -p $DATABASECONNECTOR_JAR_FOLDER
+Rscript -e 'for (d in c("postgresql", "sql server")) DatabaseConnector::downloadJdbcDrivers(d)'
+tools/hades/db.sh start && (. tools/hades/env.sh && Rscript tools/hades/load_cdm.R)
+HADES_VARIANT=stock tools/hades/run.sh DatabaseConnector $src out/DatabaseConnector/stock
+R CMD INSTALL -l /tmp/hades/ours bindings/r
+R_LIBS=/tmp/hades/ours R CMD INSTALL -l /tmp/hades/ours tools/hades/SqlRender
+R_LIBS=/tmp/hades/ours HADES_VARIANT=ours tools/hades/run.sh DatabaseConnector $src out/DatabaseConnector/ours
+python3 tools/hades/compare.py out tools/hades/allow-list.txt
+tools/hades/db.sh stop
+```
+
 **Java.** The jar `sqlrender-rs-<version>.jar` (Maven coordinates
 `io.github.p-hoffmann:sqlrender-rs`) replaces the SqlRender jar on the classpath, also in
 OHDSI WebAPI. It has the public static methods and fields of SqlRender 1.20.0's

@@ -1,0 +1,7 @@
+# Tests that fail with SqlRenderRs only because they assert SqlRender's exact SQL text or its
+# internals, not database behaviour. Read by compare.py, one test per line:
+#
+#   package | run | test id (file::test name, as compare.py prints it) | reason
+#
+# Keep it small: a test that fails because the translated SQL behaves differently on the
+# database is a bug in sqlrender-rs, not an entry here.
