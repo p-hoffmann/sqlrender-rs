@@ -89,8 +89,15 @@ class WebApi:
         return self.call("PUT", path, body)
 
 
+# This run's tag, which makes the names of what the scenarios create unique; results show it
+# as <tag>, so runs compare equal.
+TAG = str(int(time.time()))
+
+
 def strip(value):
-    """Drop volatile keys recursively and sort lists of scalars and of dicts."""
+    """Drop volatile keys recursively, mask the run tag and sort lists of scalars and of dicts."""
+    if isinstance(value, str):
+        return value.replace(TAG, "<tag>")
     if isinstance(value, dict):
         return {k: strip(v) for k, v in sorted(value.items()) if k not in VOLATILE}
     if isinstance(value, list):
@@ -310,7 +317,7 @@ def main():
     args = p.parse_args()
 
     api = WebApi(args.base, args.login, args.password)
-    s = Scenarios(api, str(int(time.time())))
+    s = Scenarios(api, TAG)
     order = [("translate", s.translate), ("vocabulary", s.vocabulary),
              ("data_sources", s.data_sources), ("cohorts", s.cohorts_scenario),
              ("incidence_rates", s.incidence_rates), ("pathways", s.pathways),
