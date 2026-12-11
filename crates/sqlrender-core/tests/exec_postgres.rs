@@ -53,7 +53,8 @@ exec_tests!(
     concept_labels,
     visit_windows,
     drug_totals,
-    dateadd_month_end
+    dateadd_month_end,
+    datefromparts_month_start
 );
 
 #[test]

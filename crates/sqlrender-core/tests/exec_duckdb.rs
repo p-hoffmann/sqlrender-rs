@@ -116,7 +116,8 @@ exec_tests!(
     visit_windows,
     drug_totals,
     dateadd_month_end,
-    datediff_time_units
+    datediff_time_units,
+    datefromparts_month_start
 );
 
 mod datediff_month_boundary {

@@ -26,6 +26,7 @@ pub(super) mod impala;
 pub(super) mod iris;
 pub(super) mod netezza;
 pub(super) mod oracle;
+pub(super) mod postgresql;
 pub(super) mod redshift;
 pub(super) mod set_ops;
 mod shared;
