@@ -1178,4 +1178,23 @@ mod tests {
             "SELECT a FROM x WHERE y IN (SELECT y FROM z) AND b = 1 UNION SELECT a FROM w"
         );
     }
+
+    /// SQLite's own `strftime(fmt, value)` (T-SQL has no `STRFTIME`, so it is target text,
+    /// which SqlRender passes through) keeps its argument order; the unixepoch fix-up of a
+    /// string literal still applies. DuckDB's output is unchanged.
+    #[test]
+    fn native_strftime_keeps_argument_order() {
+        let sql = "SELECT strftime('%s', '2020-01-01'), strftime('%Y', d, 'unixepoch'), \
+                   STRFTIME('%Y', '20000101', 'unixepoch') FROM t";
+        assert_eq!(
+            tr(sql, TargetDialect::DuckDb),
+            "SELECT strftime('%s', '2020-01-01'), strftime('%Y', d, 'unixepoch'), \
+             STRFTIME('%Y', '20000101', 'unixepoch') FROM t"
+        );
+        assert_eq!(
+            lite(sql),
+            "SELECT strftime('%s', '2020-01-01'), strftime('%Y', d, 'unixepoch'), \
+             CAST(SUBSTR('20000101', 1, 4) AS REAL) FROM t"
+        );
+    }
 }
