@@ -148,6 +148,7 @@ jobs:
           docker logs iris
           exit 1
       # `--include-ignored` runs the tests that need IRIS_CONTAINER; every script passes.
-      - run: cargo test -p sqlrender-core --test exec_iris -- --include-ignored
+      # `--nocapture` keeps the IRIS errors `boolean_literals_as_written` prints as evidence.
+      - run: cargo test -p sqlrender-core --test exec_iris -- --include-ignored --nocapture
         env:
           IRIS_CONTAINER: iris

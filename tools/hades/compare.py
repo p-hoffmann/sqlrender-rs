@@ -36,7 +36,7 @@ def load_allow_list(path):
 def load_run(path):
     if not path.exists():
         return None
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(errors="replace"))
     return {t["id"]: t for t in data["tests"]}
 
 
