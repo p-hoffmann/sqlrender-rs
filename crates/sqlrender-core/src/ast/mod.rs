@@ -92,7 +92,12 @@
 //!   both); `ohdsi_written_` marks a date call kept for `date_guard` (text, before parsing).
 //! - Function names: `ohdsi:call:NAME` is a call printed verbatim as `NAME(args)`
 //!   (`build::verbatim`), `ohdsi:cast:TYPE` Redshift's `CAST(arg as TYPE)`,
-//!   `ohdsi:extract:PART` Snowflake's `EXTRACT(PART FROM arg)`, `ohdsi:xor` Redshift's `a # b`.
+//!   `ohdsi:extract:PART` Snowflake's `EXTRACT(PART FROM arg)`, `ohdsi:xor` Redshift's `a # b`,
+//!   `ohdsi:concat-call` SQLite's `a || b` (`transforms::concat`: polyglot's tsql → SQLite
+//!   normalisation re-types every node of a statement with a division, `ohdsi:concat` included).
+//! - A trailing comment `ohdsi:pinned-type:NAME` on a SQLite cast with a pinned type name
+//!   (`spelling::shield_pinned_casts`), which polyglot's SQLite normalisation keeps where it
+//!   overwrites the `inferred_type` pin.
 //! - A trailing comment `ohdsi:shielded-at` on an identifier made from a quoted `@` column
 //!   (`spelling::shield_quoted_at_columns`).
 //! - A `Paren` whose only trailing comment is `ohdsi:written-nulls` wraps an ordered

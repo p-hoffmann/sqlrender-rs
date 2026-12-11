@@ -194,6 +194,8 @@ static SQLITE: TargetProfile = TargetProfile {
         concat::mark,
         sqlite::rewrite,
         set_ops::balance,
+        concat::shield,
+        spelling::shield_pinned_casts,
     ],
     pre_target: &[spelling::strip_added_null_ordering],
     target: &[

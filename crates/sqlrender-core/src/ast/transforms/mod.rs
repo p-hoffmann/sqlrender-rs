@@ -43,9 +43,11 @@ pub(super) mod types;
 /// [`crate::__internal_markers`], and `every_marker_is_listed` keeps this list complete.
 pub(crate) const MARKERS: &[&str] = &[
     concat::CONCAT_MARK,
+    concat::CONCAT_CALL,
     date_guard::WRITTEN_MARK,
     spelling::NULLS_MARK,
     spelling::SHIELD_MARK,
+    spelling::PIN_MARK,
     tsql::DEFAULT_DISTRIBUTION,
     sqlite::FROM_SELECT_INTO,
     redshift::TEMP_MARK,
