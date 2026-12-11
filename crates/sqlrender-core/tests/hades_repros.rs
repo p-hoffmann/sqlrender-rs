@@ -1,6 +1,6 @@
 //! Minimal repros of the statements that failed in the HADES comparison (`hades` workflow,
 //! run 48691853812), one test per distinct cause. Each test names the HADES test it comes
-//! from. They are `#[ignore]`d until the task that fixes their cause lands.
+//! from. Tests whose cause is not fixed yet are `#[ignore]`d.
 
 use sqlrender_core::{translate, TargetDialect, TranslateOptions};
 
@@ -22,7 +22,6 @@ fn parses_as(out: &str, dialect: &str) {
 /// T-SQL source pass), from DQD's field_plausible_after_birth.sql /
 /// field_plausible_temporal_after.sql and Circe cohort SQL.
 #[test]
-#[ignore = "Task 1: SQLite two-argument COALESCE / nested ISNULL"]
 fn sqlite_two_argument_coalesce_is_not_isnull() {
     let out = to(
         TargetDialect::Sqlite,
@@ -37,7 +36,6 @@ fn sqlite_two_argument_coalesce_is_not_isnull() {
 /// (`relation "scratch.achilles_results" does not exist`), on PostgreSQL:
 /// `function make_date(numeric, numeric, integer) does not exist`.
 #[test]
-#[ignore = "Task 2: PostgreSQL DATEFROMPARTS with YEAR()/MONTH() arguments"]
 fn postgresql_datefromparts_parts_are_integers() {
     let out = to(
         TargetDialect::PostgreSql,
@@ -55,7 +53,6 @@ fn postgresql_datefromparts_parts_are_integers() {
 /// type bit but expression is of type boolean`. insertTable creates the table with a
 /// `BOOLEAN` column, which comes out as `BIT`.
 #[test]
-#[ignore = "Task 3: BOOLEAN becomes BIT"]
 fn postgresql_boolean_column_stays_boolean() {
     let out = to(
         TargetDialect::PostgreSql,
@@ -69,7 +66,6 @@ fn postgresql_boolean_column_stays_boolean() {
 /// statement 1: … Expected End, got String ('0') near [0 THEN float8 '0' …]`. The
 /// PostgreSQL-only query of `bulkHashPostgreSql` (R/DataHash.R), abbreviated.
 #[test]
-#[ignore = "Task 4: PostgreSQL-native syntax in the input"]
 fn postgresql_native_casts_are_accepted() {
     let out = to(
         TargetDialect::PostgreSql,
