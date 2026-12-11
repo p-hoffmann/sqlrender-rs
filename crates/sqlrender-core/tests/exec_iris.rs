@@ -365,6 +365,53 @@ fn sqlrender_rules() {
     );
 }
 
+/// `TRUE` / `FALSE` on IRIS as translated: T-SQL's `1` / `0` (IRIS has no boolean-literal
+/// target profile, see `ohdsi_dialect::has_boolean_literals`), with SQL Server's answer.
+#[test]
+#[ignore = "needs IRIS_CONTAINER; run with --include-ignored"]
+fn boolean_literals() {
+    assert_eq!(
+        rows(
+            "CREATE TABLE @s.t (id INT, b BIT); \
+             INSERT INTO @s.t (id, b) VALUES (1, TRUE); INSERT INTO @s.t (id, b) VALUES (2, FALSE); \
+             SELECT id, CASE WHEN TRUE THEN 1 ELSE 0 END AS c FROM @s.t \
+             WHERE b = TRUE AND NOT FALSE ORDER BY id;"
+        ),
+        vec![vec![some("1"), some("1")]]
+    );
+}
+
+/// `TRUE` / `FALSE` as SqlRender writes them for IRIS (it passes them through): IRIS rejects
+/// them, which is why IRIS keeps `1` / `0`. Each probe that IRIS runs is listed; if any does,
+/// IRIS reads the literals and should get them as written, like the other targets with
+/// boolean literals.
+#[test]
+#[ignore = "needs IRIS_CONTAINER; run with --include-ignored"]
+fn boolean_literals_as_written() {
+    let probes: &[&[&str]] = &[
+        &[
+            "CREATE TABLE @s.t (id INT, b BIT)",
+            "INSERT INTO @s.t (id, b) VALUES (1, TRUE)",
+        ],
+        &[
+            "CREATE TABLE @s.t (id INT, b BIT)",
+            "SELECT id FROM @s.t WHERE b = FALSE",
+        ],
+        &["SELECT TRUE AS a"],
+        &["SELECT CASE WHEN TRUE THEN 1 ELSE 0 END AS c"],
+    ];
+    let accepted: Vec<String> = probes
+        .iter()
+        .filter(|p| !fails(p))
+        .map(|p| p.join("; "))
+        .collect();
+    assert!(
+        accepted.is_empty(),
+        "IRIS runs TRUE / FALSE as written:\n{}",
+        accepted.join("\n")
+    );
+}
+
 /// The script layout and output parsing, without a container.
 #[test]
 fn offline() {
