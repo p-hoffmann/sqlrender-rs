@@ -101,7 +101,9 @@
 //!   orderings on the marked node.
 //! - `Function.source_dialect = <target>` marks a call as already written for the target:
 //!   polyglot's transforms skip such calls (still visiting their arguments) and its generator
-//!   prints them unchanged (`build::target_func`, `build::pin_to_target`).
+//!   prints them unchanged (`build::target_func`, `build::pin_to_target`). A written
+//!   `STRFTIME` call carries `source_dialect = TSQL` from the read dialect on, for the same
+//!   effect on every target (`ohdsi_dialect::keep_native_strftime`).
 //!
 //! **Parser shapes**
 //! - The T-SQL parser reads a parameter-led name (`@schema.t`, `@schema.#t`) as one
