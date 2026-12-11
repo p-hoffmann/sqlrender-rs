@@ -17,7 +17,7 @@
 //! | T-SQL | Snowflake |
 //! |---|---|
 //! | `IIF(c, a, b)` | `CASE WHEN c THEN a ELSE b END` |
-//! | `ISNULL(a, b)` | `COALESCE(a, b)` |
+//! | `ISNULL(a, b)` | `COALESCE(a, b)` (a written `COALESCE` or `IFNULL` stays as written) |
 //! | `ISNUMERIC(a)` | `IS_REAL(TRY_TO_NUMERIC(a))` |
 //! | `GETDATE()` | `CURRENT_DATE` |
 //! | `CONVERT(VARBINARY, a, 1)` | `CAST(CONCAT('x', a) AS BIT(32))` |
@@ -184,6 +184,15 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
             Expression::IfFunc(f) => case(f.condition, f.true_value, f.false_value),
             Expression::WithinGroup(w) => within_group(*w),
             Expression::Function(f) => function(*f),
+            // polyglot's T-SQL pass would turn a two-argument `COALESCE` (also `IFNULL`) into
+            // `ISNULL`, which Snowflake cannot call: `IFNULL` as written, anything else `COALESCE`.
+            Expression::Coalesce(c) => {
+                let ifnull = c
+                    .original_name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("IFNULL"));
+                call(if ifnull { "IFNULL" } else { "COALESCE" }, c.expressions)
+            }
             Expression::Year(u) => extract("YEAR", u.this),
             Expression::Month(u) => extract("MONTH", u.this),
             Expression::Day(u) => extract("DAY", u.this),
@@ -728,6 +737,18 @@ mod tests {
             sf("SELECT * FROM (VALUES ('A', 1.0)) AS drvd(name, speed);"),
             "SELECT * FROM (VALUES ('A', 1.0)) AS values_table(name, speed);"
         );
+    }
+
+    /// A written `COALESCE` stays `COALESCE` (Snowflake has no `ISNULL`), with any number of
+    /// arguments.
+    #[test]
+    fn coalesce_is_not_isnull() {
+        assert_eq!(
+            sf("SELECT COALESCE(x, 0), COALESCE(12, y), ISNULL(a, b), COALESCE(a, b, c) FROM t"),
+            "SELECT COALESCE(x, 0), COALESCE(12, y), COALESCE(a, b), COALESCE(a, b, c) FROM t"
+        );
+        let out = sf("SELECT CASE WHEN COALESCE(a, 0) > 1 THEN coalesce(b, c) END FROM t");
+        assert!(!out.to_ascii_uppercase().contains("ISNULL"), "{out}");
     }
 
     #[test]
