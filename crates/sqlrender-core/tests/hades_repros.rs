@@ -126,3 +126,18 @@ fn sqlite_concatenation_survives_division() {
     assert!(out.contains("'x' || b"), "{out}");
     assert!(out.contains("b || 'y'"), "{out}");
 }
+
+/// DatabaseConnector test-insertTable.R "Insert data (postgresql)": the `value` column is
+/// `float4` where `float8` is expected. insertTable creates the table with a T-SQL `FLOAT`
+/// column (`FLOAT(53)`, an 8-byte double), which came out as PostgreSQL's 4-byte `REAL`.
+#[test]
+fn postgresql_float_column_is_double_precision() {
+    let out = to(
+        TargetDialect::PostgreSql,
+        "CREATE TABLE #temp (some_date DATE, some_datetime DATETIME2, person_id INT, \
+         value FLOAT, id VARCHAR(255), big_ints BIGINT, booleans BOOLEAN);",
+    );
+    assert!(out.contains("value DOUBLE PRECISION"), "{out}");
+    assert!(!out.to_ascii_uppercase().contains("REAL"), "{out}");
+    parses_as(&out, "postgresql");
+}

@@ -210,4 +210,72 @@ mod tests {
             "WITH e AS (SELECT a FROM t WHERE b = 'x') SELECT 'y' FROM e"
         );
     }
+
+    /// T-SQL `FLOAT` is `FLOAT(53)`, an 8-byte double; `FLOAT(1..24)` and `REAL` are 4-byte.
+    /// Each target keeps that width, in SqlRender's spelling where it has one (PostgreSQL's
+    /// and DuckDB's `FLOAT` / `REAL` are single precision).
+    #[test]
+    fn float_is_double_precision() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect as T;
+        let create = "CREATE TABLE #t (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24))";
+        let select = "SELECT CAST(x AS FLOAT) FROM t";
+        let cases: &[(T, &str, &str)] = &[
+            (
+                T::PostgreSql,
+                "CREATE TEMPORARY TABLE t (a DOUBLE PRECISION, b DOUBLE PRECISION, c REAL, d REAL)",
+                "SELECT CAST(x AS DOUBLE PRECISION) FROM t",
+            ),
+            (
+                T::DuckDb,
+                "CREATE TEMPORARY TABLE t (a DOUBLE, b DOUBLE, c REAL, d REAL)",
+                "SELECT CAST(x AS DOUBLE) FROM t",
+            ),
+            (
+                T::TrexDb,
+                "CREATE TEMPORARY TABLE t (a DOUBLE, b DOUBLE, c REAL, d REAL)",
+                "SELECT CAST(x AS DOUBLE) FROM t",
+            ),
+            (
+                T::Redshift,
+                "CREATE TABLE #t (a FLOAT, b FLOAT, c REAL, d REAL)",
+                "SELECT CAST(x AS FLOAT) FROM t",
+            ),
+            (
+                T::Snowflake,
+                "CREATE TEMPORARY TABLE t (a FLOAT, b FLOAT, c REAL, d REAL)",
+                "SELECT CAST(x AS FLOAT) FROM t",
+            ),
+            (
+                T::Oracle,
+                "CREATE TABLE abcdefght (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24))",
+                "SELECT CAST(x AS FLOAT) FROM t",
+            ),
+            (
+                T::Spark,
+                "CREATE TABLE abcdefght (a DOUBLE, b DOUBLE, c FLOAT, d FLOAT)",
+                "SELECT CAST(x AS DOUBLE) FROM t",
+            ),
+            (
+                T::BigQuery,
+                "CREATE TABLE abcdefght (a FLOAT64, b FLOAT64, c FLOAT64, d FLOAT64)",
+                "SELECT CAST(x AS float64) FROM t",
+            ),
+            (
+                T::Sqlite,
+                "CREATE TEMP TABLE t (a REAL, b REAL, c REAL, d REAL)",
+                "SELECT CAST(x AS REAL) FROM t",
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (target, want_create, want_select) in cases {
+            for (sql, want) in [(create, want_create), (select, want_select)] {
+                let got = tr(sql, *target);
+                if got != *want {
+                    wrong.push(format!("{target:?}: {sql}\n  want {want}\n  got  {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
 }

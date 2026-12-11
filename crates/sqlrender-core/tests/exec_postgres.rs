@@ -114,6 +114,47 @@ fn boolean_column_takes_boolean_values() {
         .unwrap();
 }
 
+/// DatabaseConnector's `insertTable` shape: a T-SQL `FLOAT` column (`FLOAT(53)`, an 8-byte
+/// double) created through translation must be `double precision` on PostgreSQL, not `real`;
+/// `REAL` and `FLOAT(24)` stay `real`.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn float_column_is_double_precision() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let opts = sqlrender_core::TranslateOptions::default();
+    for sql in [
+        "DROP TABLE IF EXISTS public.ex_floats;",
+        "CREATE TABLE public.ex_floats (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24));",
+    ] {
+        let stmt = sqlrender_core::translate(sql, TargetDialect::PostgreSql, &opts)
+            .unwrap_or_else(|e| panic!("translate {sql}: {e}"));
+        client
+            .batch_execute(&stmt)
+            .unwrap_or_else(|e| panic!("{e}\nstatement: {stmt}"));
+    }
+    let types: Vec<(String, String)> = client
+        .query(
+            "SELECT column_name::text, data_type::text FROM information_schema.columns \
+             WHERE table_schema = 'public' AND table_name = 'ex_floats' ORDER BY ordinal_position",
+            &[],
+        )
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    let want = [
+        ("a", "double precision"),
+        ("b", "double precision"),
+        ("c", "real"),
+        ("d", "real"),
+    ]
+    .map(|(c, t)| (c.to_string(), t.to_string()));
+    assert_eq!(types, want);
+    client.batch_execute("DROP TABLE public.ex_floats").unwrap();
+}
+
 /// DatabaseConnector's data-hash query for PostgreSQL (`bulkHashPostgreSql`) uses `float8 '0'`
 /// and `::bigint` / `::int` casts; the translation must run on PostgreSQL.
 #[test]
