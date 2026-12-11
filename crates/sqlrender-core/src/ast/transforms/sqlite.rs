@@ -1232,4 +1232,25 @@ mod tests {
             "SELECT a FROM x WHERE y IN (SELECT y FROM z) AND b = 1 UNION SELECT a FROM w"
         );
     }
+    #[test]
+    fn zz_probe_isnull() {
+        use crate::ast::transforms::test_util::ctx;
+        let mut out = String::new();
+        for sql in [
+            "SELECT a FROM t WHERE x < ISNULL(CAST(y AS DATE), CAST(z AS DATE))",
+            "SELECT ISNULL(a, b) FROM t",
+            "SELECT a FROM t WHERE x < ISNULL(y, z)",
+            "SELECT ISNULL(CAST(y AS DATE), z) FROM t",
+        ] {
+            let parsed = polyglot_sql::parse_by_name(sql, "tsql").unwrap().remove(0);
+            out.push_str(&format!("\n### {sql}\nPARSED: {parsed:?}\n"));
+            let rewritten = super::rewrite(parsed, &ctx(TargetDialect::Sqlite)).unwrap();
+            out.push_str(&format!("REWRITTEN: {rewritten:?}\n"));
+            let t = polyglot_sql::Dialect::get(polyglot_sql::DialectType::TSQL)
+                .transform(rewritten)
+                .unwrap();
+            out.push_str(&format!("TSQL-TRANSFORMED: {t:?}\n"));
+        }
+        panic!("PROBE{out}");
+    }
 }
