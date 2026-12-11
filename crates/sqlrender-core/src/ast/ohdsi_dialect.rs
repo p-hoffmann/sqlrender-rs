@@ -253,6 +253,10 @@ mod tests {
             assert!(out.contains("BOOLEAN"), "{target:?}: {out}");
             assert!(!out.contains("BIT"), "{target:?}: {out}");
         }
+        assert_eq!(
+            tr("CREATE TABLE t (b BOOLEAN)", TargetDialect::Oracle),
+            "CREATE TABLE t (b BOOLEAN)"
+        );
         assert_eq!(pg("CREATE TABLE t (b BIT)"), "CREATE TABLE t (b BIT)");
     }
 }
