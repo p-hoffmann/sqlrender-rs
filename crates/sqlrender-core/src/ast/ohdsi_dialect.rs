@@ -334,8 +334,8 @@ fn unpark_on_true(join: &mut Join) {
 /// - A lateral join [`keep_lateral_on_true`] marked gets its `ON TRUE` back.
 /// - It names a bare word selected in a derived table or CTE [`UNNAMED_COLUMN`], two of them
 ///   alike; such a literal gets the name it had before literals were parked, `"1"` / `"0"`
-///   (from the `1` / `0` the literal was). (A literal written with that quoted alias is
-///   renamed too.)
+///   (from the `1` / `0` the literal was). polyglot's name is written without `AS`, so a
+///   literal written `AS [_col_0]` keeps it.
 fn unpark_literal(e: Expression) -> Expression {
     match e {
         Expression::Var(v) if v.this == TRUE_PARKED || v.this == FALSE_PARKED => {
@@ -367,6 +367,7 @@ fn unpark_literal(e: Expression) -> Expression {
         }
         Expression::Alias(mut a)
             if a.alias.quoted
+                && !a.alias_explicit_as
                 && a.alias.name == UNNAMED_COLUMN
                 && matches!(a.this, Expression::Boolean(_)) =>
         {
@@ -579,6 +580,11 @@ mod tests {
                 (
                     "SELECT * FROM (SELECT TRUE, FALSE) s",
                     "SELECT * FROM (SELECT TRUE AS \"1\", FALSE AS \"0\") AS s",
+                ),
+                // Written with `AS`: kept.
+                (
+                    "SELECT * FROM (SELECT TRUE AS [_col_0]) s",
+                    "SELECT * FROM (SELECT TRUE AS \"_col_0\") AS s",
                 ),
                 (
                     "WITH c AS (SELECT FALSE) SELECT * FROM c",
