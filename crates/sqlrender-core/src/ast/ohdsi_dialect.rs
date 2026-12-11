@@ -13,7 +13,8 @@
 //!   built-in preprocess + per-node transform);
 //! - `transform_fn` = identity, so T-SQL's per-node transform is not applied twice.
 //!
-//! Three fixed steps sit between the two:
+//! Three fixed steps sit between the two, in one walk before T-SQL's transform ([`park`]) and
+//! one after it ([`unpark`]):
 //!
 //! - [`protect_params`] turns unrendered SqlRender parameters (`@name`, parsed as a column)
 //!   into `@`-style parameters, so targets that give `@` another meaning (DuckDB's `@x` is
@@ -77,11 +78,9 @@ fn register_reader() -> Result<(), String> {
         .based_on(DialectType::TSQL)
         .preprocess_fn(|expr| {
             let expr = super::run_active(Side::Source, expr)?;
-            let expr = protect_params(expr)?;
-            let expr = keep_native_strftime(expr)?;
-            let expr = each_type(expr, &park_boolean)?;
+            let expr = park(expr)?;
             let expr = Dialect::get(DialectType::TSQL).transform(expr)?;
-            each_type(expr, &unpark_boolean)
+            unpark(expr)
         })
         .transform_fn(Ok)
         .register()
@@ -128,44 +127,61 @@ fn writer_settings(c: &mut GeneratorConfig, base: DialectType, writer: &str) {
     }
 }
 
-/// Unquoted `@name` columns (unrendered SqlRender parameters) become `@`-style parameters.
-/// A quoted identifier (`[@x]`, `"@x"`) is a name, not a parameter.
-fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
-    transform_all(expr, &|e| match e {
+/// The steps before T-SQL's transform, in one walk: each node goes through
+/// [`protect_params`], [`keep_native_strftime`] and [`park_boolean`] (each changes a kind of
+/// node the others leave alone, so their order does not matter).
+fn park(expr: Expression) -> polyglot_sql::Result<Expression> {
+    transform_all(expr, &|e| {
+        Ok(each_type(
+            keep_native_strftime(protect_params(e)),
+            &park_boolean,
+        ))
+    })
+}
+
+/// The step after T-SQL's transform: what [`park`] parked is restored.
+fn unpark(expr: Expression) -> polyglot_sql::Result<Expression> {
+    transform_all(expr, &|e| Ok(each_type(e, &unpark_boolean)))
+}
+
+/// An unquoted `@name` column (an unrendered SqlRender parameter) becomes an `@`-style
+/// parameter. A quoted identifier (`[@x]`, `"@x"`) is a name, not a parameter.
+fn protect_params(e: Expression) -> Expression {
+    match e {
         Expression::Column(c)
             if c.table.is_none() && !c.name.quoted && c.name.name.starts_with('@') =>
         {
-            Ok(Expression::Parameter(Box::new(Parameter {
+            Expression::Parameter(Box::new(Parameter {
                 name: Some(c.name.name[1..].to_string()),
                 index: None,
                 style: ParameterStyle::At,
                 quoted: false,
                 string_quoted: false,
                 expression: None,
-            })))
+            }))
         }
-        other => Ok(other),
-    })
+        other => other,
+    }
 }
 
-/// Unqualified `STRFTIME(…)` calls the source passes did not build (theirs are already marked
-/// as written for the target) are marked as retaining T-SQL call semantics, so polyglot's
-/// passes leave them alone (their arguments are still visited) and its generator prints them
-/// with their arguments in written order. T-SQL has no `STRFTIME`, so such a call is target
-/// SQL written into the source: SQLite's `strftime(fmt, value)` would otherwise be read in
-/// DuckDB's `(value, fmt)` order and come out swapped.
-fn keep_native_strftime(expr: Expression) -> polyglot_sql::Result<Expression> {
-    transform_all(expr, &|e| match e {
+/// An unqualified `STRFTIME(…)` call the source passes did not build (theirs are already
+/// marked as written for the target) is marked as retaining T-SQL call semantics, so
+/// polyglot's passes leave it alone (its arguments are still visited) and its generator
+/// prints it with its arguments in written order. T-SQL has no `STRFTIME`, so such a call is
+/// target SQL written into the source: SQLite's `strftime(fmt, value)` would otherwise be read
+/// in DuckDB's `(value, fmt)` order and come out swapped.
+fn keep_native_strftime(e: Expression) -> Expression {
+    match e {
         Expression::Function(mut f)
             if f.source_dialect.is_none()
                 && f.qualified_name.is_empty()
                 && f.name.eq_ignore_ascii_case("STRFTIME") =>
         {
             f.source_dialect = Some(DialectType::TSQL);
-            Ok(Expression::Function(f))
+            Expression::Function(f)
         }
-        other => Ok(other),
-    })
+        other => other,
+    }
 }
 
 /// The type name `BOOLEAN` is parked as while T-SQL's transform runs (which maps
@@ -187,32 +203,31 @@ fn unpark_boolean(t: &mut DataType) {
     }
 }
 
-/// `f` applied to every type of a cast, a column definition or a bare type in `expr`.
-fn each_type(expr: Expression, f: &impl Fn(&mut DataType)) -> polyglot_sql::Result<Expression> {
-    transform_all(expr, &|e| {
-        Ok(match e {
-            Expression::Cast(mut c) => {
-                f(&mut c.to);
-                Expression::Cast(c)
-            }
-            Expression::TryCast(mut c) => {
-                f(&mut c.to);
-                Expression::TryCast(c)
-            }
-            Expression::SafeCast(mut c) => {
-                f(&mut c.to);
-                Expression::SafeCast(c)
-            }
-            Expression::DataType(mut t) => {
-                f(&mut t);
-                Expression::DataType(t)
-            }
-            mut other => {
-                super::transforms::types::each_column_type(&mut other, f);
-                other
-            }
-        })
-    })
+/// `f` applied to the type of the node `e`: of a cast, of a bare type or of the columns it
+/// defines.
+fn each_type(e: Expression, f: &impl Fn(&mut DataType)) -> Expression {
+    match e {
+        Expression::Cast(mut c) => {
+            f(&mut c.to);
+            Expression::Cast(c)
+        }
+        Expression::TryCast(mut c) => {
+            f(&mut c.to);
+            Expression::TryCast(c)
+        }
+        Expression::SafeCast(mut c) => {
+            f(&mut c.to);
+            Expression::SafeCast(c)
+        }
+        Expression::DataType(mut t) => {
+            f(&mut t);
+            Expression::DataType(t)
+        }
+        mut other => {
+            super::transforms::types::each_column_type(&mut other, f);
+            other
+        }
+    }
 }
 
 #[cfg(test)]
