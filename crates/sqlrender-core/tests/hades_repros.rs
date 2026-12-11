@@ -2,7 +2,7 @@
 //! run 48691853812), one test per distinct cause. Each test names the HADES test it comes
 //! from. Tests whose cause is not fixed yet are `#[ignore]`d.
 
-use sqlrender_core::{translate, TargetDialect, TranslateOptions};
+use sqlrender_core::{supported_dialects, translate, TargetDialect, TranslateOptions};
 
 fn to(dialect: TargetDialect, sql: &str) -> String {
     translate(sql, dialect, &TranslateOptions::default())
@@ -140,4 +140,45 @@ fn postgresql_float_column_is_double_precision() {
     assert!(out.contains("value DOUBLE PRECISION"), "{out}");
     assert!(!out.to_ascii_uppercase().contains("REAL"), "{out}");
     parses_as(&out, "postgresql");
+}
+
+/// DataQualityDashboard test-executeDqChecks.R "Execute observation period overlap check",
+/// on SQLite: wrong `num_denominator_rows` and `pct_violated_rows` (no SQL error). The
+/// denominator of table_observation_period_overlap.sql, `COUNT_BIG(DISTINCT
+/// cdmTable.person_id)`, came out as `COUNT(cdmTable.person_id)`.
+#[test]
+fn sqlite_count_big_keeps_distinct() {
+    let out = to(
+        TargetDialect::Sqlite,
+        "SELECT COUNT_BIG(DISTINCT cdmTable.person_id) AS num_rows \
+         FROM main.observation_period cdmTable",
+    );
+    assert!(out.contains("COUNT(DISTINCT cdmTable.person_id)"), "{out}");
+    parses_as(&out, "sqlite");
+}
+
+/// The same loss on any target: every aggregate written with `DISTINCT` keeps it, whatever
+/// it is renamed to (SqlRender keeps it everywhere).
+#[test]
+fn renamed_aggregates_keep_distinct_on_every_target() {
+    let calls = [
+        "COUNT_BIG(DISTINCT x)",
+        "COUNT(DISTINCT x)",
+        "STDEV(DISTINCT x)",
+        "VAR(DISTINCT x)",
+        "SUM(DISTINCT x)",
+        "AVG(DISTINCT x)",
+        "MIN(DISTINCT x)",
+        "MAX(DISTINCT x)",
+    ];
+    let mut lost = Vec::new();
+    for t in supported_dialects() {
+        for call in calls {
+            let out = to(*t, &format!("SELECT {call} AS v FROM t;"));
+            if !out.to_ascii_uppercase().contains("DISTINCT") {
+                lost.push(format!("{}: {call} => {out}", t.name()));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "DISTINCT lost:\n{}", lost.join("\n"));
 }

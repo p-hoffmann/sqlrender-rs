@@ -470,7 +470,7 @@ macro_rules! exec_date_tests {
     )*};
 }
 
-exec_tests!(concept_labels);
+exec_tests!(concept_labels, distinct_denominator);
 exec_date_tests!(
     obs_periods,
     visit_windows,
