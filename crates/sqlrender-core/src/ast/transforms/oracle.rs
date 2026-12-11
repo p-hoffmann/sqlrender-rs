@@ -437,8 +437,6 @@ fn function(mut f: Function) -> Expression {
             )));
             call("SUBSTR", vec![a[0].clone(), neg])
         }
-        ("STDEV", 1) => call("STDDEV", f.args),
-        ("VAR", 1) => call("VARIANCE", f.args),
         ("LOG10", 1) => call("LOG", vec![number(10), a[0].clone()]),
         ("HASHBYTES", 2)
             if super::build::string_value(&a[0]).is_some_and(|s| s.eq_ignore_ascii_case("MD5")) =>
