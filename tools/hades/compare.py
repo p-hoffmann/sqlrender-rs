@@ -8,6 +8,10 @@ being stock or ours. Every test that passes with stock SqlRender must pass with 
 a test that fails (or is missing) only with SqlRenderRs fails the comparison, unless the
 allow-list names it. Tests failing with both are listed, not counted against SqlRenderRs.
 Prints a summary per package and run, and exits 1 if there is a regression.
+
+<package>/ours/<run>.translate-errors.jsonl, when present, holds the translations that failed
+(written by the SqlRender shim): a regression whose messages contain such an error, e.g.
+"parse error in statement N", is followed by the statement it failed on.
 """
 import json
 import sys
@@ -34,6 +38,37 @@ def load_run(path):
         return None
     data = json.loads(path.read_text())
     return {t["id"]: t for t in data["tests"]}
+
+
+def load_translate_errors(path):
+    if not path.exists():
+        return []
+    records = []
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line:
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    return records
+
+
+def failed_statements(test, translate_errors, limit=4000):
+    """The statements of `translate_errors` whose error message is one of the test's."""
+    text = "\n".join(test.get("messages") or []) if test else ""
+    shown, out = set(), []
+    for record in translate_errors:
+        message = (record.get("message") or "").strip()
+        sql = record.get("statement") or record.get("sql")
+        if not message or not sql or message not in text or (message, sql) in shown:
+            continue
+        shown.add((message, sql))
+        if len(sql) > limit:
+            sql = sql[:limit] + f"\n... ({len(sql) - limit} more characters)"
+        what = "statement" if record.get("statement") else "input"
+        out.append(f"      the {what} that failed to translate:\n        " + sql.strip().replace("\n", "\n        "))
+    return out
 
 
 def messages(test, limit=3000):
@@ -64,6 +99,7 @@ def main():
         for run in runs:
             stock = load_run(root / package / "stock" / f"{run}.json")
             ours = load_run(root / package / "ours" / f"{run}.json")
+            translate_errors = load_translate_errors(root / package / "ours" / f"{run}.translate-errors.jsonl")
             label = f"{package} ({run})"
             if stock is None or ours is None:
                 print(f"\n{label}: no {'stock' if stock is None else 'SqlRenderRs'} results")
@@ -102,6 +138,8 @@ def main():
                 status = o["status"] if o else "missing"
                 print(f"  REGRESSION ({status} only with SqlRenderRs): {test_id}")
                 print(messages(o))
+                for statement in failed_statements(o, translate_errors):
+                    print(statement)
             for test_id in both:
                 print(f"  fails with both: {test_id}")
                 print(messages(stock[test_id], 500))

@@ -1,0 +1,133 @@
+//! Minimal repros of the statements that failed in the HADES comparison (`hades` workflow,
+//! run 48691853812), one test per distinct cause. Each test names the HADES test it comes
+//! from. They are `#[ignore]`d until the task that fixes their cause lands.
+
+use sqlrender_core::{translate, TargetDialect, TranslateOptions};
+
+fn to(dialect: TargetDialect, sql: &str) -> String {
+    translate(sql, dialect, &TranslateOptions::default())
+        .unwrap_or_else(|e| panic!("{sql}\n=> {e:?}"))
+}
+
+fn parses_as(out: &str, dialect: &str) {
+    if let Err(e) = polyglot_sql::parse_by_name(out, dialect) {
+        panic!("not {dialect}: {e}\n{out}");
+    }
+}
+
+/// CohortGenerator (19 tests, e.g. test-CohortConstructionAndStats.R "Create cohorts with
+/// stats, Incremental = F, Gather Results") and DataQualityDashboard test-executeDqChecks.R
+/// "Execute FIELD checks on Synthea/Eunomia" and test-plausibleAfterBirth.R, on SQLite:
+/// `near "ISNULL": syntax error`. A two-argument `COALESCE` comes out as `ISNULL` (polyglot's
+/// T-SQL source pass), from DQD's field_plausible_after_birth.sql /
+/// field_plausible_temporal_after.sql and Circe cohort SQL.
+#[test]
+#[ignore = "Task 1: SQLite two-argument COALESCE / nested ISNULL"]
+fn sqlite_two_argument_coalesce_is_not_isnull() {
+    let out = to(
+        TargetDialect::Sqlite,
+        "SELECT a FROM t WHERE x < COALESCE(CAST(y AS DATE), CAST(z AS DATE))",
+    );
+    assert!(!out.to_ascii_uppercase().contains("ISNULL"), "{out}");
+    parses_as(&out, "sqlite");
+}
+
+/// Achilles test-zzz-hades.R "Achilles analyses ran without SQL errors" (analyses 110,
+/// 1410, 1411, 1412) and, as a consequence, test-postgres.R "Achilles Postgresql Execution"
+/// (`relation "scratch.achilles_results" does not exist`), on PostgreSQL:
+/// `function make_date(numeric, numeric, integer) does not exist`.
+#[test]
+#[ignore = "Task 2: PostgreSQL DATEFROMPARTS with YEAR()/MONTH() arguments"]
+fn postgresql_datefromparts_parts_are_integers() {
+    let out = to(
+        TargetDialect::PostgreSql,
+        "SELECT DATEFROMPARTS(YEAR(payer_plan_period_start_date), \
+         MONTH(payer_plan_period_start_date), 1) AS stratum_1 FROM cdm.payer_plan_period",
+    );
+    assert!(
+        !out.to_ascii_uppercase().contains("MAKE_DATE(EXTRACT("),
+        "EXTRACT returns numeric on PostgreSQL: {out}"
+    );
+    parses_as(&out, "postgresql");
+}
+
+/// DatabaseConnector test-insertTable.R "Insert data (postgresql)": `column "booleans" is of
+/// type bit but expression is of type boolean`. insertTable creates the table with a
+/// `BOOLEAN` column, which comes out as `BIT`.
+#[test]
+#[ignore = "Task 3: BOOLEAN becomes BIT"]
+fn postgresql_boolean_column_stays_boolean() {
+    let out = to(
+        TargetDialect::PostgreSql,
+        "CREATE TABLE #temp (person_id INT, booleans BOOLEAN);",
+    );
+    assert!(out.to_ascii_uppercase().contains("BOOLEAN"), "{out}");
+    assert!(!out.to_ascii_uppercase().contains("BIT"), "{out}");
+}
+
+/// DatabaseConnector test-dataHash.R "Compute data hash (postgresql)": `parse error in
+/// statement 1: … Expected End, got String ('0') near [0 THEN float8 '0' …]`. The
+/// PostgreSQL-only query of `bulkHashPostgreSql` (R/DataHash.R), abbreviated.
+#[test]
+#[ignore = "Task 4: PostgreSQL-native syntax in the input"]
+fn postgresql_native_casts_are_accepted() {
+    let out = to(
+        TargetDialect::PostgreSql,
+        "SELECT relname AS table_name,
+           (CASE
+             WHEN c.reltuples < 0 THEN NULL
+             WHEN c.relpages = 0 THEN float8 '0'
+             ELSE c.reltuples / c.relpages
+            END
+           * (pg_catalog.pg_relation_size(c.oid)
+           / pg_catalog.current_setting('block_size')::int)
+           )::bigint AS row_count
+         FROM pg_catalog.pg_class c
+         WHERE c.relkind IN('r', 't', 'f', 'p');",
+    );
+    parses_as(&out, "postgresql");
+}
+
+/// DataQualityDashboard test-executeDqChecks.R "Execute observation period overlap check",
+/// on SQLite: `NOT NULL constraint failed: observation_period.observation_period_start_date`.
+/// The test's own SQLite `strftime('%s', '2020-01-01')` comes out as
+/// `STRFTIME('2020-01-01', '%s')`, which is NULL.
+#[test]
+#[ignore = "Task 5: SQLite native strftime argument order"]
+fn sqlite_native_strftime_keeps_argument_order() {
+    let out = to(
+        TargetDialect::Sqlite,
+        "INSERT INTO observation_period (observation_period_id, observation_period_start_date) \
+         VALUES (999999, strftime('%s', '2020-01-01'));",
+    );
+    assert!(out.contains("STRFTIME('%s', '2020-01-01')"), "{out}");
+}
+
+/// FeatureExtraction test-PostcoordConcepts.R "Postcoordinated concepts on Eunomia", on
+/// SQLite: no covariates (no SQL error). In MeasObsValueAsConcept.sql the covariate id is
+/// computed with `/`, so polyglot's SQLite division pass (`cast_division_to_real`) runs
+/// `annotate_types` over the statement, which overwrites the `inferred_type` tag that marks
+/// a `+` as a string concatenation. The window `DATEADD(DAY, 0, d)` then comes out as
+/// `DATETIME(d, 'unixepoch', (0) + ' days')`, which SQLite evaluates to NULL, so no
+/// measurement falls in the window. The same loss turns every SqlRender `'a' + b`, `CONCAT`
+/// and date-cast `||` into `+` in a statement with a division (e.g. DQD's
+/// `1.0*num_violated_rows/denominator.num_rows` checks).
+#[test]
+#[ignore = "Task 7: SQLite string concatenation lost in a statement with a division"]
+fn sqlite_concatenation_survives_division() {
+    let out = to(
+        TargetDialect::Sqlite,
+        "SELECT CAST(measurement_concept_id * 2654435769 / 4096 AS BIGINT) & 1048575 AS h \
+         FROM main.measurement \
+         WHERE measurement_date <= DATEADD(DAY, 0, cohort_start_date)",
+    );
+    assert!(out.contains("(0) || ' days'"), "{out}");
+    assert!(!out.contains("+ ' days'"), "{out}");
+
+    let out = to(
+        TargetDialect::Sqlite,
+        "SELECT 'x' + b AS s, CONCAT(b, 'y') AS t, a / 2 AS r FROM t",
+    );
+    assert!(out.contains("'x' || b"), "{out}");
+    assert!(out.contains("b || 'y'"), "{out}");
+}
