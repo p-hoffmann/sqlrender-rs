@@ -1129,6 +1129,47 @@ mod tests {
         assert_eq!(ext(sql), want);
     }
 
+    /// DataQualityDashboard's `field_plausible_after_birth.sql`, rendered for
+    /// `condition_occurrence.condition_start_date` without a cohort.
+    const DQD_AFTER_BIRTH: &str = "SELECT num_violated_rows, CASE WHEN denominator.num_rows = 0 \
+        THEN 0 ELSE 1.0*num_violated_rows/denominator.num_rows END AS pct_violated_rows, \
+        denominator.num_rows AS num_denominator_rows FROM ( SELECT \
+        COUNT_BIG(violated_rows.violating_field) AS num_violated_rows FROM ( /*violatedRowsBegin*/ \
+        SELECT 'condition_occurrence.condition_start_date' AS violating_field, cdmTable.* \
+        FROM cdm.condition_occurrence cdmTable JOIN cdm.person p \
+        ON cdmTable.person_id = p.person_id WHERE cdmTable.condition_start_date IS NOT NULL AND \
+        CAST(cdmTable.condition_start_date AS DATE) < COALESCE( CAST(p.birth_datetime AS DATE), \
+        CAST(CONCAT( p.year_of_birth, COALESCE( RIGHT('0' + CAST(p.month_of_birth AS VARCHAR), 2), \
+        '01' ), COALESCE( RIGHT('0' + CAST(p.day_of_birth AS VARCHAR), 2), '01' ) ) AS DATE) ) \
+        /*violatedRowsEnd*/ ) violated_rows ) violated_row_count, ( SELECT COUNT_BIG(*) AS num_rows \
+        FROM cdm.condition_occurrence cdmTable WHERE cdmTable.condition_start_date IS NOT NULL ) \
+        denominator;";
+
+    /// `ISNULL` and two-argument `COALESCE` reach SQLite as `COALESCE` wherever they are nested.
+    #[test]
+    fn nested_isnull_is_coalesce() {
+        for sql in [
+            "SELECT a FROM t WHERE x < ISNULL(CAST(y AS DATE), CAST(z AS DATE))",
+            "SELECT CASE WHEN ISNULL(a, 0) > 1 THEN 1 END FROM t",
+            "SELECT CAST(ISNULL(a, '20000101') AS DATE) FROM t",
+            "SELECT a FROM t WHERE x < COALESCE(CAST(y AS DATE), CAST(z AS DATE))",
+            "SELECT CASE WHEN COALESCE(a, 0) > 1 THEN 1 END FROM t",
+            "SELECT CAST(COALESCE(a, '20000101') AS DATE) FROM t",
+            "SELECT COALESCE(a, 0), coalesce(12, b), IFNULL(a, b) FROM t",
+            DQD_AFTER_BIRTH,
+        ] {
+            for (label, out) in [("sqlite", lite(sql)), ("sqlite extended", ext(sql))] {
+                assert!(
+                    !out.to_ascii_uppercase().contains("ISNULL"),
+                    "{label}: {sql}\n=> {out}"
+                );
+                if let Err(e) = polyglot_sql::parse_by_name(&out, "sqlite") {
+                    panic!("{label}: {sql}\n=> {out}\ndoes not parse as SQLite: {e}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn statements() {
         assert_eq!(lite("TRUNCATE TABLE #t"), "DELETE FROM temp.t");
