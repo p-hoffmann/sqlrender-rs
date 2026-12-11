@@ -381,30 +381,76 @@ fn boolean_literals() {
     );
 }
 
+/// `statements` (IRIS SQL, run as written) on IRIS: `None` if they run, else the error.
+fn error(statements: &[&str]) -> Option<String> {
+    let schema = format!("sqlrender_{}", generate_session_id());
+    let statements: Vec<String> = statements
+        .iter()
+        .map(|s| s.replace("@s", &schema))
+        .collect();
+    run_in(&schema, &statements).err()
+}
+
 /// `TRUE` / `FALSE` as SqlRender writes them for IRIS (it passes them through): IRIS rejects
-/// them, which is why IRIS keeps `1` / `0`. Each probe that IRIS runs is listed; if any does,
-/// IRIS reads the literals and should get them as written, like the other targets with
-/// boolean literals.
+/// them, which is why IRIS keeps `1` / `0`. Each probe has a control, the same statements with
+/// `1` / `0`, which must run, so a probe's failure is IRIS's SQL error on the literal (an
+/// `OHDSI_ERROR <SQLCODE> <message>` line), not the setup or the container; each probe's
+/// error is printed. Each probe that IRIS runs is listed: if any does, IRIS reads the literals
+/// and should get them as written, like the other targets with boolean literals.
 #[test]
 #[ignore = "needs IRIS_CONTAINER; run with --include-ignored"]
 fn boolean_literals_as_written() {
-    let probes: &[&[&str]] = &[
-        &[
-            "CREATE TABLE @s.t (id INT, b BIT)",
-            "INSERT INTO @s.t (id, b) VALUES (1, TRUE)",
-        ],
-        &[
-            "CREATE TABLE @s.t (id INT, b BIT)",
-            "SELECT id FROM @s.t WHERE b = FALSE",
-        ],
-        &["SELECT TRUE AS a"],
-        &["SELECT CASE WHEN TRUE THEN 1 ELSE 0 END AS c"],
+    let probes: &[(&[&str], &[&str])] = &[
+        (
+            &[
+                "CREATE TABLE @s.t (id INT, b BIT)",
+                "INSERT INTO @s.t (id, b) VALUES (1, TRUE)",
+            ],
+            &[
+                "CREATE TABLE @s.t (id INT, b BIT)",
+                "INSERT INTO @s.t (id, b) VALUES (1, 1)",
+            ],
+        ),
+        (
+            &[
+                "CREATE TABLE @s.t (id INT, b BIT)",
+                "SELECT id FROM @s.t WHERE b = FALSE",
+            ],
+            &[
+                "CREATE TABLE @s.t (id INT, b BIT)",
+                "SELECT id FROM @s.t WHERE b = 0",
+            ],
+        ),
+        (&["SELECT TRUE AS a"], &["SELECT 1 AS a"]),
+        (
+            &["SELECT CASE WHEN TRUE THEN 1 ELSE 0 END AS c"],
+            &["SELECT CASE WHEN 1 = 1 THEN 1 ELSE 0 END AS c"],
+        ),
     ];
-    let accepted: Vec<String> = probes
-        .iter()
-        .filter(|p| !fails(p))
-        .map(|p| p.join("; "))
-        .collect();
+    let mut accepted = Vec::new();
+    let mut wrong = Vec::new();
+    for (probe, control) in probes {
+        if let Some(e) = error(control) {
+            wrong.push(format!("control {} fails: {e}", control.join("; ")));
+            continue;
+        }
+        match error(probe) {
+            None => accepted.push(probe.join("; ")),
+            Some(e) => {
+                // The terminal's output, without the statements `run_in` appends.
+                let output = e.split("\nstatements:\n").next().unwrap_or(&e);
+                let sql_error = output
+                    .lines()
+                    .find(|l| l.contains("OHDSI_ERROR"))
+                    .map(str::trim);
+                println!("{}\n  -> {}", probe.join("; "), sql_error.unwrap_or(output));
+                if sql_error.is_none() {
+                    wrong.push(format!("{}: not an IRIS SQL error: {e}", probe.join("; ")));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     assert!(
         accepted.is_empty(),
         "IRIS runs TRUE / FALSE as written:\n{}",
