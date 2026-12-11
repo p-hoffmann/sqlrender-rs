@@ -600,9 +600,15 @@ mod tests {
             let ok = if keeps_numbers {
                 upper.contains("B = 1") && !upper.contains("IS TRUE")
             } else {
-                ["B IS TRUE", "C IS NOT TRUE", "D IS FALSE", "E IS NOT FALSE"]
-                    .iter()
-                    .all(|p| upper.contains(p))
+                // Redshift writes `x IS NOT FALSE` as `NOT x IS FALSE`.
+                [
+                    &["B IS TRUE"][..],
+                    &["C IS NOT TRUE", "NOT C IS TRUE"],
+                    &["D IS FALSE"],
+                    &["E IS NOT FALSE", "NOT E IS FALSE"],
+                ]
+                .iter()
+                .all(|ps| ps.iter().any(|p| upper.contains(p)))
             };
             let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
             if !ok || !parses || out.contains("ohdsi") {
