@@ -9,12 +9,14 @@
 //!   `DOUBLE PRECISION` / `DOUBLE` (SqlRender's `FLOAT` rows) and `FLOAT(1..24)` becomes
 //!   `REAL`: T-SQL's `FLOAT` is an 8-byte double, while those targets read `FLOAT` without a
 //!   precision as (DuckDB) or polyglot prints it as (PostgreSQL) a 4-byte `REAL`. polyglot's
-//!   T-SQL type normalisation reaches the types of casts, not of column definitions.
+//!   T-SQL type normalisation reaches the types of casts, not of column definitions (`CREATE
+//!   TABLE`, `ALTER TABLE … ADD` / `ALTER COLUMN`) or of a type argument (`CONVERT(FLOAT, x,
+//!   style)`), so those are widened here.
 
 use super::build::{cast, named_type, string_value};
 use crate::ast::TransformCtx;
 use crate::TargetDialect;
-use polyglot_sql::expressions::{AlterTableAction, DataType, Null, With};
+use polyglot_sql::expressions::{AlterColumnAction, AlterTableAction, DataType, Null, With};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
@@ -28,8 +30,10 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     transform_all(e, &|n| {
         Ok(match n {
             Expression::Cast(c) if is_varchar_max(&c.to) => cast(c.this, named_type("TEXT")),
+            // A type argument (`CONVERT(FLOAT, x, style)`), which polyglot's T-SQL type
+            // normalisation does not reach either.
             Expression::DataType(mut t) => {
-                varchar_max(&mut t);
+                column(&mut t);
                 Expression::DataType(t)
             }
             mut def @ (Expression::CreateTable(_) | Expression::AlterTable(_)) => {
@@ -70,8 +74,9 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
 }
 
 /// `f` applied to the type of every column `e` itself defines: the columns of a `CREATE
-/// TABLE` and those an `ALTER TABLE` adds. Shared by this pass and the read dialect's
-/// `BOOLEAN` parking (`ohdsi_dialect::each_type`).
+/// TABLE`, and those an `ALTER TABLE` adds or gives a type (`ALTER COLUMN c <type>`, and
+/// polyglot's other actions that carry a column type). Shared by this pass and the read
+/// dialect's `BOOLEAN` parking (`ohdsi_dialect::each_type`).
 pub(crate) fn each_column_type(e: &mut Expression, f: &impl Fn(&mut DataType)) {
     match e {
         Expression::CreateTable(c) => {
@@ -81,8 +86,24 @@ pub(crate) fn each_column_type(e: &mut Expression, f: &impl Fn(&mut DataType)) {
         }
         Expression::AlterTable(a) => {
             for action in &mut a.actions {
-                if let AlterTableAction::AddColumn { column, .. } = action {
-                    f(&mut column.data_type);
+                match action {
+                    AlterTableAction::AddColumn { column, .. }
+                    | AlterTableAction::ModifyColumn { column, .. } => f(&mut column.data_type),
+                    AlterTableAction::AlterColumn {
+                        action: AlterColumnAction::SetDataType { data_type, .. },
+                        ..
+                    }
+                    | AlterTableAction::ChangeColumn {
+                        data_type: Some(data_type),
+                        ..
+                    } => f(data_type),
+                    AlterTableAction::AddColumns { columns, .. }
+                    | AlterTableAction::ReplaceColumns { columns, .. } => {
+                        for column in columns {
+                            f(&mut column.data_type);
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
