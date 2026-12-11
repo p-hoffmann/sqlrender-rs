@@ -42,8 +42,9 @@
 //!
 //! **Functions.** `ISNULL` → `COALESCE` (and `COALESCE` stays `COALESCE`, which polyglot's T-SQL
 //! pass would turn into `ISNULL`), `IIF` → `CASE`, `ROUND(a, b)` → `ROUND(CAST(a AS
-//! REAL), b)`, `NEWID()` → `RANDOM()`, `CEILING` → `CEIL`, `VAR` → `VARIANCE`, `STDEV` stays,
-//! `SQUARE(a)` → `((a) * (a))`, `CONCAT(a, b, …)` → `a || b || …`, `LOG(a, b)` →
+//! REAL), b)`, `NEWID()` → `RANDOM()`, `CEILING` → `CEIL`, `VAR` → `VARIANCE` and `COUNT_BIG`
+//! → `COUNT` (both keep `DISTINCT`), `STDEV` stays, `SQUARE(a)` → `((a) * (a))`,
+//! `CONCAT(a, b, …)` → `a || b || …`, `LOG(a, b)` →
 //! `(LOG(a)/LOG(b))`, `LOG(a)` stays (natural log in T-SQL and RSQLite), `ISNUMERIC(a)` → SqlRender's `TRIM(…, '0.')` comparison; polyglot turns
 //! `TRY_CAST` into `CAST` and `STRING_AGG` into `GROUP_CONCAT`.
 //!
@@ -495,7 +496,6 @@ impl Fns<'_> {
                     Expression::Neg(Box::new(UnaryOp::new(a[1].clone()))),
                 ],
             )),
-            ("VAR", 1) => Some(self.call("VARIANCE", a.clone())),
             ("SQUARE", 1) => Some(paren(mul(paren(a[0].clone()), paren(a[0].clone())))),
             ("CONCAT", n) if n >= 2 => a.clone().into_iter().reduce(concatenation),
             _ => None,
@@ -507,6 +507,12 @@ impl Fns<'_> {
         match (name.as_str(), f.args.len()) {
             // Pinned: polyglot spells them `STDDEV` and `LOG(10, …)`.
             ("STDEV" | "LOG10", 1) => pin_to_target(&mut f, self.0.target),
+            // Renamed in place, so `DISTINCT` stays: polyglot's `COUNT_BIG` → `COUNT` builds a
+            // new call without it.
+            ("COUNT_BIG" | "VAR", 1) => {
+                f.name = if name == "VAR" { "VARIANCE" } else { "COUNT" }.to_string();
+                pin_to_target(&mut f, self.0.target);
+            }
             // `sqlite extended`: T-SQL date functions as written (polyglot would respell some).
             // `DATEADD`, `DATEDIFF` and `DATEPART` are kept by `date_guard` already.
             ("DATEFROMPARTS" | "DATETIMEFROMPARTS" | "EOMONTH" | "GETDATE", _) if !self.dates() => {
