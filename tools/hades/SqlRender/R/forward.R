@@ -39,14 +39,20 @@ loadRenderTranslateSql <- function(sqlFilename,
                                    tempEmulationSchema = getOption("sqlRenderTempEmulationSchema"),
                                    oracleTempSchema = NULL,
                                    warnOnMissingParameters = TRUE) {
-  SqlRenderRs::loadRenderTranslateSql(
-    sqlFilename = sqlFilename,
-    packageName = packageName,
-    dbms = dbms,
-    ...,
-    tempEmulationSchema = tempEmulationSchema,
-    oracleTempSchema = oracleTempSchema,
-    warnOnMissingParameters = warnOnMissingParameters
+  recorded(
+    function() {
+      path <- system.file("sql", "sql_server", sqlFilename, package = packageName)
+      SqlRenderRs::render(SqlRenderRs::readSql(path), warnOnMissingParameters = FALSE, ...)
+    },
+    SqlRenderRs::loadRenderTranslateSql(
+      sqlFilename = sqlFilename,
+      packageName = packageName,
+      dbms = dbms,
+      ...,
+      tempEmulationSchema = tempEmulationSchema,
+      oracleTempSchema = oracleTempSchema,
+      warnOnMissingParameters = warnOnMissingParameters
+    )
   )
 }
 
@@ -98,28 +104,31 @@ translate <- function(sql,
                       targetDialect,
                       tempEmulationSchema = getOption("sqlRenderTempEmulationSchema"),
                       oracleTempSchema = NULL) {
-  SqlRenderRs::translate(
+  recorded(function() sql, SqlRenderRs::translate(
     sql = sql,
     targetDialect = targetDialect,
     tempEmulationSchema = tempEmulationSchema,
     oracleTempSchema = oracleTempSchema
-  )
+  ))
 }
 
 translateSql <- function(sql = "", targetDialect, oracleTempSchema = NULL) {
-  SqlRenderRs::translateSql(sql = sql, targetDialect = targetDialect, oracleTempSchema = oracleTempSchema)
+  recorded(
+    function() sql,
+    SqlRenderRs::translateSql(sql = sql, targetDialect = targetDialect, oracleTempSchema = oracleTempSchema)
+  )
 }
 
 translateSingleStatement <- function(sql = "",
                                      targetDialect,
                                      tempEmulationSchema = getOption("sqlRenderTempEmulationSchema"),
                                      oracleTempSchema = NULL) {
-  SqlRenderRs::translateSingleStatement(
+  recorded(function() sql, SqlRenderRs::translateSingleStatement(
     sql = sql,
     targetDialect = targetDialect,
     tempEmulationSchema = tempEmulationSchema,
     oracleTempSchema = oracleTempSchema
-  )
+  ))
 }
 
 splitSql <- function(sql) {
@@ -148,4 +157,30 @@ launchSqlRenderDeveloper <- function(launch.browser = TRUE) {
 # code path calls it, which the HADES workflow does not run.
 sparkHandleInsert <- function(sql, connection) {
   stop("sparkHandleInsert is not available: this SqlRender forwards to SqlRenderRs")
+}
+
+# The HADES workflow's record of failed translations: when the environment variable
+# HADES_TRANSLATE_ERRORS names a file, a translation that fails appends one JSON line to it
+# with the error message, the statement the message's "parse error in statement N" points at
+# (of the input as splitSql splits it) and the input, then the error goes on as before.
+# compare.py prints the statement under the test that failed.
+recorded <- function(input, translation) {
+  withCallingHandlers(translation, error = function(e) {
+    file <- Sys.getenv("HADES_TRANSLATE_ERRORS")
+    if (nzchar(file)) {
+      try(silent = TRUE, {
+        message <- conditionMessage(e)
+        sql <- paste(input(), collapse = "\n")
+        statement <- NULL
+        n <- regmatches(message, regexpr("parse error in statement [0-9]+", message))
+        if (length(n) == 1) {
+          n <- as.integer(sub("parse error in statement ", "", n))
+          parts <- SqlRenderRs::splitSql(sql)
+          if (n <= length(parts)) statement <- parts[n]
+        }
+        record <- list(message = message, statement = statement, sql = substr(sql, 1, 20000))
+        cat(jsonlite::toJSON(record, auto_unbox = TRUE, null = "null"), "\n", file = file, append = TRUE, sep = "")
+      })
+    }
+  })
 }
