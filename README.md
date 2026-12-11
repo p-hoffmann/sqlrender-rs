@@ -172,6 +172,18 @@ in SqlRender, it reads the columns with `show columns in <t>` over the given JDB
 leaves a statement unchanged if that query fails; the rewrite itself is done by the core
 (`sqlrender_core::spark_handle_insert`) on the parse tree. `StringUtils` is plain Java.
 
+The `webapi` workflow runs WebAPI 2.15 and 3.0 with this jar in place of SqlRender's against the
+Broadsea demo database (Eunomia), and requires the same results as stock WebAPI for cohort
+generation and reports, incidence rates, pathways, cohort characterization, vocabulary search,
+the Data Sources reports and `/sqlrender/translate`. To run it locally (Docker, Python 3):
+
+```sh
+tools/webapi/build_image.sh ohdsi/webapi:3.0.2 sqlrender-rs-<version>.jar sqlrender-rs-webapi
+tools/webapi/run.sh ohdsi/webapi:3.0.2 out/stock
+tools/webapi/run.sh sqlrender-rs-webapi out/sqlrender-rs
+python3 tools/webapi/compare.py out/stock/results.json out/sqlrender-rs/results.json
+```
+
 **Not supported:**
 
 - R's `sparkHandleInsert`: it inspects the target table through a live connection, which is a
