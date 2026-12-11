@@ -414,8 +414,14 @@ fn function(mut f: Function) -> Expression {
         }
         ("GETDATE", 0) => raw("SYSDATE"),
         ("NEWID", 0) => call("SYS_GUID", vec![]),
-        ("COUNT_BIG", 1) => {
-            f.name = "COUNT".to_string();
+        // Renamed in place, so `DISTINCT` stays (polyglot builds new calls without it).
+        ("COUNT_BIG" | "STDEV" | "VAR", 1) => {
+            f.name = match name.as_str() {
+                "STDEV" => "STDDEV",
+                "VAR" => "VARIANCE",
+                _ => "COUNT",
+            }
+            .to_string();
             pin_to_target(&mut f, ORACLE);
             Expression::Function(Box::new(f))
         }
