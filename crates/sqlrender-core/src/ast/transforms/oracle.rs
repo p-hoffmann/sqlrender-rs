@@ -46,7 +46,8 @@
 //! | `a + b` (strings) | `a \|\| b` (`concat`) |
 //! | `a.dbo.t` | `a.t` |
 //!
-//! Types keep their written spelling (polyglot's Oracle pass respells most of them), except
+//! Types keep their written spelling (polyglot's Oracle pass respells most of them, `BOOLEAN`
+//! → `NUMBER(1)` among them), except
 //! `DATETIME` / `DATETIME2` → `TIMESTAMP`, `BIGINT` → `NUMBER(19)` and `VARCHAR(MAX)` →
 //! `VARCHAR2(1024)` (SqlRender's rules). `NVARCHAR(MAX)` and `TEXT` → `VARCHAR2(1024)` too,
 //! beyond SqlRender: its row matches `VARCHAR(MAX)` as a whole token, so it leaves those two as
@@ -606,6 +607,8 @@ fn is_date_string(e: &Expression) -> bool {
 /// A type as written in the source, with SqlRender's Oracle type rules (see the module docs).
 fn written(t: &mut DataType) {
     let name = match &*t {
+        // polyglot's Oracle generator writes `NUMBER(1)`; SqlRender keeps `BOOLEAN`.
+        DataType::Boolean => "BOOLEAN".to_string(),
         DataType::Int {
             length: None,
             integer_spelling: true,
