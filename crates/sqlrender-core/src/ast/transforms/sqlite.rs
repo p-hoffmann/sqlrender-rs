@@ -69,8 +69,8 @@
 //! (polyglot writes `INTEGER`, which on a primary key makes the column a rowid alias).
 
 use super::build::{
-    add, cast, date_part_word, div, mul, named_type, number, paren, pin_to_target, real, string,
-    string_value, sub, target_func,
+    add, cast, date_part_word, div, mul, named_type, number, paren, pin_to_target, real, renamed,
+    string, string_value, sub, target_func,
 };
 use super::concat::concatenation;
 use super::functions::{case, round_cast_type};
@@ -510,8 +510,8 @@ impl Fns<'_> {
             // Renamed in place, so `DISTINCT` stays: polyglot's `COUNT_BIG` → `COUNT` builds a
             // new call without it.
             ("COUNT_BIG" | "VAR", 1) => {
-                f.name = if name == "VAR" { "VARIANCE" } else { "COUNT" }.to_string();
-                pin_to_target(&mut f, self.0.target);
+                let to = if name == "VAR" { "VARIANCE" } else { "COUNT" };
+                return renamed(f, to, self.0.target);
             }
             // `sqlite extended`: T-SQL date functions as written (polyglot would respell some).
             // `DATEADD`, `DATEDIFF` and `DATEPART` are kept by `date_guard` already.

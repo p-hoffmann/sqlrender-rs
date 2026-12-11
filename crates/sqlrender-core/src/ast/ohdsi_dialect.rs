@@ -42,7 +42,7 @@
 
 use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER, PROFILES};
 use super::Side;
-use polyglot_sql::expressions::{AlterTableAction, DataType, Parameter, ParameterStyle};
+use polyglot_sql::expressions::{DataType, Parameter, ParameterStyle};
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{CustomDialectBuilder, Dialect, DialectType, Expression};
@@ -207,21 +207,10 @@ fn each_type(expr: Expression, f: &impl Fn(&mut DataType)) -> polyglot_sql::Resu
                 f(&mut t);
                 Expression::DataType(t)
             }
-            Expression::CreateTable(mut c) => {
-                for col in &mut c.columns {
-                    f(&mut col.data_type);
-                }
-                Expression::CreateTable(c)
+            mut other => {
+                super::transforms::types::each_column_type(&mut other, f);
+                other
             }
-            Expression::AlterTable(mut a) => {
-                for action in &mut a.actions {
-                    if let AlterTableAction::AddColumn { column, .. } = action {
-                        f(&mut column.data_type);
-                    }
-                }
-                Expression::AlterTable(a)
-            }
-            other => other,
         })
     })
 }

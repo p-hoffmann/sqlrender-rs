@@ -74,7 +74,7 @@
 //! written, which Spark rejects; here they get the same translation as terminated ones.
 
 use super::build::{
-    cast, named_type, number, paren, pin_to_target, string, string_value, target_func, verbatim,
+    cast, named_type, number, paren, renamed, string, string_value, target_func, verbatim,
 };
 use super::concat::{concatenation, is_concatenation};
 use super::functions::case;
@@ -166,13 +166,6 @@ fn call(name: &str, args: Vec<Expression>) -> Expression {
     target_func(SPARK, name, args)
 }
 
-/// `f` under `name`, its other fields (`DISTINCT`) kept.
-fn renamed(mut f: Function, name: &str) -> Expression {
-    f.name = name.to_string();
-    pin_to_target(&mut f, SPARK);
-    Expression::Function(Box::new(f))
-}
-
 fn raw(sql: &str) -> Expression {
     Expression::Raw(Raw {
         sql: sql.to_string(),
@@ -202,9 +195,9 @@ fn function(f: Function) -> Expression {
         ("NEWID", 0) => call("UUID", vec![]),
         // Renamed in place, so `DISTINCT` stays (polyglot's `COUNT_BIG` → `COUNT` builds a new
         // call without it).
-        ("STDEV", 1) => renamed(f, "STDDEV"),
-        ("VAR", 1) => renamed(f, "VARIANCE"),
-        ("COUNT_BIG", 1) => renamed(f, "COUNT"),
+        ("STDEV", 1) => renamed(f, "STDDEV", SPARK),
+        ("VAR", 1) => renamed(f, "VARIANCE", SPARK),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", SPARK),
         ("LOG10", 1) => call("LOG", vec![number(10), a[0].clone()]),
         ("CHARINDEX", 2) => call("INSTR", vec![a[1].clone(), a[0].clone()]),
         ("EOMONTH", 1) => call("last_day", f.args),

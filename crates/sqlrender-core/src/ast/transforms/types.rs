@@ -32,19 +32,9 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 varchar_max(&mut t);
                 Expression::DataType(t)
             }
-            Expression::CreateTable(mut c) => {
-                for col in &mut c.columns {
-                    column(&mut col.data_type);
-                }
-                Expression::CreateTable(c)
-            }
-            Expression::AlterTable(mut a) => {
-                for action in &mut a.actions {
-                    if let AlterTableAction::AddColumn { column: c, .. } = action {
-                        column(&mut c.data_type);
-                    }
-                }
-                Expression::AlterTable(a)
+            mut def @ (Expression::CreateTable(_) | Expression::AlterTable(_)) => {
+                each_column_type(&mut def, &column);
+                def
             }
             Expression::Select(mut q) => {
                 ctes(&mut q.with);
@@ -77,6 +67,27 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
             other => other,
         })
     })
+}
+
+/// `f` applied to the type of every column `e` itself defines: the columns of a `CREATE
+/// TABLE` and those an `ALTER TABLE` adds. Shared by this pass and the read dialect's
+/// `BOOLEAN` parking (`ohdsi_dialect::each_type`).
+pub(crate) fn each_column_type(e: &mut Expression, f: &impl Fn(&mut DataType)) {
+    match e {
+        Expression::CreateTable(c) => {
+            for col in &mut c.columns {
+                f(&mut col.data_type);
+            }
+        }
+        Expression::AlterTable(a) => {
+            for action in &mut a.actions {
+                if let AlterTableAction::AddColumn { column, .. } = action {
+                    f(&mut column.data_type);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// `t` as T-SQL writes it, for a target whose types stay as written: polyglot's own `Int`

@@ -92,7 +92,7 @@
 //!   applied to the tree: `SUBSTR(s, LENGTH(s) - (a + 1) + 1, a + 1)`, `(a + 1) * INTERVAL…`.
 
 use super::build::{
-    add, cast, mul, named_type, number, paren, pin_to_target, string, string_value, sub,
+    add, cast, mul, named_type, number, paren, pin_to_target, renamed, string, string_value, sub,
     target_func,
 };
 use super::concat::{concatenation, is_concatenation};
@@ -223,13 +223,6 @@ fn keyword(name: &str) -> Expression {
     Expression::Function(Box::new(f))
 }
 
-/// `f` renamed to `name` and written as is for Netezza, keeping its other fields (`DISTINCT`).
-fn renamed(mut f: Function, name: &str) -> Expression {
-    f.name = name.to_string();
-    pin_to_target(&mut f, NETEZZA);
-    Expression::Function(Box::new(f))
-}
-
 fn function(f: Function) -> Expression {
     let name = f.name.to_ascii_uppercase();
     let a = &f.args;
@@ -252,13 +245,13 @@ fn function(f: Function) -> Expression {
             call("TO_CHAR", vec![a[1].clone(), string("YYYYMMDD")])
         }
         ("GETDATE", 0) => keyword("CURRENT_DATE"),
-        ("ISNULL", 2) => renamed(f, "COALESCE"),
-        ("COUNT_BIG", 1) => renamed(f, "COUNT"),
-        ("STDEV", 1) => renamed(f, "STDDEV"),
-        ("POWER", 2) => renamed(f, "POW"),
-        ("EOMONTH", 1) => renamed(f, "LAST_DAY"),
-        ("ROWCOUNT", 0) => renamed(f, "ROW_NUMBER"),
-        ("LOG10", 1) => renamed(f, "LOG"),
+        ("ISNULL", 2) => renamed(f, "COALESCE", NETEZZA),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", NETEZZA),
+        ("STDEV", 1) => renamed(f, "STDDEV", NETEZZA),
+        ("POWER", 2) => renamed(f, "POW", NETEZZA),
+        ("EOMONTH", 1) => renamed(f, "LAST_DAY", NETEZZA),
+        ("ROWCOUNT", 0) => renamed(f, "ROW_NUMBER", NETEZZA),
+        ("LOG10", 1) => renamed(f, "LOG", NETEZZA),
         ("LEFT", 2) => call("SUBSTR", vec![a[0].clone(), number(1), a[1].clone()]),
         ("RIGHT", 2) => {
             let start = add(

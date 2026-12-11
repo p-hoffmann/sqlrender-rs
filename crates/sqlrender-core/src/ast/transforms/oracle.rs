@@ -95,9 +95,7 @@
 //! which breaks the block for a statement holding a string literal). A block statement ends in
 //! `END;` also as the last, unterminated statement: PL/SQL needs it.
 
-use super::build::{
-    add, cast, mul, named_type, number, paren, pin_to_target, string, sub, target_func,
-};
+use super::build::{add, cast, mul, named_type, number, paren, renamed, string, sub, target_func};
 use super::concat::{concatenation, is_concatenation};
 use super::functions::case;
 use super::statements::into_as_create_table;
@@ -394,7 +392,7 @@ impl Part {
     }
 }
 
-fn function(mut f: Function) -> Expression {
+fn function(f: Function) -> Expression {
     let name = f.name.to_ascii_uppercase();
     let a = &f.args;
     match (name.as_str(), a.len()) {
@@ -416,14 +414,12 @@ fn function(mut f: Function) -> Expression {
         ("NEWID", 0) => call("SYS_GUID", vec![]),
         // Renamed in place, so `DISTINCT` stays (polyglot builds new calls without it).
         ("COUNT_BIG" | "STDEV" | "VAR", 1) => {
-            f.name = match name.as_str() {
+            let to = match name.as_str() {
                 "STDEV" => "STDDEV",
                 "VAR" => "VARIANCE",
                 _ => "COUNT",
-            }
-            .to_string();
-            pin_to_target(&mut f, ORACLE);
-            Expression::Function(Box::new(f))
+            };
+            renamed(f, to, ORACLE)
         }
         ("SQUARE", 1) => {
             let x = || paren(a[0].clone());

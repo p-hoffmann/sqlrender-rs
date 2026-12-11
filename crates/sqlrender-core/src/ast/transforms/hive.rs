@@ -82,7 +82,7 @@
 //! written, which Hive rejects; here it gets the same translation as a terminated one.
 
 use super::build::{
-    cast, mul, named_type, number, paren, pin_to_target, string, string_value, sub, target_func,
+    cast, mul, named_type, number, paren, renamed, string, string_value, sub, target_func,
 };
 use super::functions::case;
 use super::shared::{command, table_name, writer};
@@ -168,13 +168,6 @@ fn call(name: &str, args: Vec<Expression>) -> Expression {
     target_func(HIVE, name, args)
 }
 
-/// `f` renamed to `name` and written as is for Hive, keeping its other fields (`DISTINCT`).
-fn renamed(mut f: Function, name: &str) -> Expression {
-    f.name = name.to_string();
-    pin_to_target(&mut f, HIVE);
-    Expression::Function(Box::new(f))
-}
-
 fn is_call(e: &Expression, name: &str, n: usize) -> bool {
     matches!(e, Expression::Function(f) if f.name.eq_ignore_ascii_case(name) && f.args.len() == n)
 }
@@ -201,9 +194,9 @@ fn function(f: Function) -> Expression {
             "reflect",
             vec![string("java.util.UUID"), string("randomUUID")],
         ),
-        ("COUNT_BIG", 1) => renamed(f, "COUNT"),
-        ("STDEV", 1) => renamed(f, "STDDEV_POP"),
-        ("VAR", 1) => renamed(f, "VARIANCE"),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", HIVE),
+        ("STDEV", 1) => renamed(f, "STDDEV_POP", HIVE),
+        ("VAR", 1) => renamed(f, "VARIANCE", HIVE),
         ("CHARINDEX", 2) => call("INSTR", vec![a[1].clone(), a[0].clone()]),
         ("LEFT", 2) => call("SUBSTR", vec![a[0].clone(), number(1), a[1].clone()]),
         ("RIGHT", 2) => call("SUBSTR", vec![a[0].clone(), negated(a[1].clone())]),

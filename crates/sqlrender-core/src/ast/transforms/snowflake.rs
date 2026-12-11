@@ -62,7 +62,7 @@
 //! - `USE s` stays `USE s`; `UPDATE STATISTICS t` is dropped (see `statements::rewrite`).
 //! - dbplyr's `a.b.t...1` → `axbxtxxx1` (see `tsql::dbplyr_aliases`).
 
-use super::build::{cast, named_type, paren, pin_to_target, real, string, target_func};
+use super::build::{cast, named_type, paren, real, renamed, string, target_func};
 use super::concat::{concatenation, is_concatenation};
 use super::functions::case;
 use super::statements::{into_as_create_table, leftmost_select};
@@ -252,13 +252,6 @@ fn call(name: &str, args: Vec<Expression>) -> Expression {
     target_func(SNOWFLAKE, name, args)
 }
 
-/// `f` under `name`, its other fields (`DISTINCT`) kept.
-fn renamed(mut f: Function, name: &str) -> Expression {
-    f.name = name.to_string();
-    pin_to_target(&mut f, SNOWFLAKE);
-    Expression::Function(Box::new(f))
-}
-
 fn function(f: Function) -> Expression {
     let name = f.name.to_ascii_uppercase();
     let a = &f.args;
@@ -275,9 +268,9 @@ fn function(f: Function) -> Expression {
         ("EOMONTH", 1) => call("last_day", f.args),
         // Renamed in place, so `DISTINCT` stays (polyglot's `COUNT_BIG` → `COUNT` builds a new
         // call without it).
-        ("STDEV", 1) => renamed(f, "STDDEV"),
-        ("VAR", 1) => renamed(f, "VARIANCE"),
-        ("COUNT_BIG", 1) => renamed(f, "COUNT"),
+        ("STDEV", 1) => renamed(f, "STDDEV", SNOWFLAKE),
+        ("VAR", 1) => renamed(f, "VARIANCE", SNOWFLAKE),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", SNOWFLAKE),
         ("LOG10", 1) => call("LOG", vec![Expression::number(10), a[0].clone()]),
         ("DATEFROMPARTS", 3) => call("TO_DATE", vec![parts(a, &["-", "-"]), string("YYYY-MM-DD")]),
         ("DATETIMEFROMPARTS", 7) => call(
