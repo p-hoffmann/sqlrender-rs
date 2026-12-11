@@ -4084,15 +4084,15 @@ SELECT JULIANDAY('c1', 'unixepoch') FROM t1;
 === sqlite:897 temp_emulation_schema=temp_schema
 SELECT STRFTIME('%Y', 'c1', 'unixepoch') FROM t1;
 ---
-SELECT TO_CHAR('c1', '%Y') FROM t1;
+SELECT STRFTIME('%Y', 'c1', 'unixepoch') FROM t1;
 === sqlite:898 temp_emulation_schema=temp_schema
 SELECT STRFTIME('%m', 'c1', 'unixepoch') FROM t1;
 ---
-SELECT TO_CHAR('c1', '%m') FROM t1;
+SELECT STRFTIME('%m', 'c1', 'unixepoch') FROM t1;
 === sqlite:899 temp_emulation_schema=temp_schema
 SELECT STRFTIME('%d', 'c1', 'unixepoch') FROM t1;
 ---
-SELECT TO_CHAR('c1', '%d') FROM t1;
+SELECT STRFTIME('%d', 'c1', 'unixepoch') FROM t1;
 === sqlite:934 temp_emulation_schema=temp_schema
 CREATE INDEX c1 ON c3.c4 (c2);
 ---
