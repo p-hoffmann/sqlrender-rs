@@ -408,3 +408,40 @@ fn dbplyr_aliases_follow_sqlrender() {
     )
     .is_err());
 }
+
+/// DatabaseConnector's data-hash query for PostgreSQL (`bulkHashPostgreSql`, abbreviated) is
+/// written in PostgreSQL syntax: `float8 '0'` and `::bigint` / `::int` casts. Both are accepted
+/// in the input and generated as ordinary casts.
+const DATA_HASH_PG: &str = "SELECT relname AS table_name,
+  (CASE
+    WHEN c.reltuples < 0 THEN NULL       -- never vacuumed
+    WHEN c.relpages = 0 THEN float8 '0'  -- empty table
+    ELSE c.reltuples / c.relpages
+   END
+  * (pg_catalog.pg_relation_size(c.oid)
+  / pg_catalog.current_setting('block_size')::int)
+  )::bigint AS row_count
+FROM   pg_catalog.pg_class c
+INNER JOIN pg_catalog.pg_namespace ns
+  ON c.relnamespace = ns.oid
+WHERE  LOWER(nspname) = 'cdm'
+  AND c.relkind IN('r', 't', 'f', 'p');";
+
+#[test]
+fn postgres_cast_syntax_in_input_translates() {
+    let opts = TranslateOptions::default();
+    let out = translate(DATA_HASH_PG, TargetDialect::PostgreSql, &opts)
+        .unwrap_or_else(|e| panic!("postgresql: {e}"));
+    let flat = out.to_ascii_uppercase();
+    assert!(flat.contains("'0' AS DOUBLE PRECISION"), "{out}");
+    assert!(flat.contains("BIGINT"), "{out}");
+    assert!(!flat.contains("FLOAT8"), "{out}");
+    for &target in TargetDialect::all() {
+        translate(
+            "SELECT a::bigint, float8 '0', CAST(b AS INT)::text FROM t;",
+            target,
+            &opts,
+        )
+        .unwrap_or_else(|e| panic!("{}: {e}", target.name()));
+    }
+}
