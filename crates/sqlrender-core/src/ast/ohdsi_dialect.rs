@@ -13,12 +13,18 @@
 //!   built-in preprocess + per-node transform);
 //! - `transform_fn` = identity, so T-SQL's per-node transform is not applied twice.
 //!
-//! One fixed step sits between the two: [`protect_params`] turns unrendered SqlRender
-//! parameters (`@name`, parsed as a column) into `@`-style parameters, so targets that give
-//! `@` another meaning (DuckDB's `@x` is `ABS(x)`) still emit `@name`.
+//! Two fixed steps sit between the two:
 //!
-//! For SQL without `@name` columns and with an empty pipeline this is exactly the built-in
-//! tsql source step, which the `empty_pipeline_matches_polyglot_transpile` test pins.
+//! - [`protect_params`] turns unrendered SqlRender parameters (`@name`, parsed as a column)
+//!   into `@`-style parameters, so targets that give `@` another meaning (DuckDB's `@x` is
+//!   `ABS(x)`) still emit `@name`;
+//! - `BOOLEAN` is parked as [`BOOLEAN_PARKED`] while T-SQL's transform runs and restored
+//!   after it, so it is not mapped to T-SQL's `BIT`: SqlRender passes `BOOLEAN` through, and
+//!   a PostgreSQL `BIT` column rejects boolean values.
+//!
+//! For SQL without `@name` columns or `BOOLEAN` types and with an empty pipeline this is
+//! exactly the built-in tsql source step, which the `empty_pipeline_matches_polyglot_transpile`
+//! test pins.
 //!
 //! ## Write dialects
 //!
@@ -32,7 +38,7 @@
 
 use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER, PROFILES};
 use super::Side;
-use polyglot_sql::expressions::{Parameter, ParameterStyle};
+use polyglot_sql::expressions::{AlterTableAction, DataType, Parameter, ParameterStyle};
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{CustomDialectBuilder, Dialect, DialectType, Expression};
@@ -68,7 +74,9 @@ fn register_reader() -> Result<(), String> {
         .preprocess_fn(|expr| {
             let expr = super::run_active(Side::Source, expr)?;
             let expr = protect_params(expr)?;
-            Dialect::get(DialectType::TSQL).transform(expr)
+            let expr = each_type(expr, &park_boolean)?;
+            let expr = Dialect::get(DialectType::TSQL).transform(expr)?;
+            each_type(expr, &unpark_boolean)
         })
         .transform_fn(Ok)
         .register()
@@ -132,6 +140,64 @@ fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
             })))
         }
         other => Ok(other),
+    })
+}
+
+/// The type name `BOOLEAN` is parked as while T-SQL's transform runs (which maps
+/// `BOOLEAN` to `BIT` and leaves named types it does not know alone). No type parses to
+/// this two-word name.
+const BOOLEAN_PARKED: &str = "OHDSI BOOLEAN";
+
+fn park_boolean(t: &mut DataType) {
+    if *t == DataType::Boolean {
+        *t = DataType::Custom {
+            name: BOOLEAN_PARKED.to_string(),
+        };
+    }
+}
+
+fn unpark_boolean(t: &mut DataType) {
+    if matches!(t, DataType::Custom { name } if name == BOOLEAN_PARKED) {
+        *t = DataType::Boolean;
+    }
+}
+
+/// `f` applied to every type of a cast, a column definition or a bare type in `expr`.
+fn each_type(expr: Expression, f: &impl Fn(&mut DataType)) -> polyglot_sql::Result<Expression> {
+    transform_all(expr, &|e| {
+        Ok(match e {
+            Expression::Cast(mut c) => {
+                f(&mut c.to);
+                Expression::Cast(c)
+            }
+            Expression::TryCast(mut c) => {
+                f(&mut c.to);
+                Expression::TryCast(c)
+            }
+            Expression::SafeCast(mut c) => {
+                f(&mut c.to);
+                Expression::SafeCast(c)
+            }
+            Expression::DataType(mut t) => {
+                f(&mut t);
+                Expression::DataType(t)
+            }
+            Expression::CreateTable(mut c) => {
+                for col in &mut c.columns {
+                    f(&mut col.data_type);
+                }
+                Expression::CreateTable(c)
+            }
+            Expression::AlterTable(mut a) => {
+                for action in &mut a.actions {
+                    if let AlterTableAction::AddColumn { column, .. } = action {
+                        f(&mut column.data_type);
+                    }
+                }
+                Expression::AlterTable(a)
+            }
+            other => other,
+        })
     })
 }
 
