@@ -469,4 +469,43 @@ mod tests {
         }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
+
+    /// `IS [NOT] TRUE` / `IS [NOT] FALSE` stay boolean tests on the targets with boolean
+    /// literals (SqlRender passes them through; T-SQL's `b = 1` fails on PostgreSQL for a
+    /// `BOOLEAN` column). The SQL Server family, Oracle and IRIS keep T-SQL's comparisons with
+    /// `1` / `0`. Every output is free of markers and parses as the target's SQL.
+    #[test]
+    fn boolean_tests_are_kept() {
+        use crate::ast::profile::profile;
+        use crate::TargetDialect as T;
+        let sql =
+            "SELECT a FROM t WHERE b IS TRUE AND c IS NOT TRUE OR d IS FALSE OR e IS NOT FALSE";
+        assert_eq!(pg(sql), sql);
+        assert_eq!(duck(sql), sql);
+        assert_eq!(
+            pg("SELECT CASE WHEN (a > 1) IS NOT TRUE THEN 1 END FROM t"),
+            "SELECT CASE WHEN (a > 1) IS NOT TRUE THEN 1 END FROM t"
+        );
+        let mut wrong = Vec::new();
+        for target in crate::supported_dialects() {
+            let out = tr(sql, *target);
+            let upper = out.to_ascii_uppercase();
+            let keeps_numbers = matches!(
+                target,
+                T::SqlServer | T::Pdw | T::Synapse | T::Oracle | T::Iris
+            );
+            let ok = if keeps_numbers {
+                upper.contains("B = 1") && !upper.contains("IS TRUE")
+            } else {
+                ["B IS TRUE", "C IS NOT TRUE", "D IS FALSE", "E IS NOT FALSE"]
+                    .iter()
+                    .all(|p| upper.contains(p))
+            };
+            let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+            if !ok || !parses || out.contains("ohdsi") {
+                wrong.push(format!("{target:?}: {out}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
 }
