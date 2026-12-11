@@ -438,4 +438,35 @@ mod tests {
         assert_eq!(duck(&join), want_join);
         assert_eq!(duck(&left), want_left);
     }
+
+    /// A bare `TRUE` / `FALSE` selected in a derived table or CTE gets the name T-SQL's
+    /// transform gave it before literals were parked (`"1"` / `"0"`, from the `1` / `0` it
+    /// was), so two of them are not both named `_col_0`.
+    #[test]
+    fn derived_table_boolean_columns_keep_their_names() {
+        use crate::TargetDialect as T;
+        let mut wrong = Vec::new();
+        for target in [T::PostgreSql, T::DuckDb, T::Sqlite] {
+            for (sql, want) in [
+                (
+                    "SELECT * FROM (SELECT TRUE) s",
+                    "SELECT * FROM (SELECT TRUE AS \"1\") AS s",
+                ),
+                (
+                    "SELECT * FROM (SELECT TRUE, FALSE) s",
+                    "SELECT * FROM (SELECT TRUE AS \"1\", FALSE AS \"0\") AS s",
+                ),
+                (
+                    "WITH c AS (SELECT FALSE) SELECT * FROM c",
+                    "WITH c AS (SELECT FALSE AS \"0\") SELECT * FROM c",
+                ),
+            ] {
+                let got = tr(sql, target);
+                if got != want {
+                    wrong.push(format!("{target:?}: {sql}\n  want {want}\n  got  {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
 }
