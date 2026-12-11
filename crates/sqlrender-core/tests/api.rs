@@ -436,6 +436,16 @@ fn postgres_cast_syntax_in_input_translates() {
     assert!(flat.contains("'0' AS DOUBLE PRECISION"), "{out}");
     assert!(flat.contains("BIGINT"), "{out}");
     assert!(!flat.contains("FLOAT8"), "{out}");
+    let out = translate(
+        "SELECT a::bigint, float8 '0', CAST(b AS INT)::text FROM t;",
+        TargetDialect::PostgreSql,
+        &opts,
+    )
+    .unwrap();
+    assert_eq!(
+        out,
+        "SELECT CAST(a AS BIGINT), CAST('0' AS DOUBLE PRECISION), CAST(CAST(b AS INT) AS TEXT) FROM t;"
+    );
     for &target in TargetDialect::all() {
         translate(
             "SELECT a::bigint, float8 '0', CAST(b AS INT)::text FROM t;",
@@ -444,4 +454,19 @@ fn postgres_cast_syntax_in_input_translates() {
         )
         .unwrap_or_else(|e| panic!("{}: {e}", target.name()));
     }
+}
+
+/// T-SQL's own `::` calls static methods of CLR types; it is not a cast.
+#[test]
+fn tsql_static_method_call_is_kept() {
+    let out = translate(
+        "SELECT geography::Point(47.65, -122.34, 4326) AS p;",
+        TargetDialect::SqlServer,
+        &TranslateOptions::default(),
+    )
+    .unwrap();
+    assert!(
+        out.contains("geography::Point(47.65, -122.34, 4326)"),
+        "{out}"
+    );
 }
