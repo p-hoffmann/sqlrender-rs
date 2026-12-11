@@ -325,17 +325,8 @@ reason = "polyglot divergence at seed (v30.27.0): 2 statements, want 1"
 [sqlglot."test_tsql:686"]
 reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 3: Unexpected token: DColon"
 
-[sqlglot."test_tsql:687"]
-reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 10: Invalid expression / Unexpected token"
-
 [sqlglot."test_tsql:688"]
 reason = "polyglot divergence at seed (v30.27.0): got `CAST(LOGIN AS ERICKURJAN)` want `LOGIN::EricKurjan`"
-
-[sqlglot."test_tsql:689"]
-reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 18: Invalid expression / Unexpected token"
-
-[sqlglot."test_tsql:690"]
-reason = "polyglot divergence at seed (v30.27.0): error: Parse error at line 1, column 27: Invalid expression / Unexpected token"
 
 [sqlglot."test_tsql:702"]
 reason = "polyglot divergence at seed (v30.27.0): got `ROWS ` want ``"

@@ -13,12 +13,28 @@
 //!   built-in preprocess + per-node transform);
 //! - `transform_fn` = identity, so T-SQL's per-node transform is not applied twice.
 //!
-//! One fixed step sits between the two: [`protect_params`] turns unrendered SqlRender
-//! parameters (`@name`, parsed as a column) into `@`-style parameters, so targets that give
-//! `@` another meaning (DuckDB's `@x` is `ABS(x)`) still emit `@name`.
+//! Three fixed steps sit between the two, in one walk before T-SQL's transform ([`park`]) and
+//! one after it ([`unpark`]):
 //!
-//! For SQL without `@name` columns and with an empty pipeline this is exactly the built-in
-//! tsql source step, which the `empty_pipeline_matches_polyglot_transpile` test pins.
+//! - [`protect_params`] turns unrendered SqlRender parameters (`@name`, parsed as a column)
+//!   into `@`-style parameters, so targets that give `@` another meaning (DuckDB's `@x` is
+//!   `ABS(x)`) still emit `@name`;
+//! - `BOOLEAN` is parked as [`BOOLEAN_PARKED`] while T-SQL's transform runs and restored
+//!   after it, so it is not mapped to T-SQL's `BIT`: SqlRender passes `BOOLEAN` through, and
+//!   a PostgreSQL `BIT` column rejects boolean values;
+//! - `TRUE` / `FALSE` are parked as [`TRUE_PARKED`] / [`FALSE_PARKED`] the same way when the
+//!   target has boolean literals ([`has_boolean_literals`]), so they are not turned into
+//!   T-SQL's `1` / `0`: SqlRender passes them through, and PostgreSQL rejects an integer for a
+//!   `BOOLEAN` column. The other targets keep T-SQL's `1` / `0` (and `(1 = 1)` / `(1 = 0)` as
+//!   a condition);
+//! - [`keep_native_strftime`] keeps a written `STRFTIME(…)` call as it is: T-SQL has no
+//!   `STRFTIME`, so it is the target's own (SQLite's `strftime(fmt, value)`), which SqlRender
+//!   passes through, while polyglot reads it in DuckDB's `(value, fmt)` order and swaps it for
+//!   SQLite.
+//!
+//! For SQL without `@name` columns, `BOOLEAN` types, `TRUE` / `FALSE` or `STRFTIME` calls and
+//! with an empty pipeline this is exactly the built-in tsql source step, which the
+//! `empty_pipeline_matches_polyglot_transpile` test pins.
 //!
 //! ## Write dialects
 //!
@@ -32,7 +48,10 @@
 
 use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER, PROFILES};
 use super::Side;
-use polyglot_sql::expressions::{Parameter, ParameterStyle};
+use crate::TargetDialect;
+use polyglot_sql::expressions::{
+    BooleanLiteral, DataType, Literal, Parameter, ParameterStyle, Var,
+};
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{CustomDialectBuilder, Dialect, DialectType, Expression};
@@ -67,8 +86,10 @@ fn register_reader() -> Result<(), String> {
         .based_on(DialectType::TSQL)
         .preprocess_fn(|expr| {
             let expr = super::run_active(Side::Source, expr)?;
-            let expr = protect_params(expr)?;
-            Dialect::get(DialectType::TSQL).transform(expr)
+            let literals = super::active_target().is_some_and(has_boolean_literals);
+            let expr = park(expr, literals)?;
+            let expr = Dialect::get(DialectType::TSQL).transform(expr)?;
+            unpark(expr)
         })
         .transform_fn(Ok)
         .register()
@@ -115,29 +136,166 @@ fn writer_settings(c: &mut GeneratorConfig, base: DialectType, writer: &str) {
     }
 }
 
-/// Unquoted `@name` columns (unrendered SqlRender parameters) become `@`-style parameters.
-/// A quoted identifier (`[@x]`, `"@x"`) is a name, not a parameter.
-fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
-    transform_all(expr, &|e| match e {
+/// The steps before T-SQL's transform, in one walk: each node goes through
+/// [`protect_params`], [`keep_native_strftime`], [`park_boolean`] and, if `literals`,
+/// [`park_literal`] (each changes a kind of node the others leave alone, so their order does
+/// not matter).
+fn park(expr: Expression, literals: bool) -> polyglot_sql::Result<Expression> {
+    transform_all(expr, &|e| {
+        let e = each_type(keep_native_strftime(protect_params(e)), &park_boolean);
+        Ok(if literals { park_literal(e) } else { e })
+    })
+}
+
+/// The step after T-SQL's transform: what [`park`] parked is restored.
+fn unpark(expr: Expression) -> polyglot_sql::Result<Expression> {
+    transform_all(expr, &|e| Ok(unpark_literal(each_type(e, &unpark_boolean))))
+}
+
+/// An unquoted `@name` column (an unrendered SqlRender parameter) becomes an `@`-style
+/// parameter. A quoted identifier (`[@x]`, `"@x"`) is a name, not a parameter.
+fn protect_params(e: Expression) -> Expression {
+    match e {
         Expression::Column(c)
             if c.table.is_none() && !c.name.quoted && c.name.name.starts_with('@') =>
         {
-            Ok(Expression::Parameter(Box::new(Parameter {
+            Expression::Parameter(Box::new(Parameter {
                 name: Some(c.name.name[1..].to_string()),
                 index: None,
                 style: ParameterStyle::At,
                 quoted: false,
                 string_quoted: false,
                 expression: None,
-            })))
+            }))
         }
-        other => Ok(other),
-    })
+        other => other,
+    }
+}
+
+/// An unqualified `STRFTIME(…)` call the source passes did not build (theirs are already
+/// marked as written for the target) is marked as retaining T-SQL call semantics, so
+/// polyglot's passes leave it alone (its arguments are still visited) and its generator
+/// prints it with its arguments in written order. T-SQL has no `STRFTIME`, so such a call is
+/// target SQL written into the source: SQLite's `strftime(fmt, value)` would otherwise be read
+/// in DuckDB's `(value, fmt)` order and come out swapped.
+fn keep_native_strftime(e: Expression) -> Expression {
+    match e {
+        Expression::Function(mut f)
+            if f.source_dialect.is_none()
+                && f.qualified_name.is_empty()
+                && f.name.eq_ignore_ascii_case("STRFTIME") =>
+        {
+            f.source_dialect = Some(DialectType::TSQL);
+            Expression::Function(f)
+        }
+        other => other,
+    }
+}
+
+/// The type name `BOOLEAN` is parked as while T-SQL's transform runs (which maps
+/// `BOOLEAN` to `BIT` and leaves named types it does not know alone). No type parses to
+/// this name; it is a marker like the passes' (listed in `transforms::MARKERS`).
+pub(super) const BOOLEAN_PARKED: &str = "ohdsi:parked-boolean";
+
+fn park_boolean(t: &mut DataType) {
+    if *t == DataType::Boolean {
+        *t = DataType::Custom {
+            name: BOOLEAN_PARKED.to_string(),
+        };
+    }
+}
+
+fn unpark_boolean(t: &mut DataType) {
+    if matches!(t, DataType::Custom { name } if name == BOOLEAN_PARKED) {
+        *t = DataType::Boolean;
+    }
+}
+
+/// Whether `target` has the boolean literals `TRUE` / `FALSE`, so they reach it as written:
+/// not the SQL Server family (no boolean type), Oracle (none in SQL before 23ai) or IRIS
+/// (booleans are `1` / `0`), which keep T-SQL's `1` / `0`.
+fn has_boolean_literals(target: TargetDialect) -> bool {
+    !matches!(
+        target,
+        TargetDialect::SqlServer
+            | TargetDialect::Pdw
+            | TargetDialect::Synapse
+            | TargetDialect::Oracle
+            | TargetDialect::Iris
+    )
+}
+
+/// The names `TRUE` and `FALSE` are parked as (a bare word) while T-SQL's transform runs,
+/// which turns `TRUE` / `FALSE` into `1` / `0` and leaves words alone. No SQL parses to these
+/// names; they are markers like the passes' (listed in `transforms::MARKERS`).
+pub(super) const TRUE_PARKED: &str = "ohdsi:parked-true";
+pub(super) const FALSE_PARKED: &str = "ohdsi:parked-false";
+
+fn park_literal(e: Expression) -> Expression {
+    match e {
+        Expression::Boolean(b) => {
+            let this = if b.value { TRUE_PARKED } else { FALSE_PARKED };
+            Expression::Var(Box::new(Var {
+                this: this.to_string(),
+            }))
+        }
+        other => other,
+    }
+}
+
+/// A parked literal restored. T-SQL's transform makes a condition of a word it finds as one
+/// (`WHERE TRUE`, `CASE WHEN FALSE …`) by comparing it with `0`; `TRUE <> 0` is `TRUE` (and
+/// `FALSE <> 0` is `FALSE`), so that comparison goes again. The walk is bottom-up: the literal
+/// is already restored when its comparison is reached.
+fn unpark_literal(e: Expression) -> Expression {
+    match e {
+        Expression::Var(v) if v.this == TRUE_PARKED || v.this == FALSE_PARKED => {
+            Expression::Boolean(BooleanLiteral {
+                value: v.this == TRUE_PARKED,
+            })
+        }
+        Expression::Neq(op)
+            if matches!(op.left, Expression::Boolean(_))
+                && matches!(&op.right, Expression::Literal(l)
+                    if matches!(l.as_ref(), Literal::Number(n) if n == "0")) =>
+        {
+            op.left
+        }
+        other => other,
+    }
+}
+
+/// `f` applied to the type of the node `e`: of a cast, of a bare type or of the columns it
+/// defines.
+fn each_type(e: Expression, f: &impl Fn(&mut DataType)) -> Expression {
+    match e {
+        Expression::Cast(mut c) => {
+            f(&mut c.to);
+            Expression::Cast(c)
+        }
+        Expression::TryCast(mut c) => {
+            f(&mut c.to);
+            Expression::TryCast(c)
+        }
+        Expression::SafeCast(mut c) => {
+            f(&mut c.to);
+            Expression::SafeCast(c)
+        }
+        Expression::DataType(mut t) => {
+            f(&mut t);
+            Expression::DataType(t)
+        }
+        mut other => {
+            super::transforms::types::each_column_type(&mut other, f);
+            other
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::ast::transforms::test_util::{duck, pg};
+    use crate::ast::transforms::test_util::{duck, pg, tr};
+    use crate::TargetDialect;
 
     #[test]
     fn unquoted_at_names_are_parameters() {
@@ -152,5 +310,116 @@ mod tests {
             "SELECT \"@x\", \"@y\" FROM t"
         );
         assert_eq!(pg("SELECT [@x] FROM t"), "SELECT \"@x\" FROM t");
+    }
+
+    /// `BOOLEAN` stays `BOOLEAN` (SqlRender passes it through) instead of T-SQL's `BIT`, which
+    /// PostgreSQL rejects for a `TRUE` value; `BIT` keeps its mapping.
+    #[test]
+    fn boolean_type_is_kept() {
+        assert_eq!(
+            pg("CREATE TABLE t (b BOOLEAN)"),
+            "CREATE TABLE t (b BOOLEAN)"
+        );
+        assert_eq!(
+            duck("CREATE TABLE t (b BOOLEAN)"),
+            "CREATE TABLE t (b BOOLEAN)"
+        );
+        assert_eq!(
+            pg("SELECT CAST(x AS BOOLEAN) FROM t"),
+            "SELECT CAST(x AS BOOLEAN) FROM t"
+        );
+        assert_eq!(
+            pg("ALTER TABLE t ADD b BOOLEAN"),
+            "ALTER TABLE t ADD COLUMN b BOOLEAN"
+        );
+        let sql = "CREATE TABLE #t (b BOOLEAN); SELECT CAST(x AS BOOLEAN) FROM t";
+        for target in [
+            TargetDialect::PostgreSql,
+            TargetDialect::DuckDb,
+            TargetDialect::Snowflake,
+            TargetDialect::Spark,
+            TargetDialect::BigQuery,
+        ] {
+            let out = tr(sql, target).to_uppercase();
+            assert!(out.contains("BOOLEAN"), "{target:?}: {out}");
+            assert!(!out.contains("BIT"), "{target:?}: {out}");
+        }
+        assert_eq!(
+            tr("CREATE TABLE t (b BOOLEAN)", TargetDialect::Oracle),
+            "CREATE TABLE t (b BOOLEAN)"
+        );
+        assert_eq!(pg("CREATE TABLE t (b BIT)"), "CREATE TABLE t (b BIT)");
+    }
+
+    /// `ALTER TABLE … ALTER COLUMN b BOOLEAN` keeps `BOOLEAN` too, as an added column does.
+    #[test]
+    fn altered_column_boolean_type_is_kept() {
+        let sql = "ALTER TABLE t ALTER COLUMN b BOOLEAN";
+        let mut wrong = Vec::new();
+        for target in [
+            TargetDialect::PostgreSql,
+            TargetDialect::DuckDb,
+            TargetDialect::TrexDb,
+            TargetDialect::Snowflake,
+            TargetDialect::Spark,
+        ] {
+            let out = tr(sql, target).to_uppercase();
+            if !out.contains("BOOLEAN") || out.contains("BIT") {
+                wrong.push(format!("{target:?}: {out}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// `TRUE` / `FALSE` reach the target as its own boolean literal instead of T-SQL's `1` /
+    /// `0` (PostgreSQL rejects an integer for a `BOOLEAN` column); SqlRender passes them
+    /// through. The SQL Server family, Oracle (no boolean literal before 23ai) and IRIS (no
+    /// `TRUE` keyword; its booleans are `1` / `0`) keep `1` / `0`. Every output is free of
+    /// markers and parses as the target's SQL.
+    #[test]
+    fn boolean_literals_are_the_targets() {
+        use crate::ast::profile::profile;
+        use crate::TargetDialect as T;
+        assert_eq!(
+            pg("INSERT INTO t (b) VALUES (TRUE)"),
+            "INSERT INTO t (b) VALUES (TRUE)"
+        );
+        assert_eq!(
+            pg("SELECT a FROM t WHERE b = TRUE OR c = FALSE"),
+            "SELECT a FROM t WHERE b = TRUE OR c = FALSE"
+        );
+        assert_eq!(
+            duck("SELECT a FROM t WHERE b = TRUE OR c = FALSE"),
+            "SELECT a FROM t WHERE b = TRUE OR c = FALSE"
+        );
+        // As a condition too (T-SQL's transform would compare it with `0`).
+        assert_eq!(
+            pg("SELECT a FROM t WHERE TRUE AND NOT FALSE"),
+            "SELECT a FROM t WHERE TRUE AND NOT FALSE"
+        );
+        assert_eq!(
+            pg("SELECT CASE WHEN FALSE THEN 1 ELSE 0 END FROM t"),
+            "SELECT CASE WHEN FALSE THEN 1 ELSE 0 END FROM t"
+        );
+        let sql = "SELECT a FROM t WHERE b = TRUE OR c = FALSE";
+        let mut wrong = Vec::new();
+        for target in crate::supported_dialects() {
+            let out = tr(sql, *target);
+            let keeps_numbers = matches!(
+                target,
+                T::SqlServer | T::Pdw | T::Synapse | T::Oracle | T::Iris
+            );
+            let upper = out.to_ascii_uppercase();
+            let ok = if keeps_numbers {
+                upper.contains("B = 1 OR C = 0")
+            } else {
+                upper.contains("B = TRUE OR C = FALSE")
+            };
+            let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+            if !ok || !parses || out.contains("ohdsi") {
+                wrong.push(format!("{target:?}: {out}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 }

@@ -1,0 +1,16 @@
+Package: SqlRender
+Type: Package
+Title: SqlRender Interface Forwarding to 'SqlRenderRs'
+Version: 1.20.0.9000
+Authors@R: person("Peter", "Hoffmann", , "954078+p-hoffmann@users.noreply.github.com",
+    role = c("aut", "cre"))
+Description: Test-only stand-in for 'SqlRender': exports the functions of 'SqlRender' 1.20.0
+    with the same arguments and forwards each call to 'SqlRenderRs', so that packages importing
+    'SqlRender' run on 'SqlRenderRs' unchanged. Used by the HADES test workflow of sqlrender-rs.
+License: Apache License (== 2.0)
+Encoding: UTF-8
+Imports:
+    SqlRenderRs
+Suggests:
+    jsonlite
+SqlRenderShim: SqlRenderRs

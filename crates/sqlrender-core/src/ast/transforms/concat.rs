@@ -14,6 +14,12 @@
 //! A `||` node built on the source side would freeze its operands: polyglot's own T-SQL
 //! transform (`transform_recursive`) does not descend into `DPipe`.
 //!
+//! SQLite: polyglot's tsql → SQLite normalisation types the whole statement when it has a
+//! division (`cast_division_to_real`), which overwrites every `inferred_type`, the tag
+//! included. So on SQLite [`shield`] (the last source pass) carries each tagged `Add` across
+//! as a call named [`CONCAT_CALL`], marked as written for the target: polyglot's passes skip
+//! the call but still translate its arguments, and [`rewrite`] turns it into `||` as well.
+//!
 //! [`replace_with_concat`] (target side; Spark, BigQuery, Impala) writes a string literal
 //! holding a quote as a `CONCAT` of its pieces, as SqlRender's `StringUtils.replaceWithConcat`
 //! does on those targets.
@@ -25,6 +31,9 @@ use polyglot_sql::Expression;
 
 /// The `inferred_type` tag of an `Add` that is a string concatenation.
 pub(super) const CONCAT_MARK: &str = "ohdsi:concat";
+
+/// The name of the call [`shield`] makes of a tagged `Add` (`left`, `right`).
+pub(super) const CONCAT_CALL: &str = "ohdsi:concat-call";
 
 pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_all(e, &|n| match n {
@@ -43,13 +52,41 @@ pub(crate) fn mark(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<E
 /// call's `ORDER BY`).
 pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_all(e, &|n| match n {
-        Expression::Add(op) if is_marked(&op) => Ok(Expression::DPipe(Box::new(DPipe {
-            this: Box::new(op.left),
-            expression: Box::new(op.right),
-            safe: None,
-        }))),
+        Expression::Add(op) if is_marked(&op) => Ok(pipe(op.left, op.right)),
+        Expression::Function(f) if f.name == CONCAT_CALL && f.args.len() == 2 => {
+            let mut args = f.args.into_iter();
+            match (args.next(), args.next()) {
+                (Some(l), Some(r)) => Ok(pipe(l, r)),
+                _ => unreachable!("a concatenation call has two arguments"),
+            }
+        }
         other => Ok(other),
     })
+}
+
+/// SQLite, last source pass: every tagged `Add` becomes a call named [`CONCAT_CALL`] (see the
+/// module docs), which [`rewrite`] turns into `||`. Bottom-up, so a chain becomes nested calls
+/// in the shape of the `Add`s it replaces.
+pub(crate) fn shield(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    transform_all(e, &|n| match n {
+        Expression::Add(op) if is_marked(&op) => {
+            let op = *op;
+            Ok(super::build::target_func(
+                ctx.target,
+                CONCAT_CALL,
+                vec![op.left, op.right],
+            ))
+        }
+        other => Ok(other),
+    })
+}
+
+fn pipe(l: Expression, r: Expression) -> Expression {
+    Expression::DPipe(Box::new(DPipe {
+        this: Box::new(l),
+        expression: Box::new(r),
+        safe: None,
+    }))
 }
 
 /// Target side, before any pass that prints part of the tree as text: a string literal whose
@@ -277,6 +314,63 @@ mod tests {
             tr("SELECT 'a' + c + 'b' + d FROM t", Impala),
             "SELECT 'a' + c + 'b' + d FROM t"
         );
+    }
+
+    /// polyglot's SQLite normalisation types the whole statement when it has a division
+    /// (`cast_division_to_real`), which overwrites every `inferred_type`.
+    #[test]
+    fn concatenation_survives_division_on_sqlite() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect::Sqlite;
+        let out = tr(
+            "SELECT 'x' + b AS s, CONCAT(b, 'y') AS t, a / 2 AS r FROM t",
+            Sqlite,
+        );
+        assert!(out.contains("'x' || b"), "{out}");
+        assert!(out.contains("b || 'y'"), "{out}");
+        let out = tr(
+            "SELECT CAST(c * 3 / 4 AS BIGINT) & 1 AS h FROM m WHERE d0 <= DATEADD(DAY, 0, d)",
+            Sqlite,
+        );
+        assert!(out.contains("(0) || ' days'"), "{out}");
+    }
+
+    /// Every marker our SQLite passes keep in the tree (concatenations, pinned cast types)
+    /// survives a division elsewhere in the statement: the output is the same with or without
+    /// one more `a / 2` column.
+    #[test]
+    fn sqlite_output_does_not_depend_on_a_division() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect::{Sqlite, SqliteExtended};
+        let selects = [
+            "'x' + b",
+            "b + 'y' + c",
+            "CONCAT(b, 'y', c)",
+            "CAST(b AS VARCHAR(10)) + c",
+            "DATEADD(DAY, -30, d)",
+            "DATEADD(MONTH, 1, d)",
+            "CAST('20200101' AS DATE)",
+            "DATEFROMPARTS(y, m, 1)",
+            "ISNUMERIC(b)",
+            "YEAR(d)",
+            "LEFT(b, 2)",
+            "ROUND(a, 2)",
+        ];
+        let mut differ = Vec::new();
+        for target in [Sqlite, SqliteExtended] {
+            for s in selects {
+                let plain = tr(&format!("SELECT {s} AS v FROM t"), target);
+                let divided = tr(&format!("SELECT {s} AS v, a / 2 AS r FROM t"), target);
+                let expected = plain.replacen(" AS v FROM t", " AS v, a / 2 AS r FROM t", 1);
+                if divided != expected {
+                    differ.push(format!(
+                        "{s} on {}:\n  {expected}\n  {divided}",
+                        target.name()
+                    ));
+                }
+            }
+        }
+        assert!(differ.is_empty(), "{}", differ.join("\n"));
     }
 
     #[test]

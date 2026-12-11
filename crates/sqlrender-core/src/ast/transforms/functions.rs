@@ -1,6 +1,6 @@
 //! T-SQL functions without a direct equivalent (source side), spelled as SqlRender spells
 //! them. polyglot's own rewrites already cover `ISNULL` → `COALESCE`, `RAND()` → `RANDOM()`,
-//! `HASHBYTES('MD5', x)` → `MD5(x)`, `LEN`, `CHARINDEX` and `COUNT_BIG`.
+//! `HASHBYTES('MD5', x)` → `MD5(x)`, `LEN` and `CHARINDEX`.
 //!
 //! | T-SQL | DuckDB | PostgreSQL |
 //! |---|---|---|
@@ -12,7 +12,7 @@
 //! | `LOG(n)` | `LN(CAST((n) AS REAL))` | same |
 //! | `LOG10(n)` | `LOG(n)` | `LOG(10,CAST((n) AS NUMERIC))` |
 //! | `CEILING(n)` | `CEILING(n)` | same |
-//! | `STDEV(a)` / `VAR(a)` | `STDDEV(a)` / `VARIANCE(a)` | same |
+//! | `STDEV(a)` / `VAR(a)` / `COUNT_BIG(a)` | `STDDEV(a)` / `VARIANCE(a)` / `COUNT(a)` (`DISTINCT` kept) | same |
 //! | `SQUARE(a)` | `((a) * (a))` | same |
 //! | `DATETIMEFROMPARTS(y, m, d, h, mi, s, ms)` | polyglot's `MAKE_TIMESTAMP(…)` | `TO_DATE(TO_CHAR(y, '0000') \|\| '-' \|\| … , 'YYYY-MM-DD HH24:MI:SS')` |
 //!
@@ -23,7 +23,7 @@
 //! DuckDB; with the anchored pattern both mean the same as DuckDB's `~` (a full match).
 
 use super::build::{
-    call_args, cast, div, mul, named_type, paren, pin_to_target, real, string, target_func,
+    call_args, cast, div, mul, named_type, paren, real, renamed, string, target_func,
 };
 use super::concat::concatenation;
 use crate::ast::TransformCtx;
@@ -131,20 +131,23 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                     Some(Expression::number(0)),
                 )
             }
-            Expression::Function(mut f)
+            Expression::Function(f)
                 if f.args.len() == 1
                     && (f.name.eq_ignore_ascii_case("STDEV")
-                        || f.name.eq_ignore_ascii_case("VAR")) =>
+                        || f.name.eq_ignore_ascii_case("VAR")
+                        || f.name.eq_ignore_ascii_case("COUNT_BIG")) =>
             {
-                f.name = if f.name.eq_ignore_ascii_case("STDEV") {
+                let to = if f.name.eq_ignore_ascii_case("STDEV") {
                     "STDDEV"
-                } else {
+                } else if f.name.eq_ignore_ascii_case("VAR") {
                     "VARIANCE"
-                }
-                .to_string();
-                // Pinned: polyglot's T-SQL transform would rename `STDDEV` back to `STDEV`.
-                pin_to_target(&mut f, t);
-                Expression::Function(f)
+                } else {
+                    "COUNT"
+                };
+                // Renamed in place, so `DISTINCT` stays (polyglot's `COUNT_BIG` → `COUNT` builds
+                // a new call without it). Pinned: polyglot's T-SQL transform would rename
+                // `STDDEV` back to `STDEV`.
+                renamed(*f, to, t)
             }
             n if call_args(&n, "SQUARE", 1).is_some() => {
                 let a = call_args(&n, "SQUARE", 1).unwrap()[0].clone();

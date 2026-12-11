@@ -1,7 +1,7 @@
 mod common;
 use common::exec::{assert_result, load_script, prepare};
 use postgres::{Client, NoTls, SimpleQueryMessage};
-use sqlrender_core::TargetDialect;
+use sqlrender_core::{translate, TargetDialect, TranslateOptions};
 
 fn run(name: &str) {
     let url =
@@ -53,7 +53,8 @@ exec_tests!(
     concept_labels,
     visit_windows,
     drug_totals,
-    dateadd_month_end
+    dateadd_month_end,
+    datefromparts_month_start
 );
 
 #[test]
@@ -67,4 +68,172 @@ fn datediff_month_boundary() {
             not SQL Server's boundary count, and fails on DATE values"]
 fn datediff_time_units() {
     run("datediff_time_units");
+}
+
+/// DatabaseConnector's `insertTable` shape: a `BOOLEAN` column created through translation,
+/// then a boolean bound as a parameter (as its JDBC batch insert does). With `BOOLEAN`
+/// translated to T-SQL's `BIT`, PostgreSQL rejects the insert ("column is of type bit but
+/// expression is of type boolean").
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn boolean_column_takes_boolean_values() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let opts = sqlrender_core::TranslateOptions::default();
+    for sql in [
+        "DROP TABLE IF EXISTS public.ex_booleans;",
+        "CREATE TABLE public.ex_booleans (id INT, booleans BOOLEAN);",
+    ] {
+        let stmt = sqlrender_core::translate(sql, TargetDialect::PostgreSql, &opts)
+            .unwrap_or_else(|e| panic!("translate {sql}: {e}"));
+        client
+            .batch_execute(&stmt)
+            .unwrap_or_else(|e| panic!("{e}\nstatement: {stmt}"));
+    }
+    for (id, b) in [(1i32, true), (2, false)] {
+        client
+            .execute(
+                "INSERT INTO public.ex_booleans (id, booleans) VALUES ($1, $2)",
+                &[&id, &b],
+            )
+            .expect("insert a boolean into the BOOLEAN column");
+    }
+    let rows: Vec<(i32, bool)> = client
+        .query(
+            "SELECT id, booleans FROM public.ex_booleans ORDER BY id",
+            &[],
+        )
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert_eq!(rows, vec![(1, true), (2, false)]);
+    client
+        .batch_execute("DROP TABLE public.ex_booleans")
+        .unwrap();
+}
+
+/// The `insertTable` shape with literal values: `TRUE` / `FALSE` written in the SQL go into a
+/// `BOOLEAN` column. As T-SQL's `1` / `0`, PostgreSQL rejects them ("column is of type boolean
+/// but expression is of type integer").
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn boolean_column_takes_boolean_literals() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let opts = sqlrender_core::TranslateOptions::default();
+    for sql in [
+        "DROP TABLE IF EXISTS public.ex_boolean_literals;",
+        "CREATE TABLE public.ex_boolean_literals (id INT, booleans BOOLEAN);",
+        "INSERT INTO public.ex_boolean_literals (id, booleans) VALUES (1, TRUE), (2, FALSE);",
+        "INSERT INTO public.ex_boolean_literals (id, booleans) \
+         SELECT 3, TRUE WHERE 1 = 1 UNION ALL SELECT 4, FALSE;",
+    ] {
+        let stmt = sqlrender_core::translate(sql, TargetDialect::PostgreSql, &opts)
+            .unwrap_or_else(|e| panic!("translate {sql}: {e}"));
+        client
+            .batch_execute(&stmt)
+            .unwrap_or_else(|e| panic!("{e}\nstatement: {stmt}"));
+    }
+    let rows: Vec<(i32, bool)> = client
+        .query(
+            "SELECT id, booleans FROM public.ex_boolean_literals \
+             WHERE booleans = TRUE OR booleans = FALSE ORDER BY id",
+            &[],
+        )
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert_eq!(rows, vec![(1, true), (2, false), (3, true), (4, false)]);
+    client
+        .batch_execute("DROP TABLE public.ex_boolean_literals")
+        .unwrap();
+}
+
+/// DatabaseConnector's `insertTable` shape: a T-SQL `FLOAT` column (`FLOAT(53)`, an 8-byte
+/// double) created through translation must be `double precision` on PostgreSQL, not `real`;
+/// `REAL` and `FLOAT(24)` stay `real`.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn float_column_is_double_precision() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let opts = sqlrender_core::TranslateOptions::default();
+    for sql in [
+        "DROP TABLE IF EXISTS public.ex_floats;",
+        "CREATE TABLE public.ex_floats (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24));",
+    ] {
+        let stmt = sqlrender_core::translate(sql, TargetDialect::PostgreSql, &opts)
+            .unwrap_or_else(|e| panic!("translate {sql}: {e}"));
+        client
+            .batch_execute(&stmt)
+            .unwrap_or_else(|e| panic!("{e}\nstatement: {stmt}"));
+    }
+    let types: Vec<(String, String)> = client
+        .query(
+            "SELECT column_name::text, data_type::text FROM information_schema.columns \
+             WHERE table_schema = 'public' AND table_name = 'ex_floats' ORDER BY ordinal_position",
+            &[],
+        )
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    let want = [
+        ("a", "double precision"),
+        ("b", "double precision"),
+        ("c", "real"),
+        ("d", "real"),
+    ]
+    .map(|(c, t)| (c.to_string(), t.to_string()));
+    assert_eq!(types, want);
+    client.batch_execute("DROP TABLE public.ex_floats").unwrap();
+}
+
+/// DatabaseConnector's data-hash query for PostgreSQL (`bulkHashPostgreSql`) uses `float8 '0'`
+/// and `::bigint` / `::int` casts; the translation must run on PostgreSQL.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn postgres_cast_syntax_data_hash() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let sql = "SELECT relname AS table_name,
+  (CASE
+    WHEN c.reltuples < 0 THEN NULL
+    WHEN c.relpages = 0 THEN float8 '0'
+    ELSE c.reltuples / c.relpages
+   END
+  * (pg_catalog.pg_relation_size(c.oid)
+  / pg_catalog.current_setting('block_size')::int)
+  )::bigint AS row_count
+FROM   pg_catalog.pg_class c
+INNER JOIN pg_catalog.pg_namespace ns
+  ON c.relnamespace = ns.oid
+WHERE  LOWER(nspname) = 'pg_catalog'
+  AND c.relkind IN('r', 't', 'f', 'p');";
+    let translated = translate(sql, TargetDialect::PostgreSql, &TranslateOptions::default())
+        .unwrap_or_else(|e| panic!("translate: {e}"));
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let rows = client
+        .simple_query(&translated)
+        .unwrap_or_else(|e| panic!("postgres: {e}\nstatement: {translated}"));
+    let rows: Vec<_> = rows
+        .into_iter()
+        .filter_map(|m| match m {
+            SimpleQueryMessage::Row(row) => Some(row),
+            _ => None,
+        })
+        .collect();
+    assert!(!rows.is_empty(), "no pg_catalog tables: {translated}");
+    for row in &rows {
+        if let Some(count) = row.get(1) {
+            count
+                .parse::<i64>()
+                .unwrap_or_else(|e| panic!("row_count {count:?} is not a bigint: {e}"));
+        }
+    }
 }

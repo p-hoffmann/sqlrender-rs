@@ -26,6 +26,7 @@ pub(super) mod impala;
 pub(super) mod iris;
 pub(super) mod netezza;
 pub(super) mod oracle;
+pub(super) mod postgresql;
 pub(super) mod redshift;
 pub(super) mod set_ops;
 mod shared;
@@ -43,9 +44,11 @@ pub(super) mod types;
 /// [`crate::__internal_markers`], and `every_marker_is_listed` keeps this list complete.
 pub(crate) const MARKERS: &[&str] = &[
     concat::CONCAT_MARK,
+    concat::CONCAT_CALL,
     date_guard::WRITTEN_MARK,
     spelling::NULLS_MARK,
     spelling::SHIELD_MARK,
+    spelling::PIN_MARK,
     tsql::DEFAULT_DISTRIBUTION,
     sqlite::FROM_SELECT_INTO,
     redshift::TEMP_MARK,
@@ -63,6 +66,9 @@ pub(crate) const MARKERS: &[&str] = &[
     impala::VARBINARY,
     impala::TYPE_PLACEHOLDER,
     netezza::FROM_OBJECT_ID,
+    super::ohdsi_dialect::BOOLEAN_PARKED,
+    super::ohdsi_dialect::TRUE_PARKED,
+    super::ohdsi_dialect::FALSE_PARKED,
 ];
 
 #[cfg(test)]

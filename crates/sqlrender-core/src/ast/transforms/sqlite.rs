@@ -40,9 +40,11 @@
 //! DATE)`, `DATETIME` columns, …) is left as written and fails when run rather than giving
 //! wrong results.
 //!
-//! **Functions.** `ISNULL` → `COALESCE`, `IIF` → `CASE`, `ROUND(a, b)` → `ROUND(CAST(a AS
-//! REAL), b)`, `NEWID()` → `RANDOM()`, `CEILING` → `CEIL`, `VAR` → `VARIANCE`, `STDEV` stays,
-//! `SQUARE(a)` → `((a) * (a))`, `CONCAT(a, b, …)` → `a || b || …`, `LOG(a, b)` →
+//! **Functions.** `ISNULL` → `COALESCE` (and `COALESCE` stays `COALESCE`, which polyglot's T-SQL
+//! pass would turn into `ISNULL`), `IIF` → `CASE`, `ROUND(a, b)` → `ROUND(CAST(a AS
+//! REAL), b)`, `NEWID()` → `RANDOM()`, `CEILING` → `CEIL`, `VAR` → `VARIANCE` and `COUNT_BIG`
+//! → `COUNT` (both keep `DISTINCT`), `STDEV` stays, `SQUARE(a)` → `((a) * (a))`,
+//! `CONCAT(a, b, …)` → `a || b || …`, `LOG(a, b)` →
 //! `(LOG(a)/LOG(b))`, `LOG(a)` stays (natural log in T-SQL and RSQLite), `ISNUMERIC(a)` → SqlRender's `TRIM(…, '0.')` comparison; polyglot turns
 //! `TRY_CAST` into `CAST` and `STRING_AGG` into `GROUP_CONCAT`.
 //!
@@ -67,8 +69,8 @@
 //! (polyglot writes `INTEGER`, which on a primary key makes the column a rowid alias).
 
 use super::build::{
-    add, cast, date_part_word, div, mul, named_type, number, paren, pin_to_target, real, string,
-    string_value, sub, target_func,
+    add, cast, date_part_word, div, mul, named_type, number, paren, pin_to_target, real, renamed,
+    string, string_value, sub, target_func,
 };
 use super::concat::concatenation;
 use super::functions::{case, round_cast_type};
@@ -189,6 +191,15 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 Expression::TryCast(c)
             }
             Expression::IfFunc(i) => case(i.condition, i.true_value, i.false_value),
+            // polyglot's T-SQL pass would turn a two-argument `COALESCE` (also `IFNULL`) into
+            // `ISNULL`, which SQLite cannot call: `IFNULL` as written, anything else `COALESCE`.
+            Expression::Coalesce(c) => {
+                let ifnull = c
+                    .original_name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("IFNULL"));
+                f.call(if ifnull { "IFNULL" } else { "COALESCE" }, c.expressions)
+            }
             Expression::Rand(_) if extended(ctx) => f.call("RANDOM", vec![]),
             // `RANDOM()` is a 64-bit integer; scaled to [0, 1] as T-SQL's `RAND()`.
             Expression::Rand(_) => paren(div(
@@ -485,7 +496,6 @@ impl Fns<'_> {
                     Expression::Neg(Box::new(UnaryOp::new(a[1].clone()))),
                 ],
             )),
-            ("VAR", 1) => Some(self.call("VARIANCE", a.clone())),
             ("SQUARE", 1) => Some(paren(mul(paren(a[0].clone()), paren(a[0].clone())))),
             ("CONCAT", n) if n >= 2 => a.clone().into_iter().reduce(concatenation),
             _ => None,
@@ -497,6 +507,12 @@ impl Fns<'_> {
         match (name.as_str(), f.args.len()) {
             // Pinned: polyglot spells them `STDDEV` and `LOG(10, …)`.
             ("STDEV" | "LOG10", 1) => pin_to_target(&mut f, self.0.target),
+            // Renamed in place, so `DISTINCT` stays: polyglot's `COUNT_BIG` → `COUNT` builds a
+            // new call without it.
+            ("COUNT_BIG" | "VAR", 1) => {
+                let to = if name == "VAR" { "VARIANCE" } else { "COUNT" };
+                return renamed(f, to, self.0.target);
+            }
             // `sqlite extended`: T-SQL date functions as written (polyglot would respell some).
             // `DATEADD`, `DATEDIFF` and `DATEPART` are kept by `date_guard` already.
             ("DATEFROMPARTS" | "DATETIMEFROMPARTS" | "EOMONTH" | "GETDATE", _) if !self.dates() => {
@@ -1129,6 +1145,61 @@ mod tests {
         assert_eq!(ext(sql), want);
     }
 
+    /// `COUNT_BIG(DISTINCT x)` keeps its `DISTINCT` (DQD's `COUNT_BIG(DISTINCT
+    /// cdmTable.person_id)` denominators), as do the other aggregates the pass renames.
+    #[test]
+    fn count_big_distinct_keeps_distinct() {
+        let sql = "SELECT COUNT_BIG(DISTINCT person_id), COUNT_BIG(*), COUNT_BIG(person_id), \
+                   COUNT(DISTINCT person_id), VAR(DISTINCT x), STDEV(DISTINCT x), \
+                   SUM(DISTINCT x), AVG(DISTINCT x), MIN(DISTINCT x), MAX(DISTINCT x) FROM t";
+        let want = "SELECT COUNT(DISTINCT person_id), COUNT(*), COUNT(person_id), \
+                    COUNT(DISTINCT person_id), VARIANCE(DISTINCT x), STDEV(DISTINCT x), \
+                    SUM(DISTINCT x), AVG(DISTINCT x), MIN(DISTINCT x), MAX(DISTINCT x) FROM t";
+        assert_eq!(lite(sql), want);
+        assert_eq!(ext(sql), want);
+    }
+
+    /// DataQualityDashboard's `field_plausible_after_birth.sql`, rendered for
+    /// `condition_occurrence.condition_start_date` without a cohort.
+    const DQD_AFTER_BIRTH: &str = "SELECT num_violated_rows, CASE WHEN denominator.num_rows = 0 \
+        THEN 0 ELSE 1.0*num_violated_rows/denominator.num_rows END AS pct_violated_rows, \
+        denominator.num_rows AS num_denominator_rows FROM ( SELECT \
+        COUNT_BIG(violated_rows.violating_field) AS num_violated_rows FROM ( /*violatedRowsBegin*/ \
+        SELECT 'condition_occurrence.condition_start_date' AS violating_field, cdmTable.* \
+        FROM cdm.condition_occurrence cdmTable JOIN cdm.person p \
+        ON cdmTable.person_id = p.person_id WHERE cdmTable.condition_start_date IS NOT NULL AND \
+        CAST(cdmTable.condition_start_date AS DATE) < COALESCE( CAST(p.birth_datetime AS DATE), \
+        CAST(CONCAT( p.year_of_birth, COALESCE( RIGHT('0' + CAST(p.month_of_birth AS VARCHAR), 2), \
+        '01' ), COALESCE( RIGHT('0' + CAST(p.day_of_birth AS VARCHAR), 2), '01' ) ) AS DATE) ) \
+        /*violatedRowsEnd*/ ) violated_rows ) violated_row_count, ( SELECT COUNT_BIG(*) AS num_rows \
+        FROM cdm.condition_occurrence cdmTable WHERE cdmTable.condition_start_date IS NOT NULL ) \
+        denominator;";
+
+    /// `ISNULL` and two-argument `COALESCE` reach SQLite as `COALESCE` wherever they are nested.
+    #[test]
+    fn nested_isnull_is_coalesce() {
+        let mut failures = Vec::new();
+        for sql in [
+            "SELECT a FROM t WHERE x < ISNULL(CAST(y AS DATE), CAST(z AS DATE))",
+            "SELECT CASE WHEN ISNULL(a, 0) > 1 THEN 1 END FROM t",
+            "SELECT CAST(ISNULL(a, '20000101') AS DATE) FROM t",
+            "SELECT a FROM t WHERE x < COALESCE(CAST(y AS DATE), CAST(z AS DATE))",
+            "SELECT CASE WHEN COALESCE(a, 0) > 1 THEN 1 END FROM t",
+            "SELECT CAST(COALESCE(a, '20000101') AS DATE) FROM t",
+            "SELECT COALESCE(a, 0), coalesce(12, b), IFNULL(a, b) FROM t",
+            DQD_AFTER_BIRTH,
+        ] {
+            for (label, out) in [("sqlite", lite(sql)), ("sqlite extended", ext(sql))] {
+                if out.to_ascii_uppercase().contains("ISNULL") {
+                    failures.push(format!("{label}: {sql}\n=> {out}"));
+                } else if let Err(e) = polyglot_sql::parse_by_name(&out, "sqlite") {
+                    failures.push(format!("{label}: {sql}\n=> {out}\nnot SQLite: {e}"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    }
+
     #[test]
     fn statements() {
         assert_eq!(lite("TRUNCATE TABLE #t"), "DELETE FROM temp.t");
@@ -1176,6 +1247,25 @@ mod tests {
         assert_eq!(
             lite("SELECT a FROM x WHERE y IN (SELECT y FROM z) AND b = 1 UNION SELECT a FROM w"),
             "SELECT a FROM x WHERE y IN (SELECT y FROM z) AND b = 1 UNION SELECT a FROM w"
+        );
+    }
+
+    /// SQLite's own `strftime(fmt, value)` (T-SQL has no `STRFTIME`, so it is target text,
+    /// which SqlRender passes through) keeps its argument order; the unixepoch fix-up of a
+    /// string literal still applies. DuckDB's output is unchanged.
+    #[test]
+    fn native_strftime_keeps_argument_order() {
+        let sql = "SELECT strftime('%s', '2020-01-01'), strftime('%Y', d, 'unixepoch'), \
+                   STRFTIME('%Y', '20000101', 'unixepoch') FROM t";
+        assert_eq!(
+            tr(sql, TargetDialect::DuckDb),
+            "SELECT strftime('%s', '2020-01-01'), strftime('%Y', d, 'unixepoch'), \
+             STRFTIME('%Y', '20000101', 'unixepoch') FROM t"
+        );
+        assert_eq!(
+            lite(sql),
+            "SELECT strftime('%s', '2020-01-01'), strftime('%Y', d, 'unixepoch'), \
+             CAST(SUBSTR('20000101', 1, 4) AS REAL) FROM t"
         );
     }
 }

@@ -24,6 +24,16 @@ pub(super) fn pin_to_target(f: &mut Function, target: TargetDialect) {
     f.source_dialect = Some(polyglot_dialect(target));
 }
 
+/// `f` renamed to `name` (unqualified) and marked as already written for `target` (see
+/// [`pin_to_target`]). Renamed in place, so its other fields (`DISTINCT`, ...) stay: polyglot's
+/// own renames (e.g. `COUNT_BIG` → `COUNT`) build a new call without them.
+pub(super) fn renamed(mut f: Function, name: &str, target: TargetDialect) -> Expression {
+    f.name = name.to_string();
+    f.qualified_name.clear();
+    pin_to_target(&mut f, target);
+    Expression::Function(Box::new(f))
+}
+
 /// Name prefix of a call printed exactly as `NAME(arg, …)` (see [`verbatim`]).
 pub(super) const VERBATIM: &str = "ohdsi:call:";
 

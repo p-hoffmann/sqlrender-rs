@@ -74,7 +74,8 @@
 //! does not), and an unterminated `INTERSECT` statement stays one, as in SqlRender.
 
 use super::build::{
-    cast, mul, named_type, number, paren, pin_to_target, string, string_value, sub, target_func,
+    cast, mul, named_type, number, paren, pin_to_target, renamed, string, string_value, sub,
+    target_func,
 };
 use super::functions::case;
 use super::shared::{command, has_with, remove_property, table_name, writer};
@@ -271,13 +272,6 @@ fn call(name: &str, args: Vec<Expression>) -> Expression {
     target_func(IMPALA, name, args)
 }
 
-/// `f` renamed to `name` and written as is for Impala, keeping its other fields (`DISTINCT`).
-fn renamed(mut f: Function, name: &str) -> Expression {
-    f.name = name.to_string();
-    pin_to_target(&mut f, IMPALA);
-    Expression::Function(Box::new(f))
-}
-
 fn function(f: Function) -> Expression {
     let name = f.name.to_ascii_uppercase();
     let a = &f.args;
@@ -295,12 +289,12 @@ fn function(f: Function) -> Expression {
         {
             call(VARBINARY, vec![a[1].clone()])
         }
-        ("ISNULL", 2) => renamed(f, "ISNULL"),
+        ("ISNULL", 2) => renamed(f, "ISNULL", IMPALA),
         ("GETDATE", 0) => call("NOW", vec![]),
         ("NEWID", 0) => call("UUID", vec![]),
-        ("COUNT_BIG", 1) => renamed(f, "COUNT"),
-        ("STDEV", 1) => renamed(f, "STDDEV"),
-        ("VAR", 1) => renamed(f, "VARIANCE"),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", IMPALA),
+        ("STDEV", 1) => renamed(f, "STDDEV", IMPALA),
+        ("VAR", 1) => renamed(f, "VARIANCE", IMPALA),
         ("CHARINDEX", 2) => call("INSTR", vec![a[1].clone(), a[0].clone()]),
         ("LEFT", 2) => call("SUBSTR", vec![a[0].clone(), number(1), a[1].clone()]),
         ("RIGHT", 2) => call("SUBSTR", vec![a[0].clone(), negated(a[1].clone())]),

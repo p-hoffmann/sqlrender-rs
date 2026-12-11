@@ -41,6 +41,33 @@ pub(super) const NULLS_MARK: &str = "ohdsi:written-nulls";
 /// column; only such nodes become columns again in [`rewrite`], which removes the marker.
 pub(super) const SHIELD_MARK: &str = "ohdsi:shielded-at";
 
+/// Prefix of the trailing comment [`shield_pinned_casts`] puts on a cast with a pinned type
+/// name (followed by the name); [`rewrite`] reads it back and removes it.
+pub(super) const PIN_MARK: &str = "ohdsi:pinned-type:";
+
+/// SQLite, a source pass after every pass that builds casts: a cast's pinned type name (see
+/// `build::cast`) is also kept as a trailing comment [`PIN_MARK`]`<name>`. polyglot's
+/// tsql → SQLite normalisation types the whole statement when it has a division
+/// (`cast_division_to_real`), which overwrites the pin in `inferred_type` with the cast's type
+/// as polyglot may have respelled it (`numeric` becomes `DECIMAL`); comments it leaves alone.
+pub(crate) fn shield_pinned_casts(
+    e: Expression,
+    _ctx: &TransformCtx,
+) -> polyglot_sql::Result<Expression> {
+    transform_all(e, &|n| {
+        Ok(match n {
+            Expression::Cast(mut c) => {
+                if let Some(DataType::Custom { name }) = &c.inferred_type {
+                    let mark = format!("{PIN_MARK}{name}");
+                    c.trailing_comments.push(mark);
+                }
+                Expression::Cast(c)
+            }
+            other => other,
+        })
+    })
+}
+
 /// Source side: tags every `ORDER BY` item with a written null ordering.
 ///
 /// Orderings live in `OrderBy` lists, which only `transform_recursive` hands to the closure as
@@ -146,6 +173,14 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
     transform_all(e, &|n| {
         Ok(match n {
             Expression::Cast(mut c) => {
+                if let Some(i) = c
+                    .trailing_comments
+                    .iter()
+                    .position(|t| t.starts_with(PIN_MARK))
+                {
+                    let name = c.trailing_comments.remove(i)[PIN_MARK.len()..].to_string();
+                    c.inferred_type = Some(DataType::Custom { name });
+                }
                 if let Some(pinned @ DataType::Custom { .. }) = &c.inferred_type {
                     c.to = pinned.clone();
                 } else if duck {

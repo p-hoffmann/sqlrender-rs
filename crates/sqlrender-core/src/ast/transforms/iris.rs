@@ -89,7 +89,9 @@
 //!
 //! `TOP n` is printed as written ([`spelling`]): polyglot's generic writer would write `LIMIT n`.
 
-use super::build::{cast, named_type, number, paren, pin_to_target, string, target_func, VERBATIM};
+use super::build::{
+    cast, named_type, number, paren, pin_to_target, renamed, string, target_func, VERBATIM,
+};
 use super::concat::concatenation;
 use super::functions::case;
 use super::impala::{respelled, types_as_written};
@@ -389,13 +391,6 @@ fn call(name: &str, args: Vec<Expression>) -> Expression {
     target_func(IRIS, name, args)
 }
 
-/// `f` renamed to `name` and written as is for IRIS, keeping its other fields (`DISTINCT`).
-fn renamed(mut f: Function, name: &str) -> Expression {
-    f.name = name.to_string();
-    pin_to_target(&mut f, IRIS);
-    Expression::Function(Box::new(f))
-}
-
 fn function(f: Function) -> Expression {
     let name = f.name.to_ascii_uppercase();
     let a = &f.args;
@@ -403,11 +398,11 @@ fn function(f: Function) -> Expression {
         ("CONVERT", 2) if matches!(&a[0], Expression::DataType(DataType::Date)) => {
             call("TO_DATE", vec![a[1].clone(), string("YYYYMMDD")])
         }
-        ("COUNT_BIG", 1) => renamed(f, "COUNT"),
-        ("STDEV", 1) => renamed(f, "STDDEV"),
-        ("STDEV_POP", 1) => renamed(f, "STDDEV_POP"),
-        ("STDEV_SAMP", 1) => renamed(f, "STDDEV_SAMP"),
-        ("EOMONTH", 1) => renamed(f, "LAST_DAY"),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", IRIS),
+        ("STDEV", 1) => renamed(f, "STDDEV", IRIS),
+        ("STDEV_POP", 1) => renamed(f, "STDDEV_POP", IRIS),
+        ("STDEV_SAMP", 1) => renamed(f, "STDDEV_SAMP", IRIS),
+        ("EOMONTH", 1) => renamed(f, "LAST_DAY", IRIS),
         ("NEWID", 0) => call("$TSQL_NEWID", vec![]),
         ("CONCAT", n) if n >= 2 => {
             let mut args = f.args.into_iter();

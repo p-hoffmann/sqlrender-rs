@@ -1,0 +1,206 @@
+name: hades
+on:
+  push:
+    branches: [main]
+    paths:
+      - bindings/r/**
+      - crates/sqlrender-core/**
+      - Cargo.toml
+      - Cargo.lock
+      - tools/hades/**
+      - .github/workflows/hades.yml
+  pull_request:
+    paths:
+      - bindings/r/**
+      - crates/sqlrender-core/**
+      - Cargo.toml
+      - Cargo.lock
+      - tools/hades/**
+      - .github/workflows/hades.yml
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
+
+concurrency:
+  group: hades-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_BUILD_JOBS: 4
+
+# The test suites of OHDSI HADES packages against PostgreSQL and SQL Server, run once with stock
+# SqlRender and once with SqlRenderRs behind a SqlRender shim (tools/hades/SqlRender), then
+# compared test by test: a test that passes with stock SqlRender must pass with SqlRenderRs.
+# See tools/hades and the README.
+jobs:
+  # SqlRenderRs as a binary package, built once for every test job.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: actions/cache@v4
+        with:
+          path: target/hades-cargo
+          key: hades-cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'bindings/r/src/rust/Cargo.lock', 'bindings/r/src/rust/**/*.rs', 'crates/sqlrender-core/**') }}
+          restore-keys: hades-cargo-${{ runner.os }}-
+      - name: Build the SqlRenderRs binary package
+        env:
+          SQLRENDERRS_TARGET_DIR: ${{ github.workspace }}/target/hades-cargo
+        run: |
+          Rscript -e 'install.packages(c("checkmate", "rlang"))'
+          mkdir -p "$RUNNER_TEMP/build" && cd "$RUNNER_TEMP/build"
+          R CMD INSTALL --build "$GITHUB_WORKSPACE/bindings/r"
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sqlrenderrs-binary
+          path: ${{ runner.temp }}/build/SqlRenderRs_*.tar.gz
+          retention-days: 7
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - { name: DatabaseConnector, version: 8.0.0 }
+          - { name: FeatureExtraction, version: 3.15.0 }
+          - { name: CohortGenerator, version: 1.1.1 }
+          - { name: Achilles, version: 1.7.2 }
+          - { name: DataQualityDashboard, version: 2.9.1 }
+        variant: [stock, ours]
+    name: test (${{ matrix.package.name }}, ${{ matrix.variant }})
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Throwaway passwords for CI-only containers, not secrets (tools/hades/env.sh).
+          POSTGRES_PASSWORD: pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Pg_test_1234
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Pg_test_1234 -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+          --health-start-period 20s
+    env:
+      PACKAGE: ${{ matrix.package.name }}
+      VERSION: ${{ matrix.package.version }}
+      HADES_VARIANT: ${{ matrix.variant }}
+      DONT_DOWNLOAD_JDBC_DRIVERS: "TRUE"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: r-lib/actions/setup-r@v2
+        id: setup-r
+        with:
+          use-public-rspm: true
+      - name: Paths
+        run: |
+          sudo R CMD javareconf > /dev/null
+          {
+            echo "R_LIBS_USER=$RUNNER_TEMP/hades-lib"
+            echo "HADES_OURS_LIB=$RUNNER_TEMP/ours-lib"
+            echo "DATABASECONNECTOR_JAR_FOLDER=$RUNNER_TEMP/jdbc"
+            echo "HADES_SOURCE=$RUNNER_TEMP/source/$PACKAGE"
+            # The database variables the tests read.
+            (. tools/hades/env.sh && env | grep -E '^(CDM5_|NOT_CRAN=)')
+          } >> "$GITHUB_ENV"
+      # The tests of the released version: the GitHub tag v<version>, or the CRAN source tarball
+      # of that version where the release has no tag.
+      - name: Package source at the release
+        run: |
+          mkdir -p "$RUNNER_TEMP/source" && cd "$RUNNER_TEMP/source"
+          if curl -sfL -o src.tar.gz "https://github.com/OHDSI/$PACKAGE/archive/refs/tags/v$VERSION.tar.gz"; then
+            echo "source: GitHub tag v$VERSION"
+          else
+            curl -sfL -o src.tar.gz "https://cloud.r-project.org/src/contrib/${PACKAGE}_$VERSION.tar.gz" ||
+              curl -sfL -o src.tar.gz "https://cloud.r-project.org/src/contrib/Archive/$PACKAGE/${PACKAGE}_$VERSION.tar.gz"
+            echo "source: CRAN tarball $VERSION (no tag v$VERSION)"
+          fi
+          mkdir "$PACKAGE" && tar -xzf src.tar.gz -C "$PACKAGE" --strip-components=1
+          grep "^Version: $VERSION$" "$PACKAGE/DESCRIPTION"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/hades-lib
+          key: hades-lib-${{ runner.os }}-r${{ steps.setup-r.outputs.installed-r-version }}-${{ matrix.package.name }}-${{ matrix.package.version }}-${{ hashFiles('tools/hades/install.R') }}
+      - name: Install the package, stock SqlRender and the test dependencies
+        run: Rscript tools/hades/install.R "$R_LIBS_USER" "$PACKAGE" "$VERSION" "$HADES_SOURCE"
+      - name: JDBC drivers
+        run: |
+          mkdir -p "$DATABASECONNECTOR_JAR_FOLDER"
+          Rscript -e 'for (d in c("postgresql", "sql server")) DatabaseConnector::downloadJdbcDrivers(d)'
+      - name: Load Eunomia into PostgreSQL and SQL Server
+        run: Rscript tools/hades/load_cdm.R
+      - uses: actions/download-artifact@v4
+        if: matrix.variant == 'ours'
+        with:
+          name: sqlrenderrs-binary
+          path: ${{ runner.temp }}/sqlrenderrs
+      # SqlRenderRs and the shim go into their own library, ahead of the stock one.
+      - name: Install SqlRenderRs and the SqlRender shim
+        if: matrix.variant == 'ours'
+        run: |
+          mkdir -p "$HADES_OURS_LIB"
+          R CMD INSTALL -l "$HADES_OURS_LIB" "$RUNNER_TEMP"/sqlrenderrs/SqlRenderRs_*.tar.gz
+          R_LIBS="$HADES_OURS_LIB" R CMD INSTALL -l "$HADES_OURS_LIB" tools/hades/SqlRender
+          echo "R_LIBS=$HADES_OURS_LIB" >> "$GITHUB_ENV"
+      - name: Run the tests
+        run: tools/hades/run.sh "$PACKAGE" "$HADES_SOURCE" "results/$PACKAGE/$HADES_VARIANT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hades-results-${{ matrix.package.name }}-${{ matrix.variant }}
+          path: results/
+          retention-days: 14
+
+  compare:
+    needs: test
+    if: always() && needs.test.result != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hades-results-*
+          path: results
+          merge-multiple: true
+      - name: Compare stock SqlRender with SqlRenderRs
+        run: |
+          set -o pipefail
+          python3 tools/hades/compare.py results tools/hades/allow-list.txt | tee comparison.txt
+      - name: Summary
+        if: always()
+        run: |
+          { echo '## HADES tests: stock SqlRender vs SqlRenderRs'; echo; echo '```';
+            sed -n '/^Summary$/,$p' comparison.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hades-comparison
+          path: comparison.txt

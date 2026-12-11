@@ -73,7 +73,9 @@
 //! `CREATE TABLE`, `CREATE INDEX`, `UPDATE STATISTICS` or `ALTER TABLE … ADD … DEFAULT` as
 //! written, which Spark rejects; here they get the same translation as terminated ones.
 
-use super::build::{cast, named_type, number, paren, string, string_value, target_func, verbatim};
+use super::build::{
+    cast, named_type, number, paren, renamed, string, string_value, target_func, verbatim,
+};
 use super::concat::{concatenation, is_concatenation};
 use super::functions::case;
 use super::hints::{distribution, Distribution};
@@ -191,8 +193,11 @@ fn function(f: Function) -> Expression {
         }
         ("GETDATE", 0) => raw("CURRENT_DATE"),
         ("NEWID", 0) => call("UUID", vec![]),
-        ("STDEV", 1) => call("STDDEV", f.args),
-        ("VAR", 1) => call("VARIANCE", f.args),
+        // Renamed in place, so `DISTINCT` stays (polyglot's `COUNT_BIG` → `COUNT` builds a new
+        // call without it).
+        ("STDEV", 1) => renamed(f, "STDDEV", SPARK),
+        ("VAR", 1) => renamed(f, "VARIANCE", SPARK),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", SPARK),
         ("LOG10", 1) => call("LOG", vec![number(10), a[0].clone()]),
         ("CHARINDEX", 2) => call("INSTR", vec![a[1].clone(), a[0].clone()]),
         ("EOMONTH", 1) => call("last_day", f.args),

@@ -115,13 +115,19 @@ fn snapshots() {
             std::fs::write(&path, &text).unwrap();
             continue;
         }
-        let first = old
+        // Every differing entry, so a CI log is enough to review (and re-bless) a change.
+        let entries: Vec<String> = old
             .split("\n===")
             .zip(text.split("\n==="))
-            .find(|(a, b)| a != b)
+            .filter(|(a, b)| a != b)
             .map(|(a, b)| format!("  snapshot:\n==={a}\n  now:\n==={b}"))
-            .unwrap_or_else(|| "  (entries added or removed)".into());
-        changed.push(format!("{}:\n{first}", path.display()));
+            .collect();
+        let entries = if entries.is_empty() {
+            "  (entries added or removed)".to_string()
+        } else {
+            entries.join("\n")
+        };
+        changed.push(format!("{}:\n{entries}", path.display()));
     }
     assert!(
         changed.is_empty(),

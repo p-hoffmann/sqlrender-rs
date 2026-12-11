@@ -5,34 +5,40 @@
 //! - A string literal selected as a column of a CTE becomes `CAST('…' AS TEXT)`: PostgreSQL
 //!   otherwise types such a column `unknown`. SqlRender's rule is
 //!   `WITH @cte AS (SELECT @s1 '@literal' @s2)`.
+//! - On PostgreSQL, DuckDB and trexdb a column declared `FLOAT` / `FLOAT(25..53)` becomes
+//!   `DOUBLE PRECISION` / `DOUBLE` (SqlRender's `FLOAT` rows) and `FLOAT(1..24)` becomes
+//!   `REAL`: T-SQL's `FLOAT` is an 8-byte double, while those targets read `FLOAT` without a
+//!   precision as (DuckDB) or polyglot prints it as (PostgreSQL) a 4-byte `REAL`. polyglot's
+//!   T-SQL type normalisation reaches the types of casts, not of column definitions (`CREATE
+//!   TABLE`, `ALTER TABLE … ADD` / `ALTER COLUMN`) or of a type argument (`CONVERT(FLOAT, x,
+//!   style)`), so those are widened here.
 
 use super::build::{cast, named_type, string_value};
 use crate::ast::TransformCtx;
-use polyglot_sql::expressions::{AlterTableAction, DataType, Null, With};
+use crate::TargetDialect;
+use polyglot_sql::expressions::{AlterColumnAction, AlterTableAction, DataType, Null, With};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
-pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    let column = |t: &mut DataType| {
+        varchar_max(t);
+        if float_is_single_by_default(ctx.target) {
+            float_width(t);
+        }
+    };
     transform_all(e, &|n| {
         Ok(match n {
             Expression::Cast(c) if is_varchar_max(&c.to) => cast(c.this, named_type("TEXT")),
+            // A type argument (`CONVERT(FLOAT, x, style)`), which polyglot's T-SQL type
+            // normalisation does not reach either.
             Expression::DataType(mut t) => {
-                varchar_max(&mut t);
+                column(&mut t);
                 Expression::DataType(t)
             }
-            Expression::CreateTable(mut c) => {
-                for col in &mut c.columns {
-                    varchar_max(&mut col.data_type);
-                }
-                Expression::CreateTable(c)
-            }
-            Expression::AlterTable(mut a) => {
-                for action in &mut a.actions {
-                    if let AlterTableAction::AddColumn { column, .. } = action {
-                        varchar_max(&mut column.data_type);
-                    }
-                }
-                Expression::AlterTable(a)
+            mut def @ (Expression::CreateTable(_) | Expression::AlterTable(_)) => {
+                each_column_type(&mut def, &column);
+                def
             }
             Expression::Select(mut q) => {
                 ctes(&mut q.with);
@@ -65,6 +71,44 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
             other => other,
         })
     })
+}
+
+/// `f` applied to the type of every column `e` itself defines: the columns of a `CREATE
+/// TABLE`, and those an `ALTER TABLE` adds or gives a type (`ALTER COLUMN c <type>`, and
+/// polyglot's other actions that carry a column type). Shared by this pass and the read
+/// dialect's `BOOLEAN` parking (`ohdsi_dialect::each_type`).
+pub(crate) fn each_column_type(e: &mut Expression, f: &impl Fn(&mut DataType)) {
+    match e {
+        Expression::CreateTable(c) => {
+            for col in &mut c.columns {
+                f(&mut col.data_type);
+            }
+        }
+        Expression::AlterTable(a) => {
+            for action in &mut a.actions {
+                match action {
+                    AlterTableAction::AddColumn { column, .. }
+                    | AlterTableAction::ModifyColumn { column, .. } => f(&mut column.data_type),
+                    AlterTableAction::AlterColumn {
+                        action: AlterColumnAction::SetDataType { data_type, .. },
+                        ..
+                    }
+                    | AlterTableAction::ChangeColumn {
+                        data_type: Some(data_type),
+                        ..
+                    } => f(data_type),
+                    AlterTableAction::AddColumns { columns, .. }
+                    | AlterTableAction::ReplaceColumns { columns, .. } => {
+                        for column in columns {
+                            f(&mut column.data_type);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// `t` as T-SQL writes it, for a target whose types stay as written: polyglot's own `Int`
@@ -126,6 +170,39 @@ fn varchar_max(t: &mut DataType) {
     if is_varchar_max(t) {
         *t = named_type("TEXT");
     }
+}
+
+/// Targets whose `FLOAT` column (as written or as polyglot prints T-SQL's) is 4-byte.
+fn float_is_single_by_default(target: TargetDialect) -> bool {
+    matches!(
+        target,
+        TargetDialect::PostgreSql | TargetDialect::DuckDb | TargetDialect::TrexDb
+    )
+}
+
+/// A T-SQL `FLOAT[(n)]` column type as the 8-byte `DOUBLE` (no `n`, or `n` of 25 to 53) or
+/// the 4-byte `REAL` (`n` of 1 to 24) it is.
+fn float_width(t: &mut DataType) {
+    let single = match t {
+        DataType::Float {
+            precision,
+            real_spelling: false,
+            ..
+        } => precision.is_some_and(|p| p <= 24),
+        _ => return,
+    };
+    *t = if single {
+        DataType::Float {
+            precision: None,
+            scale: None,
+            real_spelling: true,
+        }
+    } else {
+        DataType::Double {
+            precision: None,
+            scale: None,
+        }
+    };
 }
 
 fn ctes(with: &mut Option<With>) {
@@ -209,5 +286,108 @@ mod tests {
             pg("WITH e AS (SELECT a FROM t WHERE b = 'x') SELECT 'y' FROM e"),
             "WITH e AS (SELECT a FROM t WHERE b = 'x') SELECT 'y' FROM e"
         );
+    }
+
+    /// A column type changed by `ALTER TABLE … ALTER COLUMN`, and the type of a three-argument
+    /// `CONVERT`, keep T-SQL's width as a column definition does.
+    #[test]
+    fn float_width_in_altered_columns_and_convert() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect as T;
+        let mut wrong = Vec::new();
+        for (target, double) in [
+            (T::PostgreSql, "DOUBLE PRECISION"),
+            (T::DuckDb, "DOUBLE"),
+            (T::TrexDb, "DOUBLE"),
+        ] {
+            for (sql, want, not) in [
+                ("ALTER TABLE t ALTER COLUMN f FLOAT", double, "REAL"),
+                ("ALTER TABLE t ALTER COLUMN f FLOAT(53)", double, "REAL"),
+                ("ALTER TABLE t ALTER COLUMN f FLOAT(24)", "REAL", "DOUBLE"),
+                ("SELECT CONVERT(FLOAT, x, 0) FROM t", double, "REAL"),
+            ] {
+                let out = tr(sql, target).to_uppercase();
+                if !out.contains(want) || out.contains(not) || out.contains("FLOAT") {
+                    wrong.push(format!("{target:?}: {sql}\n  got {out}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// T-SQL `FLOAT` is `FLOAT(53)`, an 8-byte double; `FLOAT(1..24)` and `REAL` are 4-byte.
+    /// Each target keeps that width, in SqlRender's spelling where it has one (PostgreSQL's
+    /// and DuckDB's `FLOAT` / `REAL` are single precision). Pinned as they were: Redshift's
+    /// `FLOAT`, Snowflake's `FLOAT` / `REAL` and BigQuery's `FLOAT64` are 8-byte whatever the
+    /// precision, Oracle's `FLOAT(n)` counts binary digits, Spark's single `float` is `REAL`
+    /// only (Redshift and Spark widen `REAL` / `FLOAT(24)`, which loses nothing).
+    #[test]
+    fn float_is_double_precision() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect as T;
+        let create = "CREATE TABLE #t (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24))";
+        let select = "SELECT CAST(x AS FLOAT) FROM t";
+        let cases: &[(T, &str, &str)] = &[
+            (
+                T::PostgreSql,
+                "CREATE TEMPORARY TABLE t (a DOUBLE PRECISION, b DOUBLE PRECISION, c REAL, d REAL)",
+                "SELECT CAST(x AS DOUBLE PRECISION) FROM t",
+            ),
+            (
+                T::DuckDb,
+                "CREATE TEMPORARY TABLE t (a DOUBLE, b DOUBLE, c REAL, d REAL)",
+                "SELECT CAST(x AS DOUBLE) FROM t",
+            ),
+            (
+                T::TrexDb,
+                "CREATE TEMPORARY TABLE t (a DOUBLE, b DOUBLE, c REAL, d REAL)",
+                "SELECT CAST(x AS DOUBLE) FROM t",
+            ),
+            (
+                T::Redshift,
+                "CREATE TABLE #t (a FLOAT, b FLOAT, c FLOAT, d FLOAT)",
+                "SELECT CAST(x AS FLOAT) FROM t",
+            ),
+            (
+                T::Snowflake,
+                "CREATE TEMP TABLE abcdefght (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24))",
+                "SELECT CAST(x AS FLOAT) FROM t",
+            ),
+            (
+                T::Oracle,
+                "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE abcdefght';\n  \
+                 EXECUTE IMMEDIATE 'DROP TABLE abcdefght';\nEXCEPTION\n  WHEN OTHERS THEN\n    \
+                 IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;\n\
+                 CREATE TABLE abcdefght (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24))",
+                "SELECT CAST(x AS FLOAT) FROM t",
+            ),
+            (
+                T::Spark,
+                "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght\nUSING DELTA\nAS\nSELECT\n\
+                 CAST(NULL AS DOUBLE) AS a,\n\tCAST(NULL AS DOUBLE) AS b,\n\
+                 \tCAST(NULL AS float) AS c,\n\tCAST(NULL AS DOUBLE) AS d WHERE 1 = 0",
+                "SELECT CAST(x AS DOUBLE) FROM t",
+            ),
+            (
+                T::BigQuery,
+                "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght (a FLOAT64, b FLOAT64, c float64, d FLOAT64)",
+                "select cast(x as float64) from t",
+            ),
+            (
+                T::Sqlite,
+                "CREATE TEMP TABLE t (a REAL, b REAL, c REAL, d REAL)",
+                "SELECT CAST(x AS REAL) FROM t",
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (target, want_create, want_select) in cases {
+            for (sql, want) in [(create, want_create), (select, want_select)] {
+                let got = tr(sql, *target);
+                if got != *want {
+                    wrong.push(format!("{target:?}: {sql}\n  want {want}\n  got  {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 }

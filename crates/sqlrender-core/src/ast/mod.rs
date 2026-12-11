@@ -92,7 +92,12 @@
 //!   both); `ohdsi_written_` marks a date call kept for `date_guard` (text, before parsing).
 //! - Function names: `ohdsi:call:NAME` is a call printed verbatim as `NAME(args)`
 //!   (`build::verbatim`), `ohdsi:cast:TYPE` Redshift's `CAST(arg as TYPE)`,
-//!   `ohdsi:extract:PART` Snowflake's `EXTRACT(PART FROM arg)`, `ohdsi:xor` Redshift's `a # b`.
+//!   `ohdsi:extract:PART` Snowflake's `EXTRACT(PART FROM arg)`, `ohdsi:xor` Redshift's `a # b`,
+//!   `ohdsi:concat-call` SQLite's `a || b` (`transforms::concat`: polyglot's tsql → SQLite
+//!   normalisation re-types every node of a statement with a division, `ohdsi:concat` included).
+//! - A trailing comment `ohdsi:pinned-type:NAME` on a SQLite cast with a pinned type name
+//!   (`spelling::shield_pinned_casts`), which polyglot's SQLite normalisation keeps where it
+//!   overwrites the `inferred_type` pin.
 //! - A trailing comment `ohdsi:shielded-at` on an identifier made from a quoted `@` column
 //!   (`spelling::shield_quoted_at_columns`).
 //! - A `Paren` whose only trailing comment is `ohdsi:written-nulls` wraps an ordered
@@ -101,7 +106,9 @@
 //!   orderings on the marked node.
 //! - `Function.source_dialect = <target>` marks a call as already written for the target:
 //!   polyglot's transforms skip such calls (still visiting their arguments) and its generator
-//!   prints them unchanged (`build::target_func`, `build::pin_to_target`).
+//!   prints them unchanged (`build::target_func`, `build::pin_to_target`). A written
+//!   `STRFTIME` call carries `source_dialect = TSQL` from the read dialect on, for the same
+//!   effect on every target (`ohdsi_dialect::keep_native_strftime`).
 //!
 //! **Parser shapes**
 //! - The T-SQL parser reads a parameter-led name (`@schema.t`, `@schema.#t`) as one
@@ -263,6 +270,11 @@ enum Side {
     Source,
     PreTarget,
     Target,
+}
+
+/// The target of the active OHDSI call; `None` without one.
+fn active_target() -> Option<TargetDialect> {
+    ACTIVE.with(|a| a.borrow().as_ref().map(|a| a.ctx.target))
 }
 
 /// Runs one side of the active OHDSI pipeline on `expr`. Without an active call this is the

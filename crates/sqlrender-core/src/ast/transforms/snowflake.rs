@@ -17,7 +17,7 @@
 //! | T-SQL | Snowflake |
 //! |---|---|
 //! | `IIF(c, a, b)` | `CASE WHEN c THEN a ELSE b END` |
-//! | `ISNULL(a, b)` | `COALESCE(a, b)` |
+//! | `ISNULL(a, b)` | `COALESCE(a, b)` (a written `COALESCE` or `IFNULL` stays as written) |
 //! | `ISNUMERIC(a)` | `IS_REAL(TRY_TO_NUMERIC(a))` |
 //! | `GETDATE()` | `CURRENT_DATE` |
 //! | `CONVERT(VARBINARY, a, 1)` | `CAST(CONCAT('x', a) AS BIT(32))` |
@@ -62,7 +62,7 @@
 //! - `USE s` stays `USE s`; `UPDATE STATISTICS t` is dropped (see `statements::rewrite`).
 //! - dbplyr's `a.b.t...1` → `axbxtxxx1` (see `tsql::dbplyr_aliases`).
 
-use super::build::{cast, named_type, paren, real, string, target_func};
+use super::build::{cast, named_type, paren, real, renamed, string, target_func};
 use super::concat::{concatenation, is_concatenation};
 use super::functions::case;
 use super::statements::{into_as_create_table, leftmost_select};
@@ -184,6 +184,15 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
             Expression::IfFunc(f) => case(f.condition, f.true_value, f.false_value),
             Expression::WithinGroup(w) => within_group(*w),
             Expression::Function(f) => function(*f),
+            // polyglot's T-SQL pass would turn a two-argument `COALESCE` (also `IFNULL`) into
+            // `ISNULL`, which Snowflake cannot call: `IFNULL` as written, anything else `COALESCE`.
+            Expression::Coalesce(c) => {
+                let ifnull = c
+                    .original_name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("IFNULL"));
+                call(if ifnull { "IFNULL" } else { "COALESCE" }, c.expressions)
+            }
             Expression::Year(u) => extract("YEAR", u.this),
             Expression::Month(u) => extract("MONTH", u.this),
             Expression::Day(u) => extract("DAY", u.this),
@@ -257,8 +266,11 @@ fn function(f: Function) -> Expression {
             d
         }
         ("EOMONTH", 1) => call("last_day", f.args),
-        ("STDEV", 1) => call("STDDEV", f.args),
-        ("VAR", 1) => call("VARIANCE", f.args),
+        // Renamed in place, so `DISTINCT` stays (polyglot's `COUNT_BIG` → `COUNT` builds a new
+        // call without it).
+        ("STDEV", 1) => renamed(f, "STDDEV", SNOWFLAKE),
+        ("VAR", 1) => renamed(f, "VARIANCE", SNOWFLAKE),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", SNOWFLAKE),
         ("LOG10", 1) => call("LOG", vec![Expression::number(10), a[0].clone()]),
         ("DATEFROMPARTS", 3) => call("TO_DATE", vec![parts(a, &["-", "-"]), string("YYYY-MM-DD")]),
         ("DATETIMEFROMPARTS", 7) => call(
@@ -718,6 +730,18 @@ mod tests {
             sf("SELECT * FROM (VALUES ('A', 1.0)) AS drvd(name, speed);"),
             "SELECT * FROM (VALUES ('A', 1.0)) AS values_table(name, speed);"
         );
+    }
+
+    /// A written `COALESCE` stays `COALESCE` (Snowflake has no `ISNULL`), with any number of
+    /// arguments.
+    #[test]
+    fn coalesce_is_not_isnull() {
+        assert_eq!(
+            sf("SELECT COALESCE(x, 0), COALESCE(12, y), ISNULL(a, b), COALESCE(a, b, c) FROM t"),
+            "SELECT COALESCE(x, 0), COALESCE(12, y), COALESCE(a, b), COALESCE(a, b, c) FROM t"
+        );
+        let out = sf("SELECT CASE WHEN COALESCE(a, 0) > 1 THEN coalesce(b, c) END FROM t");
+        assert!(!out.to_ascii_uppercase().contains("ISNULL"), "{out}");
     }
 
     #[test]

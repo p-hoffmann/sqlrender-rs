@@ -90,7 +90,7 @@
 //! SqlRender's statement patterns end in `;`, so it leaves an unterminated `SELECT … INTO` as
 //! written, which BigQuery rejects; here it gets the same translation as a terminated one.
 
-use super::build::{number, string_value, target_func};
+use super::build::{number, renamed, string_value, target_func};
 use super::concat::is_concatenation;
 use super::shared::{command, remove_property, table_name, writer};
 use super::temp_tables::{drop_if_exists, rename_tables, EMULATED_TEMP};
@@ -134,14 +134,6 @@ fn template(text: &str, args: Vec<Expression>) -> Expression {
 /// lower case).
 fn call(name: &str, args: Vec<Expression>) -> Expression {
     target_func(BQ, name, args)
-}
-
-/// `f` as a [`call`] named `name`, every other field (`DISTINCT`, …) kept.
-fn renamed(mut f: Function, name: &str) -> Expression {
-    f.name = name.to_string();
-    f.qualified_name.clear();
-    super::build::pin_to_target(&mut f, BQ);
-    Expression::Function(Box::new(f))
 }
 
 /// The text of a [`template`] call.
@@ -593,9 +585,9 @@ fn function(f: Function) -> Expression {
     let name = f.name.to_ascii_uppercase();
     let a = &f.args;
     match (name.as_str(), a.len()) {
-        ("STDEV", 1) => renamed(f, "STDDEV"),
-        ("COUNT_BIG", 1) => renamed(f, "COUNT"),
-        ("ISNULL", 2) => renamed(f, "IFNULL"),
+        ("STDEV", 1) => renamed(f, "STDDEV", BQ),
+        ("COUNT_BIG", 1) => renamed(f, "COUNT", BQ),
+        ("ISNULL", 2) => renamed(f, "IFNULL", BQ),
         ("GETDATE", 0) => call("CURRENT_DATE", vec![]),
         ("NEWID", 0) => call("GENERATE_UUID", vec![]),
         ("HASHBYTES", 2) if string_value(&a[0]).is_some_and(|s| s.eq_ignore_ascii_case("MD5")) => {
@@ -614,7 +606,7 @@ fn function(f: Function) -> Expression {
                 template("SUBSTR({0},-({1}))", f.args)
             }
         }
-        ("DATEFROMPARTS", 3) => renamed(f, "DATE"),
+        ("DATEFROMPARTS", 3) => renamed(f, "DATE", BQ),
         ("EOMONTH", 1) => template(
             "DATE_SUB(DATE_TRUNC(DATE_ADD({0}, INTERVAL 1 MONTH), MONTH), INTERVAL 1 DAY)",
             f.args,
