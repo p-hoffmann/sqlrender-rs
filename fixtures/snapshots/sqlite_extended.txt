@@ -2059,7 +2059,7 @@ SELECT p1 || p2 || p3 || p4 || p5 || p6 || p7 FROM "table"
 === test-translate-redshift:115
 SELECT CONCAT('Condition occurrence record observed during long_term_days on or prior to cohort index:  ', CAST((p1.covariate_id-101)/1000 AS VARCHAR), '-', CASE WHEN c1.concept_name IS NOT NULL THEN c1.concept_name ELSE 'Unknown invalid concept' END) FROM table
 ---
-SELECT 'Condition occurrence record observed during long_term_days on or prior to cohort index:  ' + CAST((p1.covariate_id - 101) / 1000 AS TEXT) + '-' + CASE WHEN c1.concept_name IS NOT NULL THEN c1.concept_name ELSE 'Unknown invalid concept' END FROM "table"
+SELECT 'Condition occurrence record observed during long_term_days on or prior to cohort index:  ' || CAST((p1.covariate_id - 101) / 1000 AS TEXT) || '-' || CASE WHEN c1.concept_name IS NOT NULL THEN c1.concept_name ELSE 'Unknown invalid concept' END FROM "table"
 === test-translate-redshift:116
 WITH a AS b SELECT person_id, col1, col2 INTO #table FROM person;
 ---
