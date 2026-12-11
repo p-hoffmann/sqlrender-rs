@@ -5,14 +5,26 @@
 //! - A string literal selected as a column of a CTE becomes `CAST('…' AS TEXT)`: PostgreSQL
 //!   otherwise types such a column `unknown`. SqlRender's rule is
 //!   `WITH @cte AS (SELECT @s1 '@literal' @s2)`.
+//! - On PostgreSQL, DuckDB and trexdb a column declared `FLOAT` / `FLOAT(25..53)` becomes
+//!   `DOUBLE PRECISION` / `DOUBLE` (SqlRender's `FLOAT` rows) and `FLOAT(1..24)` becomes
+//!   `REAL`: T-SQL's `FLOAT` is an 8-byte double, while those targets read `FLOAT` without a
+//!   precision as (DuckDB) or polyglot prints it as (PostgreSQL) a 4-byte `REAL`. polyglot's
+//!   T-SQL type normalisation reaches the types of casts, not of column definitions.
 
 use super::build::{cast, named_type, string_value};
 use crate::ast::TransformCtx;
+use crate::TargetDialect;
 use polyglot_sql::expressions::{AlterTableAction, DataType, Null, With};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
-pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    let column = |t: &mut DataType| {
+        varchar_max(t);
+        if float_is_single_by_default(ctx.target) {
+            float_width(t);
+        }
+    };
     transform_all(e, &|n| {
         Ok(match n {
             Expression::Cast(c) if is_varchar_max(&c.to) => cast(c.this, named_type("TEXT")),
@@ -22,14 +34,14 @@ pub(crate) fn rewrite(e: Expression, _ctx: &TransformCtx) -> polyglot_sql::Resul
             }
             Expression::CreateTable(mut c) => {
                 for col in &mut c.columns {
-                    varchar_max(&mut col.data_type);
+                    column(&mut col.data_type);
                 }
                 Expression::CreateTable(c)
             }
             Expression::AlterTable(mut a) => {
                 for action in &mut a.actions {
-                    if let AlterTableAction::AddColumn { column, .. } = action {
-                        varchar_max(&mut column.data_type);
+                    if let AlterTableAction::AddColumn { column: c, .. } = action {
+                        column(&mut c.data_type);
                     }
                 }
                 Expression::AlterTable(a)
@@ -128,6 +140,39 @@ fn varchar_max(t: &mut DataType) {
     }
 }
 
+/// Targets whose `FLOAT` column (as written or as polyglot prints T-SQL's) is 4-byte.
+fn float_is_single_by_default(target: TargetDialect) -> bool {
+    matches!(
+        target,
+        TargetDialect::PostgreSql | TargetDialect::DuckDb | TargetDialect::TrexDb
+    )
+}
+
+/// A T-SQL `FLOAT[(n)]` column type as the 8-byte `DOUBLE` (no `n`, or `n` of 25 to 53) or
+/// the 4-byte `REAL` (`n` of 1 to 24) it is.
+fn float_width(t: &mut DataType) {
+    let single = match t {
+        DataType::Float {
+            precision,
+            real_spelling: false,
+            ..
+        } => precision.is_some_and(|p| p <= 24),
+        _ => return,
+    };
+    *t = if single {
+        DataType::Float {
+            precision: None,
+            scale: None,
+            real_spelling: true,
+        }
+    } else {
+        DataType::Double {
+            precision: None,
+            scale: None,
+        }
+    };
+}
+
 fn ctes(with: &mut Option<With>) {
     cte_literals_as(with, "TEXT");
 }
@@ -213,7 +258,10 @@ mod tests {
 
     /// T-SQL `FLOAT` is `FLOAT(53)`, an 8-byte double; `FLOAT(1..24)` and `REAL` are 4-byte.
     /// Each target keeps that width, in SqlRender's spelling where it has one (PostgreSQL's
-    /// and DuckDB's `FLOAT` / `REAL` are single precision).
+    /// and DuckDB's `FLOAT` / `REAL` are single precision). Pinned as they were: Redshift's
+    /// `FLOAT`, Snowflake's `FLOAT` / `REAL` and BigQuery's `FLOAT64` are 8-byte whatever the
+    /// precision, Oracle's `FLOAT(n)` counts binary digits, Spark's single `float` is `REAL`
+    /// only (Redshift and Spark widen `REAL` / `FLOAT(24)`, which loses nothing).
     #[test]
     fn float_is_double_precision() {
         use crate::ast::transforms::test_util::tr;
@@ -238,28 +286,33 @@ mod tests {
             ),
             (
                 T::Redshift,
-                "CREATE TABLE #t (a FLOAT, b FLOAT, c REAL, d REAL)",
+                "CREATE TABLE #t (a FLOAT, b FLOAT, c FLOAT, d FLOAT)",
                 "SELECT CAST(x AS FLOAT) FROM t",
             ),
             (
                 T::Snowflake,
-                "CREATE TEMPORARY TABLE t (a FLOAT, b FLOAT, c REAL, d REAL)",
+                "CREATE TEMP TABLE abcdefght (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24))",
                 "SELECT CAST(x AS FLOAT) FROM t",
             ),
             (
                 T::Oracle,
-                "CREATE TABLE abcdefght (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24))",
+                "BEGIN\n  EXECUTE IMMEDIATE 'TRUNCATE TABLE abcdefght';\n  \
+                 EXECUTE IMMEDIATE 'DROP TABLE abcdefght';\nEXCEPTION\n  WHEN OTHERS THEN\n    \
+                 IF SQLCODE != -942 THEN\n      RAISE;\n    END IF;\nEND;\n\
+                 CREATE TABLE abcdefght (a FLOAT, b FLOAT(53), c REAL, d FLOAT(24))",
                 "SELECT CAST(x AS FLOAT) FROM t",
             ),
             (
                 T::Spark,
-                "CREATE TABLE abcdefght (a DOUBLE, b DOUBLE, c FLOAT, d FLOAT)",
+                "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght\nUSING DELTA\nAS\nSELECT\n\
+                 CAST(NULL AS DOUBLE) AS a,\n\tCAST(NULL AS DOUBLE) AS b,\n\
+                 \tCAST(NULL AS float) AS c,\n\tCAST(NULL AS DOUBLE) AS d WHERE 1 = 0",
                 "SELECT CAST(x AS DOUBLE) FROM t",
             ),
             (
                 T::BigQuery,
-                "CREATE TABLE abcdefght (a FLOAT64, b FLOAT64, c FLOAT64, d FLOAT64)",
-                "SELECT CAST(x AS float64) FROM t",
+                "DROP TABLE IF EXISTS abcdefght;\nCREATE TABLE abcdefght (a FLOAT64, b FLOAT64, c float64, d FLOAT64)",
+                "select cast(x as float64) from t",
             ),
             (
                 T::Sqlite,
