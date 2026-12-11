@@ -69,3 +69,47 @@ fn datediff_month_boundary() {
 fn datediff_time_units() {
     run("datediff_time_units");
 }
+
+/// DatabaseConnector's `insertTable` shape: a `BOOLEAN` column created through translation,
+/// then a boolean bound as a parameter (as its JDBC batch insert does). With `BOOLEAN`
+/// translated to T-SQL's `BIT`, PostgreSQL rejects the insert ("column is of type bit but
+/// expression is of type boolean").
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn boolean_column_takes_boolean_values() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let opts = sqlrender_core::TranslateOptions::default();
+    for sql in [
+        "DROP TABLE IF EXISTS public.ex_booleans;",
+        "CREATE TABLE public.ex_booleans (id INT, booleans BOOLEAN);",
+    ] {
+        let stmt = sqlrender_core::translate(sql, TargetDialect::PostgreSql, &opts)
+            .unwrap_or_else(|e| panic!("translate {sql}: {e}"));
+        client
+            .batch_execute(&stmt)
+            .unwrap_or_else(|e| panic!("{e}\nstatement: {stmt}"));
+    }
+    for (id, b) in [(1i32, true), (2, false)] {
+        client
+            .execute(
+                "INSERT INTO public.ex_booleans (id, booleans) VALUES ($1, $2)",
+                &[&id, &b],
+            )
+            .expect("insert a boolean into the BOOLEAN column");
+    }
+    let rows: Vec<(i32, bool)> = client
+        .query(
+            "SELECT id, booleans FROM public.ex_booleans ORDER BY id",
+            &[],
+        )
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert_eq!(rows, vec![(1, true), (2, false)]);
+    client
+        .batch_execute("DROP TABLE public.ex_booleans")
+        .unwrap();
+}
