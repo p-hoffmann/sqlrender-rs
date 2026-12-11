@@ -210,7 +210,7 @@ SELECT a AS "b" FROM t;
 === test-translate-bigquery:52
 select coalesce(x, 0), coalesce(12, y) from t
 ---
-SELECT ISNULL(x, 0), ISNULL(12, y) FROM t
+SELECT COALESCE(x, 0), COALESCE(12, y) FROM t
 === test-translate-bigquery:53
 select cast(x as decimal(18,4)) from t
 ---
@@ -998,7 +998,7 @@ SELECT DATETIMEFROMPARTS(yyyy, mm, dd, hh, mi, ss, ms)
 === test-translate-iris:7
 SELECT CAST(CONCAT(p.year_of_birth, COALESCE(RIGHT('0' + CAST(p.month_of_birth AS VARCHAR), 2), '01'), COALESCE(RIGHT('0' + CAST(p.day_of_birth AS VARCHAR), 2), '01')) AS DATE) FROM cdm.person p;
 ---
-SELECT CAST(p.year_of_birth || ISNULL(SUBSTR('0' || CAST(p.month_of_birth AS TEXT), -2), '01') || ISNULL(SUBSTR('0' || CAST(p.day_of_birth AS TEXT), -2), '01') AS DATE) FROM cdm.person AS p;
+SELECT CAST(p.year_of_birth || COALESCE(SUBSTR('0' || CAST(p.month_of_birth AS TEXT), -2), '01') || COALESCE(SUBSTR('0' || CAST(p.day_of_birth AS TEXT), -2), '01') AS DATE) FROM cdm.person AS p;
 === test-translate-iris:8
 SELECT a, b INTO t_new FROM t;
 ---
@@ -3926,11 +3926,11 @@ SELECT CAST(c1 AS DATE) FROM t1;
 === bigquery:822 temp_emulation_schema=temp_schema
 SELECT coalesce(1, c1) FROM t1;
 ---
-SELECT ISNULL(1, c1) FROM t1;
+SELECT COALESCE(1, c1) FROM t1;
 === bigquery:823 temp_emulation_schema=temp_schema
 SELECT coalesce(c1, 1) FROM t1;
 ---
-SELECT ISNULL(c1, 1) FROM t1;
+SELECT COALESCE(c1, 1) FROM t1;
 === bigquery:824 temp_emulation_schema=temp_schema
 SELECT cast(c1 as decimal(SELECT c1 FROM t1)) FROM t1;
 ---
@@ -4109,7 +4109,7 @@ ERROR: parse error in statement 1: Parse error at line 1, column 15: Expected LP
 === iris:1507 temp_emulation_schema=temp_schema
 SELECT COALESCE(c1, DATEADD(day,c2,c3)) FROM t1;
 ---
-SELECT ISNULL(c1, DATEADD(day, c2, c3)) FROM t1;
+SELECT COALESCE(c1, DATEADD(day, c2, c3)) FROM t1;
 === iris:1508 temp_emulation_schema=temp_schema
 SELECT COALESCE(c1, DATEADD(day,c2,c3), DATEADD(day,c4,c5)) FROM t1;
 ---

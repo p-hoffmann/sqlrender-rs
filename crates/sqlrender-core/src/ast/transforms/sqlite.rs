@@ -40,7 +40,8 @@
 //! DATE)`, `DATETIME` columns, …) is left as written and fails when run rather than giving
 //! wrong results.
 //!
-//! **Functions.** `ISNULL` → `COALESCE`, `IIF` → `CASE`, `ROUND(a, b)` → `ROUND(CAST(a AS
+//! **Functions.** `ISNULL` → `COALESCE` (and `COALESCE` stays `COALESCE`, which polyglot's T-SQL
+//! pass would turn into `ISNULL`), `IIF` → `CASE`, `ROUND(a, b)` → `ROUND(CAST(a AS
 //! REAL), b)`, `NEWID()` → `RANDOM()`, `CEILING` → `CEIL`, `VAR` → `VARIANCE`, `STDEV` stays,
 //! `SQUARE(a)` → `((a) * (a))`, `CONCAT(a, b, …)` → `a || b || …`, `LOG(a, b)` →
 //! `(LOG(a)/LOG(b))`, `LOG(a)` stays (natural log in T-SQL and RSQLite), `ISNUMERIC(a)` → SqlRender's `TRIM(…, '0.')` comparison; polyglot turns
@@ -189,6 +190,15 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
                 Expression::TryCast(c)
             }
             Expression::IfFunc(i) => case(i.condition, i.true_value, i.false_value),
+            // polyglot's T-SQL pass would turn a two-argument `COALESCE` (also `IFNULL`) into
+            // `ISNULL`, which SQLite cannot call: `IFNULL` as written, anything else `COALESCE`.
+            Expression::Coalesce(c) => {
+                let ifnull = c
+                    .original_name
+                    .as_deref()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("IFNULL"));
+                f.call(if ifnull { "IFNULL" } else { "COALESCE" }, c.expressions)
+            }
             Expression::Rand(_) if extended(ctx) => f.call("RANDOM", vec![]),
             // `RANDOM()` is a 64-bit integer; scaled to [0, 1] as T-SQL's `RAND()`.
             Expression::Rand(_) => paren(div(
@@ -1148,6 +1158,7 @@ mod tests {
     /// `ISNULL` and two-argument `COALESCE` reach SQLite as `COALESCE` wherever they are nested.
     #[test]
     fn nested_isnull_is_coalesce() {
+        let mut failures = Vec::new();
         for sql in [
             "SELECT a FROM t WHERE x < ISNULL(CAST(y AS DATE), CAST(z AS DATE))",
             "SELECT CASE WHEN ISNULL(a, 0) > 1 THEN 1 END FROM t",
@@ -1159,15 +1170,17 @@ mod tests {
             DQD_AFTER_BIRTH,
         ] {
             for (label, out) in [("sqlite", lite(sql)), ("sqlite extended", ext(sql))] {
-                assert!(
-                    !out.to_ascii_uppercase().contains("ISNULL"),
-                    "{label}: {sql}\n=> {out}"
-                );
-                if let Err(e) = polyglot_sql::parse_by_name(&out, "sqlite") {
-                    panic!("{label}: {sql}\n=> {out}\ndoes not parse as SQLite: {e}");
+                if out.to_ascii_uppercase().contains("ISNULL") {
+                    failures.push(format!(
+                        "{label}: {sql}\n=> {out}\nparsed: {:?}",
+                        polyglot_sql::parse_by_name(sql, "tsql")
+                    ));
+                } else if let Err(e) = polyglot_sql::parse_by_name(&out, "sqlite") {
+                    failures.push(format!("{label}: {sql}\n=> {out}\nnot SQLite: {e}"));
                 }
             }
         }
+        assert!(failures.is_empty(), "{}", failures.join("\n\n"));
     }
 
     #[test]
