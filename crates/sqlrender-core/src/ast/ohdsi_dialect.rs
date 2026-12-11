@@ -26,7 +26,8 @@
 //!   target has boolean literals ([`has_boolean_literals`]), so they are not turned into
 //!   T-SQL's `1` / `0`: SqlRender passes them through, and PostgreSQL rejects an integer for a
 //!   `BOOLEAN` column. The other targets keep T-SQL's `1` / `0` (and `(1 = 1)` / `(1 = 0)` as
-//!   a condition);
+//!   a condition). Where literals are parked, `x IS [NOT] TRUE` / `FALSE` is parked too
+//!   (T-SQL's transform makes it `x = 1`);
 //! - [`keep_native_strftime`] keeps a written `STRFTIME(…)` call as it is: T-SQL has no
 //!   `STRFTIME`, so it is the target's own (SQLite's `strftime(fmt, value)`), which SqlRender
 //!   passes through, while polyglot reads it in DuckDB's `(value, fmt)` order and swaps it for
@@ -50,7 +51,7 @@ use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER, PROFILES};
 use super::Side;
 use crate::TargetDialect;
 use polyglot_sql::expressions::{
-    BooleanLiteral, DataType, Literal, Parameter, ParameterStyle, Var,
+    BinaryOp, BooleanLiteral, DataType, IsTrueFalse, Literal, Parameter, ParameterStyle, Var,
 };
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
 use polyglot_sql::traversal::transform_all;
@@ -230,23 +231,45 @@ fn has_boolean_literals(target: TargetDialect) -> bool {
 /// names; they are markers like the passes' (listed in `transforms::MARKERS`).
 pub(super) const TRUE_PARKED: &str = "ohdsi:parked-true";
 pub(super) const FALSE_PARKED: &str = "ohdsi:parked-false";
+/// The right side `x IS NOT TRUE` / `x IS NOT FALSE` is parked with (as `x IS <word>`; `x IS
+/// TRUE` / `x IS FALSE` use [`TRUE_PARKED`] / [`FALSE_PARKED`]). Markers too.
+pub(super) const NOT_TRUE_PARKED: &str = "ohdsi:parked-not-true";
+pub(super) const NOT_FALSE_PARKED: &str = "ohdsi:parked-not-false";
 
+fn word(name: &str) -> Expression {
+    Expression::Var(Box::new(Var {
+        this: name.to_string(),
+    }))
+}
+
+/// A literal parked as its word, and a boolean test as `x IS <word>`: T-SQL's transform turns
+/// `x IS [NOT] TRUE` / `FALSE` into comparisons with `1` / `0` (`b = 1`), which PostgreSQL
+/// rejects for a `BOOLEAN` column, and leaves `IS` alone.
 fn park_literal(e: Expression) -> Expression {
     match e {
-        Expression::Boolean(b) => {
-            let this = if b.value { TRUE_PARKED } else { FALSE_PARKED };
-            Expression::Var(Box::new(Var {
-                this: this.to_string(),
-            }))
-        }
+        Expression::Boolean(b) => word(if b.value { TRUE_PARKED } else { FALSE_PARKED }),
+        Expression::IsTrue(t) => parked_test(*t, true),
+        Expression::IsFalse(t) => parked_test(*t, false),
         other => other,
     }
 }
 
-/// A parked literal restored. T-SQL's transform makes a condition of a word it finds as one
-/// (`WHERE TRUE`, `CASE WHEN FALSE …`) by comparing it with `0`; `TRUE <> 0` is `TRUE` (and
-/// `FALSE <> 0` is `FALSE`), so that comparison goes again. The walk is bottom-up: the literal
-/// is already restored when its comparison is reached.
+fn parked_test(t: IsTrueFalse, value: bool) -> Expression {
+    let name = match (value, t.not) {
+        (true, false) => TRUE_PARKED,
+        (false, false) => FALSE_PARKED,
+        (true, true) => NOT_TRUE_PARKED,
+        (false, true) => NOT_FALSE_PARKED,
+    };
+    Expression::Is(Box::new(BinaryOp::new(t.this, word(name))))
+}
+
+/// A parked literal or boolean test restored. The walk is bottom-up: a literal is already
+/// restored when the node above it is reached.
+///
+/// - T-SQL's transform makes a condition of a word it finds as one (`WHERE TRUE`, `CASE WHEN
+///   FALSE …`) by comparing it with `0`; `TRUE <> 0` is `TRUE` (and `FALSE <> 0` is `FALSE`),
+///   so that comparison goes again.
 fn unpark_literal(e: Expression) -> Expression {
     match e {
         Expression::Var(v) if v.this == TRUE_PARKED || v.this == FALSE_PARKED => {
@@ -261,7 +284,29 @@ fn unpark_literal(e: Expression) -> Expression {
         {
             op.left
         }
+        Expression::Is(op) => match restored_test(&op.right) {
+            Some((value, not)) => {
+                let t = Box::new(IsTrueFalse { this: op.left, not });
+                if value {
+                    Expression::IsTrue(t)
+                } else {
+                    Expression::IsFalse(t)
+                }
+            }
+            None => Expression::Is(op),
+        },
         other => other,
+    }
+}
+
+/// The test (`TRUE` or `FALSE`, negated) a parked boolean test's right side stands for: a
+/// restored literal or a negated test's word.
+fn restored_test(right: &Expression) -> Option<(bool, bool)> {
+    match right {
+        Expression::Boolean(b) => Some((b.value, false)),
+        Expression::Var(v) if v.this == NOT_TRUE_PARKED => Some((true, true)),
+        Expression::Var(v) if v.this == NOT_FALSE_PARKED => Some((false, true)),
+        _ => None,
     }
 }
 

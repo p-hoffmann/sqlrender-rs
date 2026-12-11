@@ -94,6 +94,9 @@ const PROBES: &[&str] = &[
     "IF OBJECT_ID('tempdb..#t','U') IS NULL CREATE TABLE #t LIKE s;",
     // Boolean literals (parked while polyglot's T-SQL transform runs).
     "INSERT INTO #t (b) VALUES (TRUE); SELECT a FROM #t WHERE b = FALSE OR c = TRUE",
+    "SELECT a FROM #t WHERE b IS TRUE AND c IS NOT TRUE OR d IS FALSE OR e IS NOT FALSE",
+    "SELECT t.a, x.b FROM #t t LEFT JOIN LATERAL (SELECT u.b FROM u WHERE u.id = t.id) x ON TRUE",
+    "SELECT * FROM (SELECT TRUE, FALSE) s",
     // Date calls kept as written (their name is marked while polyglot parses them).
     "SELECT DATEPART(w, a), DATEADD(dy, 1, b), DATEDIFF(wk, c, d) FROM #t",
 ];
