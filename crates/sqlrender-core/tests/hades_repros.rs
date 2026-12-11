@@ -113,7 +113,6 @@ fn sqlite_native_strftime_keeps_argument_order() {
 /// and date-cast `||` into `+` in a statement with a division (e.g. DQD's
 /// `1.0*num_violated_rows/denominator.num_rows` checks).
 #[test]
-#[ignore = "Task 7: SQLite string concatenation lost in a statement with a division"]
 fn sqlite_concatenation_survives_division() {
     let out = to(
         TargetDialect::Sqlite,

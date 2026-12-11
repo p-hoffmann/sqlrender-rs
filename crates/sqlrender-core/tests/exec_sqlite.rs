@@ -380,7 +380,8 @@ exec_date_tests!(
     visit_windows,
     drug_totals,
     dateadd_month_end,
-    datediff_time_units
+    datediff_time_units,
+    postcoord_window
 );
 
 mod datediff_month_boundary {
