@@ -288,4 +288,24 @@ mod tests {
         );
         assert_eq!(pg("CREATE TABLE t (b BIT)"), "CREATE TABLE t (b BIT)");
     }
+
+    /// `ALTER TABLE … ALTER COLUMN b BOOLEAN` keeps `BOOLEAN` too, as an added column does.
+    #[test]
+    fn altered_column_boolean_type_is_kept() {
+        let sql = "ALTER TABLE t ALTER COLUMN b BOOLEAN";
+        let mut wrong = Vec::new();
+        for target in [
+            TargetDialect::PostgreSql,
+            TargetDialect::DuckDb,
+            TargetDialect::TrexDb,
+            TargetDialect::Snowflake,
+            TargetDialect::Spark,
+        ] {
+            let out = tr(sql, target).to_uppercase();
+            if !out.contains("BOOLEAN") || out.contains("BIT") {
+                wrong.push(format!("{target:?}: {out}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
 }

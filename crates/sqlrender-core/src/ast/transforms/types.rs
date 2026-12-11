@@ -267,6 +267,33 @@ mod tests {
         );
     }
 
+    /// A column type changed by `ALTER TABLE … ALTER COLUMN`, and the type of a three-argument
+    /// `CONVERT`, keep T-SQL's width as a column definition does.
+    #[test]
+    fn float_width_in_altered_columns_and_convert() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect as T;
+        let mut wrong = Vec::new();
+        for (target, double) in [
+            (T::PostgreSql, "DOUBLE PRECISION"),
+            (T::DuckDb, "DOUBLE"),
+            (T::TrexDb, "DOUBLE"),
+        ] {
+            for (sql, want, not) in [
+                ("ALTER TABLE t ALTER COLUMN f FLOAT", double, "REAL"),
+                ("ALTER TABLE t ALTER COLUMN f FLOAT(53)", double, "REAL"),
+                ("ALTER TABLE t ALTER COLUMN f FLOAT(24)", "REAL", "DOUBLE"),
+                ("SELECT CONVERT(FLOAT, x, 0) FROM t", double, "REAL"),
+            ] {
+                let out = tr(sql, target).to_uppercase();
+                if !out.contains(want) || out.contains(not) || out.contains("FLOAT") {
+                    wrong.push(format!("{target:?}: {sql}\n  got {out}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
     /// T-SQL `FLOAT` is `FLOAT(53)`, an 8-byte double; `FLOAT(1..24)` and `REAL` are 4-byte.
     /// Each target keeps that width, in SqlRender's spelling where it has one (PostgreSQL's
     /// and DuckDB's `FLOAT` / `REAL` are single precision). Pinned as they were: Redshift's
