@@ -275,11 +275,17 @@ fn parked_test(t: IsTrueFalse, value: bool) -> Expression {
     Expression::Is(Box::new(BinaryOp::new(t.this, word(name))))
 }
 
+/// The comment a lateral join whose `ON TRUE` [`keep_lateral_on_true`] kept carries through
+/// T-SQL's transform. A marker (listed in `transforms::MARKERS`).
+pub(super) const LATERAL_ON_TRUE: &str = "ohdsi:lateral-on-true";
+
 /// A lateral join's `ON TRUE` (already parked: the walk is bottom-up) is `TRUE` again, so
 /// T-SQL's lateral-to-`APPLY` rewrite recognises it as always true and drops it, as before
 /// literals were parked, instead of moving it into a `(SELECT * FROM (…) WHERE TRUE)` around
 /// the joined subquery. The joins are those that rewrite takes (polyglot's
-/// `lateral_apply_kind`); the target writes `APPLY` back as `JOIN LATERAL … ON TRUE`.
+/// `lateral_apply_kind`). The join is marked ([`LATERAL_ON_TRUE`]) so that [`unpark_on_true`]
+/// gives the `APPLY` it becomes its `ON TRUE` back: the targets write `APPLY` as `JOIN LATERAL`
+/// without a condition, which PostgreSQL and DuckDB reject.
 fn keep_lateral_on_true(join: &mut Join) {
     fn lateral(e: &Expression) -> bool {
         match e {
@@ -306,6 +312,15 @@ fn keep_lateral_on_true(join: &mut Join) {
         };
     if applies && join.on.as_ref().is_some_and(parked_true) {
         join.on = Some(Expression::Boolean(BooleanLiteral { value: true }));
+        join.comments.push(LATERAL_ON_TRUE.to_string());
+    }
+}
+
+/// A join [`keep_lateral_on_true`] marked gets `ON TRUE` again, without the mark.
+fn unpark_on_true(join: &mut Join) {
+    if let Some(i) = join.comments.iter().position(|c| c == LATERAL_ON_TRUE) {
+        join.comments.remove(i);
+        join.on = Some(Expression::Boolean(BooleanLiteral { value: true }));
     }
 }
 
@@ -315,6 +330,7 @@ fn keep_lateral_on_true(join: &mut Join) {
 /// - T-SQL's transform makes a condition of a word it finds as one (`WHERE TRUE`, `CASE WHEN
 ///   FALSE …`) by comparing it with `0`; `TRUE <> 0` is `TRUE` (and `FALSE <> 0` is `FALSE`),
 ///   so that comparison goes again.
+/// - A lateral join [`keep_lateral_on_true`] marked gets its `ON TRUE` back.
 /// - It names a bare word selected in a derived table or CTE [`UNNAMED_COLUMN`], two of them
 ///   alike; such a literal gets the name it had before literals were parked, `"1"` / `"0"`
 ///   (from the `1` / `0` the literal was). (A literal written with that quoted alias is
@@ -344,6 +360,10 @@ fn unpark_literal(e: Expression) -> Expression {
             }
             None => Expression::Is(op),
         },
+        Expression::Select(mut s) => {
+            s.joins.iter_mut().for_each(unpark_on_true);
+            Expression::Select(s)
+        }
         Expression::Alias(mut a)
             if a.alias.quoted
                 && a.alias.name == UNNAMED_COLUMN

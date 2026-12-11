@@ -71,6 +71,7 @@ pub(crate) const MARKERS: &[&str] = &[
     super::ohdsi_dialect::FALSE_PARKED,
     super::ohdsi_dialect::NOT_TRUE_PARKED,
     super::ohdsi_dialect::NOT_FALSE_PARKED,
+    super::ohdsi_dialect::LATERAL_ON_TRUE,
 ];
 
 #[cfg(test)]
