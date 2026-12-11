@@ -1139,6 +1139,20 @@ mod tests {
         assert_eq!(ext(sql), want);
     }
 
+    /// `COUNT_BIG(DISTINCT x)` keeps its `DISTINCT` (DQD's `COUNT_BIG(DISTINCT
+    /// cdmTable.person_id)` denominators), as do the other aggregates the pass renames.
+    #[test]
+    fn count_big_distinct_keeps_distinct() {
+        let sql = "SELECT COUNT_BIG(DISTINCT person_id), COUNT_BIG(*), COUNT_BIG(person_id), \
+                   COUNT(DISTINCT person_id), VAR(DISTINCT x), STDEV(DISTINCT x), \
+                   SUM(DISTINCT x), AVG(DISTINCT x), MIN(DISTINCT x), MAX(DISTINCT x) FROM t";
+        let want = "SELECT COUNT(DISTINCT person_id), COUNT(*), COUNT(person_id), \
+                    COUNT(DISTINCT person_id), VARIANCE(DISTINCT x), STDEV(DISTINCT x), \
+                    SUM(DISTINCT x), AVG(DISTINCT x), MIN(DISTINCT x), MAX(DISTINCT x) FROM t";
+        assert_eq!(lite(sql), want);
+        assert_eq!(ext(sql), want);
+    }
+
     /// DataQualityDashboard's `field_plausible_after_birth.sql`, rendered for
     /// `condition_occurrence.condition_start_date` without a cohort.
     const DQD_AFTER_BIRTH: &str = "SELECT num_violated_rows, CASE WHEN denominator.num_rows = 0 \
