@@ -207,6 +207,9 @@ static SQLITE: TargetProfile = TargetProfile {
         concat::mark,
         sqlite::rewrite,
         set_ops::balance,
+        // Last: tag what polyglot's normalisation would otherwise rewrite (concatenations,
+        // pinned cast types); a source pass after them would build untagged nodes and lose
+        // the pins.
         concat::shield,
         spelling::shield_pinned_casts,
     ],
