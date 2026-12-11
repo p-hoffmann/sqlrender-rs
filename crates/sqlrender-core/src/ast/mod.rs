@@ -272,6 +272,11 @@ enum Side {
     Target,
 }
 
+/// The target of the active OHDSI call; `None` without one.
+fn active_target() -> Option<TargetDialect> {
+    ACTIVE.with(|a| a.borrow().as_ref().map(|a| a.ctx.target))
+}
+
 /// Runs one side of the active OHDSI pipeline on `expr`. Without an active call this is the
 /// identity.
 fn run_active(side: Side, expr: Expression) -> polyglot_sql::Result<Expression> {
