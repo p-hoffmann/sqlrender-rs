@@ -137,7 +137,8 @@ fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
 
 #[cfg(test)]
 mod tests {
-    use crate::ast::transforms::test_util::{duck, pg};
+    use crate::ast::transforms::test_util::{duck, pg, tr};
+    use crate::TargetDialect;
 
     #[test]
     fn unquoted_at_names_are_parameters() {
@@ -152,5 +153,40 @@ mod tests {
             "SELECT \"@x\", \"@y\" FROM t"
         );
         assert_eq!(pg("SELECT [@x] FROM t"), "SELECT \"@x\" FROM t");
+    }
+
+    /// `BOOLEAN` stays `BOOLEAN` (SqlRender passes it through) instead of T-SQL's `BIT`, which
+    /// PostgreSQL rejects for a `TRUE` value; `BIT` keeps its mapping.
+    #[test]
+    fn boolean_type_is_kept() {
+        assert_eq!(
+            pg("CREATE TABLE t (b BOOLEAN)"),
+            "CREATE TABLE t (b BOOLEAN)"
+        );
+        assert_eq!(
+            duck("CREATE TABLE t (b BOOLEAN)"),
+            "CREATE TABLE t (b BOOLEAN)"
+        );
+        assert_eq!(
+            pg("SELECT CAST(x AS BOOLEAN) FROM t"),
+            "SELECT CAST(x AS BOOLEAN) FROM t"
+        );
+        assert_eq!(
+            pg("ALTER TABLE t ADD b BOOLEAN"),
+            "ALTER TABLE t ADD COLUMN b BOOLEAN"
+        );
+        let sql = "CREATE TABLE #t (b BOOLEAN); SELECT CAST(x AS BOOLEAN) FROM t";
+        for target in [
+            TargetDialect::PostgreSql,
+            TargetDialect::DuckDb,
+            TargetDialect::Snowflake,
+            TargetDialect::Spark,
+            TargetDialect::BigQuery,
+        ] {
+            let out = tr(sql, target).to_uppercase();
+            assert!(out.contains("BOOLEAN"), "{target:?}: {out}");
+            assert!(!out.contains("BIT"), "{target:?}: {out}");
+        }
+        assert_eq!(pg("CREATE TABLE t (b BIT)"), "CREATE TABLE t (b BIT)");
     }
 }
