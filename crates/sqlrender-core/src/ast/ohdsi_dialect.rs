@@ -308,4 +308,47 @@ mod tests {
         }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
+
+    /// `TRUE` / `FALSE` reach the target as its own boolean literal instead of T-SQL's `1` /
+    /// `0` (PostgreSQL rejects an integer for a `BOOLEAN` column); SqlRender passes them
+    /// through. The SQL Server family, Oracle (no boolean literal before 23ai) and IRIS (no
+    /// `TRUE` keyword; its booleans are `1` / `0`) keep `1` / `0`. Every output is free of
+    /// markers and parses as the target's SQL.
+    #[test]
+    fn boolean_literals_are_the_targets() {
+        use crate::ast::profile::profile;
+        use crate::TargetDialect as T;
+        assert_eq!(
+            pg("INSERT INTO t (b) VALUES (TRUE)"),
+            "INSERT INTO t (b) VALUES (TRUE)"
+        );
+        assert_eq!(
+            pg("SELECT a FROM t WHERE b = TRUE OR c = FALSE"),
+            "SELECT a FROM t WHERE b = TRUE OR c = FALSE"
+        );
+        assert_eq!(
+            duck("SELECT a FROM t WHERE b = TRUE OR c = FALSE"),
+            "SELECT a FROM t WHERE b = TRUE OR c = FALSE"
+        );
+        let sql = "SELECT a FROM t WHERE b = TRUE OR c = FALSE";
+        let mut wrong = Vec::new();
+        for target in crate::supported_dialects() {
+            let out = tr(sql, *target);
+            let keeps_numbers = matches!(
+                target,
+                T::SqlServer | T::Pdw | T::Synapse | T::Oracle | T::Iris
+            );
+            let upper = out.to_ascii_uppercase();
+            let ok = if keeps_numbers {
+                upper.contains("B = 1 OR C = 0")
+            } else {
+                upper.contains("B = TRUE OR C = FALSE")
+            };
+            let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+            if !ok || !parses || out.contains("ohdsi") {
+                wrong.push(format!("{target:?}: {out}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
 }

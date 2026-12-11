@@ -62,6 +62,19 @@ fn postgresql_boolean_column_stays_boolean() {
     assert!(!out.to_ascii_uppercase().contains("BIT"), "{out}");
 }
 
+/// The same `insertTable` shape with the values written as literals: `column "booleans" is
+/// of type boolean but expression is of type integer`. `TRUE` / `FALSE` come out as T-SQL's
+/// `1` / `0`; SqlRender passes them through.
+#[test]
+fn postgresql_boolean_literals_stay_boolean() {
+    let out = to(
+        TargetDialect::PostgreSql,
+        "INSERT INTO #temp (person_id, booleans) VALUES (1, TRUE), (2, FALSE);",
+    );
+    assert!(out.contains("(1, TRUE), (2, FALSE)"), "{out}");
+    parses_as(&out, "postgresql");
+}
+
 /// DatabaseConnector test-dataHash.R "Compute data hash (postgresql)": `parse error in
 /// statement 1: … Expected End, got String ('0') near [0 THEN float8 '0' …]`. The
 /// PostgreSQL-only query of `bulkHashPostgreSql` (R/DataHash.R), abbreviated.

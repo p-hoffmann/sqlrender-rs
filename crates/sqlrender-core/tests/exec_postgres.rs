@@ -114,6 +114,45 @@ fn boolean_column_takes_boolean_values() {
         .unwrap();
 }
 
+/// The `insertTable` shape with literal values: `TRUE` / `FALSE` written in the SQL go into a
+/// `BOOLEAN` column. As T-SQL's `1` / `0`, PostgreSQL rejects them ("column is of type boolean
+/// but expression is of type integer").
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn boolean_column_takes_boolean_literals() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let opts = sqlrender_core::TranslateOptions::default();
+    for sql in [
+        "DROP TABLE IF EXISTS public.ex_boolean_literals;",
+        "CREATE TABLE public.ex_boolean_literals (id INT, booleans BOOLEAN);",
+        "INSERT INTO public.ex_boolean_literals (id, booleans) VALUES (1, TRUE), (2, FALSE);",
+        "INSERT INTO public.ex_boolean_literals (id, booleans) \
+         SELECT 3, TRUE WHERE 1 = 1 UNION ALL SELECT 4, FALSE;",
+    ] {
+        let stmt = sqlrender_core::translate(sql, TargetDialect::PostgreSql, &opts)
+            .unwrap_or_else(|e| panic!("translate {sql}: {e}"));
+        client
+            .batch_execute(&stmt)
+            .unwrap_or_else(|e| panic!("{e}\nstatement: {stmt}"));
+    }
+    let rows: Vec<(i32, bool)> = client
+        .query(
+            "SELECT id, booleans FROM public.ex_boolean_literals \
+             WHERE booleans = TRUE OR booleans = FALSE ORDER BY id",
+            &[],
+        )
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert_eq!(rows, vec![(1, true), (2, false), (3, true), (4, false)]);
+    client
+        .batch_execute("DROP TABLE public.ex_boolean_literals")
+        .unwrap();
+}
+
 /// DatabaseConnector's `insertTable` shape: a T-SQL `FLOAT` column (`FLOAT(53)`, an 8-byte
 /// double) created through translation must be `double precision` on PostgreSQL, not `real`;
 /// `REAL` and `FLOAT(24)` stay `real`.
