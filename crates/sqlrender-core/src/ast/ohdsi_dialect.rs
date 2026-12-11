@@ -422,4 +422,20 @@ mod tests {
         }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
+
+    /// `JOIN LATERAL … ON TRUE` keeps the shape it had before `TRUE` was parked: T-SQL's
+    /// lateral-to-`APPLY` rewrite recognises the always-true condition and drops it, so the
+    /// subquery is not wrapped as `(SELECT * FROM (…) WHERE TRUE)`.
+    #[test]
+    fn lateral_join_on_true() {
+        let inner = "(SELECT u.b FROM u WHERE u.id = t.id)";
+        let join = format!("SELECT t.a, x.b FROM t JOIN LATERAL {inner} x ON TRUE");
+        let left = format!("SELECT t.a, x.b FROM t LEFT JOIN LATERAL {inner} x ON TRUE");
+        let want_join = format!("SELECT t.a, x.b FROM t INNER JOIN LATERAL {inner} AS x ON TRUE");
+        let want_left = format!("SELECT t.a, x.b FROM t LEFT JOIN LATERAL {inner} AS x ON TRUE");
+        assert_eq!(pg(&join), want_join);
+        assert_eq!(pg(&left), want_left);
+        assert_eq!(duck(&join), want_join);
+        assert_eq!(duck(&left), want_left);
+    }
 }
