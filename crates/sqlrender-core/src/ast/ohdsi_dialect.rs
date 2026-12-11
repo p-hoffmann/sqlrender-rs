@@ -27,7 +27,8 @@
 //!   T-SQL's `1` / `0`: SqlRender passes them through, and PostgreSQL rejects an integer for a
 //!   `BOOLEAN` column. The other targets keep T-SQL's `1` / `0` (and `(1 = 1)` / `(1 = 0)` as
 //!   a condition). Where literals are parked, `x IS [NOT] TRUE` / `FALSE` is parked too
-//!   (T-SQL's transform makes it `x = 1`);
+//!   (T-SQL's transform makes it `x = 1`), and a lateral join's `ON TRUE` is left for
+//!   T-SQL's lateral-to-`APPLY` rewrite to drop;
 //! - [`keep_native_strftime`] keeps a written `STRFTIME(…)` call as it is: T-SQL has no
 //!   `STRFTIME`, so it is the target's own (SQLite's `strftime(fmt, value)`), which SqlRender
 //!   passes through, while polyglot reads it in DuckDB's `(value, fmt)` order and swaps it for
@@ -51,7 +52,8 @@ use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER, PROFILES};
 use super::Side;
 use crate::TargetDialect;
 use polyglot_sql::expressions::{
-    BinaryOp, BooleanLiteral, DataType, IsTrueFalse, Literal, Parameter, ParameterStyle, Var,
+    BinaryOp, BooleanLiteral, DataType, IsTrueFalse, Join, JoinKind, Literal, Parameter,
+    ParameterStyle, Var,
 };
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
 use polyglot_sql::traversal::transform_all;
@@ -244,12 +246,17 @@ fn word(name: &str) -> Expression {
 
 /// A literal parked as its word, and a boolean test as `x IS <word>`: T-SQL's transform turns
 /// `x IS [NOT] TRUE` / `FALSE` into comparisons with `1` / `0` (`b = 1`), which PostgreSQL
-/// rejects for a `BOOLEAN` column, and leaves `IS` alone.
+/// rejects for a `BOOLEAN` column, and leaves `IS` alone. A lateral join's `ON TRUE` is not
+/// parked (see [`keep_lateral_on_true`]).
 fn park_literal(e: Expression) -> Expression {
     match e {
         Expression::Boolean(b) => word(if b.value { TRUE_PARKED } else { FALSE_PARKED }),
         Expression::IsTrue(t) => parked_test(*t, true),
         Expression::IsFalse(t) => parked_test(*t, false),
+        Expression::Select(mut s) => {
+            s.joins.iter_mut().for_each(keep_lateral_on_true);
+            Expression::Select(s)
+        }
         other => other,
     }
 }
@@ -262,6 +269,40 @@ fn parked_test(t: IsTrueFalse, value: bool) -> Expression {
         (false, true) => NOT_FALSE_PARKED,
     };
     Expression::Is(Box::new(BinaryOp::new(t.this, word(name))))
+}
+
+/// A lateral join's `ON TRUE` (already parked: the walk is bottom-up) is `TRUE` again, so
+/// T-SQL's lateral-to-`APPLY` rewrite recognises it as always true and drops it, as before
+/// literals were parked, instead of moving it into a `(SELECT * FROM (…) WHERE TRUE)` around
+/// the joined subquery. The joins are those that rewrite takes (polyglot's
+/// `lateral_apply_kind`); the target writes `APPLY` back as `JOIN LATERAL … ON TRUE`.
+fn keep_lateral_on_true(join: &mut Join) {
+    fn lateral(e: &Expression) -> bool {
+        match e {
+            Expression::Subquery(s) => s.lateral,
+            Expression::Lateral(_) => true,
+            Expression::Alias(a) => lateral(&a.this),
+            _ => false,
+        }
+    }
+    fn parked_true(e: &Expression) -> bool {
+        match e {
+            Expression::Var(v) => v.this == TRUE_PARKED,
+            Expression::Paren(p) => parked_true(&p.this),
+            _ => false,
+        }
+    }
+    let applies = join.using.is_empty()
+        && match join.kind {
+            JoinKind::Lateral | JoinKind::LeftLateral => true,
+            JoinKind::Cross | JoinKind::Inner | JoinKind::Implicit | JoinKind::Left => {
+                lateral(&join.this)
+            }
+            _ => false,
+        };
+    if applies && join.on.as_ref().is_some_and(parked_true) {
+        join.on = Some(Expression::Boolean(BooleanLiteral { value: true }));
+    }
 }
 
 /// A parked literal or boolean test restored. The walk is bottom-up: a literal is already
