@@ -390,4 +390,89 @@ mod tests {
         }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
+
+    /// `ALTER COLUMN c VARCHAR(MAX)` and `ALTER COLUMN f FLOAT NOT NULL`, each target's
+    /// statement: `TEXT` where SqlRender's `VARCHAR(MAX)` row gives it (PostgreSQL, DuckDB,
+    /// trexdb, Snowflake) and on SQLite, which rejects `MAX` as a length; the 8-byte float
+    /// where `FLOAT` alone is 4-byte (PostgreSQL, DuckDB, trexdb), keeping `NOT NULL`.
+    #[test]
+    fn altered_column_types() {
+        use crate::ast::transforms::test_util::tr;
+        use crate::TargetDialect as T;
+        let text = "ALTER TABLE t ALTER COLUMN c VARCHAR(MAX)";
+        let float = "ALTER TABLE t ALTER COLUMN f FLOAT NOT NULL";
+        let cases: &[(T, &str, &str)] = &[
+            (
+                T::PostgreSql,
+                "ALTER TABLE t ALTER COLUMN c TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f TYPE DOUBLE PRECISION, ALTER COLUMN f SET NOT NULL",
+            ),
+            (
+                T::DuckDb,
+                "ALTER TABLE t ALTER COLUMN c TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f TYPE DOUBLE, ALTER COLUMN f SET NOT NULL",
+            ),
+            (
+                T::TrexDb,
+                "ALTER TABLE t ALTER COLUMN c TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f TYPE DOUBLE, ALTER COLUMN f SET NOT NULL",
+            ),
+            (
+                T::Sqlite,
+                "ALTER TABLE t ALTER COLUMN c TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f TYPE REAL NOT NULL",
+            ),
+            (
+                T::Snowflake,
+                "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f SET DATA TYPE FLOAT NOT NULL",
+            ),
+            (
+                T::SqlServer,
+                "ALTER TABLE t ALTER COLUMN c VARCHAR(MAX)",
+                "ALTER TABLE t ALTER COLUMN f FLOAT NOT NULL",
+            ),
+        ];
+        let mut wrong = Vec::new();
+        for (target, want_text, want_float) in cases {
+            for (sql, want) in [(text, want_text), (float, want_float)] {
+                let got = tr(sql, *target);
+                if got != *want {
+                    wrong.push(format!("{target:?}: {sql}\n  want {want}\n  got  {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// The pass widens a bare type node, the type argument of `CONVERT(FLOAT, x, style)` as
+    /// the source parses it (a call whose first argument is the type, not a cast): no other
+    /// arm of the pass reaches it, so this fails without the `Expression::DataType` arm.
+    #[test]
+    fn type_argument_is_widened() {
+        use crate::ast::transforms::test_util::ctx;
+        use crate::TargetDialect as T;
+        use polyglot_sql::expressions::DataType;
+        use polyglot_sql::traversal::ExpressionWalk;
+        use polyglot_sql::Expression;
+        let parsed = crate::ast::parse_source("SELECT CONVERT(FLOAT, x, 0) FROM t")
+            .unwrap()
+            .remove(0);
+        fn has(e: &Expression, want: fn(&DataType) -> bool) -> bool {
+            e.contains(|n| matches!(n, Expression::DataType(t) if want(t)))
+        }
+        let float: fn(&DataType) -> bool = |t| matches!(t, DataType::Float { .. });
+        let double: fn(&DataType) -> bool = |t| matches!(t, DataType::Double { .. });
+        assert!(has(&parsed, float), "{parsed:?}");
+        for target in [T::PostgreSql, T::DuckDb, T::TrexDb] {
+            let out = super::rewrite(parsed.clone(), &ctx(target)).unwrap();
+            assert!(
+                has(&out, double) && !has(&out, float),
+                "{target:?}: {out:?}"
+            );
+        }
+        // Other targets keep it.
+        let out = super::rewrite(parsed, &ctx(T::Snowflake)).unwrap();
+        assert!(has(&out, float), "{out:?}");
+    }
 }

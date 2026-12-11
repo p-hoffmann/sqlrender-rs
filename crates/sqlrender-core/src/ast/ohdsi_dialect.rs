@@ -508,4 +508,44 @@ mod tests {
         }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
+
+    /// The places `TRUE` / `FALSE` can stand (a condition in `WHERE`, `CASE WHEN`, `HAVING`
+    /// and `JOIN … ON`, a selected value, under `NOT`) on every target: the target's boolean
+    /// literal where it has one, T-SQL's `1 = 1` / `1` elsewhere; free of markers and of the
+    /// `<> 0` T-SQL's transform adds to a non-boolean condition, and parsed as the target's
+    /// SQL.
+    #[test]
+    fn boolean_literal_forms_on_every_target() {
+        use crate::ast::profile::profile;
+        use crate::TargetDialect as T;
+        let forms = [
+            "SELECT a FROM t WHERE TRUE",
+            "SELECT CASE WHEN TRUE THEN 1 ELSE 0 END AS c FROM t",
+            "SELECT a FROM t GROUP BY a HAVING TRUE",
+            "SELECT t.a FROM t JOIN u ON TRUE",
+            "SELECT TRUE AS b FROM t",
+            "SELECT a FROM t WHERE NOT TRUE",
+        ];
+        let mut wrong = Vec::new();
+        for target in crate::supported_dialects() {
+            let keeps_numbers = matches!(
+                target,
+                T::SqlServer | T::Pdw | T::Synapse | T::Oracle | T::Iris
+            );
+            for sql in forms {
+                let out = tr(sql, *target);
+                let upper = out.to_ascii_uppercase();
+                let literal = if keeps_numbers {
+                    !upper.contains("TRUE") && (upper.contains("1 = 1") || upper.contains("1 AS B"))
+                } else {
+                    upper.contains("TRUE") && !upper.contains("1 = 1")
+                };
+                let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+                if !literal || !parses || out.contains("ohdsi") || out.contains("<> 0") {
+                    wrong.push(format!("{target:?}: {sql}\n  got {out}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
 }
