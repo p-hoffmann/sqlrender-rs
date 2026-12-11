@@ -477,7 +477,8 @@ exec_date_tests!(
     drug_totals,
     dateadd_month_end,
     datediff_time_units,
-    after_birth
+    after_birth,
+    postcoord_window
 );
 
 mod datediff_month_boundary {
