@@ -394,7 +394,9 @@ mod tests {
     /// `ALTER COLUMN c VARCHAR(MAX)` and `ALTER COLUMN f FLOAT NOT NULL`, each target's
     /// statement: `TEXT` where SqlRender's `VARCHAR(MAX)` row gives it (PostgreSQL, DuckDB,
     /// trexdb, Snowflake) and on SQLite, which rejects `MAX` as a length; the 8-byte float
-    /// where `FLOAT` alone is 4-byte (PostgreSQL, DuckDB, trexdb), keeping `NOT NULL`.
+    /// where `FLOAT` alone is 4-byte (PostgreSQL, DuckDB, trexdb). `NOT NULL` stays after the
+    /// type as written, as SqlRender's PostgreSQL and DuckDB rows (`ALTER COLUMN @a TYPE @b`)
+    /// keep it too, although neither database takes it there; SQLite has no `ALTER COLUMN`.
     #[test]
     fn altered_column_types() {
         use crate::ast::transforms::test_util::tr;
@@ -404,23 +406,23 @@ mod tests {
         let cases: &[(T, &str, &str)] = &[
             (
                 T::PostgreSql,
-                "ALTER TABLE t ALTER COLUMN c TYPE TEXT",
-                "ALTER TABLE t ALTER COLUMN f TYPE DOUBLE PRECISION, ALTER COLUMN f SET NOT NULL",
+                "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f SET DATA TYPE DOUBLE PRECISION NOT NULL",
             ),
             (
                 T::DuckDb,
-                "ALTER TABLE t ALTER COLUMN c TYPE TEXT",
-                "ALTER TABLE t ALTER COLUMN f TYPE DOUBLE, ALTER COLUMN f SET NOT NULL",
+                "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f SET DATA TYPE DOUBLE NOT NULL",
             ),
             (
                 T::TrexDb,
-                "ALTER TABLE t ALTER COLUMN c TYPE TEXT",
-                "ALTER TABLE t ALTER COLUMN f TYPE DOUBLE, ALTER COLUMN f SET NOT NULL",
+                "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f SET DATA TYPE DOUBLE NOT NULL",
             ),
             (
                 T::Sqlite,
-                "ALTER TABLE t ALTER COLUMN c TYPE TEXT",
-                "ALTER TABLE t ALTER COLUMN f TYPE REAL NOT NULL",
+                "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT",
+                "ALTER TABLE t ALTER COLUMN f SET DATA TYPE FLOAT NOT NULL",
             ),
             (
                 T::Snowflake,

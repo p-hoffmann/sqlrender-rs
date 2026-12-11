@@ -521,7 +521,7 @@ mod tests {
         let forms = [
             "SELECT a FROM t WHERE TRUE",
             "SELECT CASE WHEN TRUE THEN 1 ELSE 0 END AS c FROM t",
-            "SELECT a FROM t GROUP BY a HAVING TRUE",
+            "SELECT COUNT(*) AS n FROM t HAVING TRUE",
             "SELECT t.a FROM t JOIN u ON TRUE",
             "SELECT TRUE AS b FROM t",
             "SELECT a FROM t WHERE NOT TRUE",
