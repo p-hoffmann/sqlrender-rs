@@ -1,6 +1,6 @@
-//! Minimal repros of the statements that failed in the HADES comparison (`hades` workflow,
-//! run 48691853812), one test per distinct cause. Each test names the HADES test it comes
-//! from. Tests whose cause is not fixed yet are `#[ignore]`d.
+//! Regression tests for the causes of the statements that failed in the HADES comparison
+//! (`hades` workflow, run 48691853812): one minimal repro per distinct cause, each naming the
+//! HADES test it comes from.
 
 use sqlrender_core::{supported_dialects, translate, TargetDialect, TranslateOptions};
 
