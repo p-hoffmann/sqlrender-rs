@@ -13,18 +13,22 @@
 //!   built-in preprocess + per-node transform);
 //! - `transform_fn` = identity, so T-SQL's per-node transform is not applied twice.
 //!
-//! Two fixed steps sit between the two:
+//! Three fixed steps sit between the two:
 //!
 //! - [`protect_params`] turns unrendered SqlRender parameters (`@name`, parsed as a column)
 //!   into `@`-style parameters, so targets that give `@` another meaning (DuckDB's `@x` is
 //!   `ABS(x)`) still emit `@name`;
 //! - `BOOLEAN` is parked as [`BOOLEAN_PARKED`] while T-SQL's transform runs and restored
 //!   after it, so it is not mapped to T-SQL's `BIT`: SqlRender passes `BOOLEAN` through, and
-//!   a PostgreSQL `BIT` column rejects boolean values.
+//!   a PostgreSQL `BIT` column rejects boolean values;
+//! - [`keep_native_strftime`] keeps a written `STRFTIME(…)` call as it is: T-SQL has no
+//!   `STRFTIME`, so it is the target's own (SQLite's `strftime(fmt, value)`), which SqlRender
+//!   passes through, while polyglot reads it in DuckDB's `(value, fmt)` order and swaps it for
+//!   SQLite.
 //!
-//! For SQL without `@name` columns or `BOOLEAN` types and with an empty pipeline this is
-//! exactly the built-in tsql source step, which the `empty_pipeline_matches_polyglot_transpile`
-//! test pins.
+//! For SQL without `@name` columns, `BOOLEAN` types or `STRFTIME` calls and with an empty
+//! pipeline this is exactly the built-in tsql source step, which the
+//! `empty_pipeline_matches_polyglot_transpile` test pins.
 //!
 //! ## Write dialects
 //!
@@ -74,6 +78,7 @@ fn register_reader() -> Result<(), String> {
         .preprocess_fn(|expr| {
             let expr = super::run_active(Side::Source, expr)?;
             let expr = protect_params(expr)?;
+            let expr = keep_native_strftime(expr)?;
             let expr = each_type(expr, &park_boolean)?;
             let expr = Dialect::get(DialectType::TSQL).transform(expr)?;
             each_type(expr, &unpark_boolean)
@@ -138,6 +143,26 @@ fn protect_params(expr: Expression) -> polyglot_sql::Result<Expression> {
                 string_quoted: false,
                 expression: None,
             })))
+        }
+        other => Ok(other),
+    })
+}
+
+/// Unqualified `STRFTIME(…)` calls the source passes did not build (theirs are already marked
+/// as written for the target) are marked as retaining T-SQL call semantics, so polyglot's
+/// passes leave them alone (their arguments are still visited) and its generator prints them
+/// with their arguments in written order. T-SQL has no `STRFTIME`, so such a call is target
+/// SQL written into the source: SQLite's `strftime(fmt, value)` would otherwise be read in
+/// DuckDB's `(value, fmt)` order and come out swapped.
+fn keep_native_strftime(expr: Expression) -> polyglot_sql::Result<Expression> {
+    transform_all(expr, &|e| match e {
+        Expression::Function(mut f)
+            if f.source_dialect.is_none()
+                && f.qualified_name.is_empty()
+                && f.name.eq_ignore_ascii_case("STRFTIME") =>
+        {
+            f.source_dialect = Some(DialectType::TSQL);
+            Ok(Expression::Function(f))
         }
         other => Ok(other),
     })
