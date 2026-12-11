@@ -238,6 +238,10 @@ pub(super) const FALSE_PARKED: &str = "ohdsi:parked-false";
 pub(super) const NOT_TRUE_PARKED: &str = "ohdsi:parked-not-true";
 pub(super) const NOT_FALSE_PARKED: &str = "ohdsi:parked-not-false";
 
+/// The name polyglot's T-SQL transform gives a bare value it cannot name (a parked word
+/// among them) when it names the columns of a derived table or CTE.
+const UNNAMED_COLUMN: &str = "_col_0";
+
 fn word(name: &str) -> Expression {
     Expression::Var(Box::new(Var {
         this: name.to_string(),
@@ -311,6 +315,10 @@ fn keep_lateral_on_true(join: &mut Join) {
 /// - T-SQL's transform makes a condition of a word it finds as one (`WHERE TRUE`, `CASE WHEN
 ///   FALSE …`) by comparing it with `0`; `TRUE <> 0` is `TRUE` (and `FALSE <> 0` is `FALSE`),
 ///   so that comparison goes again.
+/// - It names a bare word selected in a derived table or CTE [`UNNAMED_COLUMN`], two of them
+///   alike; such a literal gets the name it had before literals were parked, `"1"` / `"0"`
+///   (from the `1` / `0` the literal was). (A literal written with that quoted alias is
+///   renamed too.)
 fn unpark_literal(e: Expression) -> Expression {
     match e {
         Expression::Var(v) if v.this == TRUE_PARKED || v.this == FALSE_PARKED => {
@@ -336,6 +344,15 @@ fn unpark_literal(e: Expression) -> Expression {
             }
             None => Expression::Is(op),
         },
+        Expression::Alias(mut a)
+            if a.alias.quoted
+                && a.alias.name == UNNAMED_COLUMN
+                && matches!(a.this, Expression::Boolean(_)) =>
+        {
+            let value = matches!(a.this, Expression::Boolean(BooleanLiteral { value: true }));
+            a.alias.name = if value { "1" } else { "0" }.to_string();
+            Expression::Alias(a)
+        }
         other => other,
     }
 }
