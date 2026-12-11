@@ -912,7 +912,7 @@ SELECT * FROM strata_stats AS stats
 === test-translate-impala:29
 SELECT DATEFROMPARTS('1977', '10', '12')
 ---
-SELECT MAKE_DATE('1977', '10', '12')
+SELECT MAKE_DATE(CAST('1977' AS INT), CAST('10' AS INT), CAST('12' AS INT))
 === test-translate-impala:30
 SELECT eomonth(payer_plan_period_start_date) AS obs_month_end
 ---
@@ -952,7 +952,7 @@ SELECT CONCAT(p.year_of_birth, 11, 11)
 === test-translate-iris:5
 SELECT DATEFROMPARTS(yyyy, mm, dd)
 ---
-SELECT MAKE_DATE(yyyy, mm, dd)
+SELECT MAKE_DATE(CAST(yyyy AS INT), CAST(mm AS INT), CAST(dd AS INT))
 === test-translate-iris:6
 SELECT DATETIMEFROMPARTS(yyyy, mm, dd, hh, mi, ss, ms)
 ---
@@ -1223,7 +1223,7 @@ INSERT INTO my_table ("key", value) VALUES (1, 0), (2, 0), (3, 1)
 === test-translate-oracle:36
 SELECT DATEFROMPARTS(year,month,day) FROM table
 ---
-SELECT MAKE_DATE(year, month, day) FROM table
+SELECT MAKE_DATE(CAST(year AS INT), CAST(month AS INT), CAST(day AS INT)) FROM table
 === test-translate-oracle:37
 CREATE TABLE x (a DATETIME)
 ---
@@ -2344,7 +2344,7 @@ SELECT CAST('test' AS VARCHAR(10)) || 'ing'
 === test-translate-spark:26
 select datefromparts('2019','01','01')
 ---
-SELECT MAKE_DATE('2019', '01', '01')
+SELECT MAKE_DATE(CAST('2019' AS INT), CAST('01' AS INT), CAST('01' AS INT))
 === test-translate-spark:27
 select datetimefromparts('2019', '01', '01', '12', '15', '30', '01')
 ---
@@ -2715,7 +2715,7 @@ SELECT CAST(c1 AS VARCHAR) FROM t1;
 === oracle:56 temp_emulation_schema=temp_schema
 SELECT DATEFROMPARTS(c2,c1,c3) FROM t1;
 ---
-SELECT MAKE_DATE(c2, c1, c3) FROM t1;
+SELECT MAKE_DATE(CAST(c2 AS INT), CAST(c1 AS INT), CAST(c3 AS INT)) FROM t1;
 === oracle:57 temp_emulation_schema=temp_schema
 SELECT DATETIMEFROMPARTS(c4,c3,c6,c5,c1,c2,1) FROM t1;
 ---

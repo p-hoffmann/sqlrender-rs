@@ -385,7 +385,7 @@
 "postgresql:189" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
 "postgresql:190" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
 "postgresql:191" = { reason = "accepted difference: keyword case and spacing only (EXTRACT vs extract, `*12` spacing)" }
-"postgresql:200" = { reason = "accepted difference: `MAKE_DATE(y, m, d)` instead of TO_DATE over formatted strings; same date" }
+"postgresql:200" = { reason = "accepted difference: `MAKE_DATE(CAST(y AS INT), CAST(m AS INT), CAST(d AS INT))` instead of TO_DATE over formatted strings; same date" }
 "postgresql:208" = { reason = "accepted difference: end-of-month via DATE_TRUNC with the interval arithmetic split into two intervals; same date" }
 "postgresql:212" = { reason = "accepted difference: LENGTH vs CHAR_LENGTH; synonyms in PostgreSQL" }
 "postgresql:213" = { reason = "accepted difference: POSITION(a IN b) vs STRPOS(b, a); same function in PostgreSQL" }

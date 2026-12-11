@@ -5,8 +5,8 @@
 
 use super::transforms::{
     bigquery, concat, containers, date_guard, dates, functions, hints, hive, impala, iris, netezza,
-    oracle, redshift, set_ops, snowflake, spark, spelling, sqlite, statements, temp_tables, tsql,
-    types,
+    oracle, postgresql, redshift, set_ops, snowflake, spark, spelling, sqlite, statements,
+    temp_tables, tsql, types,
 };
 use super::{TextTransform, Transform};
 use crate::dialect::TargetDialect;
@@ -121,6 +121,19 @@ const M1_TARGET: &[Transform] = &[
     statements::cluster,
 ];
 
+/// PostgreSQL's target transforms: the M1 ones with its own rules (`transforms::postgresql`).
+const POSTGRESQL_TARGET: &[Transform] = &[
+    containers::unhoist,
+    concat::rewrite,
+    spelling::rewrite,
+    spelling::unmark,
+    set_ops::flatten,
+    postgresql::int_date_parts,
+    date_guard::as_written,
+    // Last: may turn the statement into a `Command`, which no later pass can see into.
+    statements::cluster,
+];
+
 /// duckdb and trexdb.
 static DUCKDB: TargetProfile = TargetProfile {
     base: DialectType::DuckDB,
@@ -141,7 +154,7 @@ static POSTGRESQL: TargetProfile = TargetProfile {
     text: &[date_guard::protect_date_calls, tsql::dbplyr_aliases],
     source: M1_SOURCE,
     pre_target: M1_PRE_TARGET,
-    target: M1_TARGET,
+    target: POSTGRESQL_TARGET,
 };
 
 /// sql server, pdw and synapse; transforms tell them apart through `ctx.target`
