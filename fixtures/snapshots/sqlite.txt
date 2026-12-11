@@ -2059,7 +2059,7 @@ SELECT p1 || p2 || p3 || p4 || p5 || p6 || p7 FROM "table"
 === test-translate-redshift:115
 SELECT CONCAT('Condition occurrence record observed during long_term_days on or prior to cohort index:  ', CAST((p1.covariate_id-101)/1000 AS VARCHAR), '-', CASE WHEN c1.concept_name IS NOT NULL THEN c1.concept_name ELSE 'Unknown invalid concept' END) FROM table
 ---
-SELECT 'Condition occurrence record observed during long_term_days on or prior to cohort index:  ' + CAST((p1.covariate_id - 101) / 1000 AS TEXT) + '-' + CASE WHEN c1.concept_name IS NOT NULL THEN c1.concept_name ELSE 'Unknown invalid concept' END FROM "table"
+SELECT 'Condition occurrence record observed during long_term_days on or prior to cohort index:  ' || CAST((p1.covariate_id - 101) / 1000 AS TEXT) || '-' || CASE WHEN c1.concept_name IS NOT NULL THEN c1.concept_name ELSE 'Unknown invalid concept' END FROM "table"
 === test-translate-redshift:116
 WITH a AS b SELECT person_id, col1, col2 INTO #table FROM person;
 ---
@@ -2433,7 +2433,7 @@ SELECT DATEDIFF(qq, a, b), DATEDIFF(ww, a, b), ((STRFTIME('%s', STRFTIME('%Y-%m-
 === test-translate-snowflake:36
 SELECT DATEADD(mm, 1, a), DATEADD(dd, 1, a), DATEADD(yy, 1, a), DATEADD(hh, 1, a), DATEADD(mi, 1, a), DATEDIFF(mm, a, b), DATEDIFF(dd, a, b), DATEDIFF(hour, a, b) FROM t;
 ---
-SELECT CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) + ' months')) AS REAL), CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) + ' days')) AS REAL), CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) + ' years')) AS REAL), CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) + ' hours')) AS REAL), CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) + ' minutes')) AS REAL), ((STRFTIME('%Y', b, 'unixepoch') * 12 + STRFTIME('%m', b, 'unixepoch')) - (STRFTIME('%Y', a, 'unixepoch') * 12 + STRFTIME('%m', a, 'unixepoch')) + (CASE WHEN STRFTIME('%d', b, 'unixepoch') >= STRFTIME('%d', a, 'unixepoch') THEN 0 ELSE -1 END)), (JULIANDAY(b, 'unixepoch') - JULIANDAY(a, 'unixepoch')), ((STRFTIME('%s', STRFTIME('%Y-%m-%d %H:00:00', b, 'unixepoch')) - STRFTIME('%s', STRFTIME('%Y-%m-%d %H:00:00', a, 'unixepoch'))) / 3600) FROM t;
+SELECT CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) || ' months')) AS REAL), CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) || ' days')) AS REAL), CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) || ' years')) AS REAL), CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) || ' hours')) AS REAL), CAST(STRFTIME('%s', DATETIME(a, 'unixepoch', (1) || ' minutes')) AS REAL), ((STRFTIME('%Y', b, 'unixepoch') * 12 + STRFTIME('%m', b, 'unixepoch')) - (STRFTIME('%Y', a, 'unixepoch') * 12 + STRFTIME('%m', a, 'unixepoch')) + (CASE WHEN STRFTIME('%d', b, 'unixepoch') >= STRFTIME('%d', a, 'unixepoch') THEN 0 ELSE -1 END)), (JULIANDAY(b, 'unixepoch') - JULIANDAY(a, 'unixepoch')), ((STRFTIME('%s', STRFTIME('%Y-%m-%d %H:00:00', b, 'unixepoch')) - STRFTIME('%s', STRFTIME('%Y-%m-%d %H:00:00', a, 'unixepoch'))) / 3600) FROM t;
 === test-translate-spark:1
 SELECT round(3.14, 1)
 ---
