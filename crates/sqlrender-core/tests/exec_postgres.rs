@@ -1,7 +1,7 @@
 mod common;
 use common::exec::{assert_result, load_script, prepare};
 use postgres::{Client, NoTls, SimpleQueryMessage};
-use sqlrender_core::TargetDialect;
+use sqlrender_core::{translate, TargetDialect, TranslateOptions};
 
 fn run(name: &str) {
     let url =
@@ -67,4 +67,48 @@ fn datediff_month_boundary() {
             not SQL Server's boundary count, and fails on DATE values"]
 fn datediff_time_units() {
     run("datediff_time_units");
+}
+
+/// DatabaseConnector's data-hash query for PostgreSQL (`bulkHashPostgreSql`) uses `float8 '0'`
+/// and `::bigint` / `::int` casts; the translation must run on PostgreSQL.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn postgres_cast_syntax_data_hash() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let sql = "SELECT relname AS table_name,
+  (CASE
+    WHEN c.reltuples < 0 THEN NULL
+    WHEN c.relpages = 0 THEN float8 '0'
+    ELSE c.reltuples / c.relpages
+   END
+  * (pg_catalog.pg_relation_size(c.oid)
+  / pg_catalog.current_setting('block_size')::int)
+  )::bigint AS row_count
+FROM   pg_catalog.pg_class c
+INNER JOIN pg_catalog.pg_namespace ns
+  ON c.relnamespace = ns.oid
+WHERE  LOWER(nspname) = 'pg_catalog'
+  AND c.relkind IN('r', 't', 'f', 'p');";
+    let translated = translate(sql, TargetDialect::PostgreSql, &TranslateOptions::default())
+        .unwrap_or_else(|e| panic!("translate: {e}"));
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let rows = client
+        .simple_query(&translated)
+        .unwrap_or_else(|e| panic!("postgres: {e}\nstatement: {translated}"));
+    let rows: Vec<_> = rows
+        .into_iter()
+        .filter_map(|m| match m {
+            SimpleQueryMessage::Row(row) => Some(row),
+            _ => None,
+        })
+        .collect();
+    assert!(!rows.is_empty(), "no pg_catalog tables: {translated}");
+    for row in &rows {
+        if let Some(count) = row.get(1) {
+            count
+                .parse::<i64>()
+                .unwrap_or_else(|e| panic!("row_count {count:?} is not a bigint: {e}"));
+        }
+    }
 }
