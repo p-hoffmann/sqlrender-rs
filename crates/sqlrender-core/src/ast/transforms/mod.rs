@@ -66,6 +66,7 @@ pub(crate) const MARKERS: &[&str] = &[
     impala::VARBINARY,
     impala::TYPE_PLACEHOLDER,
     netezza::FROM_OBJECT_ID,
+    super::ohdsi_dialect::BOOLEAN_PARKED,
 ];
 
 #[cfg(test)]

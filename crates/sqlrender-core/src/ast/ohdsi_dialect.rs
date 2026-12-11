@@ -170,8 +170,8 @@ fn keep_native_strftime(expr: Expression) -> polyglot_sql::Result<Expression> {
 
 /// The type name `BOOLEAN` is parked as while T-SQL's transform runs (which maps
 /// `BOOLEAN` to `BIT` and leaves named types it does not know alone). No type parses to
-/// this two-word name.
-const BOOLEAN_PARKED: &str = "OHDSI BOOLEAN";
+/// this name; it is a marker like the passes' (listed in `transforms::MARKERS`).
+pub(super) const BOOLEAN_PARKED: &str = "ohdsi:parked-boolean";
 
 fn park_boolean(t: &mut DataType) {
     if *t == DataType::Boolean {
