@@ -31,7 +31,7 @@ use common::exec::{
 use rusqlite::functions::{Aggregate, Context, FunctionFlags};
 use rusqlite::types::Value;
 use rusqlite::Connection;
-use sqlrender_core::TargetDialect;
+use sqlrender_core::{translate, TargetDialect, TranslateOptions};
 use std::collections::BTreeSet;
 
 const NO_DATE_RULES: &str = "SqlRender emits no date rules for sqlite extended (parity)";
@@ -289,6 +289,101 @@ fn extended_leaves_date_syntax_as_written() {
             "{name}: {NO_DATE_RULES}, so its date functions stay T-SQL:\n{sql}"
         );
     }
+}
+
+/// DataQualityDashboard test-executeDqChecks.R "Execute observation period overlap check":
+/// the test inserts overlapping observation periods with SQLite's own
+/// `strftime('%s', '2020-01-01')`, which must keep its argument order (reversed, it is NULL
+/// and the `NOT NULL` date column rejects it), then runs DQD's
+/// table_observation_period_overlap.sql (rendered without a cohort, schema `main`).
+#[test]
+fn dqd_observation_period_overlap() {
+    let sqlite = |sql: &str| {
+        translate(sql, TargetDialect::Sqlite, &TranslateOptions::default())
+            .unwrap_or_else(|e| panic!("{sql}\n=> {e:?}"))
+            .trim()
+            .trim_end_matches(';')
+            .to_string()
+    };
+    let conn = Connection::open_in_memory().unwrap();
+    for f in extension_functions() {
+        register(&conn, &f);
+    }
+    conn.execute_batch(
+        "CREATE TABLE observation_period (observation_period_id INTEGER NOT NULL, \
+         person_id INTEGER NOT NULL, observation_period_start_date DATE NOT NULL, \
+         observation_period_end_date DATE NOT NULL, period_type_concept_id INTEGER NOT NULL);
+         INSERT INTO observation_period VALUES (1, 2, 1262304000, 1293753600, 44814724);",
+    )
+    .unwrap();
+    let insert = sqlite(
+        "INSERT INTO observation_period (observation_period_id, person_id, observation_period_start_date, observation_period_end_date, period_type_concept_id)
+     VALUES
+     (999999, 1, strftime('%s', '2020-01-01'), strftime('%s', '2020-06-30'), 44814724),
+     (999998, 1, strftime('%s', '2020-04-01'), strftime('%s', '2020-12-31'), 44814724);",
+    );
+    conn.execute_batch(&insert)
+        .unwrap_or_else(|e| panic!("{e}\nstatement: {insert}"));
+    let mut stmt = conn
+        .prepare(
+            "SELECT observation_period_start_date, observation_period_end_date \
+             FROM observation_period WHERE person_id = 1 ORDER BY observation_period_id",
+        )
+        .unwrap();
+    let dates: Vec<(Option<i64>, Option<i64>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    // 2020-04-01, 2020-12-31 and 2020-01-01, 2020-06-30 as seconds since 1970.
+    assert_eq!(
+        dates,
+        [
+            (Some(1_585_699_200), Some(1_609_372_800)),
+            (Some(1_577_836_800), Some(1_593_475_200)),
+        ],
+        "{insert}"
+    );
+    let check = sqlite(
+        "SELECT 
+	num_violated_rows, 
+	CASE 
+		WHEN denominator.num_rows = 0 THEN 0 
+		ELSE 1.0*num_violated_rows/denominator.num_rows 
+	END AS pct_violated_rows, 
+    denominator.num_rows AS num_denominator_rows
+FROM
+(
+	SELECT 
+		COUNT_BIG(violated_rows.person_id) AS num_violated_rows
+	FROM
+	(
+		/*violatedRowsBegin*/
+		SELECT DISTINCT
+			cdmTable.person_id 
+		FROM main.observation_period cdmTable
+		JOIN main.observation_period cdmTable2 
+		    ON cdmTable.person_id = cdmTable2.person_id
+		    AND cdmTable.observation_period_id != cdmTable2.observation_period_id
+		WHERE (cdmTable.observation_period_start_date <= cdmTable2.observation_period_end_date 
+		    AND cdmTable.observation_period_end_date >= cdmTable2.observation_period_start_date)
+		    OR (DATEADD(day, 1, cdmTable.observation_period_end_date) = cdmTable2.observation_period_start_date)
+		    OR (DATEADD(day, 1, cdmTable2.observation_period_end_date) = cdmTable.observation_period_start_date)
+		/*violatedRowsEnd*/
+	) violated_rows
+) violated_row_count,
+( 
+	SELECT 
+		COUNT_BIG(DISTINCT cdmTable.person_id) AS num_rows
+	FROM main.observation_period cdmTable
+) denominator
+;",
+    );
+    let (violated, denominator): (i64, i64) = conn
+        .query_row(&check, [], |r| Ok((r.get(0)?, r.get(2)?)))
+        .unwrap_or_else(|e| panic!("{e}\nstatement: {check}"));
+    // Person 1's periods overlap; person 2 has one period.
+    assert_eq!((violated, denominator), (1, 2), "{check}");
 }
 
 // ---------------------------------------------------------------------------------------------

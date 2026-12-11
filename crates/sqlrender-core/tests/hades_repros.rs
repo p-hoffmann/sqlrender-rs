@@ -89,14 +89,14 @@ fn postgresql_native_casts_are_accepted() {
 /// The test's own SQLite `strftime('%s', '2020-01-01')` comes out as
 /// `STRFTIME('2020-01-01', '%s')`, which is NULL.
 #[test]
-#[ignore = "Task 5: SQLite native strftime argument order"]
 fn sqlite_native_strftime_keeps_argument_order() {
     let out = to(
         TargetDialect::Sqlite,
         "INSERT INTO observation_period (observation_period_id, observation_period_start_date) \
          VALUES (999999, strftime('%s', '2020-01-01'));",
     );
-    assert!(out.contains("STRFTIME('%s', '2020-01-01')"), "{out}");
+    // As written (SqlRender passes it through, case included).
+    assert!(out.contains("strftime('%s', '2020-01-01')"), "{out}");
 }
 
 /// FeatureExtraction test-PostcoordConcepts.R "Postcoordinated concepts on Eunomia", on
