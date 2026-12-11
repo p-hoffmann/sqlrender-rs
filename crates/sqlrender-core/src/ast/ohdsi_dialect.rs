@@ -284,8 +284,9 @@ pub(super) const LATERAL_ON_TRUE: &str = "ohdsi:lateral-on-true";
 /// literals were parked, instead of moving it into a `(SELECT * FROM (…) WHERE TRUE)` around
 /// the joined subquery. The joins are those that rewrite takes (polyglot's
 /// `lateral_apply_kind`). The join is marked ([`LATERAL_ON_TRUE`]) so that [`unpark_on_true`]
-/// gives the `APPLY` it becomes its `ON TRUE` back: the targets write `APPLY` as `JOIN LATERAL`
-/// without a condition, which PostgreSQL and DuckDB reject.
+/// gives the `APPLY` it becomes its `ON TRUE` back: PostgreSQL's own transform of `APPLY`
+/// already adds `ON TRUE`, but DuckDB and the other generic targets write it as `JOIN LATERAL`
+/// without a condition, which DuckDB rejects.
 fn keep_lateral_on_true(join: &mut Join) {
     fn lateral(e: &Expression) -> bool {
         match e {
