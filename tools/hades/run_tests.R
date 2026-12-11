@@ -39,6 +39,12 @@ if (!variant %in% c("stock", "ours")) {
 }
 message(sprintf("%s %s", package, packageVersion(package)))
 
+# The shim appends each failed translation (its statement and input) to this file, which
+# compare.py reads to show the SQL a "parse error in statement N" is about.
+translateErrors <- paste0(prefix, ".translate-errors.jsonl")
+unlink(translateErrors)
+Sys.setenv(HADES_TRANSLATE_ERRORS = translateErrors)
+
 # Run the tests -----------------------------------------------------------------------------------
 library(testthat)
 # ProgressReporter stops the whole run after 10 failures by default.
