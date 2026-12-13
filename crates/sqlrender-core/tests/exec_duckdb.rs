@@ -1,6 +1,9 @@
 mod common;
 use common::exec::{assert_result, load_script, normalise_cell, prepare, Script};
-use common::hana::{hana_to, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS};
+use common::hana::{
+    hana_to, hana_translate, Step, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES,
+    REGEX_FLAG_I,
+};
 use duckdb::types::{TimeUnit, Value};
 use duckdb::Connection;
 use sqlrender_core::TargetDialect;
@@ -175,4 +178,51 @@ fn hana_date_difference_semantics() {
 #[test]
 fn hana_date_results_stay_dates() {
     hana_values(DATE_TYPED, false);
+}
+
+/// Runs `steps` on a new in-memory database; the value of the last one.
+fn hana_script(steps: &[Step]) -> Result<String, String> {
+    let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    let (last, setup) = steps.split_last().expect("a script has a query");
+    for step in setup {
+        let sql = match step {
+            Step::Hana(sql) => hana_translate(sql, "duckdb"),
+            Step::Native(sql) => sql.to_string(),
+        };
+        conn.execute_batch(&sql)
+            .map_err(|e| format!("{sql}: {e}"))?;
+    }
+    let Step::Hana(query) = last else {
+        panic!("a script ends in a HANA query")
+    };
+    let sql = hana_translate(query, "duckdb");
+    conn.query_row(&sql, [], |row| row.get::<_, Value>(0))
+        .map(|v| normalise_cell(cell(v).as_deref()))
+        .map_err(|e| format!("{sql}: {e}"))
+}
+
+#[test]
+fn regex_flag_i_is_case_insensitive() {
+    for (sql, expected) in REGEX_FLAG_I {
+        assert_eq!(
+            hana_script(&[Step::Hana(*sql)]).as_deref(),
+            Ok(*expected),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn hana_predicates_and_statements() {
+    let mut failures = Vec::new();
+    for (steps, expected) in PREDICATES {
+        let value = hana_script(steps);
+        if value.as_deref() != Ok(*expected) {
+            let Step::Hana(query) = steps.last().unwrap() else {
+                unreachable!()
+            };
+            failures.push(format!("{query}\n  expected {expected}, got {value:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

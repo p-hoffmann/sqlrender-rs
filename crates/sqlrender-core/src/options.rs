@@ -42,6 +42,12 @@ pub struct TranslateOptions {
     /// statements); parameters past the end of the list are [`ParamType::Text`]. Ignored for
     /// other input.
     pub param_types: Vec<ParamType>,
+    /// Key columns of the tables `"hana"` input writes with `UPSERT … WITH PRIMARY KEY`, by
+    /// table name (exact for a quoted name, any case for an unquoted one). HANA takes them from
+    /// the table's primary key; the target's `INSERT … ON CONFLICT` needs them named, so an
+    /// UPSERT of a table not listed is [`crate::TranslateError::Unsupported`]. Ignored for
+    /// other input.
+    pub upsert_keys: BTreeMap<String, Vec<String>>,
 }
 
 /// How a `?` parameter of HANA input is written for the target.
@@ -114,6 +120,17 @@ impl TranslateOptions {
     /// Sets [`Self::param_types`].
     pub fn with_param_types(mut self, types: impl IntoIterator<Item = ParamType>) -> Self {
         self.param_types = types.into_iter().collect();
+        self
+    }
+
+    /// Adds the key columns of `table` to [`Self::upsert_keys`].
+    pub fn with_upsert_key(
+        mut self,
+        table: impl Into<String>,
+        columns: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        self.upsert_keys
+            .insert(table.into(), columns.into_iter().map(Into::into).collect());
         self
     }
 }

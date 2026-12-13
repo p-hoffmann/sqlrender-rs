@@ -253,7 +253,6 @@ fn escaped_literal_with_question_mark_is_kept() {
 }
 
 #[test]
-#[ignore = "LIKE_REGEXPR mapping: Task 5"]
 fn like_regexpr_search_text_is_kept() {
     let out = translate_from(
         "SELECT a FROM t WHERE b LIKE_REGEXPR 'it''s colou?r' FLAG 'i' AND c = ?",
@@ -408,5 +407,193 @@ fn hana_options_are_ignored_for_sql_server_input() {
             "{}",
             target.name()
         );
+    }
+}
+
+/// The targets HANA predicates and statements are verified on: PostgreSQL and DuckDB (TrexDB
+/// translates like DuckDB).
+const VERIFIED: [TargetDialect; 3] = [
+    TargetDialect::PostgreSql,
+    TargetDialect::DuckDb,
+    TargetDialect::TrexDb,
+];
+
+/// Targets without a verified mapping for them. Netezza is written by PostgreSQL's generator.
+const UNVERIFIED: [TargetDialect; 12] = [
+    TargetDialect::SqlServer,
+    TargetDialect::Pdw,
+    TargetDialect::Synapse,
+    TargetDialect::Oracle,
+    TargetDialect::Redshift,
+    TargetDialect::BigQuery,
+    TargetDialect::Snowflake,
+    TargetDialect::Spark,
+    TargetDialect::Hive,
+    TargetDialect::Impala,
+    TargetDialect::Sqlite,
+    TargetDialect::Iris,
+];
+
+/// HANA input, then the PostgreSQL and the DuckDB output.
+const PREDICATES: &[(&str, &str, &str)] = &[
+    (
+        "SELECT a FROM t WHERE s LIKE_REGEXPR 'a.c' FLAG 'i'",
+        "SELECT a FROM t WHERE (CAST(s AS VARCHAR) ~* 'a.c')",
+        "SELECT a FROM t WHERE (REGEXP_MATCHES(CAST(s AS VARCHAR), 'a.c', 'i'))",
+    ),
+    (
+        "SELECT a FROM t WHERE s NOT LIKE_REGEXPR 'a' AND b = 1",
+        "SELECT a FROM t WHERE (NOT CAST(s AS VARCHAR) ~ 'a') AND b = 1",
+        "SELECT a FROM t WHERE (NOT REGEXP_MATCHES(CAST(s AS VARCHAR), 'a')) AND b = 1",
+    ),
+    (
+        "SELECT SNIPPETS(s) FROM t WHERE CONTAINS(s, '50%_off', FUZZY(0.5))",
+        "SELECT s FROM t WHERE (STRPOS(LOWER(CAST(s AS VARCHAR)), LOWER('50%_off')) > 0)",
+        "SELECT s FROM t WHERE (STRPOS(LOWER(CAST(s AS VARCHAR)), LOWER('50%_off')) > 0)",
+    ),
+    (
+        "SELECT seq.NEXTVAL, s.\"Seq\".CURRVAL FROM DUMMY",
+        "SELECT NEXTVAL('seq'), CURRVAL('s.\"Seq\"') FROM (SELECT 'X' AS DUMMY) AS DUMMY",
+        "SELECT NEXTVAL('seq'), CURRVAL('s.\"Seq\"') FROM (SELECT 'X' AS DUMMY) AS DUMMY",
+    ),
+    (
+        "CREATE LOCAL TEMPORARY COLUMN TABLE \"#t\" (a INT)",
+        "CREATE TEMPORARY TABLE \"#t\" (a INT)",
+        "CREATE TEMPORARY TABLE \"#t\" (a INT)",
+    ),
+    (
+        "CREATE LOCAL TEMPORARY TABLE #t (a INT)",
+        "CREATE TEMPORARY TABLE \"#T\" (a INT)",
+        "CREATE TEMPORARY TABLE \"#T\" (a INT)",
+    ),
+    (
+        "SELECT \"pid\" FROM PatientRequest0 WITH HINT(NO_INLINE)",
+        "SELECT \"pid\" FROM PatientRequest0",
+        "SELECT \"pid\" FROM PatientRequest0",
+    ),
+];
+
+#[test]
+fn predicates_and_statements_on_verified_targets() {
+    let mut failures = Vec::new();
+    for (sql, postgres, duckdb) in PREDICATES {
+        for target in VERIFIED {
+            let want = if target == TargetDialect::PostgreSql {
+                postgres
+            } else {
+                duckdb
+            };
+            let got = hana(sql, target);
+            if got.as_deref() != Ok(*want) {
+                failures.push(format!(
+                    "{sql} -> {}:\n  want {want:?}\n  got  {got:?}",
+                    target.name()
+                ));
+            }
+        }
+        if sql.contains("HINT") {
+            continue;
+        }
+        for target in UNVERIFIED {
+            let got = hana(sql, target);
+            if !matches!(got, Err(TranslateError::Unsupported { .. })) {
+                failures.push(format!(
+                    "{sql} -> {}: expected Unsupported, got {got:?}",
+                    target.name()
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A hint only steers HANA's optimizer: it is dropped on every target.
+#[test]
+fn hints_are_dropped() {
+    for &target in TargetDialect::all() {
+        let out = hana("SELECT a FROM t WITH HINT (NO_INLINE)", target)
+            .unwrap_or_else(|e| panic!("{}: {e}", target.name()));
+        assert!(!out.to_ascii_uppercase().contains("HINT"), "{out}");
+    }
+}
+
+/// Anything the mapping cannot show to give HANA's result stays an error naming it.
+#[test]
+fn unverified_predicates_are_unsupported() {
+    let mut failures = Vec::new();
+    for sql in [
+        "SELECT a FROM t WHERE s LIKE_REGEXPR ?",
+        "SELECT a FROM t WHERE s LIKE_REGEXPR 'a' FLAG 'm'",
+        r"SELECT a FROM t WHERE s LIKE_REGEXPR '\bword'",
+        "SELECT a FROM t WHERE s LIKE_REGEXPR '(?i)a'",
+        "SELECT a FROM t WHERE s LIKE_REGEXPR 'a{1000}'",
+        "SELECT a FROM t WHERE CONTAINS(s, 'x')",
+        "SELECT a FROM t WHERE CONTAINS(s, '', FUZZY(0.5))",
+        "SELECT SCORE() FROM t WHERE CONTAINS(s, 'x', FUZZY(0.5))",
+        "SELECT t.NEXTVAL FROM t",
+        "CREATE GLOBAL TEMPORARY TABLE t (a INT)",
+    ] {
+        for target in VERIFIED.into_iter().chain(UNVERIFIED) {
+            let got = hana(sql, target);
+            if !matches!(got, Err(TranslateError::Unsupported { .. })) {
+                failures.push(format!(
+                    "{sql} -> {}: expected Unsupported, got {got:?}",
+                    target.name()
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+const UPSERT: &str = r#"UPSERT "ConfigDbModels_UserDefaultConfig" ("User", "ConfigType", "ConfigId", "ConfigVersion") VALUES (?,?,?,?) WITH PRIMARY KEY"#;
+
+/// D2E's UPSERT, with the key D2E's own translation uses.
+#[test]
+fn upsert_with_primary_key_is_insert_on_conflict() {
+    let keys = |opts: TranslateOptions| {
+        opts.with_upsert_key("ConfigDbModels_UserDefaultConfig", ["User", "ConfigType"])
+    };
+    let want = r#"INSERT INTO "ConfigDbModels_UserDefaultConfig" ("User", "ConfigType", "ConfigId", "ConfigVersion") VALUES ($1, $2, $3, $4) ON CONFLICT("User", "ConfigType") DO UPDATE SET "ConfigId" = EXCLUDED."ConfigId", "ConfigVersion" = EXCLUDED."ConfigVersion""#;
+    expect(
+        UPSERT,
+        &keys(dollar()),
+        &VERIFIED.map(|target| (target, want)),
+    );
+    let question =
+        translate_from(UPSERT, "hana", "postgresql", &keys(TranslateOptions::new())).unwrap();
+    assert!(
+        question.contains("VALUES (?, ?, ?, ?) ON CONFLICT"),
+        "{question}"
+    );
+    let sqlite = translate_from(UPSERT, "hana", "sqlite", &keys(TranslateOptions::new())).unwrap();
+    assert!(sqlite.contains("ON CONFLICT"), "{sqlite}");
+    for target in UNVERIFIED {
+        if target == TargetDialect::Sqlite {
+            continue;
+        }
+        let got = translate_from(UPSERT, "hana", target.name(), &keys(dollar()));
+        assert!(
+            matches!(&got, Err(TranslateError::Unsupported { construct, .. }) if construct.contains("UPSERT")),
+            "{}: {got:?}",
+            target.name()
+        );
+    }
+}
+
+/// Without its key columns an UPSERT has no translation.
+#[test]
+fn upsert_without_key_columns_is_unsupported() {
+    let other_table = dollar().with_upsert_key("Other", ["User"]);
+    let missing_column = dollar().with_upsert_key("ConfigDbModels_UserDefaultConfig", ["Id"]);
+    for opts in [dollar(), other_table, missing_column] {
+        for &target in TargetDialect::all() {
+            let got = translate_from(UPSERT, "hana", target.name(), &opts);
+            assert!(
+                matches!(&got, Err(TranslateError::Unsupported { construct, .. }) if construct.contains("UPSERT")),
+                "{}: {got:?}",
+                target.name()
+            );
+        }
     }
 }

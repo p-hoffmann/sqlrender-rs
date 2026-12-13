@@ -211,3 +211,161 @@ pub fn hana_to(sql: &str, target: &str) -> String {
     assert_eq!(statements.len(), 1, "{sql}");
     statements.into_iter().next().unwrap()
 }
+
+/// `'ABC' LIKE_REGEXPR 'a.c'` with and without `FLAG 'i'`.
+pub const REGEX_FLAG_I: &[(&str, &str)] = &[
+    (
+        "SELECT CASE WHEN 'ABC' LIKE_REGEXPR 'a.c' FLAG 'i' THEN 1 ELSE 0 END FROM DUMMY",
+        "1",
+    ),
+    (
+        "SELECT CASE WHEN 'ABC' LIKE_REGEXPR 'a.c' THEN 1 ELSE 0 END FROM DUMMY",
+        "0",
+    ),
+];
+
+/// One step of a script run on PostgreSQL and DuckDB: a HANA statement, translated, or setup
+/// SQL both targets run as written.
+pub enum Step {
+    Hana(&'static str),
+    Native(&'static str),
+}
+
+/// Scripts whose last step is a HANA query with one value, and that value. Each script runs on
+/// a new connection.
+pub const PREDICATES: &[(&[Step], &str)] = &[
+    // LIKE_REGEXPR matches anywhere in the value's string form.
+    (
+        &[Step::Hana(
+            "SELECT CASE WHEN 'xxABCxx' LIKE_REGEXPR 'B' THEN 1 ELSE 0 END FROM DUMMY",
+        )],
+        "1",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT CASE WHEN 12345 LIKE_REGEXPR '23' FLAG 'i' THEN 1 ELSE 0 END FROM DUMMY",
+        )],
+        "1",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT CASE WHEN 'abc' NOT LIKE_REGEXPR '^b' THEN 1 ELSE 0 END FROM DUMMY",
+        )],
+        "1",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT CASE WHEN 'it''s colour' LIKE_REGEXPR 'it''s colou?r' FLAG 'i' THEN 1 ELSE 0 END \
+             FROM DUMMY",
+        )],
+        "1",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT CASE WHEN 'abc' LIKE_REGEXPR '' FLAG 'i' THEN 1 ELSE 0 END FROM DUMMY",
+        )],
+        "1",
+    ),
+    // CONTAINS: a case-insensitive substring; `%` and `_` are text.
+    (
+        &[Step::Hana(
+            "SELECT COUNT(*) FROM (SELECT 'Type 2 Diabetes' AS s FROM DUMMY \
+             UNION ALL SELECT '50% off' AS s FROM DUMMY) AS t WHERE CONTAINS(s, 'DIAB', FUZZY(0.5))",
+        )],
+        "1",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT COUNT(*) FROM (SELECT 'Type 2 Diabetes' AS s FROM DUMMY \
+             UNION ALL SELECT '50% off' AS s FROM DUMMY) AS t WHERE CONTAINS(s, '%', FUZZY(0.5))",
+        )],
+        "1",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT COUNT(*) FROM (SELECT 'Type 2 Diabetes' AS s FROM DUMMY \
+             UNION ALL SELECT '50% off' AS s FROM DUMMY) AS t WHERE CONTAINS(s, '_', FUZZY(0.5))",
+        )],
+        "0",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT SNIPPETS(s) FROM (SELECT 'abc' AS s FROM DUMMY) AS t \
+             WHERE CONTAINS(s, 'B', FUZZY(0.5))",
+        )],
+        "abc",
+    ),
+    // Sequences.
+    (
+        &[
+            Step::Native("CREATE TEMPORARY SEQUENCE hana_t5_seq"),
+            Step::Hana("SELECT hana_t5_seq.NEXTVAL FROM DUMMY"),
+            Step::Hana("SELECT hana_t5_seq.NEXTVAL FROM DUMMY"),
+        ],
+        "2",
+    ),
+    (
+        &[
+            Step::Native("CREATE TEMPORARY SEQUENCE hana_t5_seq"),
+            Step::Hana("SELECT hana_t5_seq.NEXTVAL FROM DUMMY"),
+            Step::Hana("SELECT hana_t5_seq.CURRVAL FROM DUMMY"),
+        ],
+        "1",
+    ),
+    // Local temporary tables.
+    (
+        &[
+            Step::Hana("CREATE LOCAL TEMPORARY COLUMN TABLE \"#hana_t5\" (a INT)"),
+            Step::Hana("INSERT INTO \"#hana_t5\" VALUES (7)"),
+            Step::Hana("SELECT a FROM \"#hana_t5\""),
+        ],
+        "7",
+    ),
+    (
+        &[
+            Step::Hana("CREATE LOCAL TEMPORARY TABLE #hana_t5 (a INT)"),
+            Step::Hana("INSERT INTO #hana_t5 VALUES (8)"),
+            Step::Hana("SELECT a FROM #HANA_T5"),
+        ],
+        "8",
+    ),
+    (
+        &[
+            Step::Hana(
+                "CREATE LOCAL TEMPORARY COLUMN TABLE \"#hana_t5\" AS \
+                 (SELECT 1 AS a FROM DUMMY UNION ALL SELECT 2 AS a FROM DUMMY)",
+            ),
+            Step::Hana("SELECT SUM(a) FROM \"#hana_t5\""),
+        ],
+        "3",
+    ),
+    // Hints are dropped.
+    (
+        &[Step::Hana("SELECT 1 FROM DUMMY WITH HINT (NO_INLINE)")],
+        "1",
+    ),
+    // UPSERT … WITH PRIMARY KEY inserts, then updates the row with the same key.
+    (
+        &[
+            Step::Native("CREATE TEMPORARY TABLE upsert_t5 (\"K\" INT PRIMARY KEY, \"V\" VARCHAR)"),
+            Step::Hana("UPSERT \"upsert_t5\" (\"K\", \"V\") VALUES (1, 'a') WITH PRIMARY KEY"),
+            Step::Hana("UPSERT \"upsert_t5\" (\"K\", \"V\") VALUES (1, 'b') WITH PRIMARY KEY"),
+            Step::Hana("UPSERT \"upsert_t5\" (\"K\", \"V\") VALUES (2, 'c') WITH PRIMARY KEY"),
+            Step::Hana(
+                "SELECT STRING_AGG(\"V\", ',' ORDER BY \"K\") FROM \"upsert_t5\"",
+            ),
+        ],
+        "b,c",
+    ),
+];
+
+/// The options the scripts are translated with: the key of `upsert_t5`.
+pub fn hana_options() -> sqlrender_core::TranslateOptions {
+    sqlrender_core::TranslateOptions::new().with_upsert_key("upsert_t5", ["K"])
+}
+
+/// `sql` translated from HANA through `translate_from`, for a SqlRender target name.
+pub fn hana_translate(sql: &str, target: &str) -> String {
+    sqlrender_core::translate_from(sql, "hana", target, &hana_options())
+        .unwrap_or_else(|e| panic!("{sql} -> {target}: {e}"))
+}
