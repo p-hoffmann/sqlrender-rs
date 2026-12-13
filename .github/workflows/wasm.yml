@@ -30,10 +30,10 @@ jobs:
           deno-version: v2.x
       - name: Native unit tests of the binding
         run: cargo test -p sqlrender-wasm
-      - name: Install wasm-bindgen-cli and binaryen
+      - name: Install wasm-bindgen-cli
         run: |
           cargo install wasm-bindgen-cli --version 0.2.100 --locked
-          sudo apt-get update && sudo apt-get install -y binaryen
+
       - name: Build the package
         run: bindings/wasm/build.sh
       - name: Deno tests
