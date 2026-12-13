@@ -1,6 +1,9 @@
 mod common;
 use common::exec::{assert_result, load_script, normalise_cell, prepare};
-use common::hana::{hana_to, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS};
+use common::hana::{
+    hana_to, hana_translate, Step, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES,
+    REGEX_FLAG_I,
+};
 use postgres::{Client, NoTls, SimpleQueryMessage};
 use sqlrender_core::{translate, TargetDialect, TranslateOptions};
 
@@ -281,4 +284,54 @@ fn hana_date_difference_semantics() {
 #[ignore = "needs PG_URL; run with --include-ignored"]
 fn hana_date_results_stay_dates() {
     hana_values(DATE_TYPED, false);
+}
+
+/// Runs `steps` on a new connection; the value of the last one.
+fn hana_script(steps: &[Step]) -> Result<String, String> {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).map_err(|e| e.to_string())?;
+    let mut value = None;
+    for step in steps {
+        let sql = match step {
+            Step::Hana(sql) => hana_translate(sql, "postgresql"),
+            Step::Native(sql) => sql.to_string(),
+        };
+        let messages = client
+            .simple_query(&sql)
+            .map_err(|e| format!("{sql}: {e}"))?;
+        value = messages.iter().find_map(|m| match m {
+            SimpleQueryMessage::Row(row) => Some(normalise_cell(row.get(0))),
+            _ => None,
+        });
+    }
+    value.ok_or_else(|| "no row".to_string())
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn regex_flag_i_is_case_insensitive() {
+    for (sql, expected) in REGEX_FLAG_I {
+        assert_eq!(
+            hana_script(&[Step::Hana(sql)]).as_deref(),
+            Ok(*expected),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_predicates_and_statements() {
+    let mut failures = Vec::new();
+    for (steps, expected) in PREDICATES {
+        let value = hana_script(steps);
+        if value.as_deref() != Ok(*expected) {
+            let Step::Hana(query) = steps.last().unwrap() else {
+                unreachable!()
+            };
+            failures.push(format!("{query}\n  expected {expected}, got {value:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

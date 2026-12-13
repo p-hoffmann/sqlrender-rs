@@ -29,6 +29,22 @@
 //! repeat one. [`question_marks`] then reads the output's tokens and writes plain `?` only if
 //! every parameter is there once, in input order; otherwise the binding would be wrong, and the
 //! statement is unsupported.
+//!
+//! ## Known differences from HANA
+//!
+//! Only PostgreSQL, DuckDB and TrexDB read HANA with verified mappings; Netezza, written by
+//! PostgreSQL's generator, is rejected. Where the result can still differ from HANA:
+//!
+//! - `CONTAINS(col, x, FUZZY(…))` is a case-insensitive substring match (D2E's behaviour on
+//!   other databases), not HANA's term-based fuzzy search: `CONTAINS(…, 'cat', FUZZY(0.8))`
+//!   (corpus hana-0777) finds rows HANA does not.
+//! - `LIKE_REGEXPR` runs on the target's regex engine: `.` and `$` treat newlines differently
+//!   from HANA's PCRE.
+//! - `CURRENT_USER` is the target connection's user, not the HANA user.
+//! - `CAST(x AS INT)` of numeric text with a fraction (`'10.9'`) truncates; HANA may raise an
+//!   error instead.
+//! - UPSERT keys ([`TranslateOptions::upsert_keys`]) are matched by table name, ignoring the
+//!   schema.
 
 use super::{ohdsi_dialect, ActiveGuard, Pipeline, TransformCtx};
 use crate::dialect::TargetDialect;
@@ -84,6 +100,24 @@ fn check_statement_kinds(stmt: &str, target: TargetDialect) -> polyglot_sql::Res
     Ok(())
 }
 
+/// polyglot decides HANA support by its base dialect, so a target written through the
+/// PostgreSQL or DuckDB generator (Netezza) would receive mappings only verified on
+/// PostgreSQL and DuckDB. Those targets are rejected until they are verified themselves.
+fn reject_unverified_relative(target: TargetDialect) -> polyglot_sql::Result<()> {
+    let base = super::profile::profile(target).base;
+    let verified = matches!(
+        target,
+        TargetDialect::PostgreSql | TargetDialect::DuckDb | TargetDialect::TrexDb
+    );
+    if !verified && matches!(base, DialectType::PostgreSQL | DialectType::DuckDB) {
+        return Err(polyglot_sql::Error::unsupported(
+            format!("HANA SQL read for {} (no verified mappings)", target.name()),
+            target.name(),
+        ));
+    }
+    Ok(())
+}
+
 /// Translates one HANA statement (no terminator) for `ctx.target`, and gives the number of
 /// `?` parameters in it. `params_before` is the number of `?` in the statements before it;
 /// `statement` is the 1-based statement number used in parse errors.
@@ -95,6 +129,7 @@ pub(crate) fn translate_statement(
     statement: usize,
 ) -> Result<(String, usize), TranslateError> {
     let fail = |e| error(e, ctx.target, statement);
+    reject_unverified_relative(ctx.target).map_err(fail)?;
     let (stmt, params) =
         protect(stmt, &opts.schema_placeholders, params_before, ctx.target).map_err(fail)?;
     let ctx = TransformCtx {
@@ -114,7 +149,7 @@ pub(crate) fn translate_statement(
     });
     let write = super::polyglot_target(ctx.target, pipeline.ohdsi_writer);
     let out = check_statement_kinds(&stmt, ctx.target)
-        .and_then(|()| transpile(&stmt, write))
+        .and_then(|()| transpile(&stmt, write, &opts.upsert_keys))
         .map(|out| out.join(";\n"))
         .and_then(|out| kept_every_placeholder(out, ctx.target))
         .and_then(|out| match opts.param_style {
@@ -449,11 +484,18 @@ fn kept_every_placeholder(out: String, target: TargetDialect) -> polyglot_sql::R
     }
 }
 
-/// `polyglot_sql::transpile_with_by_name(sql, "hana", write)` under the OHDSI complexity guard.
-fn transpile(sql: &str, write: &str) -> polyglot_sql::Result<Vec<String>> {
+/// `polyglot_sql::transpile_with_by_name(sql, "hana", write)` under the OHDSI complexity guard,
+/// with the key columns for `UPSERT … WITH PRIMARY KEY`.
+fn transpile(
+    sql: &str,
+    write: &str,
+    upsert_keys: &BTreeMap<String, Vec<String>>,
+) -> polyglot_sql::Result<Vec<String>> {
     ohdsi_dialect::ensure_registered()?;
-    let opts =
-        polyglot_sql::TranspileOptions::default().with_complexity_guard(super::complexity_guard());
+    let opts = upsert_keys.iter().fold(
+        polyglot_sql::TranspileOptions::default().with_complexity_guard(super::complexity_guard()),
+        |opts, (table, columns)| opts.with_hana_upsert_key(table.clone(), columns.clone()),
+    );
     polyglot_sql::transpile_with_by_name(sql, NAME, write, &opts)
 }
 

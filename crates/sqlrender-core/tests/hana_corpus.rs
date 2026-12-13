@@ -1,5 +1,5 @@
 //! Every HANA statement captured from D2E's query-gen-svc (fixtures/hana/corpus.jsonl) must parse
-//! with polyglot's HANA dialect.
+//! with polyglot's HANA dialect, and the number that translates must not drop.
 use serde::Deserialize;
 use sqlrender_core::{translate_from, ParamStyle, ParamType, TranslateError, TranslateOptions};
 
@@ -86,4 +86,85 @@ fn corpus_parses_as_hana() {
         rows.len(),
         failed.join("\n")
     );
+}
+
+/// Whether HANA itself ran the statement: its `expected_rows` status (Task 6b) is `ok`.
+fn hana_accepts(id: &str) -> bool {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../fixtures/hana/expected_rows/{id}.json"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
+    let expected: serde_json::Value =
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse {path:?}: {e}"));
+    match expected["status"].as_str() {
+        Some("ok") => true,
+        Some("error") => false,
+        other => panic!("{id}: unexpected status {other:?}"),
+    }
+}
+
+/// Statements HANA runs that translate to both PostgreSQL and DuckDB. Raise it when a construct
+/// gains a mapping; the failure message lists the first error of every statement that does not.
+const HANA_OK_TRANSLATED: usize = 726;
+
+#[test]
+fn corpus_translation_count() {
+    let rows = load();
+    let (mut translated, mut hana_ok, mut hana_ok_translated) = (0, 0, 0);
+    let mut by_error = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for r in &rows {
+        let ok = hana_accepts(&r.id);
+        hana_ok += usize::from(ok);
+        let options = options(&r.params)
+            .with_upsert_key("ConfigDbModels_UserDefaultConfig", ["User", "ConfigType"]);
+        let errors: Vec<String> = ["postgresql", "duckdb"]
+            .into_iter()
+            .filter_map(|target| {
+                let e = translate_from(&r.sql, "hana", target, &options).err()?;
+                Some(format!("{target}: {}", error_class(&e.to_string())))
+            })
+            .collect();
+        if errors.is_empty() {
+            translated += 1;
+            hana_ok_translated += usize::from(ok);
+        } else {
+            let id = if ok {
+                r.id.clone()
+            } else {
+                format!("{}(HANA error)", r.id)
+            };
+            by_error.entry(errors.join(" | ")).or_default().push(id);
+        }
+    }
+    let mut breakdown: Vec<_> = by_error.into_iter().collect();
+    breakdown.sort_by_key(|(_, ids)| std::cmp::Reverse(ids.len()));
+    assert_eq!(
+        hana_ok_translated,
+        HANA_OK_TRANSLATED,
+        "{hana_ok_translated} of the {hana_ok} statements HANA runs translate to both targets \
+         ({translated} of all {}); first error per statement:\n{}",
+        rows.len(),
+        breakdown
+            .iter()
+            .map(|(e, ids)| format!("{:5}  {e}\n       {}", ids.len(), ids.join(" ")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+/// An error message without quoted text, so no statement content reaches the output.
+fn error_class(message: &str) -> String {
+    let mut out = String::new();
+    let mut quote = None;
+    for c in message.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' || c == '`' => {
+                quote = Some(c);
+                out.push_str("<…>");
+            }
+            None => out.push(c),
+        }
+    }
+    out.chars().take(120).collect()
 }
