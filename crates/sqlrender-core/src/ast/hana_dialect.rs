@@ -114,7 +114,7 @@ pub(crate) fn translate_statement(
     });
     let write = super::polyglot_target(ctx.target, pipeline.ohdsi_writer);
     let out = check_statement_kinds(&stmt, ctx.target)
-        .and_then(|()| transpile(&stmt, write))
+        .and_then(|()| transpile(&stmt, write, &opts.upsert_keys))
         .map(|out| out.join(";\n"))
         .and_then(|out| kept_every_placeholder(out, ctx.target))
         .and_then(|out| match opts.param_style {
@@ -449,11 +449,18 @@ fn kept_every_placeholder(out: String, target: TargetDialect) -> polyglot_sql::R
     }
 }
 
-/// `polyglot_sql::transpile_with_by_name(sql, "hana", write)` under the OHDSI complexity guard.
-fn transpile(sql: &str, write: &str) -> polyglot_sql::Result<Vec<String>> {
+/// `polyglot_sql::transpile_with_by_name(sql, "hana", write)` under the OHDSI complexity guard,
+/// with the key columns for `UPSERT … WITH PRIMARY KEY`.
+fn transpile(
+    sql: &str,
+    write: &str,
+    upsert_keys: &BTreeMap<String, Vec<String>>,
+) -> polyglot_sql::Result<Vec<String>> {
     ohdsi_dialect::ensure_registered()?;
-    let opts =
-        polyglot_sql::TranspileOptions::default().with_complexity_guard(super::complexity_guard());
+    let opts = upsert_keys.iter().fold(
+        polyglot_sql::TranspileOptions::default().with_complexity_guard(super::complexity_guard()),
+        |opts, (table, columns)| opts.with_hana_upsert_key(table.clone(), columns.clone()),
+    );
     polyglot_sql::transpile_with_by_name(sql, NAME, write, &opts)
 }
 
