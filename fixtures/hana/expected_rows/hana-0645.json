@@ -1,1 +1,1 @@
-{"id":"hana-0645","status":"ok","columns":[{"name":"3d86e6b0","type":"INTEGER"},{"name":"83b8f226","type":"DATE"},{"name":"1b09f67f","type":"TIMESTAMP"},{"name":"2136ae26","type":"INTEGER"}],"row_count":0,"rows":[]}
+{"id":"hana-0645","status":"ok","ordered":false,"columns":[{"name":"3d86e6b0","type":"INTEGER"},{"name":"83b8f226","type":"DATE"},{"name":"1b09f67f","type":"TIMESTAMP"},{"name":"2136ae26","type":"INTEGER"}],"row_count":0,"rows":[]}

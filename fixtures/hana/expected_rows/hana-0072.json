@@ -1,1 +1,1 @@
-{"id":"hana-0072","status":"ok","columns":[{"name":"5a92b0c6","type":"INTEGER"},{"name":"bf497b1c","type":"INTEGER"},{"name":"2e4b251e","type":"DATE"},{"name":"5a92b0c6","type":"INTEGER"},{"name":"43f66876","type":"DATE"}],"row_count":1,"rows":[[3,1,"1958-01-29",3,"1958-01-29"]]}
+{"id":"hana-0072","status":"ok","ordered":false,"columns":[{"name":"5a92b0c6","type":"INTEGER"},{"name":"bf497b1c","type":"INTEGER"},{"name":"2e4b251e","type":"DATE"},{"name":"5a92b0c6","type":"INTEGER"},{"name":"43f66876","type":"DATE"}],"row_count":1,"rows":[[3,1,"1958-01-29",3,"1958-01-29"]]}

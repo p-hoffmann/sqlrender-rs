@@ -1,1 +1,1 @@
-{"id":"hana-0608","status":"ok","columns":[{"name":"dea15cba","type":"BIGINT"}],"row_count":1,"rows":[[0]]}
+{"id":"hana-0608","status":"ok","ordered":false,"columns":[{"name":"dea15cba","type":"BIGINT"}],"row_count":1,"rows":[[0]]}

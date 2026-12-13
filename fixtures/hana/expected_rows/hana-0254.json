@@ -1,1 +1,1 @@
-{"id":"hana-0254","status":"ok","columns":[{"name":"0b644c7f","type":"BIGINT"}],"row_count":1,"rows":[[0]]}
+{"id":"hana-0254","status":"ok","ordered":false,"columns":[{"name":"0b644c7f","type":"BIGINT"}],"row_count":1,"rows":[[0]]}

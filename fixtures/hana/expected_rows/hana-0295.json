@@ -1,1 +1,1 @@
-{"id":"hana-0295","status":"ok","columns":[{"name":"value","type":"TIMESTAMP"}],"row_count":0,"rows":[]}
+{"id":"hana-0295","status":"ok","ordered":false,"columns":[{"name":"value","type":"TIMESTAMP"}],"row_count":0,"rows":[]}

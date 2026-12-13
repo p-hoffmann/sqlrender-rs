@@ -1,1 +1,1 @@
-{"id":"hana-0001","status":"ok","columns":[{"name":"value","type":"INTEGER"},{"name":"text","type":"NVARCHAR"}],"row_count":1,"rows":[[1,"GI bleed"]]}
+{"id":"hana-0001","status":"ok","ordered":true,"ties":false,"columns":[{"name":"value","type":"INTEGER"},{"name":"text","type":"NVARCHAR"}],"row_count":1,"rows":[[1,"GI bleed"]]}
