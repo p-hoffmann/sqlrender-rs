@@ -30,7 +30,17 @@ const STACK_SIZE: usize = 8 * 1024 * 1024;
 
 /// Runs one level of a recursive function, or an entry into polyglot: on a new segment if less
 /// than polyglot's red zone is left.
+///
+/// On wasm32 there is no stack to switch to: the call runs in place, and the WebAssembly
+/// binding bounds the nesting depth instead.
 #[inline]
 pub(crate) fn grow<R>(f: impl FnOnce() -> R) -> R {
-    stacker::maybe_grow(RED_ZONE, STACK_SIZE, f)
+    #[cfg(target_arch = "wasm32")]
+    {
+        f()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        stacker::maybe_grow(RED_ZONE, STACK_SIZE, f)
+    }
 }

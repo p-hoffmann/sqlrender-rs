@@ -1,0 +1,11 @@
+{
+  "name": "@sqlrender-rs/wasm",
+  "version": "0.1.0",
+  "description": "SQL dialect translation (sqlrender-rs) as WebAssembly",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
+  "files": ["index.js", "index.d.ts", "sqlrender_wasm.js", "sqlrender_wasm_bg.wasm", "README.md"]
+}

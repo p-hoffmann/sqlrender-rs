@@ -5,6 +5,7 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SESSION_ID_LENGTH: usize = 8;
@@ -53,6 +54,8 @@ pub fn generate_session_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let mut hasher = RandomState::new().build_hasher();
     hasher.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+    // `SystemTime::now` panics on wasm32-unknown-unknown; that binding passes its own session id.
+    #[cfg(not(target_arch = "wasm32"))]
     if let Ok(d) = SystemTime::now().duration_since(UNIX_EPOCH) {
         hasher.write_u128(d.as_nanos());
     }
