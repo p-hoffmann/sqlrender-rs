@@ -12,11 +12,35 @@
 //! polyglot's check covers only the nodes it tags as HANA source semantics, so a statement of
 //! another kind (`SET SCHEMA`, `CREATE PROCEDURE`, …) would be passed through. Only the
 //! statement kinds in [`translatable`] are translated; every other one is rejected the same way.
+//!
+//! ## Placeholders and parameters
+//!
+//! D2E's SQL names schemas with `$$NAME$$` placeholders, which are not HANA syntax, and binds
+//! values to `?`. Before parsing, [`protect`] rewrites the statement's tokens (read by
+//! polyglot's HANA tokenizer, so string literals, quoted identifiers and comments are never
+//! touched): a placeholder with a value becomes that value as a quoted identifier, one
+//! without a value the quoted identifier [`PLACEHOLDER_MARK`]`NAME`, and the `n`-th `?` of the
+//! input the numbered parameter `$n`, which records its position. On the tree, [`bind`] turns
+//! `$n` into the requested [`ParamStyle`] (cast for a date or timestamp type) and
+//! [`unprotect`] turns a marker into the unquoted name `$$NAME$$`, as written.
+//!
+//! A `?` parameter keeps its number through generation (`?n`), because a target can print
+//! nodes in another order than HANA (T-SQL's `OFFSET … FETCH` for `LIMIT ? OFFSET ?`) or
+//! repeat one. [`question_marks`] then reads the output's tokens and writes plain `?` only if
+//! every parameter is there once, in input order; otherwise the binding would be wrong, and the
+//! statement is unsupported.
 
 use super::{ohdsi_dialect, ActiveGuard, Pipeline, TransformCtx};
 use crate::dialect::TargetDialect;
 use crate::error::TranslateError;
-use polyglot_sql::Expression;
+use crate::options::{ParamStyle, ParamType, TranslateOptions};
+use polyglot_sql::expressions::{
+    Cast, DataType, Identifier, Parameter, ParameterStyle, Placeholder, TableRef,
+};
+use polyglot_sql::traversal::transform_all;
+use polyglot_sql::{Dialect, DialectType, Expression, TokenType};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 /// polyglot's built-in HANA dialect.
 pub(super) const NAME: &str = "hana";
@@ -60,27 +84,369 @@ fn check_statement_kinds(stmt: &str, target: TargetDialect) -> polyglot_sql::Res
     Ok(())
 }
 
-/// Translates one HANA statement (no terminator) for `ctx.target`. `statement` is the 1-based
-/// statement number used in parse errors.
+/// Translates one HANA statement (no terminator) for `ctx.target`, and gives the number of
+/// `?` parameters in it. `params_before` is the number of `?` in the statements before it;
+/// `statement` is the 1-based statement number used in parse errors.
 pub(crate) fn translate_statement(
     stmt: &str,
     ctx: &TransformCtx,
+    opts: &TranslateOptions,
+    params_before: usize,
     statement: usize,
-) -> Result<String, TranslateError> {
+) -> Result<(String, usize), TranslateError> {
+    let fail = |e| error(e, ctx.target, statement);
+    let (stmt, params) =
+        protect(stmt, &opts.schema_placeholders, params_before, ctx.target).map_err(fail)?;
     let ctx = TransformCtx {
-        statement: stmt.to_string(),
+        statement: stmt.clone(),
         ..ctx.clone()
     };
     let pipeline = Pipeline {
+        pre_target: &[bind],
+        target: &[unprotect],
         ohdsi_writer: true,
         ..Pipeline::EMPTY
     };
     let _active = ActiveGuard::set(&ctx, pipeline);
+    let _binding = BindingGuard::set(Binding {
+        style: opts.param_style,
+        types: opts.param_types.clone(),
+    });
     let write = super::polyglot_target(ctx.target, pipeline.ohdsi_writer);
-    check_statement_kinds(stmt, ctx.target)
-        .and_then(|()| transpile(stmt, write))
+    let out = check_statement_kinds(&stmt, ctx.target)
+        .and_then(|()| transpile(&stmt, write))
         .map(|out| out.join(";\n"))
-        .map_err(|e| error(e, ctx.target, statement))
+        .and_then(|out| kept_every_placeholder(out, ctx.target))
+        .and_then(|out| match opts.param_style {
+            ParamStyle::Question => question_marks(out, params_before, params, ctx.target),
+            _ => Ok(out),
+        })
+        .map_err(fail)?;
+    Ok((out, params))
+}
+
+/// Marks a `$$NAME$$` placeholder without a value while polyglot works: the quoted identifier
+/// `"<mark>NAME"`. Listed in `transforms::MARKERS`.
+pub(crate) const PLACEHOLDER_MARK: &str = "ohdsi:schema-placeholder:";
+
+/// `stmt` as polyglot's HANA dialect reads it (see the module docs), and the number of `?`
+/// parameters in it. The first `?` becomes `$<params_before + 1>`. A numbered parameter in
+/// the input (`$1`, not HANA) would collide with that numbering and is unsupported.
+fn protect(
+    stmt: &str,
+    schemas: &BTreeMap<String, String>,
+    params_before: usize,
+    target: TargetDialect,
+) -> polyglot_sql::Result<(String, usize)> {
+    let tokens = Dialect::get(DialectType::HANA).tokenize(stmt)?;
+    let offsets = char_offsets(stmt);
+    let mut out = String::with_capacity(stmt.len());
+    let mut copied = 0;
+    let mut params = 0;
+    for token in &tokens {
+        let (Some(&start), Some(&end)) =
+            (offsets.get(token.span.start), offsets.get(token.span.end))
+        else {
+            continue;
+        };
+        let replacement = match token.token_type {
+            TokenType::Parameter if token.text == "?" => {
+                params += 1;
+                let mut n = format!("${}", params_before + params);
+                if stmt[end..].starts_with(|c: char| c.is_ascii_digit()) {
+                    n.push(' ');
+                }
+                n
+            }
+            TokenType::Parameter
+                if !token.text.is_empty() && token.text.bytes().all(|b| b.is_ascii_digit()) =>
+            {
+                return Err(polyglot_sql::Error::unsupported(
+                    format!("numbered parameter ${} in HANA input", token.text),
+                    target.name(),
+                ));
+            }
+            TokenType::DollarString => match placeholder_name(&stmt[start..end]) {
+                Some(name) => match schemas.get(name) {
+                    Some(value) => quoted(value),
+                    None => quoted(&format!("{PLACEHOLDER_MARK}{name}")),
+                },
+                None => continue,
+            },
+            _ => continue,
+        };
+        out.push_str(&stmt[copied..start]);
+        out.push_str(&replacement);
+        copied = end;
+    }
+    out.push_str(&stmt[copied..]);
+    Ok((out, params))
+}
+
+/// Token spans count characters: the byte offset of each character of `s`, and of its end.
+fn char_offsets(s: &str) -> Vec<usize> {
+    s.char_indices()
+        .map(|(i, _)| i)
+        .chain(std::iter::once(s.len()))
+        .collect()
+}
+
+/// `out` with each `?n` (see [`parameter`]) written as `?`, read on the tokens of the
+/// target's tokenizer, so literals and quoted names are not touched. The parameters must be
+/// `?<first + 1>` … `?<first + count>`, each once and in that order: values are bound by
+/// position, so anything else would bind them wrongly.
+fn question_marks(
+    out: String,
+    first: usize,
+    count: usize,
+    target: TargetDialect,
+) -> polyglot_sql::Result<String> {
+    if count == 0 {
+        return Ok(out);
+    }
+    let tokens = Dialect::get(super::profile::profile(target).base).tokenize(&out)?;
+    let offsets = char_offsets(&out);
+    let span =
+        |t: &polyglot_sql::Token| Some((*offsets.get(t.span.start)?, *offsets.get(t.span.end)?));
+    let number = |s: &str| {
+        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<usize>().ok())
+            .flatten()
+    };
+    // (start, end, n) of each `?n`; a tokenizer reads it as one token or as `?` and a number.
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some((start, end)) = span(&tokens[i]) else {
+            i += 1;
+            continue;
+        };
+        match out[start..end].strip_prefix('?') {
+            Some("") => {
+                let next = tokens
+                    .get(i + 1)
+                    .filter(|n| n.span.start == tokens[i].span.end);
+                match next.and_then(&span) {
+                    Some((s, e)) if number(&out[s..e]).is_some() => {
+                        found.push((start, e, number(&out[s..e])));
+                        i += 1;
+                    }
+                    _ => found.push((start, end, None)),
+                }
+            }
+            Some(digits) if number(digits).is_some() => found.push((start, end, number(digits))),
+            _ => {}
+        }
+        i += 1;
+    }
+    let in_order = found.len() == count
+        && found
+            .iter()
+            .enumerate()
+            .all(|(k, &(_, _, n))| n == Some(first + k + 1));
+    if !in_order {
+        return Err(polyglot_sql::Error::unsupported(
+            "`?` parameters reordered or repeated by the translation (bind with ParamStyle::Dollar)",
+            target.name(),
+        ));
+    }
+    let mut written = String::with_capacity(out.len());
+    let mut copied = 0;
+    for &(start, end, _) in &found {
+        written.push_str(&out[copied..start]);
+        written.push('?');
+        copied = end;
+    }
+    written.push_str(&out[copied..]);
+    Ok(written)
+}
+
+/// `NAME` of a `$$NAME$$` placeholder token: letters, digits and `_`, not starting with a digit.
+fn placeholder_name(token: &str) -> Option<&str> {
+    let name = token.strip_prefix("$$")?.strip_suffix("$$")?;
+    let mut chars = name.chars();
+    let first = chars.next()?;
+    ((first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_'))
+    .then_some(name)
+}
+
+/// `name` as a HANA quoted identifier.
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// How the parameters of the statement being translated are written.
+#[derive(Clone)]
+struct Binding {
+    style: ParamStyle,
+    types: Vec<ParamType>,
+}
+
+thread_local! {
+    static BINDING: RefCell<Option<Binding>> = const { RefCell::new(None) };
+}
+
+/// Restores the previous [`BINDING`] on drop, including during unwinding.
+struct BindingGuard(Option<Binding>);
+
+impl BindingGuard {
+    fn set(binding: Binding) -> Self {
+        BindingGuard(BINDING.with(|b| b.replace(Some(binding))))
+    }
+}
+
+impl Drop for BindingGuard {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        BINDING.with(|b| *b.borrow_mut() = prev);
+    }
+}
+
+/// Every `$n` [`protect`] wrote: `?n` or `$n` as [`Binding::style`] says, cast to `DATE` or
+/// `TIMESTAMP` when the `n`-th type is one. Runs before the target's own transform, so the
+/// target spells the type.
+fn bind(expr: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    let Some(binding) = BINDING.with(|b| b.borrow().clone()) else {
+        return Ok(expr);
+    };
+    transform_all(expr, &|e| {
+        Ok(match protected_index(&e) {
+            Some(n) => parameter(n, &binding, ctx.target),
+            None => e,
+        })
+    })
+}
+
+/// `n` of a parameter `$n` from [`protect`]. The parser reads `$n` as a numbered parameter,
+/// or, where it expects a placeholder, as a named one called `n`.
+fn protected_index(e: &Expression) -> Option<u32> {
+    let Expression::Parameter(p) = e else {
+        return None;
+    };
+    match (p.style, p.index, p.name.as_deref()) {
+        (ParameterStyle::Dollar, Some(n), None) => Some(n),
+        (ParameterStyle::Colon, None, Some(name))
+            if !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            name.parse().ok()
+        }
+        _ => None,
+    }
+}
+
+fn parameter(n: u32, binding: &Binding, target: TargetDialect) -> Expression {
+    let this = match binding.style {
+        // `?n`, made plain `?` after generation by [`question_marks`].
+        ParamStyle::Question => Expression::Placeholder(Placeholder { index: Some(n) }),
+        ParamStyle::Dollar => Expression::Parameter(Box::new(Parameter {
+            name: None,
+            index: Some(n),
+            style: ParameterStyle::Dollar,
+            quoted: false,
+            string_quoted: false,
+            expression: None,
+        })),
+    };
+    let ty = n
+        .checked_sub(1)
+        .and_then(|i| binding.types.get(i as usize))
+        .copied()
+        .unwrap_or_default();
+    let to = match ty {
+        ParamType::Date => DataType::Date,
+        // BigQuery's TIMESTAMP has a time zone and does not compare with DATETIME, the type of
+        // OMOP's datetime columns there; polyglot maps every timestamp to TIMESTAMP.
+        ParamType::Timestamp if target == TargetDialect::BigQuery => DataType::Custom {
+            name: "datetime".to_string(),
+        },
+        ParamType::Timestamp => DataType::Timestamp {
+            precision: None,
+            timezone: false,
+        },
+        _ => return this,
+    };
+    Expression::Cast(Box::new(Cast {
+        this,
+        to,
+        trailing_comments: Vec::new(),
+        double_colon_syntax: false,
+        format: None,
+        default: None,
+        inferred_type: None,
+    }))
+}
+
+/// Every [`PLACEHOLDER_MARK`] identifier in a table or column name becomes the unquoted
+/// `$$NAME$$`. Runs right before generation, so no target pass sees the name.
+fn unprotect(expr: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+    transform_all(expr, &|mut e| {
+        match &mut e {
+            Expression::Identifier(id) => unmark(id),
+            Expression::Column(c) => {
+                unmark(&mut c.name);
+                if let Some(t) = &mut c.table {
+                    unmark(t);
+                }
+            }
+            Expression::Dot(d) => unmark(&mut d.field),
+            Expression::Table(t) => unmark_table(t),
+            Expression::Insert(i) => unmark_table(&mut i.table),
+            Expression::Upsert(u) => unmark_table(&mut u.table),
+            Expression::Update(u) => {
+                unmark_table(&mut u.table);
+                u.extra_tables.iter_mut().for_each(unmark_table);
+            }
+            Expression::Delete(d) => {
+                unmark_table(&mut d.table);
+                d.using.iter_mut().for_each(unmark_table);
+                d.tables.iter_mut().for_each(unmark_table);
+            }
+            Expression::CreateTable(c) => {
+                unmark_table(&mut c.name);
+                if let Some(t) = &mut c.clone_source {
+                    unmark_table(t);
+                }
+            }
+            Expression::DropTable(d) => d.names.iter_mut().for_each(unmark_table),
+            _ => {}
+        }
+        Ok(e)
+    })
+}
+
+fn unmark_table(t: &mut TableRef) {
+    unmark(&mut t.name);
+    for id in [&mut t.schema, &mut t.catalog].into_iter().flatten() {
+        unmark(id);
+    }
+}
+
+fn unmark(id: &mut Identifier) {
+    if id.quoted {
+        if let Some(name) = id.name.strip_prefix(PLACEHOLDER_MARK) {
+            id.name = format!("$${name}$$");
+            id.quoted = false;
+        }
+    }
+}
+
+/// `out`, unless a placeholder without a value sits where [`unprotect`] does not look: then
+/// it would be printed as a quoted name, not as written.
+fn kept_every_placeholder(out: String, target: TargetDialect) -> polyglot_sql::Result<String> {
+    match out.find(PLACEHOLDER_MARK) {
+        None => Ok(out),
+        Some(i) => {
+            let name: String = out[i + PLACEHOLDER_MARK.len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .collect();
+            Err(polyglot_sql::Error::unsupported(
+                format!("schema placeholder $${name}$$ without a value in this position"),
+                target.name(),
+            ))
+        }
+    }
 }
 
 /// `polyglot_sql::transpile_with_by_name(sql, "hana", write)` under the OHDSI complexity guard.
@@ -142,6 +508,63 @@ mod tests {
                 "{sql}"
             );
         }
+    }
+
+    /// Only `?` and `$$NAME$$` tokens change; literals, quoted names and comments do not.
+    #[test]
+    fn protect_rewrites_tokens_only() {
+        let schemas = BTreeMap::from([("SCHEMA".to_string(), "c\"dm".to_string())]);
+        let sql = "SELECT '?', '$$SCHEMA$$', \"$$SCHEMA$$\", \"a?\" FROM $$SCHEMA$$.t, $$X$$.u \
+                   WHERE a = ? -- ? $$SCHEMA$$\n AND b = 'it''s?' AND c = ?";
+        let (out, n) = protect(sql, &schemas, 2, TargetDialect::DuckDb).unwrap();
+        assert_eq!(
+            out,
+            format!(
+                "SELECT '?', '$$SCHEMA$$', \"$$SCHEMA$$\", \"a?\" FROM \"c\"\"dm\".t, \
+                 \"{PLACEHOLDER_MARK}X\".u WHERE a = $3 -- ? $$SCHEMA$$\n AND b = 'it''s?' AND c = $4"
+            )
+        );
+        assert_eq!(n, 2);
+        assert_eq!(placeholder_name("$$A_1$$"), Some("A_1"));
+        assert_eq!(placeholder_name("$$1A$$"), None);
+        assert_eq!(placeholder_name("$$a b$$"), None);
+    }
+
+    #[test]
+    fn question_marks_need_every_parameter_once_in_order() {
+        let t = TargetDialect::SqlServer;
+        assert_eq!(
+            question_marks(
+                "SELECT a FROM t WHERE b = ?3 AND c = '?1' AND [?2] = ?4".into(),
+                2,
+                2,
+                t
+            )
+            .unwrap(),
+            "SELECT a FROM t WHERE b = ? AND c = '?1' AND [?2] = ?"
+        );
+        for (out, first, count) in [
+            (
+                "SELECT a FROM t ORDER BY a OFFSET ?2 ROWS FETCH NEXT ?1 ROWS ONLY",
+                0,
+                2,
+            ),
+            ("SELECT a FROM t WHERE b = ?1 OR b = ?1", 0, 1),
+            ("SELECT a FROM t WHERE b = ?1", 0, 2),
+            ("SELECT a FROM t WHERE b = ?2", 0, 1),
+        ] {
+            assert!(
+                matches!(
+                    question_marks(out.into(), first, count, t),
+                    Err(polyglot_sql::Error::Unsupported { .. })
+                ),
+                "{out}"
+            );
+        }
+        assert_eq!(
+            question_marks("SELECT 1".into(), 0, 0, t).unwrap(),
+            "SELECT 1"
+        );
     }
 
     #[test]

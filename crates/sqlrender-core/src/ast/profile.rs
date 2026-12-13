@@ -799,6 +799,7 @@ mod tests {
         let opts = crate::TranslateOptions {
             temp_emulation_schema: Some("tmp".into()),
             session_id: Some("abcdefgh".into()),
+            ..Default::default()
         };
         let with_schema = |sql| {
             crate::translate::translate_any_target(sql, TargetDialect::Impala, &opts).unwrap()
@@ -858,6 +859,7 @@ mod tests {
         let opts = crate::TranslateOptions {
             temp_emulation_schema: Some("tmp".into()),
             session_id: Some("abcdefgh".into()),
+            ..Default::default()
         };
         assert_eq!(
             crate::translate::translate_any_target(
@@ -941,6 +943,7 @@ mod tests {
         let opts = crate::TranslateOptions {
             temp_emulation_schema: Some("ts".into()),
             session_id: Some("abcdefgh".into()),
+            ..Default::default()
         };
         let with_schema =
             |sql| crate::translate::translate_any_target(sql, TargetDialect::Iris, &opts).unwrap();

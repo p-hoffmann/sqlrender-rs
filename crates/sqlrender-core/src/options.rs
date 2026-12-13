@@ -2,6 +2,7 @@
 
 use crate::error::TranslateError;
 use std::collections::hash_map::RandomState;
+use std::collections::BTreeMap;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
@@ -23,10 +24,56 @@ const ID_CHARS: &[u8] = b"abcdefghijklmnopqrstuvwxyz0123456789";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TranslateOptions {
-    /// Schema for emulated temp tables. `None` means the current schema.
+    /// Schema for emulated temp tables. `None` means the current schema. No effect on
+    /// `"hana"` input ([`crate::translate_from`]), which gets no temp table emulation.
     pub temp_emulation_schema: Option<String>,
     /// Session ID for unique temp table names. `None` uses [`global_session_id`].
     pub session_id: Option<String>,
+    /// Values of HANA schema placeholders, by name: `"SCHEMA" → "cdm"` turns `$$SCHEMA$$` into
+    /// the quoted identifier `"cdm"` (in the target's quoting). A placeholder without a value
+    /// is kept as written. A placeholder is a whole `$$NAME$$` token; inside a string literal
+    /// or a quoted identifier it is text. Read only for `"hana"` input; [`crate::translate`]
+    /// and `"sql server"` input ignore it.
+    pub schema_placeholders: BTreeMap<String, String>,
+    /// How the `?` parameters of `"hana"` input are written. Ignored for other input.
+    pub param_style: ParamStyle,
+    /// The type of each `?` parameter of `"hana"` input, in order of appearance (across all
+    /// statements); parameters past the end of the list are [`ParamType::Text`]. Ignored for
+    /// other input.
+    pub param_types: Vec<ParamType>,
+}
+
+/// How a `?` parameter of HANA input is written for the target.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ParamStyle {
+    /// `?`, as written (JDBC, ODBC and most drivers; the usual choice for SQL Server). A
+    /// statement whose target translation reorders or repeats parameters (T-SQL prints
+    /// `LIMIT ? OFFSET ?` as `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`) is
+    /// [`crate::TranslateError::Unsupported`], since positional values would bind wrongly.
+    #[default]
+    Question,
+    /// `$1`, `$2`, … numbered in order of appearance (PostgreSQL and DuckDB drivers). polyglot
+    /// spells a numbered parameter `@P1` for SQL Server.
+    Dollar,
+}
+
+/// The type of a value bound to a `?` parameter of HANA input. A [`ParamType::Date`] or
+/// [`ParamType::Timestamp`] parameter is written as `CAST(? AS DATE)` /
+/// `CAST(? AS TIMESTAMP)` (in the target's type names; `DATETIME` on BigQuery), so a value
+/// bound as text compares as a date; the other types are written as is.
+///
+/// D2E's query parameter types (`QueryObject.parameterPlaceholders[].type`) map as:
+/// `text` and `buffer` → [`ParamType::Text`], `num` and `integer` → [`ParamType::Number`],
+/// `time` → [`ParamType::Date`] or [`ParamType::Timestamp`], whichever the attribute is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ParamType {
+    #[default]
+    Text,
+    Number,
+    Date,
+    Timestamp,
 }
 
 impl TranslateOptions {
@@ -44,6 +91,28 @@ impl TranslateOptions {
     /// Sets [`Self::session_id`] (validated when translating).
     pub fn with_session_id(mut self, id: impl Into<String>) -> Self {
         self.session_id = Some(id.into());
+        self
+    }
+
+    /// Adds a value to [`Self::schema_placeholders`]: `name` without the `$$`.
+    pub fn with_schema_placeholder(
+        mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> Self {
+        self.schema_placeholders.insert(name.into(), value.into());
+        self
+    }
+
+    /// Sets [`Self::param_style`].
+    pub fn with_param_style(mut self, style: ParamStyle) -> Self {
+        self.param_style = style;
+        self
+    }
+
+    /// Sets [`Self::param_types`].
+    pub fn with_param_types(mut self, types: impl IntoIterator<Item = ParamType>) -> Self {
+        self.param_types = types.into_iter().collect();
         self
     }
 }

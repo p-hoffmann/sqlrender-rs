@@ -538,6 +538,7 @@ mod tests {
         let opts = TranslateOptions {
             temp_emulation_schema: None,
             session_id: Some("abcdefgh".into()),
+            ..Default::default()
         };
         for (t, sql) in [
             (Redshift, "SELECT DATEADD(y, 1, d) FROM t"),

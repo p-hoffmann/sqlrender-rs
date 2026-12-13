@@ -1,7 +1,7 @@
 //! Every HANA statement captured from D2E's query-gen-svc (fixtures/hana/corpus.jsonl) must parse
 //! with polyglot's HANA dialect.
-use polyglot_sql::DialectType;
 use serde::Deserialize;
+use sqlrender_core::{translate_from, ParamStyle, ParamType, TranslateError, TranslateOptions};
 
 #[derive(Deserialize)]
 struct Row {
@@ -23,13 +23,20 @@ fn load() -> Vec<Row> {
         .collect()
 }
 
-/// The schema placeholders are not SQL; stand-in names keep the statement parseable until the
-/// translator protects them itself.
-fn with_schema_names(sql: &str) -> String {
-    sql.replace("$$SCHEMA_DIRECT_CONN$$", "CDM")
-        .replace("$$SCHEMA$$", "CDM")
-        .replace("$$VOCAB_SCHEMA$$", "VOCAB")
-        .replace("$$RESULT_SCHEMA$$", "RESULTS")
+/// The options D2E translates a corpus statement with: its schemas and its parameter types.
+fn options(params: &[String]) -> TranslateOptions {
+    let types = params.iter().map(|p| match p.as_str() {
+        "num" | "integer" => ParamType::Number,
+        "time" => ParamType::Date,
+        _ => ParamType::Text,
+    });
+    TranslateOptions::new()
+        .with_schema_placeholder("SCHEMA", "cdm")
+        .with_schema_placeholder("SCHEMA_DIRECT_CONN", "cdm")
+        .with_schema_placeholder("VOCAB_SCHEMA", "vocab")
+        .with_schema_placeholder("RESULT_SCHEMA", "results")
+        .with_param_style(ParamStyle::Dollar)
+        .with_param_types(types)
 }
 
 #[test]
@@ -60,12 +67,15 @@ fn corpus_is_well_formed() {
     }
 }
 
+/// Read through `translate_from`, so placeholders and parameters are protected as the
+/// translator does it. A construct without a translation yet is not a parse failure.
 #[test]
 fn corpus_parses_as_hana() {
     let rows = load();
     let mut failed = Vec::new();
     for r in &rows {
-        if let Err(e) = polyglot_sql::parse(&with_schema_names(&r.sql), DialectType::HANA) {
+        let got = translate_from(&r.sql, "hana", "duckdb", &options(&r.params));
+        if let Err(e @ TranslateError::Parse { .. }) = got {
             failed.push(format!("{} [{}]: {e}", r.id, r.source));
         }
     }

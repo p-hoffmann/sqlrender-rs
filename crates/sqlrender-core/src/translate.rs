@@ -61,11 +61,17 @@ pub(crate) fn hana_statements(
     let ctx = context(target, opts)?;
     let parts = split_sql_terminated(sql);
     let mut out = Vec::with_capacity(parts.len());
+    let mut params = 0;
     for (i, (stmt, _)) in parts.iter().enumerate() {
         out.push(if stmt.trim().is_empty() {
             String::new()
         } else {
-            guarded(|| ast::hana_dialect::translate_statement(stmt, &ctx, i + 1))??
+            let before = params;
+            let (sql, n) = guarded(|| {
+                ast::hana_dialect::translate_statement(stmt, &ctx, opts, before, i + 1)
+            })??;
+            params += n;
+            sql
         });
     }
     let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
