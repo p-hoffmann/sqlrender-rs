@@ -106,7 +106,7 @@ fn string_field(obj: &JsValue, name: &str) -> Result<Option<String>, Failure> {
 /// What one parenthesis or `CASE` level costs in [`nesting_depth`]. A sub-query level
 /// (`( SELECT` / `( WITH`) recurses through several parser, transform and generator frames, and
 /// translation time grows steeply with sub-query depth (25 nested levels took about 10 s per
-/// target in CI), so it counts as [`SUBQUERY_WEIGHT`] levels: 8 nested sub-queries at most.
+/// target in CI), so it counts as `SUBQUERY_WEIGHT` levels: 8 nested sub-queries at most.
 const SUBQUERY_WEIGHT: usize = 25;
 
 /// The most `UNION` / `INTERSECT` / `EXCEPT` / `MINUS` operators in one statement. Chains are
@@ -117,7 +117,7 @@ pub const MAX_SET_OPERATORS: usize = 100;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Shape {
     /// The deepest nesting of parentheses plus `CASE` blocks at any point; a sub-query counts
-    /// [`SUBQUERY_WEIGHT`].
+    /// `SUBQUERY_WEIGHT`.
     pub depth: usize,
     /// Set operators in the statement.
     pub set_operators: usize,
