@@ -1,6 +1,6 @@
 mod common;
 use common::exec::{assert_result, load_script, normalise_cell, prepare, Script};
-use common::hana::{hana_to, DATE_DIFFERENCES, FUNCTIONS};
+use common::hana::{hana_to, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS};
 use duckdb::types::{TimeUnit, Value};
 use duckdb::Connection;
 use sqlrender_core::TargetDialect;
@@ -137,14 +137,21 @@ mod datediff_month_boundary {
 
 /// HANA statements translated by polyglot's HANA dialect (the `translate_from` pipeline is not
 /// used yet), evaluated on DuckDB.
-fn hana_values(cases: &[(&str, &str)]) {
+fn hana_values(cases: &[(&str, &str)], normalise: bool) {
     let conn = Connection::open_in_memory().unwrap();
     let mut failures = Vec::new();
     for (sql, expected) in cases {
         let translated = hana_to(sql, "duckdb");
         let value = conn
             .query_row(&translated, [], |row| row.get::<_, Value>(0))
-            .map(|v| normalise_cell(cell(v).as_deref()));
+            .map(|v| {
+                let v = cell(v);
+                if normalise {
+                    normalise_cell(v.as_deref())
+                } else {
+                    v.unwrap_or_default()
+                }
+            });
         match value {
             Ok(value) if value == *expected => {}
             other => failures.push(format!(
@@ -157,10 +164,15 @@ fn hana_values(cases: &[(&str, &str)]) {
 
 #[test]
 fn hana_functions() {
-    hana_values(FUNCTIONS);
+    hana_values(FUNCTIONS, true);
 }
 
 #[test]
 fn hana_date_difference_semantics() {
-    hana_values(DATE_DIFFERENCES);
+    hana_values(DATE_DIFFERENCES, true);
+}
+
+#[test]
+fn hana_date_results_stay_dates() {
+    hana_values(DATE_TYPED, false);
 }

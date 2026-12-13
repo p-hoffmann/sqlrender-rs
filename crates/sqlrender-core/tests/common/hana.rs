@@ -55,6 +55,7 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     // A conversion to an integer type truncates the fractional part.
     ("SELECT TO_INTEGER(42.9) FROM DUMMY", "42"),
     ("SELECT TO_INTEGER(-42.9) FROM DUMMY", "-42"),
+    ("SELECT TO_INTEGER('0.99999999999') FROM DUMMY", "0"),
     (
         "SELECT TO_BIGINT('9007199254740993') FROM DUMMY",
         "9007199254740993",
@@ -146,6 +147,20 @@ pub const DATE_DIFFERENCES: &[(&str, &str)] = &[
         "SELECT MONTHS_BETWEEN(TO_DATE('2020-03-15'), TO_DATE('2020-01-15')) FROM DUMMY",
         "-2",
     ),
+    // A month is complete once the start's day of month is reached, so a month-end start
+    // does not complete a month at the end of a shorter month (to be checked on HANA, Task 6).
+    (
+        "SELECT MONTHS_BETWEEN(TO_DATE('2020-01-31'), TO_DATE('2020-02-29')) FROM DUMMY",
+        "0",
+    ),
+    (
+        "SELECT MONTHS_BETWEEN(TO_DATE('2020-03-31'), TO_DATE('2020-02-29')) FROM DUMMY",
+        "-1",
+    ),
+    (
+        "SELECT YEARS_BETWEEN(TO_DATE('2020-02-29'), TO_DATE('2021-02-28')) FROM DUMMY",
+        "0",
+    ),
     (
         "SELECT YEARS_BETWEEN(TO_DATE('2019-12-31'), TO_DATE('2020-01-01')) FROM DUMMY",
         "0",
@@ -157,6 +172,35 @@ pub const DATE_DIFFERENCES: &[(&str, &str)] = &[
     (
         "SELECT YEARS_BETWEEN(TO_DATE('2019-06-01'), TO_DATE('2021-06-01')) FROM DUMMY",
         "2",
+    ),
+];
+
+/// Values whose rendering shows the result type: compared as the database returns them,
+/// without dropping a `00:00:00` time.
+pub const DATE_TYPED: &[(&str, &str)] = &[
+    (
+        "SELECT ADD_DAYS(TO_DATE('2020-01-01'), 1) FROM DUMMY",
+        "2020-01-02",
+    ),
+    (
+        "SELECT ADD_MONTHS(TO_DATE('2020-01-31'), 1) FROM DUMMY",
+        "2020-02-29",
+    ),
+    (
+        "SELECT ADD_YEARS(DATE '2020-02-29', 1) FROM DUMMY",
+        "2021-02-28",
+    ),
+    (
+        "SELECT TO_VARCHAR(ADD_DAYS(TO_DATE('2020-01-01'), 1)) FROM DUMMY",
+        "2020-01-02",
+    ),
+    (
+        "SELECT TO_VARCHAR(TO_DATE('2020-01-15')) FROM DUMMY",
+        "2020-01-15",
+    ),
+    (
+        "SELECT ADD_SECONDS(TO_DATE('2020-01-01'), 1) FROM DUMMY",
+        "2020-01-01 00:00:01",
     ),
 ];
 

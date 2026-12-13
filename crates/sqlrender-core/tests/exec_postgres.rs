@@ -1,6 +1,6 @@
 mod common;
 use common::exec::{assert_result, load_script, normalise_cell, prepare};
-use common::hana::{hana_to, DATE_DIFFERENCES, FUNCTIONS};
+use common::hana::{hana_to, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS};
 use postgres::{Client, NoTls, SimpleQueryMessage};
 use sqlrender_core::{translate, TargetDialect, TranslateOptions};
 
@@ -241,7 +241,7 @@ WHERE  LOWER(nspname) = 'pg_catalog'
 
 /// HANA statements translated by polyglot's HANA dialect (the `translate_from` pipeline is not
 /// used yet), evaluated on PostgreSQL.
-fn hana_values(cases: &[(&str, &str)]) {
+fn hana_values(cases: &[(&str, &str)], normalise: bool) {
     let url =
         std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
     let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
@@ -250,7 +250,8 @@ fn hana_values(cases: &[(&str, &str)]) {
         let translated = hana_to(sql, "postgresql");
         let value = client.simple_query(&translated).map(|messages| {
             messages.iter().find_map(|m| match m {
-                SimpleQueryMessage::Row(row) => Some(normalise_cell(row.get(0))),
+                SimpleQueryMessage::Row(row) if normalise => Some(normalise_cell(row.get(0))),
+                SimpleQueryMessage::Row(row) => Some(row.get(0).unwrap_or_default().to_string()),
                 _ => None,
             })
         });
@@ -267,11 +268,17 @@ fn hana_values(cases: &[(&str, &str)]) {
 #[test]
 #[ignore = "needs PG_URL; run with --include-ignored"]
 fn hana_functions() {
-    hana_values(FUNCTIONS);
+    hana_values(FUNCTIONS, true);
 }
 
 #[test]
 #[ignore = "needs PG_URL; run with --include-ignored"]
 fn hana_date_difference_semantics() {
-    hana_values(DATE_DIFFERENCES);
+    hana_values(DATE_DIFFERENCES, true);
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_date_results_stay_dates() {
+    hana_values(DATE_TYPED, false);
 }
