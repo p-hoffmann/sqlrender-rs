@@ -13,7 +13,7 @@ translate("SELECT TOP 10 * FROM t;", "postgresql"); // "SELECT * FROM t LIMIT 10
 core names one, `construct`.
 
 WebAssembly cannot grow its stack as the native build does, so statements whose parentheses and
-`CASE` blocks nest deeper than 256 levels are refused with kind `TooDeep`.
+`CASE` blocks nest deeper than 510 levels are refused with kind `TooDeep`.
 
 ## Build
 

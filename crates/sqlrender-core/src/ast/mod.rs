@@ -430,12 +430,25 @@ fn transpile(stmt: &str, target: &str) -> polyglot_sql::Result<String> {
 /// stack-safe at that depth (`stacker` feature).
 const MAX_AST_DEPTH: usize = 4096;
 
+/// The parser depth limit on wasm32. polyglot lowers its default there to 32, which refuses
+/// ordinary nesting; the WebAssembly binding gives its module a stack for the native limit
+/// (polyglot's 1024, which the deepest statement the AST guard accepts needs) and bounds the
+/// nesting itself.
+#[cfg(target_arch = "wasm32")]
+const WASM_MAX_PARSER_DEPTH: usize = 1024;
+
 /// polyglot's complexity guard with [`MAX_AST_DEPTH`].
 fn complexity_guard() -> polyglot_sql::ComplexityGuardOptions {
-    polyglot_sql::ComplexityGuardOptions {
+    #[allow(unused_mut)]
+    let mut guard = polyglot_sql::ComplexityGuardOptions {
         max_ast_depth: Some(MAX_AST_DEPTH),
         ..Default::default()
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        guard.max_parser_depth = Some(WASM_MAX_PARSER_DEPTH);
     }
+    guard
 }
 
 /// `polyglot_sql::transpile_by_name(sql, "ohdsi", target)` under [`complexity_guard`].

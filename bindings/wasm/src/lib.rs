@@ -11,7 +11,7 @@ use wasm_bindgen::prelude::*;
 /// stacks as the native build does (`sqlrender-core`'s `stack.rs`), so deeper statements are
 /// refused up front with kind `TooDeep` instead of overflowing the module's fixed stack, which
 /// traps. The module's stack (build.rs) is sized for this depth.
-pub const MAX_NESTING: usize = 256;
+pub const MAX_NESTING: usize = 510;
 
 /// A failure as the JS wrapper reports it.
 #[derive(Debug, PartialEq, Eq)]
