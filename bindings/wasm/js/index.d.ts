@@ -13,6 +13,7 @@ export type ErrorKind =
   | "Parse"
   | "Engine"
   | "InvalidOption"
+  | "InstanceUnusable"
   | "TooDeep"
   | "Other";
 
@@ -30,3 +31,9 @@ export function translate(
 ): string;
 
 export function supportedDialects(): string[];
+
+/**
+ * Resolves once an instance that overflowed the call stack has been replaced. Calls made after
+ * the replacement is ready (normally a few milliseconds) work without it.
+ */
+export function reinitialize(): Promise<void>;

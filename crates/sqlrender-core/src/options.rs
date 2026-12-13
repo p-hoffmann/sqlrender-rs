@@ -50,6 +50,9 @@ impl TranslateOptions {
 }
 
 /// A random session ID: 8 characters, a letter from `a-z` first, then `a-z0-9`.
+///
+/// On wasm32 the clock is not available and `RandomState` has no entropy source there, so the ID
+/// is predictable: a binding for that target must supply its own session ID.
 pub fn generate_session_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let mut hasher = RandomState::new().build_hasher();

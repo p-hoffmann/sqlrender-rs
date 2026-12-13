@@ -1,6 +1,12 @@
 name: wasm
 on:
   push:
+    paths:
+      - bindings/wasm/**
+      - crates/sqlrender-core/**
+      - Cargo.*
+      - rust-toolchain.toml
+      - .github/workflows/wasm.yml
   pull_request:
     paths:
       - bindings/wasm/**
@@ -10,8 +16,9 @@ on:
       - .github/workflows/wasm.yml
   workflow_dispatch:
 
-# The WebAssembly binding (bindings/wasm): builds the package, runs the Deno tests against it
-# and uploads it as the `sqlrender-wasm-package` artifact. Nothing is published.
+# The WebAssembly binding (bindings/wasm): builds the package, runs the Deno tests and a Node
+# smoke test against it and uploads it as the `sqlrender-wasm-package` artifact. Nothing is
+# published.
 env:
   CARGO_BUILD_JOBS: 4
 
@@ -28,39 +35,36 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Native unit tests of the binding
-        run: cargo test -p sqlrender-wasm
+        run: cargo test --locked -p sqlrender-wasm
       - name: Install wasm-bindgen-cli
-        run: |
-          cargo install wasm-bindgen-cli --version 0.2.130 --locked
-
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Build the package
         run: bindings/wasm/build.sh
-      - name: Deno tests
-        run: deno test --allow-read bindings/wasm/test
-      - name: wasm-opt size (measurement only)
+      - name: Nesting probe
         continue-on-error: true
+        run: deno run --allow-read bindings/wasm/test/probe.ts 2>&1 | grep PROBE
+      - name: Deno tests
+        run: deno test --allow-read bindings/wasm/test/translate_test.ts
+      - name: Node smoke test
         run: |
-          sudo apt-get install -y binaryen
-          wasm-opt --version
-          wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
-            --enable-nontrapping-float-to-int --enable-reference-types \
-            -o "$RUNNER_TEMP/opt.wasm" bindings/wasm/pkg/sqlrender_wasm_bg.wasm
-          ls -l "$RUNNER_TEMP/opt.wasm"
-          gzip -9 -c "$RUNNER_TEMP/opt.wasm" | wc -c | sed 's/^/opt gzip bytes: /'
-          deno eval "await WebAssembly.compile(Deno.readFileSync('$RUNNER_TEMP/opt.wasm')); console.log('opt compiles')"
+          node --input-type=module -e "
+            import { translate, SqlRenderError } from './bindings/wasm/pkg/index.js';
+            const out = translate('SELECT TOP 10 * FROM t;', 'postgresql');
+            if (out !== 'SELECT * FROM t LIMIT 10;') throw new Error(out);
+            try { translate('SELECT 1', 'nosuch'); throw new Error('no error'); }
+            catch (e) { if (!(e instanceof SqlRenderError) || e.kind !== 'UnknownDialect') throw e; }
+            console.log('node ok');
+          "
       - name: Size
         run: |
           ls -l bindings/wasm/pkg
           gzip -9 -k -c bindings/wasm/pkg/sqlrender_wasm_bg.wasm | wc -c | sed 's/^/gzip bytes: /'
           { echo "## wasm package"; ls -l bindings/wasm/pkg | sed 's/^/    /'; } >> "$GITHUB_STEP_SUMMARY"
-      - name: Cargo.lock as resolved
-        run: git diff --stat -- Cargo.lock || true
       - uses: actions/upload-artifact@v4
         with:
           name: sqlrender-wasm-package
           path: bindings/wasm/pkg
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cargo-lock
-          path: Cargo.lock

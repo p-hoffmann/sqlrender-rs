@@ -103,12 +103,32 @@ fn string_field(obj: &JsValue, name: &str) -> Result<Option<String>, Failure> {
         .ok_or_else(|| Failure::new("InvalidOption", format!("option {name} must be a string")))
 }
 
-/// The nesting depth of `sql`: the larger of its deepest parenthesis nesting plus `CASE`
-/// nesting at any point. Strings, quoted identifiers and comments are skipped.
-pub fn nesting_depth(sql: &str) -> usize {
+/// What one parenthesis or `CASE` level costs in [`nesting_depth`]. A sub-query level
+/// (`( SELECT` / `( WITH`) recurses through several parser, transform and generator frames, so
+/// it counts as [`SUBQUERY_WEIGHT`] levels.
+const SUBQUERY_WEIGHT: usize = 8;
+
+/// The most `UNION` / `INTERSECT` / `EXCEPT` / `MINUS` operators in one statement. Chains are
+/// left-deep, so their recursion depth grows with the length although no parenthesis does.
+pub const MAX_SET_OPERATORS: usize = 100;
+
+/// The shape of a statement that decides whether it fits the host's call stack.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Shape {
+    /// The deepest nesting of parentheses plus `CASE` blocks at any point; a sub-query counts
+    /// [`SUBQUERY_WEIGHT`].
+    pub depth: usize,
+    /// Set operators in the statement.
+    pub set_operators: usize,
+}
+
+/// The [`Shape`] of `sql`. Strings, quoted identifiers and comments are skipped.
+pub fn shape(sql: &str) -> Shape {
     let b = sql.as_bytes();
     let (mut i, mut depth, mut max) = (0, 0usize, 0usize);
-    let mut cases = 0usize;
+    let mut set_operators = 0usize;
+    // The weight of each open parenthesis and `CASE`, innermost last.
+    let mut open: Vec<(bool, usize)> = Vec::new();
     while i < b.len() {
         match b[i] {
             b'\'' | b'"' | b'`' => {
@@ -143,10 +163,30 @@ pub fn nesting_depth(sql: &str) -> usize {
                 i += 1;
             }
             b'(' => {
-                depth += 1;
+                let mut j = i + 1;
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                let k = (j..b.len())
+                    .find(|&k| !b[k].is_ascii_alphabetic())
+                    .unwrap_or(b.len());
+                let word = &sql[j..k];
+                let w = if word.eq_ignore_ascii_case("select") || word.eq_ignore_ascii_case("with")
+                {
+                    SUBQUERY_WEIGHT
+                } else {
+                    1
+                };
+                open.push((false, w));
+                depth += w;
                 max = max.max(depth);
             }
-            b')' => depth = depth.saturating_sub(1),
+            b')' => {
+                // A `)` closes the innermost parenthesis, not a `CASE`.
+                if let Some(pos) = open.iter().rposition(|(is_case, _)| !is_case) {
+                    depth -= open.remove(pos).1;
+                }
+            }
             c if c.is_ascii_alphabetic() || c == b'_' => {
                 let start = i;
                 while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
@@ -154,12 +194,18 @@ pub fn nesting_depth(sql: &str) -> usize {
                 }
                 let word = &sql[start..i];
                 if word.eq_ignore_ascii_case("case") {
+                    open.push((true, 1));
                     depth += 1;
-                    cases += 1;
                     max = max.max(depth);
-                } else if word.eq_ignore_ascii_case("end") && cases > 0 {
-                    cases -= 1;
-                    depth = depth.saturating_sub(1);
+                } else if word.eq_ignore_ascii_case("end") {
+                    if let Some(pos) = open.iter().rposition(|(is_case, _)| *is_case) {
+                        depth -= open.remove(pos).1;
+                    }
+                } else if ["union", "intersect", "except", "minus"]
+                    .iter()
+                    .any(|w| word.eq_ignore_ascii_case(w))
+                {
+                    set_operators += 1;
                 }
                 continue;
             }
@@ -167,15 +213,35 @@ pub fn nesting_depth(sql: &str) -> usize {
         }
         i += 1;
     }
-    max
+    Shape {
+        depth: max,
+        set_operators,
+    }
+}
+
+/// The deepest nesting of `sql` (see [`Shape::depth`]).
+pub fn nesting_depth(sql: &str) -> usize {
+    shape(sql).depth
 }
 
 fn check_depth(sql: &str) -> Result<(), Failure> {
-    let depth = nesting_depth(sql);
-    if depth > MAX_NESTING {
+    let shape = shape(sql);
+    if shape.depth > MAX_NESTING {
         return Err(Failure::new(
             "TooDeep",
-            format!("statement is nested {depth} levels deep; at most {MAX_NESTING} are supported"),
+            format!(
+                "statement is nested {} levels deep (a sub-query counts {SUBQUERY_WEIGHT}); at most {MAX_NESTING} are supported",
+                shape.depth
+            ),
+        ));
+    }
+    if shape.set_operators > MAX_SET_OPERATORS {
+        return Err(Failure::new(
+            "TooDeep",
+            format!(
+                "statement has {} UNION/INTERSECT/EXCEPT operators; at most {MAX_SET_OPERATORS} are supported",
+                shape.set_operators
+            ),
         ));
     }
     Ok(())
@@ -186,9 +252,12 @@ fn translate_impl(
     target: &str,
     options: &JsValue,
     session_id: impl FnOnce() -> String,
+    check: bool,
 ) -> Result<String, Failure> {
     let opts = Options::from_js(options)?.to_core(session_id);
-    check_depth(sql)?;
+    if check {
+        check_depth(sql)?;
+    }
     let target = TargetDialect::from_name(target)?;
     Ok(sqlrender_core::translate(sql, target, &opts)?)
 }
@@ -206,13 +275,35 @@ fn random_session_id() -> String {
     id
 }
 
-/// Translates OHDSI SQL into `target`; throws `{ kind, message, construct? }`.
-#[wasm_bindgen(js_name = translateRaw)]
-pub fn translate_raw(sql: &str, target: &str, options: JsValue) -> Result<String, JsValue> {
+fn translate_with(
+    sql: &str,
+    target: &str,
+    options: &JsValue,
+    check: bool,
+) -> Result<String, JsValue> {
     thread_local! {
         static SESSION: String = random_session_id();
     }
-    translate_impl(sql, target, &options, || SESSION.with(Clone::clone)).map_err(Failure::into_js)
+    translate_impl(sql, target, options, || SESSION.with(Clone::clone), check)
+        .map_err(Failure::into_js)
+}
+
+/// Translates OHDSI SQL into `target`; throws `{ kind, message, construct? }`.
+#[wasm_bindgen(js_name = translateRaw)]
+pub fn translate_raw(sql: &str, target: &str, options: JsValue) -> Result<String, JsValue> {
+    translate_with(sql, target, &options, true)
+}
+
+/// [`translate_raw`] without the nesting check, so a test can force a host stack overflow.
+/// Not part of the API.
+#[doc(hidden)]
+#[wasm_bindgen(js_name = translateUncheckedForTests)]
+pub fn translate_unchecked_for_tests(
+    sql: &str,
+    target: &str,
+    options: JsValue,
+) -> Result<String, JsValue> {
+    translate_with(sql, target, &options, false)
 }
 
 /// The supported target dialect names.
@@ -245,6 +336,31 @@ mod tests {
             0
         );
         assert_eq!(nesting_depth("SELECT 'it''s (((' FROM t"), 0);
+    }
+
+    #[test]
+    fn a_subquery_counts_more_than_a_parenthesis() {
+        assert_eq!(nesting_depth("SELECT * FROM (SELECT 1) t"), SUBQUERY_WEIGHT);
+        assert_eq!(
+            nesting_depth("SELECT * FROM ( select * FROM (WITH c AS (SELECT 1) SELECT 1) t) u"),
+            3 * SUBQUERY_WEIGHT
+        );
+        assert_eq!(nesting_depth("SELECT f((1), (2))"), 2);
+    }
+
+    #[test]
+    fn set_operators_are_counted_and_limited() {
+        let sql = |n: usize| vec!["SELECT 1"; n + 1].join(" UNION ALL ");
+        assert_eq!(shape(&sql(3)).set_operators, 3);
+        assert!(check_depth(&sql(MAX_SET_OPERATORS)).is_ok());
+        assert_eq!(
+            check_depth(&sql(MAX_SET_OPERATORS + 1)).unwrap_err().kind,
+            "TooDeep"
+        );
+        assert_eq!(
+            shape("SELECT 'a union b' AS \"except\" -- minus").set_operators,
+            0
+        );
     }
 
     #[test]

@@ -3,7 +3,7 @@ name = "sqlrender-wasm"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "WebAssembly build of sqlrender-core for JavaScript runtimes (Deno, Node, browsers)"
+description = "WebAssembly build of sqlrender-core for Deno and Node"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

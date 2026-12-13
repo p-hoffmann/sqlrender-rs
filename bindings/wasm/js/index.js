@@ -1,16 +1,54 @@
-// Loads the WebAssembly module synchronously (Deno or Node), then wraps the raw export so
-// failures are thrown as SqlRenderError.
-import { initSync, supportedDialects, translateRaw } from "./sqlrender_wasm.js";
+// Loads the WebAssembly module (Deno or Node) and wraps the raw exports: failures are thrown as
+// SqlRenderError, and an instance that overflowed the host's call stack is replaced.
+import * as first from "./sqlrender_wasm.js";
 
 const wasmUrl = new URL("./sqlrender_wasm_bg.wasm", import.meta.url);
-let bytes;
-if (typeof Deno !== "undefined") {
-  bytes = Deno.readFileSync(wasmUrl);
-} else {
-  const { readFileSync } = await import("node:fs");
-  bytes = readFileSync(wasmUrl);
+
+async function compile() {
+  if (wasmUrl.protocol === "file:" && typeof Deno === "undefined") {
+    const { readFile } = await import("node:fs/promises");
+    return WebAssembly.compile(await readFile(wasmUrl));
+  }
+  const response = await fetch(wasmUrl);
+  if (!response.ok) throw new Error(`cannot load ${wasmUrl}: ${response.status}`);
+  return WebAssembly.compile(await response.arrayBuffer());
 }
-initSync({ module: bytes });
+
+const compiled = await compile();
+first.initSync({ module: compiled });
+
+let glue = first;
+// A host stack overflow in the middle of a call leaves the instance's own stack pointer and
+// allocator state inconsistent, so it is never used again: the next instance is prepared at once
+// (a fresh copy of the glue module, which holds the instance's state) and replaces it.
+let poisoned = false;
+let generation = 0;
+let spare = null;
+let spareReady = null;
+
+function prepareSpare() {
+  if (spare) return spare;
+  spare = import(`./sqlrender_wasm.js?instance=${++generation}`).then((g) => {
+    g.initSync({ module: compiled });
+    spareReady = g;
+    return g;
+  });
+  return spare;
+}
+
+function swapIn() {
+  glue = spareReady;
+  spare = null;
+  spareReady = null;
+  poisoned = false;
+}
+
+/** Waits until a poisoned instance has been replaced (a no-op otherwise). */
+export async function reinitialize() {
+  if (!poisoned) return;
+  await prepareSpare();
+  swapIn();
+}
 
 export class SqlRenderError extends Error {
   constructor({ kind, message, construct }) {
@@ -21,19 +59,49 @@ export class SqlRenderError extends Error {
   }
 }
 
-export function translate(sql, target, options) {
+const STACK_OVERFLOW = /call stack|too much recursion/i;
+
+function call(fn, args) {
+  if (poisoned) {
+    if (!spareReady) {
+      prepareSpare();
+      throw new SqlRenderError({
+        kind: "InstanceUnusable",
+        message:
+          "the WebAssembly instance overflowed the call stack and is being replaced; retry, or await reinitialize()",
+      });
+    }
+    swapIn();
+  }
   try {
-    return translateRaw(sql, target, options);
+    return glue[fn](...args);
   } catch (e) {
     if (e && typeof e === "object" && typeof e.kind === "string") {
       throw new SqlRenderError(e);
     }
-    // A call stack overflow in the module: the nesting limit should have refused the statement.
-    if (e instanceof RangeError) {
+    if (e instanceof RangeError && STACK_OVERFLOW.test(e.message)) {
+      poisoned = true;
+      prepareSpare();
       throw new SqlRenderError({ kind: "TooDeep", message: String(e.message) });
     }
     throw e;
   }
 }
 
-export { supportedDialects };
+export function translate(sql, target, options) {
+  return call("translateRaw", [sql, target, options]);
+}
+
+export function supportedDialects() {
+  return call("supportedDialects", []);
+}
+
+/** For tests: translate without the nesting check, to force a real stack overflow. */
+export function translateUncheckedForTests(sql, target, options) {
+  return call("translateUncheckedForTests", [sql, target, options]);
+}
+
+/** For tests: whether the current instance overflowed and has not been replaced yet. */
+export function isPoisonedForTests() {
+  return poisoned;
+}
