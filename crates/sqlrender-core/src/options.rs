@@ -60,7 +60,7 @@ pub enum ParamStyle {
 
 /// The type of a value bound to a `?` parameter of HANA input. A [`ParamType::Date`] or
 /// [`ParamType::Timestamp`] parameter is written as `CAST(? AS DATE)` /
-/// `CAST(? AS TIMESTAMP)` (in the target's type names), so a value bound as text compares as
+/// `CAST(? AS TIMESTAMP)` (in the target's type names; `DATETIME` on BigQuery), so a value bound as text compares as
 /// a date; the other types are written as is.
 ///
 /// D2E's query parameter types (`QueryObject.parameterPlaceholders[].type`) map as:

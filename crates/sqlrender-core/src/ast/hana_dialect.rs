@@ -306,13 +306,13 @@ impl Drop for BindingGuard {
 /// Every `$n` [`protect`] wrote: `?n` or `$n` as [`Binding::style`] says, cast to `DATE` or
 /// `TIMESTAMP` when the `n`-th type is one. Runs before the target's own transform, so the
 /// target spells the type.
-fn bind(expr: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+fn bind(expr: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let Some(binding) = BINDING.with(|b| b.borrow().clone()) else {
         return Ok(expr);
     };
     transform_all(expr, &|e| {
         Ok(match protected_index(&e) {
-            Some(n) => parameter(n, &binding),
+            Some(n) => parameter(n, &binding, ctx.target),
             None => e,
         })
     })
@@ -335,7 +335,7 @@ fn protected_index(e: &Expression) -> Option<u32> {
     }
 }
 
-fn parameter(n: u32, binding: &Binding) -> Expression {
+fn parameter(n: u32, binding: &Binding, target: TargetDialect) -> Expression {
     let this = match binding.style {
         // `?n`, made plain `?` after generation by [`question_marks`].
         ParamStyle::Question => Expression::Placeholder(Placeholder { index: Some(n) }),
@@ -355,6 +355,11 @@ fn parameter(n: u32, binding: &Binding) -> Expression {
         .unwrap_or_default();
     let to = match ty {
         ParamType::Date => DataType::Date,
+        // BigQuery's TIMESTAMP has a time zone and does not compare with DATETIME, the type of
+        // OMOP's datetime columns there; polyglot maps every timestamp to TIMESTAMP.
+        ParamType::Timestamp if target == TargetDialect::BigQuery => DataType::Custom {
+            name: "datetime".to_string(),
+        },
         ParamType::Timestamp => DataType::Timestamp {
             precision: None,
             timezone: false,

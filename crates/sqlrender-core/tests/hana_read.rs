@@ -368,7 +368,7 @@ fn reordered_question_marks_are_unsupported() {
         &TranslateOptions::default(),
         &[(
             TargetDialect::PostgreSql,
-            "SELECT a FROM t ORDER BY a LIMIT ? OFFSET ?",
+            "SELECT a FROM t ORDER BY a NULLS FIRST LIMIT ? OFFSET ?",
         )],
     );
 }
