@@ -415,6 +415,13 @@ pub(crate) fn transpile_general(
         let opts = crate::TranslateOptions::default();
         return crate::translate::translate_statements(sql, target, &opts).map(|(out, _)| out);
     }
+    if read.eq_ignore_ascii_case(hana_dialect::NAME) {
+        // One HANA contract: the `translate_from(sql, "hana", write)` path, statement by
+        // statement.
+        let target = TargetDialect::from_name(write)?;
+        let opts = crate::TranslateOptions::default();
+        return crate::translate::hana_statements(sql, target, &opts).map(|(out, _)| out);
+    }
     for name in [read, write] {
         // The OHDSI dialects are internal: only `read == "ohdsi"` selects them.
         if ohdsi_dialect::is_internal(name) || Dialect::get_by_name(name).is_none() {

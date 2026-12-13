@@ -24,6 +24,10 @@ use crate::translate::guarded;
 /// needs as several (e.g. `SELECT … INTO #t FROM …`, which is followed by `ANALYZE t`) stays
 /// one string holding all of them, joined as `translate` joins them. The names of the internal
 /// OHDSI dialects are not accepted anywhere else.
+///
+/// `read == "hana"` is SAP HANA SQL read as [`crate::translate_from()`]`(sql, "hana", write, …)`
+/// reads it, with `write` a SqlRender dialect name, one string per input statement; a HANA
+/// construct without a verified translation is [`TranslateError::Unsupported`].
 pub fn transpile(sql: &str, read: &str, write: &str) -> Result<Vec<String>, TranslateError> {
     guarded(|| crate::ast::transpile_general(sql, read, write))?
 }
@@ -65,6 +69,32 @@ mod tests {
         assert!(matches!(
             transpile("SELECT FROM FROM", "tsql", "duckdb"),
             Err(TranslateError::Parse { .. })
+        ));
+    }
+
+    #[test]
+    fn hana_reads_as_translate_from() {
+        assert_eq!(
+            transpile(
+                "SELECT \"a\" FROM \"t\"; SELECT 2 FROM \"t\"",
+                "hana",
+                "postgresql"
+            )
+            .unwrap(),
+            vec!["SELECT \"a\" FROM \"t\"", "SELECT 2 FROM \"t\""]
+        );
+        assert!(matches!(
+            transpile("SET SCHEMA s", "hana", "duckdb"),
+            Err(TranslateError::Unsupported { .. })
+        ));
+        assert!(matches!(
+            transpile("SELECT ADD_DAYS(d, 1) FROM t", "hana", "duckdb"),
+            Err(TranslateError::Unsupported { .. })
+        ));
+        // `write` is a SqlRender dialect name, as with `read == "ohdsi"`.
+        assert!(matches!(
+            transpile("SELECT 1", "hana", "tsql"),
+            Err(TranslateError::UnknownDialect(_))
         ));
     }
 

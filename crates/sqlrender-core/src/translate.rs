@@ -43,21 +43,33 @@ pub fn translate_from(
     match source {
         SourceDialect::SqlServer => translate(sql, target, opts),
         SourceDialect::Hana => {
-            let ctx = context(target, opts)?;
-            let parts = split_sql_terminated(sql);
-            let mut out = Vec::with_capacity(parts.len());
-            for (i, (stmt, _)) in parts.iter().enumerate() {
-                let translated = if stmt.trim().is_empty() {
-                    String::new()
-                } else {
-                    guarded(|| ast::hana_dialect::translate_statement(stmt, &ctx, i + 1))??
-                };
-                out.push(Some(translated));
-            }
-            let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
+            let (out, terminated) = hana_statements(sql, target, opts)?;
+            let out: Vec<Translated> = out.into_iter().map(Some).collect();
             Ok(join(&out, terminated))
         }
     }
+}
+
+/// The translation of each statement of HANA `sql` (split as [`translate`] splits), and
+/// whether the last input statement ended in `;`. A blank statement is `""`. Used by
+/// [`translate_from`] and [`crate::transpile()`]`(sql, "hana", …)`.
+pub(crate) fn hana_statements(
+    sql: &str,
+    target: TargetDialect,
+    opts: &TranslateOptions,
+) -> Result<(Vec<String>, bool), TranslateError> {
+    let ctx = context(target, opts)?;
+    let parts = split_sql_terminated(sql);
+    let mut out = Vec::with_capacity(parts.len());
+    for (i, (stmt, _)) in parts.iter().enumerate() {
+        out.push(if stmt.trim().is_empty() {
+            String::new()
+        } else {
+            guarded(|| ast::hana_dialect::translate_statement(stmt, &ctx, i + 1))??
+        });
+    }
+    let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
+    Ok((out, terminated))
 }
 
 /// One translated statement. `None`: a non-blank statement the target drops entirely (its

@@ -58,3 +58,30 @@ fn hana_syntax_error_is_parse_error() {
         "{err:?}"
     );
 }
+
+/// Statement kinds outside the HANA path's list are rejected on every target, never passed
+/// through.
+#[test]
+fn unlisted_statement_kinds_are_unsupported() {
+    for sql in [
+        "SET SCHEMA s",
+        "CREATE PROCEDURE p AS BEGIN SELECT 1 FROM DUMMY; END",
+    ] {
+        for &target in TargetDialect::all() {
+            let got = translate_from(sql, "hana", target.name(), &TranslateOptions::default());
+            match &got {
+                Err(TranslateError::Unsupported {
+                    construct,
+                    target: t,
+                }) => {
+                    assert!(construct.contains("statement"), "{sql}: {construct}");
+                    assert_eq!(t, target.name());
+                }
+                other => panic!(
+                    "{sql} ({}): expected Unsupported, got {other:?}",
+                    target.name()
+                ),
+            }
+        }
+    }
+}

@@ -8,13 +8,57 @@
 //! (`Dialect::reject_hana_source_semantics`, before any normalisation, and the generator's
 //! HANA checks) with `polyglot_sql::Error::Unsupported`; that becomes
 //! [`TranslateError::Unsupported`] naming the construct and the target.
+//!
+//! polyglot's check covers only the nodes it tags as HANA source semantics, so a statement of
+//! another kind (`SET SCHEMA`, `CREATE PROCEDURE`, …) would be passed through. Only the
+//! statement kinds in [`translatable`] are translated; every other one is rejected the same way.
 
 use super::{ohdsi_dialect, ActiveGuard, Pipeline, TransformCtx};
 use crate::dialect::TargetDialect;
 use crate::error::TranslateError;
+use polyglot_sql::Expression;
 
 /// polyglot's built-in HANA dialect.
-const NAME: &str = "hana";
+pub(super) const NAME: &str = "hana";
+
+/// Whether the HANA path translates a statement of this kind: queries (with `WITH` and set
+/// operations), `INSERT`, `UPDATE`, `DELETE`, `CREATE TABLE`, `DROP TABLE`, `MERGE` and
+/// `UPSERT`. polyglot still checks what is HANA-specific inside them.
+fn translatable(statement: &Expression) -> bool {
+    match statement {
+        Expression::Select(_)
+        | Expression::Union(_)
+        | Expression::Intersect(_)
+        | Expression::Except(_)
+        | Expression::Insert(_)
+        | Expression::Update(_)
+        | Expression::Delete(_)
+        | Expression::CreateTable(_)
+        | Expression::DropTable(_)
+        | Expression::Merge(_)
+        | Expression::Upsert(_) => true,
+        Expression::Paren(p) => translatable(&p.this),
+        Expression::Subquery(s) => translatable(&s.this),
+        _ => false,
+    }
+}
+
+/// An [`TranslateError::Unsupported`] for each statement of `stmt` whose kind the HANA path
+/// does not translate.
+fn check_statement_kinds(stmt: &str, target: TargetDialect) -> polyglot_sql::Result<()> {
+    for statement in super::parse(stmt, NAME)? {
+        if !translatable(&statement) {
+            return Err(polyglot_sql::Error::unsupported(
+                format!(
+                    "HANA {} statement has no verified target mapping",
+                    statement.variant_name()
+                ),
+                target.name(),
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// Translates one HANA statement (no terminator) for `ctx.target`. `statement` is the 1-based
 /// statement number used in parse errors.
@@ -33,7 +77,8 @@ pub(crate) fn translate_statement(
     };
     let _active = ActiveGuard::set(&ctx, pipeline);
     let write = super::polyglot_target(ctx.target, pipeline.ohdsi_writer);
-    transpile(stmt, write)
+    check_statement_kinds(stmt, ctx.target)
+        .and_then(|()| transpile(stmt, write))
         .map(|out| out.join(";\n"))
         .map_err(|e| error(e, ctx.target, statement))
 }
@@ -63,6 +108,41 @@ fn error(e: polyglot_sql::Error, target: TargetDialect, statement: usize) -> Tra
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statement_kinds() {
+        for sql in [
+            "SELECT 1 FROM DUMMY",
+            "WITH c AS (SELECT 1 AS x FROM DUMMY) SELECT x FROM c",
+            "SELECT 1 FROM DUMMY UNION ALL SELECT 2 FROM DUMMY",
+            "(SELECT 1 FROM DUMMY)",
+            "INSERT INTO t SELECT 1 FROM DUMMY",
+            "INSERT INTO t WITH c AS (SELECT 1 AS x FROM DUMMY) SELECT x FROM c",
+            "UPDATE t SET a = 1 WHERE b = 2",
+            "DELETE FROM t WHERE b = 2",
+            "CREATE TABLE t (a INT)",
+            "DROP TABLE t",
+        ] {
+            assert_eq!(
+                check_statement_kinds(sql, TargetDialect::DuckDb).map_err(|e| e.to_string()),
+                Ok(()),
+                "{sql}"
+            );
+        }
+        for sql in [
+            "SET SCHEMA s",
+            "CREATE PROCEDURE p AS BEGIN SELECT 1 FROM DUMMY; END",
+            "CREATE VIEW v AS SELECT 1 FROM DUMMY",
+        ] {
+            assert!(
+                matches!(
+                    check_statement_kinds(sql, TargetDialect::DuckDb),
+                    Err(polyglot_sql::Error::Unsupported { .. })
+                ),
+                "{sql}"
+            );
+        }
+    }
 
     #[test]
     fn unsupported_names_the_construct_and_the_target() {
