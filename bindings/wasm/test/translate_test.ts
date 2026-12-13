@@ -4,6 +4,7 @@ import {
   SqlRenderError,
   supportedDialects,
   translate,
+  translateFrom,
   translateUncheckedForTests,
 } from "../pkg/index.js";
 
@@ -179,4 +180,82 @@ Deno.test("a real call stack overflow is reported and the instance is replaced",
 
 Deno.test("the module is still usable after the errors", () => {
   assert(translate(SQL, "postgresql") === LIMIT_10, "usable");
+});
+
+// HANA input. The expected outputs are the ones sqlrender-core's tests/hana_read.rs pins.
+function expectError(fn: () => unknown, kind: string): SqlRenderError {
+  try {
+    fn();
+  } catch (e) {
+    assert(e instanceof SqlRenderError, `not a SqlRenderError: ${e}`);
+    assert(e.kind === kind, `kind ${e.kind}, wanted ${kind}: ${e.message}`);
+    return e;
+  }
+  throw new Error(`expected ${kind}`);
+}
+
+Deno.test("translateFrom reads HANA with schema placeholders", () => {
+  for (const target of ["postgresql", "duckdb"]) {
+    const out = translateFrom("SELECT * FROM $$SCHEMA$$.person", "hana", target, {
+      schemaPlaceholders: { SCHEMA: "cdm" },
+    });
+    assert(out === 'SELECT * FROM "cdm".person', `${target}: ${out}`);
+  }
+});
+
+Deno.test("translateFrom writes ? parameters in the requested style", () => {
+  const sql = "SELECT a FROM t WHERE a = ? AND b LIKE '%?%'";
+  const dollar = translateFrom(sql, "hana", "postgresql", { paramStyle: "dollar" });
+  assert(dollar === "SELECT a FROM t WHERE a = $1 AND b LIKE '%?%'", dollar);
+  const question = translateFrom(sql, "hana", "postgresql");
+  assert(question === sql, question);
+  const typed = translateFrom(
+    "SELECT a FROM t WHERE d >= ? AND e < ? AND f = ? AND g = ?",
+    "hana",
+    "duckdb",
+    { paramStyle: "dollar", paramTypes: ["date", "timestamp", "text", "number"] },
+  );
+  assert(
+    typed ===
+      "SELECT a FROM t WHERE d >= CAST($1 AS DATE) AND e < CAST($2 AS TIMESTAMP) AND f = $3 AND g = $4",
+    typed,
+  );
+});
+
+Deno.test("translateFrom with sql server is translate", () => {
+  for (const target of supportedDialects()) {
+    assert(
+      translateFrom(SQL, "sql server", target) === translate(SQL, target),
+      target,
+    );
+  }
+});
+
+Deno.test("an unsupported HANA construct names itself", () => {
+  const e = expectError(() => translateFrom("SET SCHEMA s", "hana", "postgresql"), "Unsupported");
+  assert(typeof e.construct === "string" && e.construct.includes("statement"), `${e.construct}`);
+});
+
+Deno.test("invalid options and sources are rejected", () => {
+  const bad: Array<Record<string, unknown>> = [
+    { paramStyle: "named" },
+    { paramStyle: 1 },
+    { paramTypes: ["bool"] },
+    { paramTypes: "text" },
+    { schemaPlaceholders: { SCHEMA: 1 } },
+    { schemaPlaceholders: ["cdm"] },
+    { schemaPlaceholders: "cdm" },
+  ];
+  for (const options of bad) {
+    // deno-lint-ignore no-explicit-any
+    expectError(() => translateFrom("SELECT 1", "hana", "postgresql", options as any), "InvalidOption");
+  }
+  const e = expectError(() => translateFrom("SELECT 1", "oracle" as never, "postgresql"), "UnknownDialect");
+  assert(e.message.length > 0, "message");
+});
+
+Deno.test("the nesting limits apply to translateFrom", () => {
+  expectError(() => translateFrom(parenNest(201), "hana", "postgresql"), "TooDeep");
+  expectError(() => translateFrom(unionChain(150), "hana", "duckdb"), "TooDeep");
+  assert(!isPoisonedForTests(), "no host overflow");
 });

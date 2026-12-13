@@ -1,10 +1,12 @@
-//! WebAssembly binding of `sqlrender-core`: `translate(sql, target, options?)` for JavaScript.
+//! WebAssembly binding of `sqlrender-core`: `translate(sql, target, options?)` and
+//! `translateFrom(sql, source, target, options?)` for JavaScript.
 //!
 //! Errors are plain objects `{ kind, message, construct? }` (the JS wrapper in `js/index.js`
 //! turns them into `SqlRenderError`). The conversions are in ordinary Rust functions so they
 //! are unit tested natively; only the exports need a JS host.
 
-use sqlrender_core::{TargetDialect, TranslateError, TranslateOptions};
+use sqlrender_core::{ParamStyle, ParamType, TranslateError, TranslateOptions};
+use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
 /// The deepest nesting of parentheses plus `CASE` blocks translated. WebAssembly cannot switch
@@ -55,9 +57,14 @@ impl From<TranslateError> for Failure {
             TranslateError::MultipleStatements(_) => "MultipleStatements",
             TranslateError::Parse { .. } => "Parse",
             TranslateError::Engine(_) => "Engine",
+            TranslateError::Unsupported { .. } => "Unsupported",
             _ => "Other",
         };
-        Failure::new(kind, e.to_string())
+        let mut failure = Failure::new(kind, e.to_string());
+        if let TranslateError::Unsupported { construct, .. } = e {
+            failure.construct = Some(construct);
+        }
+        failure
     }
 }
 
@@ -67,6 +74,9 @@ impl From<TranslateError> for Failure {
 pub struct Options {
     pub temp_emulation_schema: Option<String>,
     pub session_id: Option<String>,
+    pub schema_placeholders: BTreeMap<String, String>,
+    pub param_style: ParamStyle,
+    pub param_types: Vec<ParamType>,
 }
 
 impl Options {
@@ -80,6 +90,9 @@ impl Options {
         Ok(Self {
             temp_emulation_schema: string_field(value, "tempEmulationSchema")?,
             session_id: string_field(value, "sessionId")?,
+            schema_placeholders: placeholders_field(value)?,
+            param_style: param_style_field(value)?,
+            param_types: param_types_field(value)?,
         })
     }
 
@@ -88,8 +101,79 @@ impl Options {
         if let Some(schema) = &self.temp_emulation_schema {
             opts = opts.with_temp_emulation_schema(schema.clone());
         }
-        opts.with_session_id(self.session_id.clone().unwrap_or_else(session_id))
+        for (name, value) in &self.schema_placeholders {
+            opts = opts.with_schema_placeholder(name.clone(), value.clone());
+        }
+        opts.with_param_style(self.param_style)
+            .with_param_types(self.param_types.iter().copied())
+            .with_session_id(self.session_id.clone().unwrap_or_else(session_id))
     }
+}
+
+fn invalid(msg: impl Into<String>) -> Failure {
+    Failure::new("InvalidOption", msg)
+}
+
+fn field(obj: &JsValue, name: &str) -> Result<Option<JsValue>, Failure> {
+    let v = js_sys::Reflect::get(obj, &JsValue::from_str(name))
+        .map_err(|_| invalid(format!("cannot read option {name}")))?;
+    Ok(if v.is_undefined() || v.is_null() {
+        None
+    } else {
+        Some(v)
+    })
+}
+
+fn placeholders_field(obj: &JsValue) -> Result<BTreeMap<String, String>, Failure> {
+    let Some(v) = field(obj, "schemaPlaceholders")? else {
+        return Ok(BTreeMap::new());
+    };
+    let bad = || invalid("option schemaPlaceholders must be an object of strings");
+    if !v.is_object() || js_sys::Array::is_array(&v) {
+        return Err(bad());
+    }
+    let mut map = BTreeMap::new();
+    for entry in js_sys::Object::entries(&js_sys::Object::from(v)).iter() {
+        let pair = js_sys::Array::from(&entry);
+        match (pair.get(0).as_string(), pair.get(1).as_string()) {
+            (Some(k), Some(val)) => {
+                map.insert(k, val);
+            }
+            _ => return Err(bad()),
+        }
+    }
+    Ok(map)
+}
+
+fn param_style_field(obj: &JsValue) -> Result<ParamStyle, Failure> {
+    match string_field(obj, "paramStyle")?.as_deref() {
+        None | Some("question") => Ok(ParamStyle::Question),
+        Some("dollar") => Ok(ParamStyle::Dollar),
+        Some(other) => Err(invalid(format!(
+            "option paramStyle must be \"question\" or \"dollar\", not \"{other}\""
+        ))),
+    }
+}
+
+fn param_types_field(obj: &JsValue) -> Result<Vec<ParamType>, Failure> {
+    let Some(v) = field(obj, "paramTypes")? else {
+        return Ok(Vec::new());
+    };
+    if !js_sys::Array::is_array(&v) {
+        return Err(invalid("option paramTypes must be an array"));
+    }
+    js_sys::Array::from(&v)
+        .iter()
+        .map(|t| match t.as_string().as_deref() {
+            Some("text") => Ok(ParamType::Text),
+            Some("number") => Ok(ParamType::Number),
+            Some("date") => Ok(ParamType::Date),
+            Some("timestamp") => Ok(ParamType::Timestamp),
+            _ => Err(invalid(
+                "option paramTypes must contain \"text\", \"number\", \"date\" or \"timestamp\"",
+            )),
+        })
+        .collect()
 }
 
 fn string_field(obj: &JsValue, name: &str) -> Result<Option<String>, Failure> {
@@ -250,6 +334,7 @@ fn check_depth(sql: &str) -> Result<(), Failure> {
 
 fn translate_impl(
     sql: &str,
+    source: &str,
     target: &str,
     options: &JsValue,
     session_id: impl FnOnce() -> String,
@@ -259,8 +344,7 @@ fn translate_impl(
     if check {
         check_depth(sql)?;
     }
-    let target = TargetDialect::from_name(target)?;
-    Ok(sqlrender_core::translate(sql, target, &opts)?)
+    Ok(sqlrender_core::translate_from(sql, source, target, &opts)?)
 }
 
 /// A random session id for a call that gives none: the core's source of randomness needs the
@@ -278,6 +362,7 @@ fn random_session_id() -> String {
 
 fn translate_with(
     sql: &str,
+    source: &str,
     target: &str,
     options: &JsValue,
     check: bool,
@@ -285,14 +370,32 @@ fn translate_with(
     thread_local! {
         static SESSION: String = random_session_id();
     }
-    translate_impl(sql, target, options, || SESSION.with(Clone::clone), check)
-        .map_err(Failure::into_js)
+    translate_impl(
+        sql,
+        source,
+        target,
+        options,
+        || SESSION.with(Clone::clone),
+        check,
+    )
+    .map_err(Failure::into_js)
 }
 
 /// Translates OHDSI SQL into `target`; throws `{ kind, message, construct? }`.
 #[wasm_bindgen(js_name = translateRaw)]
 pub fn translate_raw(sql: &str, target: &str, options: JsValue) -> Result<String, JsValue> {
-    translate_with(sql, target, &options, true)
+    translate_with(sql, "sql server", target, &options, true)
+}
+
+/// Translates `sql` written in `source` (`"sql server"` or `"hana"`) into `target`.
+#[wasm_bindgen(js_name = translateFromRaw)]
+pub fn translate_from_raw(
+    sql: &str,
+    source: &str,
+    target: &str,
+    options: JsValue,
+) -> Result<String, JsValue> {
+    translate_with(sql, source, target, &options, true)
 }
 
 /// [`translate_raw`] without the nesting check, so a test can force a host stack overflow.
@@ -304,7 +407,7 @@ pub fn translate_unchecked_for_tests(
     target: &str,
     options: JsValue,
 ) -> Result<String, JsValue> {
-    translate_with(sql, target, &options, false)
+    translate_with(sql, "sql server", target, &options, false)
 }
 
 /// The supported target dialect names.
