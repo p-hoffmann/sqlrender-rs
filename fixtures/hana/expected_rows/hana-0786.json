@@ -1,0 +1,1 @@
+{"id":"hana-0786","status":"ok","columns":[{"name":"COHORT_DEFINITION_ID","type":"INTEGER"},{"name":"COHORT_DEFINITION_NAME","type":"NVARCHAR"},{"name":"count","type":"BIGINT"}],"row_count":0,"rows":[]}

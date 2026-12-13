@@ -1,0 +1,1 @@
+{"id":"hana-0003","status":"ok","columns":[{"name":"value","type":"INTEGER"},{"name":"text","type":"NVARCHAR"}],"row_count":2,"rows":[[8507,"MALE"],[8532,"FEMALE"]]}

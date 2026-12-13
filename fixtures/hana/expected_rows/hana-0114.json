@@ -1,0 +1,1 @@
+{"id":"hana-0114","status":"ok","columns":[{"name":"c56c6c94","type":"INTEGER"},{"name":"ac2e527d","type":"NVARCHAR"},{"name":"pid","type":"INTEGER"},{"name":"totalpcount","type":"BIGINT"}],"row_count":1,"rows":[[null,null,null,0]]}

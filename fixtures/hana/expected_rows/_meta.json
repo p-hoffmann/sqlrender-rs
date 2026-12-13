@@ -1,0 +1,20 @@
+{
+  "corpus": "p-hoffmann/sqlrender-rs@d5762d028dad7ca9e6e73f37bea7a6af23f0a248",
+  "eunomia": "OHDSI/EunomiaDatasets@3d349dcdd79cc346b8e36eb837e49feffe7f7497 GiBleed_5.3",
+  "cdm_ddl": "OHDSI/CommonDataModel@b90ae94430e9a266891890a549ac188137fd7f00 5.4 + 5.3",
+  "hana_image": "saplabs/hanaexpress:2.00.089.06.20261109.1",
+  "statements": 827,
+  "ok": 728,
+  "rejected": 99,
+  "params": {
+    "text": "1",
+    "integer": 10,
+    "time": "2000-01-01 00:00:00"
+  },
+  "plugin_table_patients": "10 smallest person_id",
+  "schemas": {
+    "$$SCHEMA$$": "CDM",
+    "$$VOCAB_SCHEMA$$": "VOCAB",
+    "$$RESULT_SCHEMA$$": "RESULTS"
+  }
+}
