@@ -25,6 +25,10 @@
 //! is expanded on its parse tree and each part translated on its own (see
 //! [`transforms::expand`]).
 //!
+//! SAP HANA input (`translate_from(sql, "hana", …)`) takes another path, without either hook's
+//! transforms: polyglot's own HANA reader, then the target's write dialect (see
+//! [`hana_dialect`]).
+//!
 //! Which transforms run, and through which write dialect, is the target's
 //! [`profile::TargetProfile`]; targets that share a profile (trexdb and duckdb; sql server, pdw
 //! and synapse; sqlite and sqlite extended) are told apart through `TransformCtx::target`.
@@ -136,6 +140,7 @@
 //! `alter_table_include_column_keyword` off for DuckDB and SQLite
 //! (`ohdsi_dialect::writer_settings`).
 
+pub(crate) mod hana_dialect;
 mod ohdsi_dialect;
 pub(crate) mod profile;
 pub(crate) mod spark_insert;
@@ -409,6 +414,13 @@ pub(crate) fn transpile_general(
         let target = TargetDialect::from_name(write)?;
         let opts = crate::TranslateOptions::default();
         return crate::translate::translate_statements(sql, target, &opts).map(|(out, _)| out);
+    }
+    if read.eq_ignore_ascii_case(hana_dialect::NAME) {
+        // One HANA contract: the `translate_from(sql, "hana", write)` path, statement by
+        // statement.
+        let target = TargetDialect::from_name(write)?;
+        let opts = crate::TranslateOptions::default();
+        return crate::translate::hana_statements(sql, target, &opts).map(|(out, _)| out);
     }
     for name in [read, write] {
         // The OHDSI dialects are internal: only `read == "ohdsi"` selects them.

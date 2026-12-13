@@ -41,7 +41,7 @@ mod translate;
 mod transpile;
 
 pub use check::translate_check;
-pub use dialect::{supported_dialects, temp_table_prefix, TargetDialect};
+pub use dialect::{supported_dialects, temp_table_prefix, SourceDialect, TargetDialect};
 pub use error::{RenderError, TranslateError};
 pub use options::{generate_session_id, global_session_id, TranslateOptions};
 pub use render::{render, render_check};
@@ -49,7 +49,7 @@ pub use spark_insert::{spark_handle_insert, spark_insert_targets};
 pub use split::split_sql;
 #[doc(hidden)]
 pub use translate::{__translate_statement_empty_pipeline, guarded};
-pub use translate::{translate, translate_single_statement};
+pub use translate::{translate, translate_from, translate_single_statement};
 pub use transpile::transpile;
 
 /// The red zone of the core's stack growth (`stack.rs`): polyglot's. Not part of the API.

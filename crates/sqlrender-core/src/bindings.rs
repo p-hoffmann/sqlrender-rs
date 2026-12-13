@@ -65,6 +65,16 @@ pub fn translate(sql: &str, target: &str, opts: &TranslateOptions) -> Result<Str
     guarded_call(|| crate::translate(sql, dialect(target)?, opts).map_err(|e| e.to_string()))
 }
 
+/// [`crate::translate_from()`] from the dialect named `source` to the dialect named `target`.
+pub fn translate_from(
+    sql: &str,
+    source: &str,
+    target: &str,
+    opts: &TranslateOptions,
+) -> Result<String> {
+    guarded_call(|| crate::translate_from(sql, source, target, opts).map_err(|e| e.to_string()))
+}
+
 /// [`crate::translate_single_statement()`] to the dialect named `target`.
 pub fn translate_single(sql: &str, target: &str, opts: &TranslateOptions) -> Result<String> {
     guarded_call(|| {
@@ -214,6 +224,11 @@ mod tests {
             let d = TargetDialect::from_name(target).unwrap();
             assert_eq!(
                 translate(sql, target, &opts),
+                crate::translate(sql, d, &opts).map_err(|e| e.to_string()),
+                "{target}"
+            );
+            assert_eq!(
+                translate_from(sql, "sql server", target, &opts),
                 crate::translate(sql, d, &opts).map_err(|e| e.to_string()),
                 "{target}"
             );

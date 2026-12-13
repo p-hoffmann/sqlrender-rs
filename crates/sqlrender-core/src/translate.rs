@@ -1,7 +1,7 @@
 //! The public translate pipeline: validate, split, hints, per-statement AST translation.
 
 use crate::ast::{self, TransformCtx};
-use crate::dialect::TargetDialect;
+use crate::dialect::{SourceDialect, TargetDialect};
 use crate::error::TranslateError;
 use crate::hints;
 use crate::options::{global_session_id, temp_prefix, validate_session_id, TranslateOptions};
@@ -22,6 +22,54 @@ pub fn translate(
 ) -> Result<String, TranslateError> {
     let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
     Ok(join(&out, terminated))
+}
+
+/// Translates `sql`, written in the dialect named `source` (see [`SourceDialect`]), into the
+/// dialect named `target` (SqlRender's names, see [`TargetDialect`]).
+///
+/// `"sql server"` is OHDSI SQL, translated exactly as [`translate`] does it. `"hana"` is SAP
+/// HANA SQL: statements are split and joined as [`translate`] does it, and each is read by the
+/// HANA dialect and written for the target without SqlRender's rules. A HANA construct without
+/// a verified translation for the target is [`TranslateError::Unsupported`]; it is never passed
+/// through.
+pub fn translate_from(
+    sql: &str,
+    source: &str,
+    target: &str,
+    opts: &TranslateOptions,
+) -> Result<String, TranslateError> {
+    let source: SourceDialect = source.parse()?;
+    let target = TargetDialect::from_name(target)?;
+    match source {
+        SourceDialect::SqlServer => translate(sql, target, opts),
+        SourceDialect::Hana => {
+            let (out, terminated) = hana_statements(sql, target, opts)?;
+            let out: Vec<Translated> = out.into_iter().map(Some).collect();
+            Ok(join(&out, terminated))
+        }
+    }
+}
+
+/// The translation of each statement of HANA `sql` (split as [`translate`] splits), and
+/// whether the last input statement ended in `;`. A blank statement is `""`. Used by
+/// [`translate_from`] and [`crate::transpile()`]`(sql, "hana", …)`.
+pub(crate) fn hana_statements(
+    sql: &str,
+    target: TargetDialect,
+    opts: &TranslateOptions,
+) -> Result<(Vec<String>, bool), TranslateError> {
+    let ctx = context(target, opts)?;
+    let parts = split_sql_terminated(sql);
+    let mut out = Vec::with_capacity(parts.len());
+    for (i, (stmt, _)) in parts.iter().enumerate() {
+        out.push(if stmt.trim().is_empty() {
+            String::new()
+        } else {
+            guarded(|| ast::hana_dialect::translate_statement(stmt, &ctx, i + 1))??
+        });
+    }
+    let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
+    Ok((out, terminated))
 }
 
 /// One translated statement. `None`: a non-blank statement the target drops entirely (its
