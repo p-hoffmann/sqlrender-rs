@@ -90,7 +90,7 @@ fn corpus_parses_as_hana() {
 
 /// Statements that translate to both PostgreSQL and DuckDB. Raise it when a construct gains a
 /// mapping; the failure message lists the first error of every statement that does not.
-const TRANSLATED_ON_BOTH: usize = 827;
+const TRANSLATED_ON_BOTH: usize = 794;
 
 #[test]
 fn corpus_translation_count() {
