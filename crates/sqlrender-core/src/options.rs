@@ -47,7 +47,10 @@ pub struct TranslateOptions {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ParamStyle {
-    /// `?`, as written (JDBC, ODBC and most drivers).
+    /// `?`, as written (JDBC, ODBC and most drivers; the usual choice for SQL Server). A
+    /// statement whose target translation reorders or repeats parameters (T-SQL prints
+    /// `LIMIT ? OFFSET ?` as `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`) is
+    /// [`crate::TranslateError::Unsupported`], since positional values would bind wrongly.
     #[default]
     Question,
     /// `$1`, `$2`, … numbered in order of appearance (PostgreSQL and DuckDB drivers). polyglot

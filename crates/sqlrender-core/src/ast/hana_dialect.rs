@@ -23,6 +23,12 @@
 //! input the numbered parameter `$n`, which records its position. On the tree, [`bind`] turns
 //! `$n` into the requested [`ParamStyle`] (cast for a date or timestamp type) and
 //! [`unprotect`] turns a marker into the unquoted name `$$NAME$$`, as written.
+//!
+//! A `?` parameter keeps its number through generation (`?n`), because a target can print
+//! nodes in another order than HANA (T-SQL's `OFFSET … FETCH` for `LIMIT ? OFFSET ?`) or
+//! repeat one. [`question_marks`] then reads the output's tokens and writes plain `?` only if
+//! every parameter is there once, in input order; otherwise the binding would be wrong, and the
+//! statement is unsupported.
 
 use super::{ohdsi_dialect, ActiveGuard, Pipeline, TransformCtx};
 use crate::dialect::TargetDialect;
@@ -111,6 +117,10 @@ pub(crate) fn translate_statement(
         .and_then(|()| transpile(&stmt, write))
         .map(|out| out.join(";\n"))
         .and_then(|out| kept_every_placeholder(out, ctx.target))
+        .and_then(|out| match opts.param_style {
+            ParamStyle::Question => question_marks(out, params_before, params, ctx.target),
+            _ => Ok(out),
+        })
         .map_err(fail)?;
     Ok((out, params))
 }
@@ -129,12 +139,7 @@ fn protect(
     target: TargetDialect,
 ) -> polyglot_sql::Result<(String, usize)> {
     let tokens = Dialect::get(DialectType::HANA).tokenize(stmt)?;
-    // Token spans count characters; the byte offset of each character, and of the end.
-    let offsets: Vec<usize> = stmt
-        .char_indices()
-        .map(|(i, _)| i)
-        .chain(std::iter::once(stmt.len()))
-        .collect();
+    let offsets = char_offsets(stmt);
     let mut out = String::with_capacity(stmt.len());
     let mut copied = 0;
     let mut params = 0;
@@ -176,6 +181,84 @@ fn protect(
     }
     out.push_str(&stmt[copied..]);
     Ok((out, params))
+}
+
+/// Token spans count characters: the byte offset of each character of `s`, and of its end.
+fn char_offsets(s: &str) -> Vec<usize> {
+    s.char_indices()
+        .map(|(i, _)| i)
+        .chain(std::iter::once(s.len()))
+        .collect()
+}
+
+/// `out` with each `?n` (see [`parameter`]) written as `?`, read on the tokens of the
+/// target's tokenizer, so literals and quoted names are not touched. The parameters must be
+/// `?<first + 1>` … `?<first + count>`, each once and in that order: values are bound by
+/// position, so anything else would bind them wrongly.
+fn question_marks(
+    out: String,
+    first: usize,
+    count: usize,
+    target: TargetDialect,
+) -> polyglot_sql::Result<String> {
+    if count == 0 {
+        return Ok(out);
+    }
+    let tokens = Dialect::get(super::profile::profile(target).base).tokenize(&out)?;
+    let offsets = char_offsets(&out);
+    let span =
+        |t: &polyglot_sql::Token| Some((*offsets.get(t.span.start)?, *offsets.get(t.span.end)?));
+    let number = |s: &str| {
+        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.parse::<usize>().ok())
+            .flatten()
+    };
+    // (start, end, n) of each `?n`; a tokenizer reads it as one token or as `?` and a number.
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some((start, end)) = span(&tokens[i]) else {
+            i += 1;
+            continue;
+        };
+        match out[start..end].strip_prefix('?') {
+            Some("") => {
+                let next = tokens
+                    .get(i + 1)
+                    .filter(|n| n.span.start == tokens[i].span.end);
+                match next.and_then(&span) {
+                    Some((s, e)) if number(&out[s..e]).is_some() => {
+                        found.push((start, e, number(&out[s..e])));
+                        i += 1;
+                    }
+                    _ => found.push((start, end, None)),
+                }
+            }
+            Some(digits) if number(digits).is_some() => found.push((start, end, number(digits))),
+            _ => {}
+        }
+        i += 1;
+    }
+    let in_order = found.len() == count
+        && found
+            .iter()
+            .enumerate()
+            .all(|(k, &(_, _, n))| n == Some(first + k + 1));
+    if !in_order {
+        return Err(polyglot_sql::Error::unsupported(
+            "`?` parameters reordered or repeated by the translation (bind with ParamStyle::Dollar)",
+            target.name(),
+        ));
+    }
+    let mut written = String::with_capacity(out.len());
+    let mut copied = 0;
+    for &(start, end, _) in &found {
+        written.push_str(&out[copied..start]);
+        written.push('?');
+        copied = end;
+    }
+    written.push_str(&out[copied..]);
+    Ok(written)
 }
 
 /// `NAME` of a `$$NAME$$` placeholder token: letters, digits and `_`, not starting with a digit.
@@ -220,7 +303,7 @@ impl Drop for BindingGuard {
     }
 }
 
-/// Every `$n` [`protect`] wrote: `?` or `$n` as [`Binding::style`] says, cast to `DATE` or
+/// Every `$n` [`protect`] wrote: `?n` or `$n` as [`Binding::style`] says, cast to `DATE` or
 /// `TIMESTAMP` when the `n`-th type is one. Runs before the target's own transform, so the
 /// target spells the type.
 fn bind(expr: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
@@ -254,7 +337,8 @@ fn protected_index(e: &Expression) -> Option<u32> {
 
 fn parameter(n: u32, binding: &Binding) -> Expression {
     let this = match binding.style {
-        ParamStyle::Question => Expression::Placeholder(Placeholder { index: None }),
+        // `?n`, made plain `?` after generation by [`question_marks`].
+        ParamStyle::Question => Expression::Placeholder(Placeholder { index: Some(n) }),
         ParamStyle::Dollar => Expression::Parameter(Box::new(Parameter {
             name: None,
             index: Some(n),
@@ -439,6 +523,43 @@ mod tests {
         assert_eq!(placeholder_name("$$A_1$$"), Some("A_1"));
         assert_eq!(placeholder_name("$$1A$$"), None);
         assert_eq!(placeholder_name("$$a b$$"), None);
+    }
+
+    #[test]
+    fn question_marks_need_every_parameter_once_in_order() {
+        let t = TargetDialect::SqlServer;
+        assert_eq!(
+            question_marks(
+                "SELECT a FROM t WHERE b = ?3 AND c = '?1' AND [?2] = ?4".into(),
+                2,
+                2,
+                t
+            )
+            .unwrap(),
+            "SELECT a FROM t WHERE b = ? AND c = '?1' AND [?2] = ?"
+        );
+        for (out, first, count) in [
+            (
+                "SELECT a FROM t ORDER BY a OFFSET ?2 ROWS FETCH NEXT ?1 ROWS ONLY",
+                0,
+                2,
+            ),
+            ("SELECT a FROM t WHERE b = ?1 OR b = ?1", 0, 1),
+            ("SELECT a FROM t WHERE b = ?1", 0, 2),
+            ("SELECT a FROM t WHERE b = ?2", 0, 1),
+        ] {
+            assert!(
+                matches!(
+                    question_marks(out.into(), first, count, t),
+                    Err(polyglot_sql::Error::Unsupported { .. })
+                ),
+                "{out}"
+            );
+        }
+        assert_eq!(
+            question_marks("SELECT 1".into(), 0, 0, t).unwrap(),
+            "SELECT 1"
+        );
     }
 
     #[test]

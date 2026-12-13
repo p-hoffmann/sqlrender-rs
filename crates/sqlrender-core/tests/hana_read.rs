@@ -334,6 +334,43 @@ fn date_param_is_cast() {
             "SELECT a FROM t WHERE d >= CAST(? AS DATE) AND e < CAST(? AS TIMESTAMP) AND f = ? AND g = ?",
         )],
     );
+    // BigQuery: a timestamp without time zone is DATETIME, the type of OMOP's datetime columns
+    // there (BigQuery cannot compare DATETIME with TIMESTAMP).
+    expect(
+        sql,
+        &TranslateOptions::new().with_param_types(types),
+        &[(
+            TargetDialect::BigQuery,
+            "select a from t where d >= cast(? as date) and e < cast(? as datetime) and f = ? and g = ?",
+        )],
+    );
+}
+
+/// T-SQL prints `LIMIT ? OFFSET ?` as `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`: plain `?` would
+/// bind the limit and the offset swapped, so that is unsupported; numbered ones stay right.
+#[test]
+fn reordered_question_marks_are_unsupported() {
+    let sql = "SELECT a FROM t ORDER BY a LIMIT ? OFFSET ?";
+    let got = translate_from(sql, "hana", "sql server", &TranslateOptions::default());
+    assert!(
+        matches!(&got, Err(TranslateError::Unsupported { construct, target })
+            if construct.contains("reordered") && target == "sql server"),
+        "{got:?}"
+    );
+    let numbered = translate_from(sql, "hana", "sql server", &dollar()).unwrap();
+    assert!(
+        numbered.contains("OFFSET @P2 ROWS") && numbered.contains("NEXT @P1 ROWS"),
+        "{numbered}"
+    );
+    // In order on a target that keeps `LIMIT … OFFSET`.
+    expect(
+        sql,
+        &TranslateOptions::default(),
+        &[(
+            TargetDialect::PostgreSql,
+            "SELECT a FROM t ORDER BY a LIMIT ? OFFSET ?",
+        )],
+    );
 }
 
 /// A numbered `$1` is not HANA; it would collide with the numbering of `?`.
