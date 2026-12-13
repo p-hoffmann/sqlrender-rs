@@ -96,7 +96,7 @@ const TRANSLATED_ON_BOTH: usize = 827;
 fn corpus_translation_count() {
     let rows = load();
     let mut both = 0;
-    let mut by_error = std::collections::BTreeMap::<String, usize>::new();
+    let mut by_error = std::collections::BTreeMap::<String, Vec<&str>>::new();
     for r in &rows {
         let options = options(&r.params)
             .with_upsert_key("ConfigDbModels_UserDefaultConfig", ["User", "ConfigType"]);
@@ -110,11 +110,11 @@ fn corpus_translation_count() {
         if errors.is_empty() {
             both += 1;
         } else {
-            *by_error.entry(errors.join(" | ")).or_default() += 1;
+            by_error.entry(errors.join(" | ")).or_default().push(&r.id);
         }
     }
     let mut breakdown: Vec<_> = by_error.into_iter().collect();
-    breakdown.sort_by(|a, b| b.1.cmp(&a.1));
+    breakdown.sort_by_key(|(_, ids)| std::cmp::Reverse(ids.len()));
     assert_eq!(
         both,
         TRANSLATED_ON_BOTH,
@@ -122,7 +122,7 @@ fn corpus_translation_count() {
         rows.len(),
         breakdown
             .iter()
-            .map(|(e, n)| format!("{n:5}  {e}"))
+            .map(|(e, ids)| format!("{:5}  {e}\n       {}", ids.len(), ids.join(" ")))
             .collect::<Vec<_>>()
             .join("\n")
     );
