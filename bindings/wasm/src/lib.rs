@@ -8,10 +8,12 @@ use sqlrender_core::{TargetDialect, TranslateError, TranslateOptions};
 use wasm_bindgen::prelude::*;
 
 /// The deepest nesting of parentheses plus `CASE` blocks translated. WebAssembly cannot switch
-/// stacks as the native build does (`sqlrender-core`'s `stack.rs`), so deeper statements are
-/// refused up front with kind `TooDeep` instead of overflowing the module's fixed stack, which
-/// traps. The module's stack (build.rs) is sized for this depth.
-pub const MAX_NESTING: usize = 510;
+/// stacks as the native build does (`sqlrender-core`'s `stack.rs`), and the runtime runs the
+/// module on the host's call stack (about 1 MB in V8): in release builds that stack overflowed
+/// at about 395 nested `CASE` and 413 nested parentheses in Deno, whatever the module's own
+/// stack size. Deeper statements are refused up front with kind `TooDeep`; this limit leaves
+/// about half the measured depth as margin for hosts with less stack.
+pub const MAX_NESTING: usize = 200;
 
 /// A failure as the JS wrapper reports it.
 #[derive(Debug, PartialEq, Eq)]

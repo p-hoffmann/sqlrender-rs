@@ -80,15 +80,15 @@ function tooDeep(sql: string) {
 }
 
 Deno.test("deep nesting returns TooDeep instead of trapping", () => {
-  tooDeep(parenNest(511));
+  tooDeep(parenNest(201));
   tooDeep(parenNest(5000));
-  tooDeep(caseNest(511));
+  tooDeep(caseNest(201));
   tooDeep(caseNest(5000));
 });
 
 Deno.test("the deepest accepted nesting translates on every target", () => {
   for (const target of supportedDialects()) {
-    for (const sql of [parenNest(510), caseNest(510)]) {
+    for (const sql of [parenNest(200), caseNest(200)]) {
       const out = translate(sql, target);
       assert(out.length > 0, `${target}: empty`);
     }

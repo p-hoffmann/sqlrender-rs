@@ -36,11 +36,8 @@ jobs:
 
       - name: Build the package
         run: bindings/wasm/build.sh
-      - name: Nesting probe
-        run: deno test --allow-read bindings/wasm/test/probe_test.ts 2>&1 | grep PROBE | sort | uniq
-        continue-on-error: true
       - name: Deno tests
-        run: deno test --allow-read bindings/wasm/test/translate_test.ts
+        run: deno test --allow-read bindings/wasm/test
       - name: Size
         run: |
           ls -l bindings/wasm/pkg
