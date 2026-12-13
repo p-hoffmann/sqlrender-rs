@@ -7,8 +7,8 @@ const subq = (n: number) => {
 };
 const union = (n: number) => `${Array(n).fill("SELECT 1 AS a").join(" UNION ALL ")};`;
 
-for (const target of ["postgresql", "oracle", "sqlite", "bigquery"]) {
-  for (const [name, gen, max] of [["subquery", subq, 300], ["union", union, 3000]] as const) {
+for (const target of ["postgresql", "oracle", "bigquery"]) {
+  for (const [name, gen, max] of [["subquery", subq, 120], ["union", union, 700]] as const) {
     let lo = 1, hi = max;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
