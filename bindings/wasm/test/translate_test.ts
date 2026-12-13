@@ -139,8 +139,8 @@ Deno.test("the deepest accepted nesting translates on every target", () => {
 });
 
 Deno.test("nested sub-queries: the accepted depth translates, deeper is TooDeep", () => {
-  assertTranslates(subqueryNest(25));
-  assertTooDeep(subqueryNest(26));
+  assertTranslates(subqueryNest(8));
+  assertTooDeep(subqueryNest(9));
   assertTooDeep(subqueryNest(200));
 });
 
@@ -151,10 +151,11 @@ Deno.test("UNION chains: the accepted length translates, longer is TooDeep", () 
 });
 
 Deno.test("a real call stack overflow is reported and the instance is replaced", async () => {
-  // Bypasses the nesting check, so the module recurses until the host's call stack is gone.
+  // Bypasses the nesting check, so the module recurses until the host's call stack is gone (505
+  // parentheses stay under the engine's own nesting guard of 512).
   const overflow = () => {
     try {
-      translateUncheckedForTests(parenNest(2000), "postgresql");
+      translateUncheckedForTests(parenNest(505), "postgresql");
     } catch (e) {
       assert(e instanceof SqlRenderError && e.kind === "TooDeep", `${e}`);
       assert(isPoisonedForTests(), "the instance should be marked unusable");

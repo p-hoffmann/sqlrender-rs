@@ -104,9 +104,10 @@ fn string_field(obj: &JsValue, name: &str) -> Result<Option<String>, Failure> {
 }
 
 /// What one parenthesis or `CASE` level costs in [`nesting_depth`]. A sub-query level
-/// (`( SELECT` / `( WITH`) recurses through several parser, transform and generator frames, so
-/// it counts as [`SUBQUERY_WEIGHT`] levels.
-const SUBQUERY_WEIGHT: usize = 8;
+/// (`( SELECT` / `( WITH`) recurses through several parser, transform and generator frames, and
+/// translation time grows steeply with sub-query depth (25 nested levels took about 10 s per
+/// target in CI), so it counts as [`SUBQUERY_WEIGHT`] levels: 8 nested sub-queries at most.
+const SUBQUERY_WEIGHT: usize = 25;
 
 /// The most `UNION` / `INTERSECT` / `EXCEPT` / `MINUS` operators in one statement. Chains are
 /// left-deep, so their recursion depth grows with the length although no parenthesis does.

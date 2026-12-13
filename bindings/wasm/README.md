@@ -22,7 +22,7 @@ over https; a local copy under Deno needs `--allow-read`.
 WebAssembly cannot grow its stack as the native build does, and the runtime runs the module on
 the host's call stack (about 1 MB in V8). Statements that could exhaust it are refused with kind
 `TooDeep` before they run: parentheses plus `CASE` blocks nested deeper than 200 levels (a
-sub-query level counts 8), or more than 100 `UNION` / `INTERSECT` / `EXCEPT` / `MINUS` operators.
+sub-query level counts 25, so 8 nested sub-queries), or more than 100 `UNION` / `INTERSECT` / `EXCEPT` / `MINUS` operators.
 
 If a statement overflows the call stack anyway, the call throws `TooDeep` and the instance is
 marked unusable: the overflow can leave its stack pointer and allocator state inconsistent, so it

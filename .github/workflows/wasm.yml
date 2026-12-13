@@ -44,9 +44,6 @@ jobs:
         run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - name: Build the package
         run: bindings/wasm/build.sh
-      - name: Nesting probe
-        continue-on-error: true
-        run: timeout 240 deno run --allow-read bindings/wasm/test/probe.ts 2>&1 | tail -20
       - name: Deno tests
         run: deno test --allow-read bindings/wasm/test/translate_test.ts
       - name: Node smoke test
