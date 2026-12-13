@@ -771,6 +771,7 @@ mod tests {
         let opts = crate::TranslateOptions {
             temp_emulation_schema: Some("tmp".into()),
             session_id: Some("abcdefgh".into()),
+            ..Default::default()
         };
         let with_schema = |sql| {
             crate::translate::translate_any_target(sql, TargetDialect::Netezza, &opts).unwrap()

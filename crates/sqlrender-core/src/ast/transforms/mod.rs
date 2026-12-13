@@ -134,6 +134,7 @@ pub(crate) mod test_util {
         let opts = TranslateOptions {
             temp_emulation_schema: None,
             session_id: Some("abcdefgh".into()),
+            ..Default::default()
         };
         crate::translate::translate_any_target(sql, target, &opts)
             .unwrap_or_else(|e| panic!("{sql}: {e}"))

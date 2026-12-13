@@ -1006,6 +1006,7 @@ mod tests {
         let opts = TranslateOptions {
             temp_emulation_schema: Some(schema.into()),
             session_id: Some(session.into()),
+            ..Default::default()
         };
         crate::translate::translate_any_target(sql, TargetDialect::Oracle, &opts).unwrap()
     }
