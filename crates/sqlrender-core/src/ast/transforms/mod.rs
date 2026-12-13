@@ -69,6 +69,7 @@ pub(crate) const MARKERS: &[&str] = &[
     super::ohdsi_dialect::BOOLEAN_PARKED,
     super::ohdsi_dialect::TRUE_PARKED,
     super::ohdsi_dialect::FALSE_PARKED,
+    super::hana_dialect::PLACEHOLDER_MARK,
 ];
 
 #[cfg(test)]
