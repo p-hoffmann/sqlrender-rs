@@ -88,7 +88,7 @@ mod tests {
             Err(TranslateError::Unsupported { .. })
         ));
         assert!(matches!(
-            transpile("SELECT ADD_DAYS(d, 1) FROM t", "hana", "duckdb"),
+            transpile("SELECT MY_UDF(d) FROM t", "hana", "duckdb"),
             Err(TranslateError::Unsupported { .. })
         ));
         // `write` is a SqlRender dialect name, as with `read == "ohdsi"`.
