@@ -1,4 +1,5 @@
 use crate::error::TranslateError;
+use std::str::FromStr;
 
 /// Target dialects, named exactly as in OHDSI SqlRender.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -113,6 +114,51 @@ impl TargetDialect {
 
 pub fn supported_dialects() -> &'static [TargetDialect] {
     &SUPPORTED
+}
+
+/// The dialect [`crate::translate_from()`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourceDialect {
+    /// OHDSI SQL: T-SQL with SqlRender's `@parameters`, as [`crate::translate()`] reads it.
+    SqlServer,
+    /// SAP HANA SQL.
+    Hana,
+}
+
+const SOURCES: [SourceDialect; 2] = [SourceDialect::SqlServer, SourceDialect::Hana];
+
+impl SourceDialect {
+    /// The dialect's name: `"sql server"` or `"hana"`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::SqlServer => "sql server",
+            Self::Hana => "hana",
+        }
+    }
+
+    pub fn all() -> &'static [SourceDialect] {
+        &SOURCES
+    }
+}
+
+impl FromStr for SourceDialect {
+    type Err = TranslateError;
+
+    /// Case-insensitive lookup by [`SourceDialect::name`].
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let wanted = s.trim().to_ascii_lowercase();
+        SOURCES
+            .iter()
+            .copied()
+            .find(|d| d.name() == wanted)
+            .ok_or_else(|| {
+                let valid: Vec<&str> = SOURCES.iter().map(|d| d.name()).collect();
+                TranslateError::UnknownDialect(format!(
+                    "{s} (valid source dialects: {})",
+                    valid.join(", ")
+                ))
+            })
+    }
 }
 
 /// What [`crate::translate()`] with the global session id puts in front of a temp table's
