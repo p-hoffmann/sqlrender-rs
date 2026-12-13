@@ -1,5 +1,5 @@
 //! Every HANA statement captured from D2E's query-gen-svc (fixtures/hana/corpus.jsonl) must parse
-//! with polyglot's HANA dialect.
+//! with polyglot's HANA dialect, and the number that translates must not drop.
 use serde::Deserialize;
 use sqlrender_core::{translate_from, ParamStyle, ParamType, TranslateError, TranslateOptions};
 
@@ -86,4 +86,62 @@ fn corpus_parses_as_hana() {
         rows.len(),
         failed.join("\n")
     );
+}
+
+/// Statements that translate to both PostgreSQL and DuckDB. Raise it when a construct gains a
+/// mapping; the failure message lists the first error of every statement that does not.
+const TRANSLATED_ON_BOTH: usize = 827;
+
+#[test]
+fn corpus_translation_count() {
+    let rows = load();
+    let mut both = 0;
+    let mut by_error = std::collections::BTreeMap::<String, usize>::new();
+    for r in &rows {
+        let options = options(&r.params)
+            .with_upsert_key("ConfigDbModels_UserDefaultConfig", ["User", "ConfigType"]);
+        let errors: Vec<String> = ["postgresql", "duckdb"]
+            .into_iter()
+            .filter_map(|target| {
+                let e = translate_from(&r.sql, "hana", target, &options).err()?;
+                Some(format!("{target}: {}", error_class(&e.to_string())))
+            })
+            .collect();
+        if errors.is_empty() {
+            both += 1;
+        } else {
+            *by_error.entry(errors.join(" | ")).or_default() += 1;
+        }
+    }
+    let mut breakdown: Vec<_> = by_error.into_iter().collect();
+    breakdown.sort_by(|a, b| b.1.cmp(&a.1));
+    assert_eq!(
+        both,
+        TRANSLATED_ON_BOTH,
+        "{both} of {} translate to both targets; first error per statement:\n{}",
+        rows.len(),
+        breakdown
+            .iter()
+            .map(|(e, n)| format!("{n:5}  {e}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+/// An error message without quoted text, so no statement content reaches the output.
+fn error_class(message: &str) -> String {
+    let mut out = String::new();
+    let mut quote = None;
+    for c in message.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' || c == '`' => {
+                quote = Some(c);
+                out.push_str("<…>");
+            }
+            None => out.push(c),
+        }
+    }
+    out.chars().take(120).collect()
 }

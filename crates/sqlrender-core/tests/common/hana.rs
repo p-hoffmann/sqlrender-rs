@@ -357,6 +357,58 @@ pub const PREDICATES: &[(&[Step], &str)] = &[
         ],
         "b,c",
     ),
+    // CURRENT_USER is one value per statement: a window partitioned or ordered by it
+    // spans every row, as D2E's `COUNT(1) over(partition by CURRENT_USER)` relies on.
+    (
+        &[Step::Hana(
+            "SELECT SUM(\"gr_cnt\") FROM (SELECT a, COUNT(1) over(partition by CURRENT_USER ) as \"gr_cnt\" \
+             FROM (SELECT 1 AS a FROM DUMMY UNION ALL SELECT 2 AS a FROM DUMMY \
+             UNION ALL SELECT 3 AS a FROM DUMMY) AS t) AS w",
+        )],
+        "9",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT MAX(r) FROM (SELECT RANK() OVER (ORDER BY CURRENT_USER) AS r \
+             FROM (SELECT 1 AS a FROM DUMMY UNION ALL SELECT 2 AS a FROM DUMMY) AS t) AS w",
+        )],
+        "1",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT CASE WHEN CURRENT_USER IS NULL THEN 0 ELSE 1 END FROM DUMMY",
+        )],
+        "1",
+    ),
+    // MEDIAN averages the two middle values of an even count and skips NULL.
+    (
+        &[Step::Hana(
+            "SELECT MEDIAN(x) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 AS x FROM DUMMY \
+             UNION ALL SELECT 3 AS x FROM DUMMY UNION ALL SELECT 10 AS x FROM DUMMY \
+             UNION ALL SELECT NULL AS x FROM DUMMY) AS t",
+        )],
+        "2.5",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT MEDIAN(TO_DOUBLE(x)) FROM (SELECT 4 AS x FROM DUMMY UNION ALL SELECT 1 AS x FROM DUMMY \
+             UNION ALL SELECT 9 AS x FROM DUMMY) AS t",
+        )],
+        "4",
+    ),
+    // CAST(x AS INT) of a column converts numeric text and truncates decimals.
+    (
+        &[Step::Hana(
+            "SELECT 2000 - CAST(ar.s AS INT) FROM (SELECT '1990' AS s FROM DUMMY) AS ar",
+        )],
+        "10",
+    ),
+    (
+        &[Step::Hana(
+            "SELECT CAST(ar.d AS INT) FROM (SELECT -10.9 AS d FROM DUMMY) AS ar",
+        )],
+        "-10",
+    ),
 ];
 
 /// The options the scripts are translated with: the key of `upsert_t5`.
