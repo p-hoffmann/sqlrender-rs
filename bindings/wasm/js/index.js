@@ -28,6 +28,10 @@ export function translate(sql, target, options) {
     if (e && typeof e === "object" && typeof e.kind === "string") {
       throw new SqlRenderError(e);
     }
+    // A call stack overflow in the module: the nesting limit should have refused the statement.
+    if (e instanceof RangeError) {
+      throw new SqlRenderError({ kind: "TooDeep", message: String(e.message) });
+    }
     throw e;
   }
 }
