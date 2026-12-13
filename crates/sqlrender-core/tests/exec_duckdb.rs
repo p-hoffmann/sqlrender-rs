@@ -205,7 +205,7 @@ fn hana_script(steps: &[Step]) -> Result<String, String> {
 fn regex_flag_i_is_case_insensitive() {
     for (sql, expected) in REGEX_FLAG_I {
         assert_eq!(
-            hana_script(&[Step::Hana(*sql)]).as_deref(),
+            hana_script(&[Step::Hana(sql)]).as_deref(),
             Ok(*expected),
             "{sql}"
         );
