@@ -179,6 +179,12 @@ const CASES: &[(&str, Option<&str>, Option<&str>)] = &[
         Some("SELECT CAST(s AS NUMERIC) FROM t"),
         None,
     ),
+    // DuckDB functions in D2E configurations pass through to DuckDB only.
+    (
+        "SELECT JARO_SIMILARITY(a, b), JSON_EXTRACT_STRING(j, '$.a') FROM t",
+        None,
+        Some("SELECT JARO_SIMILARITY(a, b), JSON_EXTRACT_STRING(j, '$.a') FROM t"),
+    ),
 ];
 
 /// HANA-only names that must not reach a target.
@@ -203,6 +209,7 @@ const HANA_ONLY: &[&str] = &[
 
 /// No verified mapping on any target.
 const UNSUPPORTED: &[&str] = &[
+    "SELECT MY_UDF(a) FROM t",
     "SELECT ADD_MONTHS_LAST(d, 1) FROM t",
     "SELECT SYSUUID FROM DUMMY",
     "SELECT TO_TIMESTAMP(s, 'YYYY-MM-DD HH24:MI:SS') FROM t",
