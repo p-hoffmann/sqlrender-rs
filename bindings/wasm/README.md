@@ -19,7 +19,7 @@ WebAssembly cannot grow its stack as the native build does, so statements whose 
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.100 --locked
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
 bindings/wasm/build.sh
 deno test --allow-read bindings/wasm/test
 ```

@@ -32,12 +32,23 @@ jobs:
         run: cargo test -p sqlrender-wasm
       - name: Install wasm-bindgen-cli
         run: |
-          cargo install wasm-bindgen-cli --version 0.2.100 --locked
+          cargo install wasm-bindgen-cli --version 0.2.130 --locked
 
       - name: Build the package
         run: bindings/wasm/build.sh
       - name: Deno tests
         run: deno test --allow-read bindings/wasm/test
+      - name: wasm-opt size (measurement only)
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y binaryen
+          wasm-opt --version
+          wasm-opt -Oz --enable-bulk-memory --enable-sign-ext --enable-mutable-globals \
+            --enable-nontrapping-float-to-int --enable-reference-types \
+            -o "$RUNNER_TEMP/opt.wasm" bindings/wasm/pkg/sqlrender_wasm_bg.wasm
+          ls -l "$RUNNER_TEMP/opt.wasm"
+          gzip -9 -c "$RUNNER_TEMP/opt.wasm" | wc -c | sed 's/^/opt gzip bytes: /'
+          deno eval "await WebAssembly.compile(Deno.readFileSync('$RUNNER_TEMP/opt.wasm')); console.log('opt compiles')"
       - name: Size
         run: |
           ls -l bindings/wasm/pkg
