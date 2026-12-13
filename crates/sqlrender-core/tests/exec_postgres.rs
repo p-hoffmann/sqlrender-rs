@@ -237,3 +237,120 @@ WHERE  LOWER(nspname) = 'pg_catalog'
         }
     }
 }
+
+/// A client for `PG_URL`.
+fn client() -> Client {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    Client::connect(&url, NoTls).expect("connect to PG_URL")
+}
+
+/// `tsql` translated for PostgreSQL and run statement by statement: the rows of the last
+/// statement, as PostgreSQL's text format prints them.
+fn translated_rows(client: &mut Client, tsql: &str) -> Vec<Vec<Option<String>>> {
+    let out = translate(
+        tsql,
+        TargetDialect::PostgreSql,
+        &TranslateOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("translate {tsql}: {e}"));
+    let mut last = Vec::new();
+    for s in sqlrender_core::split::split_sql(&out) {
+        let s = s.trim().trim_end_matches(';').trim();
+        if s.is_empty() {
+            continue;
+        }
+        let msgs = client
+            .simple_query(s)
+            .unwrap_or_else(|e| panic!("postgres: {e}\nstatement: {s}"));
+        last = msgs
+            .iter()
+            .filter_map(|m| match m {
+                SimpleQueryMessage::Row(r) => {
+                    Some((0..r.len()).map(|i| r.get(i).map(str::to_string)).collect())
+                }
+                _ => None,
+            })
+            .collect();
+    }
+    last
+}
+
+fn ids(rows: &[Vec<Option<String>>]) -> Vec<String> {
+    rows.iter()
+        .map(|r| r[0].clone().unwrap_or_default())
+        .collect()
+}
+
+/// `JOIN LATERAL … ON TRUE` and `LEFT JOIN LATERAL … ON TRUE` run with PostgreSQL's
+/// semantics (the condition is not moved into a wrapping subquery).
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn lateral_join_on_true() {
+    let mut client = client();
+    translated_rows(
+        &mut client,
+        "DROP TABLE IF EXISTS public.ex_lateral_t; DROP TABLE IF EXISTS public.ex_lateral_u; \
+         CREATE TABLE public.ex_lateral_t (id INT); CREATE TABLE public.ex_lateral_u (id INT, b INT); \
+         INSERT INTO public.ex_lateral_t (id) VALUES (1), (2); \
+         INSERT INTO public.ex_lateral_u (id, b) VALUES (1, 10), (1, 11);",
+    );
+    let inner = "(SELECT u.b FROM public.ex_lateral_u u WHERE u.id = t.id)";
+    let some = |v: &str| Some(v.to_string());
+    assert_eq!(
+        translated_rows(
+            &mut client,
+            &format!(
+                "SELECT t.id, x.b FROM public.ex_lateral_t t JOIN LATERAL {inner} x ON TRUE \
+                 ORDER BY t.id, x.b;"
+            )
+        ),
+        vec![vec![some("1"), some("10")], vec![some("1"), some("11")]]
+    );
+    assert_eq!(
+        translated_rows(
+            &mut client,
+            &format!(
+                "SELECT t.id, x.b FROM public.ex_lateral_t t LEFT JOIN LATERAL {inner} x ON TRUE \
+                 ORDER BY t.id, x.b;"
+            )
+        ),
+        vec![
+            vec![some("1"), some("10")],
+            vec![some("1"), some("11")],
+            vec![some("2"), None]
+        ]
+    );
+    client
+        .batch_execute("DROP TABLE public.ex_lateral_t; DROP TABLE public.ex_lateral_u")
+        .unwrap();
+}
+
+/// `IS [NOT] TRUE` / `IS [NOT] FALSE` against a `BOOLEAN` column (T-SQL's `b = 1` fails
+/// there: `operator does not exist: boolean = integer`), with a `NULL` row.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn boolean_tests_on_a_boolean_column() {
+    let mut client = client();
+    translated_rows(
+        &mut client,
+        "DROP TABLE IF EXISTS public.ex_boolean_tests; \
+         CREATE TABLE public.ex_boolean_tests (id INT, b BOOLEAN); \
+         INSERT INTO public.ex_boolean_tests (id, b) VALUES (1, TRUE), (2, FALSE), (3, NULL);",
+    );
+    for (test, want) in [
+        ("IS TRUE", vec!["1"]),
+        ("IS NOT TRUE", vec!["2", "3"]),
+        ("IS FALSE", vec!["2"]),
+        ("IS NOT FALSE", vec!["1", "3"]),
+    ] {
+        let rows = translated_rows(
+            &mut client,
+            &format!("SELECT id FROM public.ex_boolean_tests WHERE b {test} ORDER BY id;"),
+        );
+        assert_eq!(ids(&rows), want, "b {test}");
+    }
+    client
+        .batch_execute("DROP TABLE public.ex_boolean_tests")
+        .unwrap();
+}

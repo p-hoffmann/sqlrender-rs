@@ -26,7 +26,9 @@
 //!   target has boolean literals ([`has_boolean_literals`]), so they are not turned into
 //!   T-SQL's `1` / `0`: SqlRender passes them through, and PostgreSQL rejects an integer for a
 //!   `BOOLEAN` column. The other targets keep T-SQL's `1` / `0` (and `(1 = 1)` / `(1 = 0)` as
-//!   a condition);
+//!   a condition). Where literals are parked, `x IS [NOT] TRUE` / `FALSE` is parked too
+//!   (T-SQL's transform makes it `x = 1`), and a lateral join's `ON TRUE` is left for
+//!   T-SQL's lateral-to-`APPLY` rewrite to drop;
 //! - [`keep_native_strftime`] keeps a written `STRFTIME(…)` call as it is: T-SQL has no
 //!   `STRFTIME`, so it is the target's own (SQLite's `strftime(fmt, value)`), which SqlRender
 //!   passes through, while polyglot reads it in DuckDB's `(value, fmt)` order and swaps it for
@@ -50,7 +52,8 @@ use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER, PROFILES};
 use super::Side;
 use crate::TargetDialect;
 use polyglot_sql::expressions::{
-    BooleanLiteral, DataType, Literal, Parameter, ParameterStyle, Var,
+    BinaryOp, BooleanLiteral, DataType, IsTrueFalse, Join, JoinKind, Literal, Parameter,
+    ParameterStyle, Var,
 };
 use polyglot_sql::generator::{GeneratorConfig, NormalizeFunctions};
 use polyglot_sql::traversal::transform_all;
@@ -230,23 +233,109 @@ fn has_boolean_literals(target: TargetDialect) -> bool {
 /// names; they are markers like the passes' (listed in `transforms::MARKERS`).
 pub(super) const TRUE_PARKED: &str = "ohdsi:parked-true";
 pub(super) const FALSE_PARKED: &str = "ohdsi:parked-false";
+/// The right side `x IS NOT TRUE` / `x IS NOT FALSE` is parked with (as `x IS <word>`; `x IS
+/// TRUE` / `x IS FALSE` use [`TRUE_PARKED`] / [`FALSE_PARKED`]). Markers too.
+pub(super) const NOT_TRUE_PARKED: &str = "ohdsi:parked-not-true";
+pub(super) const NOT_FALSE_PARKED: &str = "ohdsi:parked-not-false";
 
+/// The name polyglot's T-SQL transform gives a bare value it cannot name (a parked word
+/// among them) when it names the columns of a derived table or CTE.
+const UNNAMED_COLUMN: &str = "_col_0";
+
+fn word(name: &str) -> Expression {
+    Expression::Var(Box::new(Var {
+        this: name.to_string(),
+    }))
+}
+
+/// A literal parked as its word, and a boolean test as `x IS <word>`: T-SQL's transform turns
+/// `x IS [NOT] TRUE` / `FALSE` into comparisons with `1` / `0` (`b = 1`), which PostgreSQL
+/// rejects for a `BOOLEAN` column, and leaves `IS` alone. A lateral join's `ON TRUE` is not
+/// parked (see [`keep_lateral_on_true`]).
 fn park_literal(e: Expression) -> Expression {
     match e {
-        Expression::Boolean(b) => {
-            let this = if b.value { TRUE_PARKED } else { FALSE_PARKED };
-            Expression::Var(Box::new(Var {
-                this: this.to_string(),
-            }))
+        Expression::Boolean(b) => word(if b.value { TRUE_PARKED } else { FALSE_PARKED }),
+        Expression::IsTrue(t) => parked_test(*t, true),
+        Expression::IsFalse(t) => parked_test(*t, false),
+        Expression::Select(mut s) => {
+            s.joins.iter_mut().for_each(keep_lateral_on_true);
+            Expression::Select(s)
         }
         other => other,
     }
 }
 
-/// A parked literal restored. T-SQL's transform makes a condition of a word it finds as one
-/// (`WHERE TRUE`, `CASE WHEN FALSE …`) by comparing it with `0`; `TRUE <> 0` is `TRUE` (and
-/// `FALSE <> 0` is `FALSE`), so that comparison goes again. The walk is bottom-up: the literal
-/// is already restored when its comparison is reached.
+fn parked_test(t: IsTrueFalse, value: bool) -> Expression {
+    let name = match (value, t.not) {
+        (true, false) => TRUE_PARKED,
+        (false, false) => FALSE_PARKED,
+        (true, true) => NOT_TRUE_PARKED,
+        (false, true) => NOT_FALSE_PARKED,
+    };
+    Expression::Is(Box::new(BinaryOp::new(t.this, word(name))))
+}
+
+/// The comment a lateral join whose `ON TRUE` [`keep_lateral_on_true`] kept carries through
+/// T-SQL's transform. A marker (listed in `transforms::MARKERS`).
+pub(super) const LATERAL_ON_TRUE: &str = "ohdsi:lateral-on-true";
+
+/// A lateral join's `ON TRUE` (already parked: the walk is bottom-up) is `TRUE` again, so
+/// T-SQL's lateral-to-`APPLY` rewrite recognises it as always true and drops it, as before
+/// literals were parked, instead of moving it into a `(SELECT * FROM (…) WHERE TRUE)` around
+/// the joined subquery. The joins are those that rewrite takes (polyglot's
+/// `lateral_apply_kind`). The join is marked ([`LATERAL_ON_TRUE`]) so that [`unpark_on_true`]
+/// gives the `APPLY` it becomes its `ON TRUE` back: PostgreSQL's own transform of `APPLY`
+/// already adds `ON TRUE`, but DuckDB and the other generic targets write it as `JOIN LATERAL`
+/// without a condition, which DuckDB rejects.
+fn keep_lateral_on_true(join: &mut Join) {
+    fn lateral(e: &Expression) -> bool {
+        match e {
+            Expression::Subquery(s) => s.lateral,
+            Expression::Lateral(_) => true,
+            Expression::Alias(a) => lateral(&a.this),
+            _ => false,
+        }
+    }
+    fn parked_true(e: &Expression) -> bool {
+        match e {
+            Expression::Var(v) => v.this == TRUE_PARKED,
+            Expression::Paren(p) => parked_true(&p.this),
+            _ => false,
+        }
+    }
+    let applies = join.using.is_empty()
+        && match join.kind {
+            JoinKind::Lateral | JoinKind::LeftLateral => true,
+            JoinKind::Cross | JoinKind::Inner | JoinKind::Implicit | JoinKind::Left => {
+                lateral(&join.this)
+            }
+            _ => false,
+        };
+    if applies && join.on.as_ref().is_some_and(parked_true) {
+        join.on = Some(Expression::Boolean(BooleanLiteral { value: true }));
+        join.comments.push(LATERAL_ON_TRUE.to_string());
+    }
+}
+
+/// A join [`keep_lateral_on_true`] marked gets `ON TRUE` again, without the mark.
+fn unpark_on_true(join: &mut Join) {
+    if let Some(i) = join.comments.iter().position(|c| c == LATERAL_ON_TRUE) {
+        join.comments.remove(i);
+        join.on = Some(Expression::Boolean(BooleanLiteral { value: true }));
+    }
+}
+
+/// A parked literal or boolean test restored. The walk is bottom-up: a literal is already
+/// restored when the node above it is reached.
+///
+/// - T-SQL's transform makes a condition of a word it finds as one (`WHERE TRUE`, `CASE WHEN
+///   FALSE …`) by comparing it with `0`; `TRUE <> 0` is `TRUE` (and `FALSE <> 0` is `FALSE`),
+///   so that comparison goes again.
+/// - A lateral join [`keep_lateral_on_true`] marked gets its `ON TRUE` back.
+/// - It names a bare word selected in a derived table or CTE [`UNNAMED_COLUMN`], two of them
+///   alike; such a literal gets the name it had before literals were parked, `"1"` / `"0"`
+///   (from the `1` / `0` the literal was). polyglot's name is written without `AS`, so a
+///   literal written `AS [_col_0]` keeps it.
 fn unpark_literal(e: Expression) -> Expression {
     match e {
         Expression::Var(v) if v.this == TRUE_PARKED || v.this == FALSE_PARKED => {
@@ -261,7 +350,43 @@ fn unpark_literal(e: Expression) -> Expression {
         {
             op.left
         }
+        Expression::Is(op) => match restored_test(&op.right) {
+            Some((value, not)) => {
+                let t = Box::new(IsTrueFalse { this: op.left, not });
+                if value {
+                    Expression::IsTrue(t)
+                } else {
+                    Expression::IsFalse(t)
+                }
+            }
+            None => Expression::Is(op),
+        },
+        Expression::Select(mut s) => {
+            s.joins.iter_mut().for_each(unpark_on_true);
+            Expression::Select(s)
+        }
+        Expression::Alias(mut a)
+            if a.alias.quoted
+                && !a.alias_explicit_as
+                && a.alias.name == UNNAMED_COLUMN
+                && matches!(a.this, Expression::Boolean(_)) =>
+        {
+            let value = matches!(a.this, Expression::Boolean(BooleanLiteral { value: true }));
+            a.alias.name = if value { "1" } else { "0" }.to_string();
+            Expression::Alias(a)
+        }
         other => other,
+    }
+}
+
+/// The test (`TRUE` or `FALSE`, negated) a parked boolean test's right side stands for: a
+/// restored literal or a negated test's word.
+fn restored_test(right: &Expression) -> Option<(bool, bool)> {
+    match right {
+        Expression::Boolean(b) => Some((b.value, false)),
+        Expression::Var(v) if v.this == NOT_TRUE_PARKED => Some((true, true)),
+        Expression::Var(v) if v.this == NOT_FALSE_PARKED => Some((false, true)),
+        _ => None,
     }
 }
 
@@ -418,6 +543,143 @@ mod tests {
             let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
             if !ok || !parses || out.contains("ohdsi") {
                 wrong.push(format!("{target:?}: {out}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// `JOIN LATERAL … ON TRUE` keeps the shape it had before `TRUE` was parked: T-SQL's
+    /// lateral-to-`APPLY` rewrite recognises the always-true condition and drops it, so the
+    /// subquery is not wrapped as `(SELECT * FROM (…) WHERE TRUE)`.
+    #[test]
+    fn lateral_join_on_true() {
+        let inner = "(SELECT u.b FROM u WHERE u.id = t.id)";
+        let join = format!("SELECT t.a, x.b FROM t JOIN LATERAL {inner} x ON TRUE");
+        let left = format!("SELECT t.a, x.b FROM t LEFT JOIN LATERAL {inner} x ON TRUE");
+        let want_join = format!("SELECT t.a, x.b FROM t INNER JOIN LATERAL {inner} AS x ON TRUE");
+        let want_left = format!("SELECT t.a, x.b FROM t LEFT JOIN LATERAL {inner} AS x ON TRUE");
+        assert_eq!(pg(&join), want_join);
+        assert_eq!(pg(&left), want_left);
+        assert_eq!(duck(&join), want_join);
+        assert_eq!(duck(&left), want_left);
+    }
+
+    /// A bare `TRUE` / `FALSE` selected in a derived table or CTE gets the name T-SQL's
+    /// transform gave it before literals were parked (`"1"` / `"0"`, from the `1` / `0` it
+    /// was), so two of them are not both named `_col_0`.
+    #[test]
+    fn derived_table_boolean_columns_keep_their_names() {
+        use crate::TargetDialect as T;
+        let mut wrong = Vec::new();
+        for target in [T::PostgreSql, T::DuckDb, T::Sqlite] {
+            for (sql, want) in [
+                (
+                    "SELECT * FROM (SELECT TRUE) s",
+                    "SELECT * FROM (SELECT TRUE AS \"1\") AS s",
+                ),
+                (
+                    "SELECT * FROM (SELECT TRUE, FALSE) s",
+                    "SELECT * FROM (SELECT TRUE AS \"1\", FALSE AS \"0\") AS s",
+                ),
+                // Written with `AS`: kept.
+                (
+                    "SELECT * FROM (SELECT TRUE AS [_col_0]) s",
+                    "SELECT * FROM (SELECT TRUE AS \"_col_0\") AS s",
+                ),
+                (
+                    "WITH c AS (SELECT FALSE) SELECT * FROM c",
+                    "WITH c AS (SELECT FALSE AS \"0\") SELECT * FROM c",
+                ),
+            ] {
+                let got = tr(sql, target);
+                if got != want {
+                    wrong.push(format!("{target:?}: {sql}\n  want {want}\n  got  {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// `IS [NOT] TRUE` / `IS [NOT] FALSE` stay boolean tests on the targets with boolean
+    /// literals (SqlRender passes them through; T-SQL's `b = 1` fails on PostgreSQL for a
+    /// `BOOLEAN` column). The SQL Server family, Oracle and IRIS keep T-SQL's comparisons with
+    /// `1` / `0`. Every output is free of markers and parses as the target's SQL.
+    #[test]
+    fn boolean_tests_are_kept() {
+        use crate::ast::profile::profile;
+        use crate::TargetDialect as T;
+        let sql =
+            "SELECT a FROM t WHERE b IS TRUE AND c IS NOT TRUE OR d IS FALSE OR e IS NOT FALSE";
+        assert_eq!(pg(sql), sql);
+        assert_eq!(duck(sql), sql);
+        assert_eq!(
+            pg("SELECT CASE WHEN (a > 1) IS NOT TRUE THEN 1 END FROM t"),
+            "SELECT CASE WHEN (a > 1) IS NOT TRUE THEN 1 END FROM t"
+        );
+        let mut wrong = Vec::new();
+        for target in crate::supported_dialects() {
+            let out = tr(sql, *target);
+            let upper = out.to_ascii_uppercase();
+            let keeps_numbers = matches!(
+                target,
+                T::SqlServer | T::Pdw | T::Synapse | T::Oracle | T::Iris
+            );
+            let ok = if keeps_numbers {
+                upper.contains("B = 1") && !upper.contains("IS TRUE")
+            } else {
+                // Redshift writes `x IS NOT FALSE` as `NOT x IS FALSE`.
+                [
+                    &["B IS TRUE"][..],
+                    &["C IS NOT TRUE", "NOT C IS TRUE"],
+                    &["D IS FALSE"],
+                    &["E IS NOT FALSE", "NOT E IS FALSE"],
+                ]
+                .iter()
+                .all(|ps| ps.iter().any(|p| upper.contains(p)))
+            };
+            let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+            if !ok || !parses || out.contains("ohdsi") {
+                wrong.push(format!("{target:?}: {out}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// The places `TRUE` / `FALSE` can stand (a condition in `WHERE`, `CASE WHEN`, `HAVING`
+    /// and `JOIN … ON`, a selected value, under `NOT`) on every target: the target's boolean
+    /// literal where it has one, T-SQL's `1 = 1` / `1` elsewhere; free of markers and of the
+    /// `<> 0` T-SQL's transform adds to a non-boolean condition, and parsed as the target's
+    /// SQL.
+    #[test]
+    fn boolean_literal_forms_on_every_target() {
+        use crate::ast::profile::profile;
+        use crate::TargetDialect as T;
+        let forms = [
+            "SELECT a FROM t WHERE TRUE",
+            "SELECT CASE WHEN TRUE THEN 1 ELSE 0 END AS c FROM t",
+            "SELECT COUNT(*) AS n FROM t HAVING TRUE",
+            "SELECT t.a FROM t JOIN u ON TRUE",
+            "SELECT TRUE AS b FROM t",
+            "SELECT a FROM t WHERE NOT TRUE",
+        ];
+        let mut wrong = Vec::new();
+        for target in crate::supported_dialects() {
+            let keeps_numbers = matches!(
+                target,
+                T::SqlServer | T::Pdw | T::Synapse | T::Oracle | T::Iris
+            );
+            for sql in forms {
+                let out = tr(sql, *target);
+                let upper = out.to_ascii_uppercase();
+                let literal = if keeps_numbers {
+                    !upper.contains("TRUE") && (upper.contains("1 = 1") || upper.contains("1 AS B"))
+                } else {
+                    upper.contains("TRUE") && !upper.contains("1 = 1")
+                };
+                let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+                if !literal || !parses || out.contains("ohdsi") || out.contains("<> 0") {
+                    wrong.push(format!("{target:?}: {sql}\n  got {out}"));
+                }
             }
         }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
