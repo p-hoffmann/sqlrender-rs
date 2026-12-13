@@ -31,15 +31,16 @@ fn hana_identity_select() {
 /// passed through.
 #[test]
 fn unmapped_hana_function_is_unsupported() {
-    let err = hana(r#"SELECT ADD_DAYS("d", 1) FROM "t""#, TargetDialect::DuckDb).unwrap_err();
+    // ADD_DAYS is mapped for postgresql and duckdb only.
+    let err = hana(r#"SELECT ADD_DAYS("d", 1) FROM "t""#, TargetDialect::Sqlite).unwrap_err();
     match &err {
         TranslateError::Unsupported { construct, target } => {
             assert!(construct.contains("ADD_DAYS"), "{err}");
-            assert_eq!(target, "duckdb");
+            assert_eq!(target, "sqlite");
         }
         other => panic!("expected Unsupported, got {other:?}"),
     }
-    assert!(err.to_string().contains("duckdb"), "{err}");
+    assert!(err.to_string().contains("sqlite"), "{err}");
 }
 
 #[test]

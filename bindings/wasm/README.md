@@ -9,9 +9,14 @@ import { translate, SqlRenderError } from "./index.js";
 translate("SELECT TOP 10 * FROM t;", "postgresql"); // "SELECT * FROM t LIMIT 10;"
 ```
 
-`translate(sql, target, options?)` takes `{ tempEmulationSchema?, sessionId? }` and throws
+`translate(sql, target, options?)` takes `{ tempEmulationSchema?, sessionId? }`.
+`translateFrom(sql, source, target, options?)` reads `"sql server"` (OHDSI, as `translate`) or
+`"hana"` and also takes `schemaPlaceholders` (`{ SCHEMA: "cdm" }` for `$$SCHEMA$$`),
+`paramStyle` (`"question"` | `"dollar"`) and `paramTypes` (`"text"` | `"number"` | `"date"` |
+`"timestamp"`, per `?` in order); a wrong value throws `InvalidOption`. A HANA construct with no
+verified translation throws kind `Unsupported` with `construct`. Both throw
 `SqlRenderError` with `kind` (the core error kind, or `TooDeep` / `InvalidOption` /
-`InstanceUnusable`) and, when the core names one, `construct`. `supportedDialects()` lists the
+`InstanceUnusable` / `Unsupported`) and, when the core names one, `construct`. `supportedDialects()` lists the
 targets.
 
 The module is loaded with `fetch`, so no file permission is needed when the package is imported
@@ -22,13 +27,13 @@ over https; a local copy under Deno needs `--allow-read`.
 WebAssembly cannot grow its stack as the native build does, and the runtime runs the module on
 the host's call stack (about 1 MB in V8). Statements that could exhaust it are refused with kind
 `TooDeep` before they run: parentheses plus `CASE` blocks nested deeper than 200 levels (a
-sub-query level counts 25, so 8 nested sub-queries), or more than 100 `UNION` / `INTERSECT` / `EXCEPT` / `MINUS` operators.
+sub-query level counts 25, so 8 nested sub-queries), or more than 100 `UNION` / `INTERSECT` / `EXCEPT` / `MINUS` operators. The native build accepts 4096 set-operation terms, so OHDSI chains of 513 terms are refused here. The limits apply to `translateFrom` too.
 
 If a statement overflows the call stack anyway, the call throws `TooDeep` and the instance is
 marked unusable: the overflow can leave its stack pointer and allocator state inconsistent, so it
 is never used again. A fresh instance is prepared at once and takes over on the next call once it
 is ready (normally within milliseconds). A call made before that throws `InstanceUnusable`; retry
-it, or `await reinitialize()` first.
+it, or `await reinitialize()` first: a tight synchronous retry loop never lets the replacement finish, so it must `await reinitialize()`. `supportedDialects()` can throw `InstanceUnusable` in that window too. If preparing the replacement fails, the next call or `reinitialize()` tries again.
 
 ## Build
 

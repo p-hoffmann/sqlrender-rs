@@ -28,12 +28,19 @@ let spareReady = null;
 
 function prepareSpare() {
   if (spare) return spare;
-  spare = import(`./sqlrender_wasm.js?instance=${++generation}`).then((g) => {
+  const attempt = import(`./sqlrender_wasm.js?instance=${++generation}`).then((g) => {
     g.initSync({ module: compiled });
     spareReady = g;
     return g;
   });
-  return spare;
+  spare = attempt;
+  // A failed attempt is forgotten so the next call or reinitialize() tries again; the call that
+  // started it has nobody to report to, so its rejection is handled here (reinitialize()
+  // awaits the promise and sees it).
+  attempt.catch(() => {
+    if (spare === attempt) spare = null;
+  });
+  return attempt;
 }
 
 function swapIn() {
@@ -90,6 +97,10 @@ function call(fn, args) {
 
 export function translate(sql, target, options) {
   return call("translateRaw", [sql, target, options]);
+}
+
+export function translateFrom(sql, source, target, options) {
+  return call("translateFromRaw", [sql, source, target, options]);
 }
 
 export function supportedDialects() {
