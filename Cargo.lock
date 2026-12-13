@@ -2190,6 +2190,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sqlrender-wasm"
+version = "0.1.0"
+dependencies = [
+ "js-sys",
+ "sqlrender-core",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "stacker"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
