@@ -88,16 +88,32 @@ fn corpus_parses_as_hana() {
     );
 }
 
-/// Statements that translate to both PostgreSQL and DuckDB. Raise it when a construct gains a
-/// mapping; the failure message lists the first error of every statement that does not.
-const TRANSLATED_ON_BOTH: usize = 794;
+/// Whether HANA itself ran the statement: its `expected_rows` status (Task 6b) is `ok`.
+fn hana_accepts(id: &str) -> bool {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../fixtures/hana/expected_rows/{id}.json"));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
+    let expected: serde_json::Value =
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse {path:?}: {e}"));
+    match expected["status"].as_str() {
+        Some("ok") => true,
+        Some("error") => false,
+        other => panic!("{id}: unexpected status {other:?}"),
+    }
+}
+
+/// Statements HANA runs that translate to both PostgreSQL and DuckDB. Raise it when a construct
+/// gains a mapping; the failure message lists the first error of every statement that does not.
+const HANA_OK_TRANSLATED: usize = 726;
 
 #[test]
 fn corpus_translation_count() {
     let rows = load();
-    let mut both = 0;
-    let mut by_error = std::collections::BTreeMap::<String, Vec<&str>>::new();
+    let (mut translated, mut hana_ok, mut hana_ok_translated) = (0, 0, 0);
+    let mut by_error = std::collections::BTreeMap::<String, Vec<String>>::new();
     for r in &rows {
+        let ok = hana_accepts(&r.id);
+        hana_ok += usize::from(ok);
         let options = options(&r.params)
             .with_upsert_key("ConfigDbModels_UserDefaultConfig", ["User", "ConfigType"]);
         let errors: Vec<String> = ["postgresql", "duckdb"]
@@ -108,17 +124,24 @@ fn corpus_translation_count() {
             })
             .collect();
         if errors.is_empty() {
-            both += 1;
+            translated += 1;
+            hana_ok_translated += usize::from(ok);
         } else {
-            by_error.entry(errors.join(" | ")).or_default().push(&r.id);
+            let id = if ok {
+                r.id.clone()
+            } else {
+                format!("{}(HANA error)", r.id)
+            };
+            by_error.entry(errors.join(" | ")).or_default().push(id);
         }
     }
     let mut breakdown: Vec<_> = by_error.into_iter().collect();
     breakdown.sort_by_key(|(_, ids)| std::cmp::Reverse(ids.len()));
     assert_eq!(
-        both,
-        TRANSLATED_ON_BOTH,
-        "{both} of {} translate to both targets; first error per statement:\n{}",
+        hana_ok_translated,
+        HANA_OK_TRANSLATED,
+        "{hana_ok_translated} of the {hana_ok} statements HANA runs translate to both targets \
+         ({translated} of all {}); first error per statement:\n{}",
         rows.len(),
         breakdown
             .iter()

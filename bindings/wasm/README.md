@@ -19,6 +19,13 @@ verified translation throws kind `Unsupported` with `construct`. Both throw
 `InstanceUnusable` / `Unsupported`) and, when the core names one, `construct`. `supportedDialects()` lists the
 targets.
 
+HANA is read for `postgresql`, `duckdb` and `trexdb`; `netezza` throws `Unsupported`. Known
+differences from HANA: `CONTAINS(…, FUZZY(…))` is a case-insensitive substring match (e.g.
+`'cat'` with `FUZZY(0.8)` finds rows HANA does not); `LIKE_REGEXPR` treats newlines for `.` and
+`$` as the target's regex engine does; `CURRENT_USER` is the target's user; `CAST('10.9' AS INT)`
+truncates where HANA may raise an error. `UPSERT` throws `Unsupported`: its key columns cannot
+be passed here yet.
+
 The module is loaded with `fetch`, so no file permission is needed when the package is imported
 over https; a local copy under Deno needs `--allow-read`.
 

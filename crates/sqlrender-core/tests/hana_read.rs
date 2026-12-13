@@ -8,13 +8,47 @@ fn hana(sql: &str, target: TargetDialect) -> Result<String, TranslateError> {
     translate_from(sql, "hana", target.name(), &TranslateOptions::default())
 }
 
+/// Targets that read HANA at all: every one but those written by an unverified relative of
+/// the PostgreSQL or DuckDB generator (see `relatives_of_verified_targets_are_rejected`).
+fn hana_targets() -> impl Iterator<Item = TargetDialect> {
+    TargetDialect::all()
+        .iter()
+        .copied()
+        .filter(|t| *t != TargetDialect::Netezza)
+}
+
+/// Netezza is written by PostgreSQL's generator, which polyglot would give the HANA mappings
+/// verified on PostgreSQL only. It rejects HANA input, naming the target, until verified.
+#[test]
+fn relatives_of_verified_targets_are_rejected() {
+    for sql in [
+        "SELECT a FROM t",
+        "SELECT a FROM t WHERE s LIKE_REGEXPR 'a' FLAG 'i'",
+        "SELECT CAST(s AS INT) FROM t",
+    ] {
+        let got = hana(sql, TargetDialect::Netezza);
+        assert!(
+            matches!(&got, Err(TranslateError::Unsupported { construct, target })
+                if target == "netezza" && construct.contains("netezza")),
+            "{sql}: {got:?}"
+        );
+    }
+    assert!(translate_from(
+        "SELECT a FROM t",
+        "sql server",
+        "netezza",
+        &TranslateOptions::default()
+    )
+    .is_ok());
+}
+
 /// A plain query with quoted names reads the same from HANA as from SQL Server.
 #[test]
 fn hana_identity_select() {
     let sql = r#"SELECT "a" FROM "s"."t" WHERE "b" = 1"#;
     let opts = TranslateOptions::default();
     let mut failures = Vec::new();
-    for &target in TargetDialect::all() {
+    for target in hana_targets() {
         let want = translate_from(sql, "sql server", target.name(), &opts);
         let got = hana(sql, target);
         if got != want {
@@ -70,7 +104,7 @@ fn unlisted_statement_kinds_are_unsupported() {
         "SET SCHEMA s",
         "CREATE PROCEDURE p AS BEGIN SELECT 1 FROM DUMMY; END",
     ] {
-        for &target in TargetDialect::all() {
+        for target in hana_targets() {
             let got = translate_from(sql, "hana", target.name(), &TranslateOptions::default());
             match &got {
                 Err(TranslateError::Unsupported {
@@ -419,8 +453,8 @@ const VERIFIED: [TargetDialect; 3] = [
     TargetDialect::TrexDb,
 ];
 
-/// Targets without a verified mapping for them. Netezza is written by PostgreSQL's generator.
-const UNVERIFIED: [TargetDialect; 12] = [
+/// Targets without a verified mapping for them.
+const UNVERIFIED: [TargetDialect; 13] = [
     TargetDialect::SqlServer,
     TargetDialect::Pdw,
     TargetDialect::Synapse,
@@ -433,6 +467,7 @@ const UNVERIFIED: [TargetDialect; 12] = [
     TargetDialect::Impala,
     TargetDialect::Sqlite,
     TargetDialect::Iris,
+    TargetDialect::Netezza,
 ];
 
 /// HANA input, then the PostgreSQL and the DuckDB output.
@@ -511,7 +546,7 @@ fn predicates_and_statements_on_verified_targets() {
 /// A hint only steers HANA's optimizer: it is dropped on every target.
 #[test]
 fn hints_are_dropped() {
-    for &target in TargetDialect::all() {
+    for target in hana_targets() {
         let out = hana("SELECT a FROM t WITH HINT (NO_INLINE)", target)
             .unwrap_or_else(|e| panic!("{}: {e}", target.name()));
         assert!(!out.to_ascii_uppercase().contains("HINT"), "{out}");
@@ -570,7 +605,7 @@ fn upsert_with_primary_key_is_insert_on_conflict() {
     let sqlite = translate_from(UPSERT, "hana", "sqlite", &keys(TranslateOptions::new())).unwrap();
     assert!(sqlite.contains("ON CONFLICT"), "{sqlite}");
     for target in UNVERIFIED {
-        if target == TargetDialect::Sqlite {
+        if matches!(target, TargetDialect::Sqlite | TargetDialect::Netezza) {
             continue;
         }
         let got = translate_from(UPSERT, "hana", target.name(), &keys(dollar()));
@@ -588,7 +623,7 @@ fn upsert_without_key_columns_is_unsupported() {
     let other_table = dollar().with_upsert_key("Other", ["User"]);
     let missing_column = dollar().with_upsert_key("ConfigDbModels_UserDefaultConfig", ["Id"]);
     for opts in [dollar(), other_table, missing_column] {
-        for &target in TargetDialect::all() {
+        for target in hana_targets() {
             let got = translate_from(UPSERT, "hana", target.name(), &opts);
             assert!(
                 matches!(&got, Err(TranslateError::Unsupported { construct, .. }) if construct.contains("UPSERT")),

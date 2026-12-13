@@ -43,10 +43,10 @@ pub struct TranslateOptions {
     /// other input.
     pub param_types: Vec<ParamType>,
     /// Key columns of the tables `"hana"` input writes with `UPSERT … WITH PRIMARY KEY`, by
-    /// table name (exact for a quoted name, any case for an unquoted one). HANA takes them from
-    /// the table's primary key; the target's `INSERT … ON CONFLICT` needs them named, so an
-    /// UPSERT of a table not listed is [`crate::TranslateError::Unsupported`]. Ignored for
-    /// other input.
+    /// table name (exact for a quoted name, any case for an unquoted one; the schema is not
+    /// compared, and the first matching entry is used). HANA takes them from the table's
+    /// primary key; the target's `INSERT … ON CONFLICT` needs them named, so an UPSERT of a
+    /// table not listed is [`crate::TranslateError::Unsupported`]. Ignored for other input.
     pub upsert_keys: BTreeMap<String, Vec<String>>,
 }
 
