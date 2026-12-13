@@ -234,18 +234,22 @@ fn question_mark_in_literal_is_not_a_parameter() {
     );
 }
 
-/// An escaped quote in a literal stays escaped, and the `?` in it stays text.
+/// An escaped quote in a literal stays escaped (BigQuery and Snowflake spell it `\'`), and the
+/// `?` in it stays text.
 #[test]
 fn escaped_literal_with_question_mark_is_kept() {
-    expect(
-        "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = ?",
-        &dollar(),
-        &five(
-            "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = $1",
-            r"select a from t where b = 'it\'s colou?r' and c = $1",
-            "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = @P1",
-        ),
+    let sql = "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = ?";
+    let mut want = five(
+        "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = $1",
+        r"select a from t where b = 'it\'s colou?r' and c = $1",
+        "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = @P1",
     );
+    for (target, w) in &mut want {
+        if *target == TargetDialect::Snowflake {
+            *w = r"SELECT a FROM t WHERE b = 'it\'s colou?r' AND c = $1";
+        }
+    }
+    expect(sql, &dollar(), &want);
 }
 
 #[test]
