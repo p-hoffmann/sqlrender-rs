@@ -1,5 +1,6 @@
 mod common;
-use common::exec::{assert_result, load_script, prepare};
+use common::exec::{assert_result, load_script, normalise_cell, prepare};
+use common::hana::{hana_to, DATE_DIFFERENCES, FUNCTIONS};
 use postgres::{Client, NoTls, SimpleQueryMessage};
 use sqlrender_core::{translate, TargetDialect, TranslateOptions};
 
@@ -236,4 +237,41 @@ WHERE  LOWER(nspname) = 'pg_catalog'
                 .unwrap_or_else(|e| panic!("row_count {count:?} is not a bigint: {e}"));
         }
     }
+}
+
+/// HANA statements translated by polyglot's HANA dialect (the `translate_from` pipeline is not
+/// used yet), evaluated on PostgreSQL.
+fn hana_values(cases: &[(&str, &str)]) {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let mut failures = Vec::new();
+    for (sql, expected) in cases {
+        let translated = hana_to(sql, "postgresql");
+        let value = client.simple_query(&translated).map(|messages| {
+            messages.iter().find_map(|m| match m {
+                SimpleQueryMessage::Row(row) => Some(normalise_cell(row.get(0))),
+                _ => None,
+            })
+        });
+        match value {
+            Ok(Some(value)) if value == *expected => {}
+            other => failures.push(format!(
+                "{sql}\n  postgres: {translated}\n  expected {expected}, got {other:?}"
+            )),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_functions() {
+    hana_values(FUNCTIONS);
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_date_difference_semantics() {
+    hana_values(DATE_DIFFERENCES);
 }
