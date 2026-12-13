@@ -11,6 +11,8 @@ thiserror = "2"
 stacker = "0.1.25"
 
 [dev-dependencies]
+# HANA input (tests/hana_corpus.rs); not a feature of the library yet.
+polyglot-sql = { version = "=0.14.4", default-features = false, features = ["dialect-hana"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
