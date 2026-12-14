@@ -569,7 +569,7 @@ fn unverified_predicates_are_unsupported() {
         "SELECT t.NEXTVAL FROM t",
         "CREATE GLOBAL TEMPORARY TABLE t (a INT)",
         "SELECT MEDIAN(x) FROM t",
-        "SELECT a FROM t WHERE s LIKE_REGEXPR '(a$)b'",
+        "SELECT a FROM t WHERE s LIKE_REGEXPR 'a$*'",
     ] {
         for target in VERIFIED.into_iter().chain(UNVERIFIED) {
             let got = hana(sql, target);
