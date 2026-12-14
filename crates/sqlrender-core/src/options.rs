@@ -68,11 +68,12 @@ pub enum ParamStyle {
 /// The type of a value bound to a `?` parameter of HANA input. A [`ParamType::Date`] or
 /// [`ParamType::Timestamp`] parameter is written as `CAST(? AS DATE)` /
 /// `CAST(? AS TIMESTAMP)` (in the target's type names; `DATETIME` on BigQuery), so a value
-/// bound as text compares as a date; the other types are written as is.
+/// bound as text compares as a date; the other types are written as is, on every target.
 ///
 /// D2E's query parameter types (`QueryObject.parameterPlaceholders[].type`) map as:
-/// `text` and `buffer` → [`ParamType::Text`], `num` and `integer` → [`ParamType::Number`],
-/// `time` → [`ParamType::Date`] or [`ParamType::Timestamp`], whichever the attribute is.
+/// `text` → [`ParamType::Text`], `buffer` → [`ParamType::Binary`], `num` and `integer` →
+/// [`ParamType::Number`], `time` → [`ParamType::Date`] or [`ParamType::Timestamp`], whichever
+/// the attribute is.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ParamType {
@@ -81,6 +82,9 @@ pub enum ParamType {
     Number,
     Date,
     Timestamp,
+    /// Bytes (a BLOB or `bytea` value), bound as the driver binds them: never cast, since a
+    /// cast through text would not keep the bytes.
+    Binary,
 }
 
 impl TranslateOptions {

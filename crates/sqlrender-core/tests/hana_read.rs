@@ -380,6 +380,46 @@ fn date_param_is_cast() {
     );
 }
 
+/// A binary parameter (D2E binds a Node `Buffer` for a BLOB) is written as is, as a text one is,
+/// on every target: a cast would not keep its bytes.
+#[test]
+fn binary_param_is_not_cast() {
+    let sql = r#"INSERT INTO "Config" ("Id", "Data", "Changed") VALUES (?, ?, ?)"#;
+    let binary = [ParamType::Text, ParamType::Binary, ParamType::Date];
+    let text = [ParamType::Text, ParamType::Text, ParamType::Date];
+    for target in hana_targets() {
+        for opts in [TranslateOptions::new(), dollar()] {
+            let got = translate_from(
+                sql,
+                "hana",
+                target.name(),
+                &opts.clone().with_param_types(binary),
+            );
+            let want = translate_from(sql, "hana", target.name(), &opts.with_param_types(text));
+            assert_eq!(got, want, "{}", target.name());
+        }
+    }
+    expect(
+        sql,
+        &dollar().with_param_types(binary),
+        &VERIFIED.map(|target| {
+            (
+                target,
+                r#"INSERT INTO "Config" ("Id", "Data", "Changed") VALUES ($1, $2, CAST($3 AS DATE))"#,
+            )
+        }),
+    );
+    expect(
+        "UPDATE t SET b = ? WHERE a = ?",
+        &TranslateOptions::new().with_param_types([ParamType::Binary, ParamType::Binary]),
+        &five(
+            "UPDATE t SET b = ? WHERE a = ?",
+            "update t set b = ? where a = ?",
+            "UPDATE t SET b = ? WHERE a = ?",
+        ),
+    );
+}
+
 /// T-SQL prints `LIMIT ? OFFSET ?` as `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`: plain `?` would
 /// bind the limit and the offset swapped, so that is unsupported; numbered ones stay right.
 #[test]
@@ -685,6 +725,105 @@ fn upsert_without_key_columns_is_unsupported() {
                 "{}: {got:?}",
                 target.name()
             );
+        }
+    }
+}
+
+/// A quoted function name keeps its quotes, so PostgreSQL and DuckDB find the function HANA
+/// does (D2E's `"ConfigDbProcedures_DeleteConfiguration"(?,?,?)` in FROM, read by PostgreSQL in
+/// lower case without them).
+#[test]
+fn quoted_function_names_keep_their_quotes() {
+    let opts = dollar().with_schema_placeholder("SCHEMA", "cdm");
+    for (sql, want) in [
+        (
+            r#"select count(*) from "ConfigDbProcedures_DeleteConfiguration"(?,?,?)"#,
+            r#"SELECT count(*) FROM "ConfigDbProcedures_DeleteConfiguration"($1, $2, $3)"#,
+        ),
+        (
+            r#"SELECT d.n FROM "Config_Delete"(?) AS d"#,
+            r#"SELECT d.n FROM "Config_Delete"($1) AS d"#,
+        ),
+        (
+            r#"SELECT * FROM "S"."Config_Delete"(?)"#,
+            r#"SELECT * FROM "S"."Config_Delete"($1)"#,
+        ),
+        (
+            r#"SELECT * FROM s."Config_Delete"(?)"#,
+            r#"SELECT * FROM s."Config_Delete"($1)"#,
+        ),
+        (
+            r#"SELECT * FROM $$SCHEMA$$."Config_Delete"(?)"#,
+            r#"SELECT * FROM "cdm"."Config_Delete"($1)"#,
+        ),
+        (
+            r#"SELECT * FROM $$OTHER$$."Config_Delete"(?)"#,
+            r#"SELECT * FROM $$OTHER$$."Config_Delete"($1)"#,
+        ),
+        (
+            r#"SELECT "My_Func"(a, ?) FROM t"#,
+            r#"SELECT "My_Func"(a, $1) FROM t"#,
+        ),
+        (
+            r#"SELECT "S"."My_Func"(a) FROM t WHERE s."My_Func"(a) = ?"#,
+            r#"SELECT "S"."My_Func"(a) FROM t WHERE s."My_Func"(a) = $1"#,
+        ),
+        (
+            r#"SELECT $$SCHEMA$$."My_Func"(a) FROM t"#,
+            r#"SELECT "cdm"."My_Func"(a) FROM t"#,
+        ),
+    ] {
+        expect(sql, &opts, &VERIFIED.map(|target| (target, want)));
+    }
+    // An unquoted name is upper case on HANA only; a quoted spelling of a HANA built-in in
+    // another case may name that built-in on DuckDB.
+    for sql in [
+        "SELECT * FROM s.Config_Delete(?)",
+        "SELECT s.My_Func(a) FROM t",
+        r#"SELECT "Upper"(a) FROM t"#,
+    ] {
+        for target in VERIFIED {
+            let got = translate_from(sql, "hana", target.name(), &opts);
+            assert!(
+                matches!(&got, Err(TranslateError::Unsupported { .. })),
+                "{sql} ({}): {got:?}",
+                target.name()
+            );
+        }
+    }
+    // Other targets keep rejecting calls of HANA user functions.
+    for sql in [
+        r#"SELECT "My_Func"(a) FROM t"#,
+        r#"SELECT * FROM "S"."Config_Delete"(?)"#,
+    ] {
+        for target in UNVERIFIED {
+            let got = translate_from(sql, "hana", target.name(), &opts);
+            assert!(
+                matches!(&got, Err(TranslateError::Unsupported { .. })),
+                "{sql} ({}): {got:?}",
+                target.name()
+            );
+        }
+    }
+}
+
+/// The same holds for SQL Server input: the quotes of a table function's name are kept.
+#[test]
+fn quoted_table_function_names_keep_their_quotes_from_sql_server() {
+    for (sql, want) in [
+        (
+            "SELECT COUNT(*) FROM [Config_Delete](1, 'a')",
+            r#"FROM "Config_Delete"(1, 'a')"#,
+        ),
+        (
+            "SELECT * FROM [S].[Config_Delete](1)",
+            r#"FROM "S"."Config_Delete"(1)"#,
+        ),
+    ] {
+        for target in [TargetDialect::PostgreSql, TargetDialect::DuckDb] {
+            let got = translate_from(sql, "sql server", target.name(), &TranslateOptions::new())
+                .unwrap_or_else(|e| panic!("{sql} ({}): {e}", target.name()));
+            assert!(got.contains(want), "{sql} ({}): {got}", target.name());
         }
     }
 }
