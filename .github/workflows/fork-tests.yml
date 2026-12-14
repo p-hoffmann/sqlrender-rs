@@ -1,0 +1,22 @@
+name: fork-tests
+
+on:
+  push:
+    branches: ['fork-tests-*']
+
+permissions:
+  contents: read
+
+jobs:
+  polyglot-hana:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: p-hoffmann/polyglot
+          ref: c54102331ab2fc2081d451627e527dab29d38088
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p polyglot-sql --lib
+      - run: cargo test -p polyglot-sql --test custom_dialect_tests --test dialect_matrix
