@@ -55,7 +55,6 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     // A conversion to an integer type truncates the fractional part.
     ("SELECT TO_INTEGER(42.9) FROM DUMMY", "42"),
     ("SELECT TO_INTEGER(-42.9) FROM DUMMY", "-42"),
-    ("SELECT TO_INTEGER('0.99999999999') FROM DUMMY", "0"),
     (
         "SELECT TO_BIGINT('9007199254740993') FROM DUMMY",
         "9007199254740993",
@@ -380,10 +379,10 @@ pub const PREDICATES: &[(&[Step], &str)] = &[
         )],
         "1",
     ),
-    // MEDIAN averages the two middle values of an even count and skips NULL.
+    // MEDIAN of a DOUBLE averages the two middle values of an even count and skips NULL.
     (
         &[Step::Hana(
-            "SELECT MEDIAN(x) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 AS x FROM DUMMY \
+            "SELECT MEDIAN(TO_DOUBLE(x)) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 AS x FROM DUMMY \
              UNION ALL SELECT 3 AS x FROM DUMMY UNION ALL SELECT 10 AS x FROM DUMMY \
              UNION ALL SELECT NULL AS x FROM DUMMY) AS t",
         )],
@@ -396,7 +395,7 @@ pub const PREDICATES: &[(&[Step], &str)] = &[
         )],
         "4",
     ),
-    // CAST(x AS INT) of a column converts numeric text and truncates decimals.
+    // CAST(x AS INT) of a column converts integer text and truncates decimals.
     (
         &[Step::Hana(
             "SELECT 2000 - CAST(ar.s AS INT) FROM (SELECT '1990' AS s FROM DUMMY) AS ar",
@@ -420,4 +419,439 @@ pub fn hana_options() -> sqlrender_core::TranslateOptions {
 pub fn hana_translate(sql: &str, target: &str) -> String {
     sqlrender_core::translate_from(sql, "hana", target, &hana_options())
         .unwrap_or_else(|e| panic!("{sql} -> {target}: {e}"))
+}
+
+/// A probe of `fixtures/hana/probes.jsonl` with what HANA Express returned for it
+/// (`fixtures/hana/probe_rows/<id>.json`).
+pub struct Probe {
+    pub id: String,
+    pub sql: String,
+    /// Statements run, as written, before and after the probe.
+    pub setup: Vec<String>,
+    pub teardown: Vec<String>,
+    /// HANA's column types and rows; `None` where HANA rejected the probe.
+    pub hana: Option<(Vec<String>, Vec<Vec<serde_json::Value>>)>,
+}
+
+pub fn probes() -> Vec<Probe> {
+    let dir = super::fixtures_dir().join("hana");
+    let lines = std::fs::read_to_string(dir.join("probes.jsonl")).expect("read probes.jsonl");
+    let strings = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array()
+            .map(|a| a.iter().map(|s| s.as_str().unwrap().to_string()).collect())
+            .unwrap_or_default()
+    };
+    lines
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|line| {
+            let probe: serde_json::Value = serde_json::from_str(line).expect("probe line");
+            let id = probe["id"].as_str().unwrap().to_string();
+            let path = dir.join("probe_rows").join(format!("{id}.json"));
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+            let rows: serde_json::Value = serde_json::from_str(&text).expect("probe rows");
+            let hana = (rows["status"] == "ok").then(|| {
+                let types = rows["columns"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|c| c["type"].as_str().unwrap().to_string())
+                    .collect();
+                let values = rows["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| r.as_array().unwrap().clone())
+                    .collect();
+                (types, values)
+            });
+            Probe {
+                sql: probe["sql"].as_str().unwrap().to_string(),
+                setup: strings(&probe["setup"]),
+                teardown: strings(&probe["teardown"]),
+                id,
+                hana,
+            }
+        })
+        .collect()
+}
+
+/// What a probe must do on a target.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProbeExpect {
+    /// The target returns HANA's rows, or fails where HANA fails (translation may then also be
+    /// `Unsupported`).
+    Agrees,
+    /// No verified mapping: the translation is `Unsupported`.
+    Unsupported,
+    /// Not compared, for the reason given.
+    NotCompared(&'static str),
+}
+
+/// Probes PostgreSQL and DuckDB reproduce.
+const PROBES_AGREE: &[&str] = &[
+    "months-between-jan31-feb29",
+    "months-between-mar31-feb29",
+    "months-between-jan15-feb15",
+    "months-between-jan15-mar15",
+    "months-between-mar15-jan15",
+    "months-between-jan31-feb01",
+    "months-between-jan15-feb14",
+    "months-between-ts-feb29-0900",
+    "months-between-ts-feb29-1100",
+    "months-between-ts-time",
+    "months-between-type",
+    "years-between-feb29-feb28",
+    "years-between-feb29-mar01",
+    "years-between-dec31-jan01",
+    "years-between-jun02-jun01",
+    "years-between-jun01-jun01",
+    "years-between-backwards",
+    "years-between-ts-time",
+    "days-between-forward",
+    "days-between-backward",
+    "days-between-timestamps",
+    "days-between-ts-backward",
+    "days-between-ts-under-two",
+    "days-between-ts-under-two-back",
+    "days-between-ts-exact",
+    "days-between-date-ts",
+    "days-between-strings",
+    "seconds-between-forward",
+    "seconds-between-midnight",
+    "seconds-between-backward",
+    "seconds-between-frac",
+    "seconds-between-frac-back",
+    "add-days-date",
+    "add-days-date-varchar",
+    "add-days-date-sqltype",
+    "add-months-date",
+    "add-months-date-varchar",
+    "add-months-date-sqltype",
+    "add-years-date",
+    "add-years-date-varchar",
+    "add-years-date-sqltype",
+    "add-months-clamp",
+    "add-months-clamp-back",
+    "add-months-lastday",
+    "add-years-leap",
+    "add-days-fraction",
+    "add-days-neg-fraction",
+    "add-days-fraction-1.9",
+    "add-months-fraction",
+    "add-years-fraction",
+    "add-days-double",
+    "to-varchar-date",
+    "to-varchar-current-date-len",
+    "to-varchar-date-fmt",
+    "to-varchar-ts-fmt",
+    "to-varchar-number",
+    "to-varchar-decimal",
+    "to-nvarchar-number",
+    "to-date-fmt",
+    "to-date-type",
+    "to-timestamp-type",
+    "to-date-nonpadded",
+    "year-month-day",
+    "year-type",
+    "median-double-even",
+    "median-double-case",
+    "median-double-col",
+    "cast-varchar-10.9-int",
+    "cast-varchar-10-int",
+    "cast-dec-10.9-int",
+    "cast-neg-dec-int",
+    "cast-dec-half-int",
+    "cast-double-int",
+    "cast-varchar-space-int",
+    "cast-varchar-plus-int",
+    "cast-varchar-neg-int",
+    "cast-varchar-10.0-int",
+    "cast-varchar-exp-int",
+    "cast-varchar-col-int",
+    "cast-varchar-col-ok-int",
+    "cast-decimal-col-int",
+    "cast-double-col-int",
+    "cast-varchar-bigint-fraction",
+    "to-integer-1",
+    "to-integer-2",
+    "to-integer-3",
+    "to-integer-4",
+    "to-integer-5",
+    "to-integer-6",
+    "to-integer-type",
+    "to-integer-space",
+    "to-integer-col",
+    "to-integer-decimal-col",
+    "to-bigint",
+    "to-bigint-fraction",
+    "to-double",
+    "to-decimal-1",
+    "to-decimal-2",
+    "to-decimal-3",
+    "to-decimal-4",
+    "to-decimal-5",
+    "to-decimal-neg-string",
+    "to-decimal-num-2.555",
+    "to-decimal-num-neg-2.555",
+    "to-decimal-double",
+    "to-decimal-string-col",
+    "cast-decimal-2.555",
+    "cast-varchar-decimal-2.555",
+    "cast-nvarchar",
+    "round-2.5",
+    "round-neg-2.5",
+    "round-2.345",
+    "round-decimal-neg-digits",
+    "round-double-2.5",
+    "round-double-3.5",
+    "round-double-0.125",
+    "round-double-0.5",
+    "round-double-neg-2.5",
+    "round-double-2.675",
+    "round-double-1.005",
+    "round-double-neg-digits",
+    "round-double-col",
+    "round-to-double",
+    "substr-0-3",
+    "substr-1-3",
+    "substr-neg",
+    "substr-neg-2",
+    "substr-2-3",
+    "substr-0-nolen",
+    "substr-len-0",
+    "substr-neg-len",
+    "substr-beyond",
+    "substring-0-3",
+    "left-0",
+    "left-2",
+    "left-over",
+    "locate-basic",
+    "locate-start",
+    "locate-miss",
+    "locate-start-miss",
+    "locate-empty",
+    "locate-start-0",
+    "length-basic",
+    "length-nonascii",
+    "length-trailing-space",
+    "upper-nonascii",
+    "lower-nonascii",
+    "ifnull-null",
+    "ifnull-value",
+    "concat-null",
+    "empty-string-null",
+    "floor-type",
+    "char-65",
+    "like-regexpr-flag-i",
+    "like-regexpr-no-flag",
+    "like-regexpr-newline",
+    "like-regexpr-empty",
+    "like-regexpr-unanchored",
+    "like-regexpr-unanchored-2",
+    "like-regexpr-anchored",
+    "like-regexpr-nonascii-i",
+    "like-regexpr-number",
+    "like-regexpr-dot-star",
+    "like-regexpr-quote",
+    "not-like-regexpr",
+    "like-regexpr-negclass-newline",
+    "like-regexpr-dollar-newline",
+    "like-regexpr-dollar-mid",
+    "like-regexpr-caret-newline",
+    "like-regexpr-cr",
+    "like-regexpr-newline-flag-i",
+    "like-regexpr-dot-star-newline",
+    "like-underscore",
+    "sequence-nextval-currval",
+    "sequence-nextval-two-rows",
+    "current-user-nonnull",
+    "current-user-window",
+    "order-nulls",
+    "string-agg-order",
+];
+
+/// Probes without a verified mapping on PostgreSQL and DuckDB.
+const PROBES_UNSUPPORTED: &[&str] = &[
+    // HANA writes a TIMESTAMP with seven fractional digits.
+    "add-seconds-date",
+    "add-seconds-ts",
+    "add-seconds-fraction",
+    "add-days-timestamp-type",
+    "add-days-ts-fraction",
+    "add-days-ts-neg-fraction",
+    "to-varchar-timestamp-frac",
+    "to-varchar-timestamp-nofrac",
+    "to-varchar-seconddate",
+    "to-varchar-seconddate-frac",
+    "to-varchar-to-timestamp",
+    "cast-seconddate",
+    // Not mapped.
+    "weekday-monday",
+    "weekday-sunday",
+    "dayname-monday",
+    "dayofyear",
+    "monthname",
+    "quarter",
+    "last-day",
+    "isoweek",
+    "week",
+    "right-2",
+    "mod-neg",
+    "left-neg",
+    "locate-start-neg",
+    "locate-occurrence",
+    "like-regexpr-null",
+    "like-regexpr-backslash-d",
+    // MEDIAN of an integer or decimal keeps the argument's type (rounded); only DOUBLE maps.
+    "median-int-even",
+    "median-int-even-varchar",
+    "median-int-odd",
+    "median-int-null",
+    "median-int-2-3",
+    "median-int-neg",
+    "median-decimal",
+    "median-decimal-scale",
+    // HANA reads NEXTVAL once per row; the targets advance the sequence per call.
+    "sequence-nextval-twice",
+];
+
+/// What probe `id` must do on `target` (`postgresql` or `duckdb`).
+pub fn probe_expectation(id: &str, target: &str) -> ProbeExpect {
+    let short = id.strip_prefix("probe-").unwrap_or(id);
+    match (short, target) {
+        ("current-utctimestamp-type" | "current-date-type", _) => {
+            ProbeExpect::NotCompared("the value is the time of the HANA run")
+        }
+        // DuckDB neither enforces nor truncates a VARCHAR length.
+        ("cast-nvarchar-len", "duckdb") => ProbeExpect::Unsupported,
+        ("cast-nvarchar-len", _) => ProbeExpect::Agrees,
+        // Known differences outside the function mappings (division, implicit number-to-text
+        // conversion, CONTAINS on a derived column), recorded for a later task.
+        ("integer-division" | "months-between-type-ts", "postgresql") => ProbeExpect::NotCompared(
+            "HANA divides integers exactly; PostgreSQL's integer division truncates",
+        ),
+        ("integer-division" | "months-between-type-ts", _) => ProbeExpect::Agrees,
+        ("integer-division-type", _) => ProbeExpect::NotCompared(
+            "HANA writes an integer quotient as a DECIMAL with six fractional digits",
+        ),
+        ("abs-floor-ceil", _) => ProbeExpect::NotCompared(
+            "HANA writes FLOOR and CEIL of a DECIMAL with one fractional digit in a concatenation",
+        ),
+        ("contains-subquery", _) => ProbeExpect::NotCompared(
+            "HANA rejects CONTAINS on a derived column; the substring mapping does not",
+        ),
+        (s, _) if PROBES_AGREE.contains(&s) => ProbeExpect::Agrees,
+        (s, _) if PROBES_UNSUPPORTED.contains(&s) => ProbeExpect::Unsupported,
+        _ => panic!("probe {id} has no expectation for {target}"),
+    }
+}
+
+/// A probe on a target: rejected by the translation, failed there, or its rows.
+pub enum ProbeOutcome {
+    Unsupported(String),
+    /// Any other translation error.
+    NotTranslated(String),
+    Failed(String),
+    Rows(Vec<Vec<Option<String>>>),
+}
+
+/// The probe translated for `target`.
+pub fn probe_translation(probe: &Probe, target: &str) -> Result<String, ProbeOutcome> {
+    match sqlrender_core::translate_from(&probe.sql, "hana", target, &hana_options()) {
+        Ok(sql) => Ok(sql),
+        Err(e @ sqlrender_core::TranslateError::Unsupported { .. }) => {
+            Err(ProbeOutcome::Unsupported(e.to_string()))
+        }
+        Err(e) => Err(ProbeOutcome::NotTranslated(e.to_string())),
+    }
+}
+
+fn same_value(hana: &serde_json::Value, column_type: &str, actual: Option<&str>) -> bool {
+    let hana = match hana {
+        serde_json::Value::Null => None,
+        serde_json::Value::String(s) => Some(s.clone()),
+        other => Some(other.to_string()),
+    };
+    match (hana.as_deref(), actual) {
+        (None, None) => true,
+        (Some(hana), Some(actual)) => match column_type {
+            "DOUBLE" | "REAL" | "DECIMAL" | "SMALLDECIMAL" => {
+                match (hana.parse::<f64>(), actual.parse::<f64>()) {
+                    (Ok(h), Ok(a)) => (h - a).abs() <= 1e-9 * h.abs().max(1.0),
+                    _ => false,
+                }
+            }
+            // A DATE stays a DATE: no time of day.
+            "DATE" => hana == actual,
+            _ => {
+                super::exec::normalise_cell(Some(hana)) == super::exec::normalise_cell(Some(actual))
+            }
+        },
+        _ => false,
+    }
+}
+
+/// `Ok` when `outcome` is what [`probe_expectation`] asks for on `target`.
+pub fn check_probe(probe: &Probe, target: &str, outcome: &ProbeOutcome) -> Result<(), String> {
+    let expect = probe_expectation(&probe.id, target);
+    let describe = || match outcome {
+        ProbeOutcome::Unsupported(e) => format!("unsupported: {e}"),
+        ProbeOutcome::NotTranslated(e) => format!("not translated: {e}"),
+        ProbeOutcome::Failed(e) => format!("failed: {e}"),
+        ProbeOutcome::Rows(rows) => format!("rows {rows:?}"),
+    };
+    let fail = |want: String| {
+        Err(format!(
+            "{} on {target}: want {want}, got {}",
+            probe.id,
+            describe()
+        ))
+    };
+    match (expect, &probe.hana, outcome) {
+        (ProbeExpect::NotCompared(_), _, _) => Ok(()),
+        (ProbeExpect::Unsupported, _, ProbeOutcome::Unsupported(_)) => Ok(()),
+        (ProbeExpect::Unsupported, _, _) => fail("Unsupported".into()),
+        (ProbeExpect::Agrees, None, ProbeOutcome::Unsupported(_) | ProbeOutcome::Failed(_)) => {
+            Ok(())
+        }
+        (ProbeExpect::Agrees, None, _) => fail("an error, as on HANA".into()),
+        (ProbeExpect::Agrees, Some((types, want)), ProbeOutcome::Rows(rows)) => {
+            let same_row = |got: &[Option<String>], want: &[serde_json::Value]| {
+                got.len() == want.len()
+                    && got
+                        .iter()
+                        .zip(want)
+                        .zip(types)
+                        .all(|((a, h), t)| same_value(h, t, a.as_deref()))
+            };
+            // Without ORDER BY the rows are compared as a multiset.
+            let equal = rows.len() == want.len()
+                && if probe.sql.contains("ORDER BY") {
+                    rows.iter()
+                        .zip(want)
+                        .all(|(g, w)| same_row(g.as_slice(), w.as_slice()))
+                } else {
+                    let mut left: Vec<&Vec<serde_json::Value>> = want.iter().collect();
+                    rows.iter().all(|g| {
+                        match left
+                            .iter()
+                            .position(|w| same_row(g.as_slice(), w.as_slice()))
+                        {
+                            Some(i) => {
+                                left.remove(i);
+                                true
+                            }
+                            None => false,
+                        }
+                    })
+                };
+            if equal {
+                Ok(())
+            } else {
+                fail(format!("HANA's {want:?} ({types:?})"))
+            }
+        }
+        (ProbeExpect::Agrees, Some((_, want)), _) => fail(format!("HANA's {want:?}")),
+    }
 }

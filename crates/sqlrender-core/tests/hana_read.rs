@@ -474,7 +474,7 @@ const UNVERIFIED: [TargetDialect; 13] = [
 const PREDICATES: &[(&str, &str, &str)] = &[
     (
         "SELECT a FROM t WHERE s LIKE_REGEXPR 'a.c' FLAG 'i'",
-        "SELECT a FROM t WHERE (CAST(s AS VARCHAR) ~* 'a.c')",
+        r"SELECT a FROM t WHERE (CAST(s AS VARCHAR) ~* 'a[^\n]c')",
         "SELECT a FROM t WHERE (REGEXP_MATCHES(CAST(s AS VARCHAR), 'a.c', 'i'))",
     ),
     (
@@ -568,6 +568,8 @@ fn unverified_predicates_are_unsupported() {
         "SELECT SCORE() FROM t WHERE CONTAINS(s, 'x', FUZZY(0.5))",
         "SELECT t.NEXTVAL FROM t",
         "CREATE GLOBAL TEMPORARY TABLE t (a INT)",
+        "SELECT MEDIAN(x) FROM t",
+        "SELECT a FROM t WHERE s LIKE_REGEXPR '(a$)b'",
     ] {
         for target in VERIFIED.into_iter().chain(UNVERIFIED) {
             let got = hana(sql, target);

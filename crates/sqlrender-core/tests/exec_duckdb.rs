@@ -1,8 +1,8 @@
 mod common;
 use common::exec::{assert_result, load_script, normalise_cell, prepare, Script};
 use common::hana::{
-    hana_to, hana_translate, Step, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES,
-    REGEX_FLAG_I,
+    check_probe, hana_to, hana_translate, probe_translation, probes, Probe, ProbeOutcome, Step,
+    DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES, REGEX_FLAG_I,
 };
 use duckdb::types::{TimeUnit, Value};
 use duckdb::Connection;
@@ -45,7 +45,7 @@ fn cell(v: Value) -> Option<String> {
                 rem % 60
             )
         }
-        other => panic!("unsupported DuckDB value {other:?}"),
+        other => format!("{other:?}"),
     })
 }
 
@@ -224,5 +224,50 @@ fn hana_predicates_and_statements() {
             failures.push(format!("{query}\n  expected {expected}, got {value:?}"));
         }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Every row of `sql`, each column as `cell` writes it.
+fn query_rows(conn: &Connection, sql: &str) -> duckdb::Result<Vec<Vec<Option<String>>>> {
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query([])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let columns = row.as_ref().column_count();
+        out.push(
+            (0..columns)
+                .map(|i| row.get::<_, Value>(i).map(cell))
+                .collect::<duckdb::Result<_>>()?,
+        );
+    }
+    Ok(out)
+}
+
+/// A HANA probe on a new in-memory DuckDB database, after its setup.
+fn run_probe(probe: &Probe) -> ProbeOutcome {
+    let sql = match probe_translation(probe, "duckdb") {
+        Ok(sql) => sql,
+        Err(outcome) => return outcome,
+    };
+    let conn = Connection::open_in_memory().unwrap();
+    for setup in &probe.setup {
+        conn.execute_batch(setup)
+            .unwrap_or_else(|e| panic!("{}: {setup}: {e}", probe.id));
+    }
+    let rows = query_rows(&conn, &sql);
+    match rows {
+        Ok(rows) => ProbeOutcome::Rows(rows),
+        Err(e) => ProbeOutcome::Failed(format!("{sql}: {e}")),
+    }
+}
+
+/// Every HANA probe gives HANA Express's result on DuckDB, or is rejected as its expectation
+/// says (`common::hana::probe_expectation`). This also checks that every probe has one.
+#[test]
+fn hana_probes_match_hana_express() {
+    let failures: Vec<String> = probes()
+        .iter()
+        .filter_map(|probe| check_probe(probe, "duckdb", &run_probe(probe)).err())
+        .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

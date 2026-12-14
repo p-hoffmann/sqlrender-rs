@@ -1,8 +1,8 @@
 mod common;
 use common::exec::{assert_result, load_script, normalise_cell, prepare};
 use common::hana::{
-    hana_to, hana_translate, Step, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES,
-    REGEX_FLAG_I,
+    check_probe, hana_to, hana_translate, probe_translation, probes, Probe, ProbeOutcome, Step,
+    DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES, REGEX_FLAG_I,
 };
 use postgres::{Client, NoTls, SimpleQueryMessage};
 use sqlrender_core::{translate, TargetDialect, TranslateOptions};
@@ -333,5 +333,55 @@ fn hana_predicates_and_statements() {
             failures.push(format!("{query}\n  expected {expected}, got {value:?}"));
         }
     }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A HANA probe on PostgreSQL: its setup and teardown run as written.
+fn run_probe(client: &mut Client, probe: &Probe) -> ProbeOutcome {
+    let sql = match probe_translation(probe, "postgresql") {
+        Ok(sql) => sql,
+        Err(outcome) => return outcome,
+    };
+    for setup in &probe.setup {
+        client
+            .simple_query(setup)
+            .unwrap_or_else(|e| panic!("{}: {setup}: {e}", probe.id));
+    }
+    let outcome = match client.simple_query(&sql) {
+        Ok(messages) => ProbeOutcome::Rows(
+            messages
+                .iter()
+                .filter_map(|m| match m {
+                    SimpleQueryMessage::Row(row) => Some(
+                        (0..row.len())
+                            .map(|i| row.get(i).map(str::to_string))
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        Err(e) => ProbeOutcome::Failed(format!("{sql}: {e}")),
+    };
+    for teardown in &probe.teardown {
+        client
+            .simple_query(teardown)
+            .unwrap_or_else(|e| panic!("{}: {teardown}: {e}", probe.id));
+    }
+    outcome
+}
+
+/// Every HANA probe gives HANA Express's result on PostgreSQL, or is rejected as its
+/// expectation says (`common::hana::probe_expectation`).
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_probes_match_hana_express() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let failures: Vec<String> = probes()
+        .iter()
+        .filter_map(|probe| check_probe(probe, "postgresql", &run_probe(&mut client, probe)).err())
+        .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
