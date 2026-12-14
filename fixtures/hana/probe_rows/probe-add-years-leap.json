@@ -1,0 +1,1 @@
+{"id":"probe-add-years-leap","status":"ok","columns":[{"name":"TO_VARCHAR(ADD_YEARS(2020-02-29,1))","type":"VARCHAR"}],"row_count":1,"rows":[["2021-02-28"]]}

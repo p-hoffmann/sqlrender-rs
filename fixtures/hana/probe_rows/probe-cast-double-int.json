@@ -1,0 +1,1 @@
+{"id":"probe-cast-double-int","status":"ok","columns":[{"name":"CAST(CAST(10.9 AS DOUBLE) AS INTEGER)","type":"INTEGER"}],"row_count":1,"rows":[[10]]}

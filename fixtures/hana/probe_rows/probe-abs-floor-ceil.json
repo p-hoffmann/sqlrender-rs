@@ -1,0 +1,1 @@
+{"id":"probe-abs-floor-ceil","status":"ok","columns":[{"name":"ABS(-3)||','||FLOOR(2.7)||','||CEIL(2.1)||','||FLOOR(-2.1)||','||CEIL(-2.1)","type":"VARCHAR"}],"row_count":1,"rows":[["3,2.0,3.0,-3.0,-2.0"]]}

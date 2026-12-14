@@ -1,0 +1,1 @@
+{"id":"probe-to-varchar-seconddate-frac","status":"ok","columns":[{"name":"TO_VARCHAR(CAST('2020-01-15 10:20:30.789' AS SECONDDATE))","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-15 10:20:30"]]}

@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-dot-star","status":"ok","columns":[{"name":"CASEWHEN'ABC'LIKE_REGEXPR'.*'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

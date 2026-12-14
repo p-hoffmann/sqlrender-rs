@@ -1,0 +1,1 @@
+{"id":"probe-not-like-regexpr","status":"ok","columns":[{"name":"CASEWHEN'ABC'NOTLIKE_REGEXPR'^B'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

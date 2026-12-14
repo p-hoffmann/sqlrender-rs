@@ -1,0 +1,1 @@
+{"id":"probe-length-nonascii","status":"ok","columns":[{"name":"LENGTH('Äb')","type":"INTEGER"}],"row_count":1,"rows":[[2]]}

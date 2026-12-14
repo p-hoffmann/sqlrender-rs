@@ -1,0 +1,1 @@
+{"id":"probe-median-int-even-varchar","status":"ok","columns":[{"name":"TO_VARCHAR(MEDIAN(X))","type":"VARCHAR"}],"row_count":1,"rows":[["3"]]}

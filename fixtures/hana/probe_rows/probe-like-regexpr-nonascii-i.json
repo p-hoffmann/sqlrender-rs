@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-nonascii-i","status":"ok","columns":[{"name":"CASEWHEN'ÄBC'LIKE_REGEXPR'äBC'FLAG'I'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

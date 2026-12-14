@@ -1,0 +1,1 @@
+{"id":"probe-to-varchar-number","status":"ok","columns":[{"name":"TO_VARCHAR(42)","type":"VARCHAR"}],"row_count":1,"rows":[["42"]]}

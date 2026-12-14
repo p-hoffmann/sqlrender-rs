@@ -1,0 +1,1 @@
+{"id":"probe-to-integer-type","status":"ok","columns":[{"name":"TO_INTEGER(42.9)","type":"INTEGER"}],"row_count":1,"rows":[[42]]}

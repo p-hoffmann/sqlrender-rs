@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-unanchored-2","status":"ok","columns":[{"name":"CASEWHEN'XXABCXX'LIKE_REGEXPR'B'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

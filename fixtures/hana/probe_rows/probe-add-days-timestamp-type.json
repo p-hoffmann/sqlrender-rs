@@ -1,0 +1,1 @@
+{"id":"probe-add-days-timestamp-type","status":"ok","columns":[{"name":"TO_VARCHAR(ADD_DAYS(TO_TIMESTAMP('2020-01-01 10:20:30'),1))","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-02 10:20:30.0000000"]]}

@@ -1,0 +1,1 @@
+{"id":"probe-to-date-type","status":"ok","columns":[{"name":"TO_DATE('2020-01-15')","type":"DATE"}],"row_count":1,"rows":[["2020-01-15"]]}

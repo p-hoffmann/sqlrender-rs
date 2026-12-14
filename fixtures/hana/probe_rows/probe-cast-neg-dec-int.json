@@ -1,0 +1,1 @@
+{"id":"probe-cast-neg-dec-int","status":"ok","columns":[{"name":"CAST(-10.9 AS INTEGER)","type":"INTEGER"}],"row_count":1,"rows":[[-10]]}
