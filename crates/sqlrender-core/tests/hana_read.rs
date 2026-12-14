@@ -447,6 +447,21 @@ fn hana_options_are_ignored_for_sql_server_input() {
 
 /// The targets HANA predicates and statements are verified on: PostgreSQL and DuckDB (TrexDB
 /// translates like DuckDB).
+/// HANA's UPPER and LOWER take a number or datetime as its string form; the targets have no
+/// UPPER(integer), so a value that is not statically text is cast to VARCHAR first. A parameter
+/// stays uncast, so typed binding still applies.
+#[test]
+fn upper_and_lower_cast_values_that_are_not_text() {
+    let want = "SELECT a FROM t WHERE UPPER(CAST(person_id AS VARCHAR)) = UPPER($1) \
+                AND LOWER(CAST(d AS VARCHAR)) = LOWER('x') AND UPPER(TRIM(s)) = 'X'";
+    expect(
+        "SELECT a FROM t WHERE UPPER(person_id) = UPPER(?) AND LOWER(d) = LOWER('x') \
+         AND UPPER(TRIM(s)) = 'X'",
+        &dollar(),
+        &VERIFIED.map(|target| (target, want)),
+    );
+}
+
 const VERIFIED: [TargetDialect; 3] = [
     TargetDialect::PostgreSql,
     TargetDialect::DuckDb,

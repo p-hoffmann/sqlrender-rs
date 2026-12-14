@@ -1,5 +1,9 @@
 //! HANA SQL evaluated on PostgreSQL and DuckDB after translation by polyglot's HANA dialect.
 //! Each statement returns one value; the expected value is the result HANA documents.
+//!
+//! Known difference: UPPER and LOWER of a TIMESTAMP with fractional seconds. HANA writes seven
+//! fractional digits (probe-to-varchar-timestamp-frac), while the targets write their own
+//! shortest form. The string form of a DOUBLE inside UPPER or LOWER is not probed.
 
 /// `(HANA statement, expected value)`. Dates and integral numbers in normalised form
 /// (see `exec::normalise_cell`).
@@ -71,6 +75,25 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("SELECT DAYOFMONTH(TO_DATE('2020-01-15')) FROM DUMMY", "15"),
     ("SELECT UPPER('abc') FROM DUMMY", "ABC"),
     ("SELECT LOWER('ABC') FROM DUMMY", "abc"),
+    // UPPER and LOWER of a number or datetime column use HANA's string form of the value: as
+    // probe-to-varchar-number, probe-to-varchar-date and probe-to-varchar-timestamp-nofrac.
+    (
+        "SELECT UPPER(x) FROM (SELECT 42 AS x FROM DUMMY) AS t",
+        "42",
+    ),
+    (
+        "SELECT LOWER(d) FROM (SELECT TO_DATE('2020-01-15') AS d FROM DUMMY) AS t",
+        "2020-01-15",
+    ),
+    (
+        "SELECT UPPER(ts) FROM (SELECT TO_TIMESTAMP('2020-01-15 10:20:30') AS ts FROM DUMMY) AS t",
+        "2020-01-15 10:20:30",
+    ),
+    (
+        "SELECT COUNT(*) FROM (SELECT 42 AS person_id FROM DUMMY) AS t \
+         WHERE UPPER(person_id) = UPPER('42')",
+        "1",
+    ),
     ("SELECT LENGTH('abcd') FROM DUMMY", "4"),
     ("SELECT LEFT('abcdef', 2) FROM DUMMY", "ab"),
     ("SELECT ABS(-3) FROM DUMMY", "3"),
