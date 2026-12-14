@@ -1,0 +1,1 @@
+{"id":"probe-add-days-fraction-1.9","status":"ok","columns":[{"name":"TO_VARCHAR(ADD_DAYS(2020-01-01,1.9))","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-02"]]}

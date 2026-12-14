@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-caret-newline","status":"ok","columns":[{"name":"CASEWHEN'A'||CHAR(10)||'B'LIKE_REGEXPR'^B'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[0]]}

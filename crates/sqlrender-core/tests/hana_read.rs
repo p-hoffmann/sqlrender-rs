@@ -447,6 +447,59 @@ fn hana_options_are_ignored_for_sql_server_input() {
 
 /// The targets HANA predicates and statements are verified on: PostgreSQL and DuckDB (TrexDB
 /// translates like DuckDB).
+/// HANA's UPPER and LOWER take a number or datetime as its string form; the targets have no
+/// UPPER(integer), so a value that is not statically text is cast to VARCHAR first. A parameter
+/// stays uncast, so typed binding still applies.
+#[test]
+fn upper_and_lower_cast_values_that_are_not_text() {
+    let want = "SELECT a FROM t WHERE UPPER(CAST(person_id AS VARCHAR)) = UPPER($1) \
+                AND LOWER(CAST(d AS VARCHAR)) = LOWER('x') AND UPPER(TRIM(s)) = 'X'";
+    expect(
+        "SELECT a FROM t WHERE UPPER(person_id) = UPPER(?) AND LOWER(d) = LOWER('x') \
+         AND UPPER(TRIM(s)) = 'X'",
+        &dollar(),
+        &VERIFIED.map(|target| (target, want)),
+    );
+}
+
+/// A parameter converted to an integer is read as text, so PostgreSQL can type it.
+#[test]
+fn integer_conversion_of_a_parameter_reads_text() {
+    let postgres = r#"SELECT CAST(CASE WHEN CAST($1 AS TEXT) ~ '^ *[+-]?[0-9]+([eE]\+?[0-9]+)? *$' THEN CAST(CAST(CAST($1 AS TEXT) AS NUMERIC) AS TEXT) ELSE 'not a valid number string: ' || CAST($1 AS TEXT) END AS INT), CAST(CASE WHEN CAST($2 AS TEXT) ~ '^ *[+-]?[0-9]+([eE]\+?[0-9]+)? *$' THEN CAST(CAST(CAST($2 AS TEXT) AS NUMERIC) AS TEXT) ELSE 'not a valid number string: ' || CAST($2 AS TEXT) END AS INT) FROM t"#;
+    let duckdb = r#"SELECT CAST(CASE WHEN REGEXP_FULL_MATCH(CAST($1 AS VARCHAR), ' *[+-]?[0-9]+([eE]\+?[0-9]+)? *') THEN CAST(CAST(CAST($1 AS VARCHAR) AS DECIMAL(38, 0)) AS VARCHAR) ELSE 'not a valid number string: ' || CAST($1 AS VARCHAR) END AS INT), CAST(CASE WHEN REGEXP_FULL_MATCH(CAST($2 AS VARCHAR), ' *[+-]?[0-9]+([eE]\+?[0-9]+)? *') THEN CAST(CAST(CAST($2 AS VARCHAR) AS DECIMAL(38, 0)) AS VARCHAR) ELSE 'not a valid number string: ' || CAST($2 AS VARCHAR) END AS INT) FROM t"#;
+    expect(
+        "SELECT CAST(? AS INT), TO_INTEGER(?) FROM t",
+        &dollar(),
+        &[
+            (TargetDialect::PostgreSql, postgres),
+            (TargetDialect::DuckDb, duckdb),
+            (TargetDialect::TrexDb, duckdb),
+        ],
+    );
+}
+
+/// Mappings that write an argument more than once reject a sequence or random value there.
+#[test]
+fn repeated_volatile_arguments_are_unsupported() {
+    for sql in [
+        "SELECT TO_INTEGER(seq.NEXTVAL) FROM DUMMY",
+        "SELECT CAST(seq.NEXTVAL AS INT) FROM DUMMY",
+        "SELECT ROUND(TO_DOUBLE(seq.NEXTVAL), 2) FROM DUMMY",
+        "SELECT MONTHS_BETWEEN(d, ADD_DAYS(d, seq.NEXTVAL)) FROM t",
+        "SELECT TO_BIGINT(TO_VARCHAR(RAND())) FROM DUMMY",
+        "SELECT UPPER(TO_TIMESTAMP(s)) FROM t",
+    ] {
+        for target in VERIFIED {
+            let got = hana(sql, target);
+            assert!(
+                matches!(got, Err(TranslateError::Unsupported { .. })),
+                "{sql} -> {}: {got:?}",
+                target.name()
+            );
+        }
+    }
+}
+
 const VERIFIED: [TargetDialect; 3] = [
     TargetDialect::PostgreSql,
     TargetDialect::DuckDb,
@@ -474,7 +527,7 @@ const UNVERIFIED: [TargetDialect; 13] = [
 const PREDICATES: &[(&str, &str, &str)] = &[
     (
         "SELECT a FROM t WHERE s LIKE_REGEXPR 'a.c' FLAG 'i'",
-        "SELECT a FROM t WHERE (CAST(s AS VARCHAR) ~* 'a.c')",
+        r"SELECT a FROM t WHERE (CAST(s AS VARCHAR) ~* 'a[^\n]c')",
         "SELECT a FROM t WHERE (REGEXP_MATCHES(CAST(s AS VARCHAR), 'a.c', 'i'))",
     ),
     (
@@ -568,6 +621,8 @@ fn unverified_predicates_are_unsupported() {
         "SELECT SCORE() FROM t WHERE CONTAINS(s, 'x', FUZZY(0.5))",
         "SELECT t.NEXTVAL FROM t",
         "CREATE GLOBAL TEMPORARY TABLE t (a INT)",
+        "SELECT MEDIAN(x) FROM t",
+        "SELECT a FROM t WHERE s LIKE_REGEXPR 'a$*'",
     ] {
         for target in VERIFIED.into_iter().chain(UNVERIFIED) {
             let got = hana(sql, target);

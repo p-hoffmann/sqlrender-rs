@@ -1,0 +1,1 @@
+{"id":"probe-cast-varchar-col-ok-int","status":"ok","columns":[{"name":"CAST(S AS INTEGER)","type":"INTEGER"}],"row_count":1,"rows":[[1990]]}

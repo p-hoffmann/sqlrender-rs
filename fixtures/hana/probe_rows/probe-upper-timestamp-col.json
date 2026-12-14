@@ -1,0 +1,1 @@
+{"id":"probe-upper-timestamp-col","status":"ok","columns":[{"name":"UPPER(TS)","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-15 10:20:30.0000000"]]}

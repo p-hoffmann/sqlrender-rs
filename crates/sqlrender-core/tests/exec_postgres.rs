@@ -1,8 +1,8 @@
 mod common;
 use common::exec::{assert_result, load_script, normalise_cell, prepare};
 use common::hana::{
-    hana_to, hana_translate, Step, DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES,
-    REGEX_FLAG_I,
+    check_probe, hana_to, hana_translate, probe_translation, probes, Probe, ProbeOutcome, Step,
+    DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES, REGEX_FLAG_I,
 };
 use postgres::{Client, NoTls, SimpleQueryMessage};
 use sqlrender_core::{translate, TargetDialect, TranslateOptions};
@@ -334,4 +334,96 @@ fn hana_predicates_and_statements() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A HANA probe on PostgreSQL: its setup and teardown run as written.
+fn run_probe(client: &mut Client, probe: &Probe) -> ProbeOutcome {
+    let sql = match probe_translation(probe, "postgresql") {
+        Ok(sql) => sql,
+        Err(outcome) => return outcome,
+    };
+    for setup in &probe.setup {
+        client
+            .simple_query(setup)
+            .unwrap_or_else(|e| panic!("{}: {setup}: {e}", probe.id));
+    }
+    let outcome = match client.simple_query(&sql) {
+        Ok(messages) => ProbeOutcome::Rows(
+            messages
+                .iter()
+                .filter_map(|m| match m {
+                    SimpleQueryMessage::Row(row) => Some(
+                        (0..row.len())
+                            .map(|i| row.get(i).map(str::to_string))
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        Err(e) => ProbeOutcome::Failed(
+            e.as_db_error()
+                .map_or_else(|| e.to_string(), |db| db.message().to_string()),
+        ),
+    };
+    for teardown in &probe.teardown {
+        client
+            .simple_query(teardown)
+            .unwrap_or_else(|e| panic!("{}: {teardown}: {e}", probe.id));
+    }
+    outcome
+}
+
+/// Every HANA probe gives HANA Express's result on PostgreSQL, or is rejected as its
+/// expectation says (`common::hana::probe_expectation`).
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_probes_match_hana_express() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let failures: Vec<String> = probes()
+        .iter()
+        .filter_map(|probe| check_probe(probe, "postgresql", &run_probe(&mut client, probe)).err())
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// CAST(? AS INT) and TO_INTEGER(?) with a text parameter bound by the client: the parameter is
+/// read as text, so PostgreSQL can type it. `'10'` converts and `'10.9'` fails, as HANA's
+/// probe-cast-varchar-10-int and probe-cast-varchar-10.9-int show.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_integer_conversion_of_a_text_parameter() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let all = probes();
+    let probe = |id: &str| all.iter().find(|p| p.id == id).expect(id);
+    let (_, ok_rows) = probe("probe-cast-varchar-10-int")
+        .hana
+        .clone()
+        .expect("HANA's rows");
+    let want = ok_rows[0][0].as_i64().expect("an integer");
+    assert!(probe("probe-cast-varchar-10.9-int").hana.is_none());
+    let opts = TranslateOptions::new().with_param_style(sqlrender_core::ParamStyle::Dollar);
+    for sql in [
+        "SELECT CAST(? AS INT) FROM DUMMY",
+        "SELECT TO_INTEGER(?) FROM DUMMY",
+    ] {
+        let pg = sqlrender_core::translate_from(sql, "hana", "postgresql", &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e}"));
+        let row = client
+            .query_one(pg.as_str(), &[&"10"])
+            .unwrap_or_else(|e| panic!("{pg}: {e}"));
+        assert_eq!(i64::from(row.get::<_, i32>(0)), want, "{pg}");
+        let error = client.query_one(pg.as_str(), &[&"10.9"]).expect_err(&pg);
+        let message = error.as_db_error().map(|db| db.message().to_string());
+        assert!(
+            message
+                .as_deref()
+                .is_some_and(|m| m.contains("not a valid number string")),
+            "{pg}: {error}"
+        );
+    }
 }

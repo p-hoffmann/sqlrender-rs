@@ -1,0 +1,1 @@
+{"id":"probe-add-days-ts-neg-fraction","status":"ok","columns":[{"name":"TO_VARCHAR(ADD_DAYS(TO_TIMESTAMP('2020-01-01 10:00:00'),-1.5))","type":"VARCHAR"}],"row_count":1,"rows":[["2019-12-31 10:00:00.0000000"]]}

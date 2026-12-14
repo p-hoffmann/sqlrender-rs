@@ -1,0 +1,1 @@
+{"id":"probe-round-double-1.005","status":"ok","columns":[{"name":"ROUND(CAST(1.005 AS DOUBLE),2)","type":"DOUBLE"}],"row_count":1,"rows":[[1.0]]}
