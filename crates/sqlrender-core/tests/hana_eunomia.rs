@@ -60,6 +60,7 @@ const HANA_ROW_CHECKED: &[&str] = &[
     "LIMIT",
     "MEDIAN",
     "TO_DATE",
+    "TO_DECIMAL",
     "TO_DOUBLE",
     "TO_NVARCHAR",
     "UPSERT",
@@ -687,7 +688,7 @@ struct Outcome {
 const NONDETERMINISTIC_INSERTS: [&str; 2] = ["hana-0091", "hana-0640"];
 
 /// The person ids HANA's hana-0091 inserted into the plugin patient table: the patients of
-/// hana-0093 (column `8ec23007`) other than the 10 the table started with. `plugin_seed`
+/// hana-0093 (column `3673451c`) other than the 10 the table started with. `plugin_seed`
 /// checks them against the fixture.
 const PLUGIN_COHORT_PERSONS: [i64; 10] = [80, 149, 343, 371, 393, 421, 442, 518, 539, 616];
 
@@ -697,8 +698,8 @@ fn plugin_seed_check() {
         .as_array()
         .unwrap()
         .iter()
-        .position(|c| c["name"] == "8ec23007")
-        .expect("hana-0093 has the patient column 8ec23007");
+        .position(|c| c["name"] == "3673451c")
+        .expect("hana-0093 has the patient column 3673451c");
     let ids: BTreeSet<i64> = exp["rows"]
         .as_array()
         .unwrap()

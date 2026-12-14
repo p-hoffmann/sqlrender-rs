@@ -1,11 +1,12 @@
 {
-  "d2e_commit": "e8e25701e10647f3c9630fdaa16b7fa4840eef57",
-  "d2e_base": "c29e1177b50995a64617d6d9c145038588d67d04",
+  "d2e_commit": "b9ed92d0ba22a20ae24514a8f012d9ecbfad3871",
+  "d2e_base": "26e992352392aa468eb6e31acfee99e3196b04f8",
   "d2e_merged_branches": {
     "p-hoffmann/domain-values-search-escape": "48cc5446f3c97408851e87848f920b09b77d4679",
     "p-hoffmann/domain-values-count-hana": "67106a4a1d681e91226045eac4e0580e651dd6cc",
     "p-hoffmann/dataset-filter-scopes": "88bb22ef673d052c47b45e98b929a80301a36f68",
-    "p-hoffmann/dbdao-hana-placeholders": "4bfffe991d0f489c2cc8c674f6c16068e69b9704"
+    "p-hoffmann/dbdao-hana-placeholders": "4bfffe991d0f489c2cc8c674f6c16068e69b9704",
+    "p-hoffmann/censoring-threshold-number": "d15f1db7f2df93c4e1e47bdb010677dee3e42c18"
   },
   "statements": 827
 }
