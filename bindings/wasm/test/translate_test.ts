@@ -222,6 +222,23 @@ Deno.test("translateFrom writes ? parameters in the requested style", () => {
   );
 });
 
+Deno.test("translateFrom passes a binary parameter through uncast", () => {
+  const sql = 'INSERT INTO "Config" ("Id", "Data", "Changed") VALUES (?, ?, ?)';
+  const paramTypes: Array<"text" | "binary" | "date"> = ["text", "binary", "date"];
+  const dollar = translateFrom(sql, "hana", "postgresql", { paramStyle: "dollar", paramTypes });
+  assert(
+    dollar === 'INSERT INTO "Config" ("Id", "Data", "Changed") VALUES ($1, $2, CAST($3 AS DATE))',
+    dollar,
+  );
+  for (const target of ["duckdb", "trexdb"] as const) {
+    const question = translateFrom(sql, "hana", target, { paramTypes });
+    assert(
+      question === 'INSERT INTO "Config" ("Id", "Data", "Changed") VALUES (?, ?, CAST(? AS DATE))',
+      `${target}: ${question}`,
+    );
+  }
+});
+
 Deno.test("translateFrom with sql server is translate", () => {
   for (const target of supportedDialects()) {
     assert(

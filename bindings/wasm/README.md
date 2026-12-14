@@ -13,7 +13,8 @@ translate("SELECT TOP 10 * FROM t;", "postgresql"); // "SELECT * FROM t LIMIT 10
 `translateFrom(sql, source, target, options?)` reads `"sql server"` (OHDSI, as `translate`) or
 `"hana"` and also takes `schemaPlaceholders` (`{ SCHEMA: "cdm" }` for `$$SCHEMA$$`),
 `paramStyle` (`"question"` | `"dollar"`) and `paramTypes` (`"text"` | `"number"` | `"date"` |
-`"timestamp"`, per `?` in order); a wrong value throws `InvalidOption`. A HANA construct with no
+`"timestamp"` | `"binary"`, per `?` in order; a `"binary"` value such as a Node `Buffer` is
+never cast); a wrong value throws `InvalidOption`. A HANA construct with no
 verified translation throws kind `Unsupported` with `construct`. Both throw
 `SqlRenderError` with `kind` (the core error kind, or `TooDeep` / `InvalidOption` /
 `InstanceUnusable` / `Unsupported`) and, when the core names one, `construct`. `supportedDialects()` lists the

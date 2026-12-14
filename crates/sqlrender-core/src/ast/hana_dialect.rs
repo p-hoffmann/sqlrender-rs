@@ -21,8 +21,8 @@
 //! touched): a placeholder with a value becomes that value as a quoted identifier, one
 //! without a value the quoted identifier [`PLACEHOLDER_MARK`]`NAME`, and the `n`-th `?` of the
 //! input the numbered parameter `$n`, which records its position. On the tree, [`bind`] turns
-//! `$n` into the requested [`ParamStyle`] (cast for a date or timestamp type) and
-//! [`unprotect`] turns a marker into the unquoted name `$$NAME$$`, as written.
+//! `$n` into the requested [`ParamStyle`] (cast for a date or timestamp type, never for a
+//! binary one) and [`unprotect`] turns a marker into the unquoted name `$$NAME$$`, as written.
 //!
 //! A `?` parameter keeps its number through generation (`?n`), because a target can print
 //! nodes in another order than HANA (T-SQL's `OFFSET … FETCH` for `LIMIT ? OFFSET ?`) or
@@ -399,7 +399,8 @@ fn parameter(n: u32, binding: &Binding, target: TargetDialect) -> Expression {
             precision: None,
             timezone: false,
         },
-        _ => return this,
+        // A cast of a binary value would read its bytes as text.
+        ParamType::Text | ParamType::Number | ParamType::Binary => return this,
     };
     Expression::Cast(Box::new(Cast {
         this,
@@ -412,8 +413,8 @@ fn parameter(n: u32, binding: &Binding, target: TargetDialect) -> Expression {
     }))
 }
 
-/// Every [`PLACEHOLDER_MARK`] identifier in a table or column name becomes the unquoted
-/// `$$NAME$$`. Runs right before generation, so no target pass sees the name.
+/// Every [`PLACEHOLDER_MARK`] identifier in a table, column or function name becomes the
+/// unquoted `$$NAME$$`. Runs right before generation, so no target pass sees the name.
 fn unprotect(expr: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     transform_all(expr, &|mut e| {
         match &mut e {
@@ -425,6 +426,7 @@ fn unprotect(expr: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expr
                 }
             }
             Expression::Dot(d) => unmark(&mut d.field),
+            Expression::Function(f) => f.qualified_name.iter_mut().for_each(unmark),
             Expression::Table(t) => unmark_table(t),
             Expression::Insert(i) => unmark_table(&mut i.table),
             Expression::Upsert(u) => unmark_table(&mut u.table),

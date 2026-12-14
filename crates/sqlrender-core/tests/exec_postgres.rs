@@ -427,3 +427,129 @@ fn hana_integer_conversion_of_a_text_parameter() {
         );
     }
 }
+
+/// A quoted mixed-case function name reaches PostgreSQL quoted, so the call finds the function
+/// (D2E deletes a configuration through one in FROM), in every form HANA writes it.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_quoted_function_names_resolve() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    client
+        .batch_execute(
+            r#"DROP SCHEMA IF EXISTS "Hana_Quoted_Fn" CASCADE;
+            CREATE SCHEMA "Hana_Quoted_Fn";
+            CREATE FUNCTION "Hana_Quoted_Fn"."Config_Delete"(a INT, b TEXT, c TEXT)
+                RETURNS SETOF INT LANGUAGE sql AS $$ SELECT a + length(b) + length(c) UNION ALL SELECT 0 $$;
+            CREATE FUNCTION "Hana_Quoted_Fn"."Add_One"(a INT) RETURNS INT LANGUAGE sql AS $$ SELECT a + 1 $$;
+            SET search_path TO "Hana_Quoted_Fn", public"#,
+        )
+        .expect("create the functions");
+    let opts = TranslateOptions::new()
+        .with_param_style(sqlrender_core::ParamStyle::Dollar)
+        .with_schema_placeholder("SCHEMA", "Hana_Quoted_Fn");
+    let pg = |sql: &str| {
+        sqlrender_core::translate_from(sql, "hana", "postgresql", &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e}"))
+    };
+    let mut failures = Vec::new();
+    for (sql, want) in [
+        (r#"select count(*) from "Config_Delete"(?,?,?)"#, vec!["2"]),
+        (
+            r#"SELECT * FROM "Hana_Quoted_Fn"."Config_Delete"(?, ?, ?) ORDER BY 1"#,
+            vec!["0", "4"],
+        ),
+        (
+            r#"SELECT * FROM $$SCHEMA$$."Config_Delete"(?, ?, ?) ORDER BY 1"#,
+            vec!["0", "4"],
+        ),
+    ] {
+        let translated = pg(sql);
+        let rows = client
+            .query(translated.as_str(), &[&1i32, &"ab", &"c"])
+            .map(|rows| {
+                rows.iter()
+                    .map(|r| {
+                        r.try_get::<_, i64>(0)
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|_| r.get::<_, i32>(0).to_string())
+                    })
+                    .collect::<Vec<_>>()
+            });
+        match rows {
+            Ok(rows) if rows == want => {}
+            other => failures.push(format!("{sql}\n  {translated}\n  {other:?}")),
+        }
+    }
+    for sql in [
+        r#"SELECT "Add_One"(?) FROM DUMMY"#,
+        r#"SELECT "Hana_Quoted_Fn"."Add_One"(?) FROM DUMMY"#,
+        r#"SELECT $$SCHEMA$$."Add_One"(?) FROM DUMMY"#,
+    ] {
+        let translated = pg(sql);
+        match client.query_one(translated.as_str(), &[&1i32]) {
+            Ok(row) if row.get::<_, i32>(0) == 2 => {}
+            other => failures.push(format!("{sql}\n  {translated}\n  {other:?}")),
+        }
+    }
+    client
+        .batch_execute(r#"DROP SCHEMA "Hana_Quoted_Fn" CASCADE"#)
+        .expect("drop the functions");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A binary parameter (D2E binds a Node `Buffer` for a BLOB) is bound as `bytea`, uncast, in a
+/// translated INSERT and UPDATE, and reads back byte for byte.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_binary_parameter_is_bytea() {
+    use sqlrender_core::{ParamStyle, ParamType};
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    client
+        .batch_execute(
+            r#"DROP TABLE IF EXISTS "Hana_Binary_Param";
+            CREATE TABLE "Hana_Binary_Param" ("Id" TEXT, "Data" BYTEA)"#,
+        )
+        .expect("create the table");
+    let pg = |sql: &str, types: &[ParamType]| {
+        let opts = TranslateOptions::new()
+            .with_param_style(ParamStyle::Dollar)
+            .with_param_types(types.iter().copied());
+        sqlrender_core::translate_from(sql, "hana", "postgresql", &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e}"))
+    };
+    let insert = pg(
+        r#"INSERT INTO "Hana_Binary_Param" ("Id", "Data") VALUES (?, ?)"#,
+        &[ParamType::Text, ParamType::Binary],
+    );
+    let update = pg(
+        r#"UPDATE "Hana_Binary_Param" SET "Data" = ? WHERE "Id" = ?"#,
+        &[ParamType::Binary, ParamType::Text],
+    );
+    let select = pg(
+        r#"SELECT "Data" FROM "Hana_Binary_Param" WHERE "Id" = ?"#,
+        &[ParamType::Text],
+    );
+    let inserted: Vec<u8> = vec![0, 1, 0x7f, 0x80, 0xff, b'\'', b'\\', b'?'];
+    client
+        .execute(insert.as_str(), &[&"a", &inserted])
+        .unwrap_or_else(|e| panic!("{insert}: {e}"));
+    let read = |client: &mut Client| -> Vec<u8> {
+        client
+            .query_one(select.as_str(), &[&"a"])
+            .unwrap_or_else(|e| panic!("{select}: {e}"))
+            .get(0)
+    };
+    assert_eq!(read(&mut client), inserted, "{insert}");
+    let updated: Vec<u8> = (0..=255).collect();
+    client
+        .execute(update.as_str(), &[&updated, &"a"])
+        .unwrap_or_else(|e| panic!("{update}: {e}"));
+    assert_eq!(read(&mut client), updated, "{update}");
+    client
+        .batch_execute(r#"DROP TABLE "Hana_Binary_Param""#)
+        .expect("drop the table");
+}
