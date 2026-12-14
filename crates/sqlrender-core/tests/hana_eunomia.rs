@@ -9,8 +9,9 @@
 //! - DOUBLE, REAL and DECIMAL columns to 10 significant digits; integer columns by value
 //!   (`5` equals `5.0`); every other value as text (a timestamp's fraction without trailing
 //!   zeros); no date or timestamp normalisation;
-//! - INSERT and UPSERT by the number of rows they change (each statement runs in a transaction
-//!   that is rolled back, as on HANA).
+//! - INSERT and UPSERT by the number of rows they change. Each statement runs in a transaction
+//!   that is rolled back, as on HANA, except INSERTs into the plugin patient table: HANA kept
+//!   those rows after the rollback (a local temporary table), and later statements saw them.
 //!
 //! A difference fails the test unless `fixtures/hana/accepted_differences.toml` lists it with a
 //! reason (`bug = true` where the translation is wrong). The summary goes to
@@ -48,7 +49,22 @@ const REQUIRED_TABLES: [&str; 5] = [
 /// The constructs (`hana_corpus::CONSTRUCTS`) checked against HANA's rows: each is in at least
 /// one statement with a non-empty HANA result that matches on both targets. Every other Task
 /// 4/5 construct relies on the values in `common::hana` (from HANA's reference manual).
-const HANA_ROW_CHECKED: &[&str] = &[];
+const HANA_ROW_CHECKED: &[&str] = &[
+    "CAST AS INT",
+    "CURRENT_DATE",
+    "CURRENT_USER",
+    "DAYS_BETWEEN",
+    "DUMMY",
+    "IFNULL",
+    "LIKE_REGEXPR",
+    "LIMIT",
+    "MEDIAN",
+    "TO_DATE",
+    "TO_DOUBLE",
+    "TO_NVARCHAR",
+    "UPSERT",
+    "YEAR",
+];
 
 enum Output {
     Rows(Vec<Vec<Option<String>>>),
@@ -56,8 +72,8 @@ enum Output {
 }
 
 trait Engine {
-    /// Runs `sql` in a transaction that is rolled back.
-    fn run(&mut self, sql: &str, dml: bool) -> Result<Output, String>;
+    /// Runs `sql` in a transaction that is rolled back, or committed if `keep`.
+    fn run(&mut self, sql: &str, dml: bool, keep: bool) -> Result<Output, String>;
 }
 
 struct Pg(Client);
@@ -78,10 +94,15 @@ impl Pg {
 }
 
 impl Engine for Pg {
-    fn run(&mut self, sql: &str, dml: bool) -> Result<Output, String> {
+    fn run(&mut self, sql: &str, dml: bool, keep: bool) -> Result<Output, String> {
         self.0.batch_execute("BEGIN").map_err(|e| e.to_string())?;
         let result = self.0.simple_query(sql);
-        let _ = self.0.batch_execute("ROLLBACK");
+        let end = if keep && result.is_ok() {
+            "COMMIT"
+        } else {
+            "ROLLBACK"
+        };
+        let _ = self.0.batch_execute(end);
         let messages = result.map_err(|e| {
             e.as_db_error()
                 .map_or_else(|| e.to_string(), |d| d.message().to_string())
@@ -146,12 +167,17 @@ impl Duck {
 }
 
 impl Engine for Duck {
-    fn run(&mut self, sql: &str, dml: bool) -> Result<Output, String> {
+    fn run(&mut self, sql: &str, dml: bool, keep: bool) -> Result<Output, String> {
         self.0
             .execute_batch("BEGIN TRANSACTION")
             .map_err(|e| e.to_string())?;
         let result = self.query(sql, dml);
-        let _ = self.0.execute_batch("ROLLBACK");
+        let end = if keep && result.is_ok() {
+            "COMMIT"
+        } else {
+            "ROLLBACK"
+        };
+        let _ = self.0.execute_batch(end);
         result
     }
 }
@@ -412,7 +438,7 @@ fn run_target(target: &str, rows: &[Row], setup: &std::path::Path) -> Vec<Outcom
     };
     for table in REQUIRED_TABLES {
         let sql = format!("SELECT COUNT(*) FROM eunomia.\"{table}\"");
-        match engine.run(&sql, false) {
+        match engine.run(&sql, false, false) {
             Ok(Output::Rows(r)) if r[0][0].as_deref() != Some("0") => {}
             _ => panic!("{target}: Eunomia table {table} is empty or missing"),
         }
@@ -433,7 +459,12 @@ fn run_target(target: &str, rows: &[Row], setup: &std::path::Path) -> Vec<Outcom
                 }
             };
             let dml = exp.get("affected_rows").is_some();
-            let (status, sample) = match engine.run(&sql, dml) {
+            let keep = r
+                .sql
+                .trim_start()
+                .to_ascii_uppercase()
+                .starts_with(&format!("INSERT INTO {PLUGIN_TABLE}").to_ascii_uppercase());
+            let (status, sample) = match engine.run(&sql, dml, keep) {
                 Ok(out) => {
                     let sample = match &out {
                         Output::Rows(rows) => rows.iter().take(20).cloned().collect(),
@@ -456,31 +487,40 @@ fn run_target(target: &str, rows: &[Row], setup: &std::path::Path) -> Vec<Outcom
         .collect()
 }
 
-/// `accepted_differences.toml`: `[<id>]` with `targets`, `reason` and `bug`.
+/// `accepted_differences.toml`: `[[accepted]]` groups with `reason`, `bug`, `targets` and `ids`,
+/// as `(id, target) -> (reason, bug)`.
 fn accepted() -> BTreeMap<(String, String), (String, bool)> {
     let path = hana_dir().join("accepted_differences.toml");
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let table: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
     let mut out = BTreeMap::new();
-    for (id, entry) in table {
-        let reason = entry
+    let groups = table.get("accepted").and_then(|g| g.as_array());
+    for group in groups.into_iter().flatten() {
+        let reason = group
             .get("reason")
             .and_then(|r| r.as_str())
             .unwrap_or_default()
             .to_string();
         assert!(
             !reason.trim().is_empty(),
-            "{id}: accepted difference without a reason"
+            "accepted difference without a reason"
         );
-        let bug = entry.get("bug").and_then(|b| b.as_bool()).unwrap_or(false);
-        let targets = entry
-            .get("targets")
-            .and_then(|t| t.as_array())
-            .unwrap_or_else(|| panic!("{id}: accepted difference without targets"));
-        for t in targets {
-            let t = t.as_str().unwrap().to_string();
-            assert!(TARGETS.contains(&t.as_str()), "{id}: unknown target {t}");
-            out.insert((id.clone(), t), (reason.clone(), bug));
+        let bug = group.get("bug").and_then(|b| b.as_bool()).unwrap_or(false);
+        let list = |key: &str| -> Vec<String> {
+            group
+                .get(key)
+                .and_then(|v| v.as_array())
+                .unwrap_or_else(|| panic!("accepted difference without {key}: {reason}"))
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect()
+        };
+        for t in list("targets") {
+            assert!(TARGETS.contains(&t.as_str()), "unknown target {t}");
+            for id in list("ids") {
+                let previous = out.insert((id.clone(), t.clone()), (reason.clone(), bug));
+                assert!(previous.is_none(), "{id} on {t} is accepted twice");
+            }
         }
     }
     out
@@ -551,7 +591,7 @@ fn corpus_runs_on_eunomia() {
     ];
     let mut per_construct: BTreeMap<(&str, &str), Counts> = BTreeMap::new();
     let mut matched_both: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut accepted_lines = Vec::new();
+    let mut accepted_groups: BTreeMap<(bool, &str), Vec<String>> = BTreeMap::new();
     let out_dir = std::env::var_os("HANA_EUNOMIA_OUT").map(PathBuf::from);
     for (target, outcomes) in &results {
         let mut c = Counts::default();
@@ -575,11 +615,10 @@ fn corpus_runs_on_eunomia() {
                 }
                 Status::Differs(why) => match accepted.get(&key) {
                     Some((reason, bug)) => {
-                        accepted_lines.push(format!(
-                            "- {} on {target}{}: {reason} ({why})",
-                            o.id,
-                            if *bug { " (bug)" } else { "" }
-                        ));
+                        accepted_groups
+                            .entry((*bug, reason.as_str()))
+                            .or_default()
+                            .push(format!("{} on {target}", o.id));
                         ("accepted", why.clone())
                     }
                     None => {
@@ -680,8 +719,14 @@ fn corpus_runs_on_eunomia() {
         unchecked.join(", ")
     ));
     lines.push(String::new());
-    lines.push(format!("Accepted differences ({}):", accepted_lines.len()));
-    lines.extend(accepted_lines);
+    lines.push("Accepted differences:".to_string());
+    for ((bug, reason), cases) in accepted_groups.iter().rev() {
+        lines.push(format!(
+            "- {}{} comparisons: {reason}",
+            if *bug { "bug, " } else { "" },
+            cases.len()
+        ));
+    }
     lines.push(String::new());
     lines.push(format!("Failing ({}):", problems.len()));
     lines.extend(problems.iter().map(|p| format!("- {p}")));
