@@ -78,3 +78,10 @@ targets = ["postgresql", "duckdb"]
 ids = [
   "hana-0777",
 ]
+[[accepted]]
+reason = "DuckDB (the duckdb crate's bundled engine) fails to bind the first YEAR(...) - n of the connection (age(BIGINT, INTEGER)); the same expression binds in the 19 later statements, and DuckDB 1.4 and 2.0 run this statement. Engine quirk, not the translation."
+bug = false
+targets = ["duckdb"]
+ids = [
+  "hana-0017",
+]
