@@ -15,3 +15,10 @@ Run the `HANA ground truth` workflow in OHDSI/Data2Evidence (`.github/workflows/
 - `"ordered": true, "ties": true` (adjacent rows equal on the sort keys, or a sort key that is not an output column): split both sides into runs of equal sort keys, compare the runs in sequence and each run as a multiset; where the keys are not output columns, compare as a multiset.
 - DOUBLE, REAL and DECIMAL columns (`columns[].type`) need a numeric tolerance; decimals are stored as plain strings (`format(v, "f")`).
 - Empty results are weak evidence: most come from the fixed text parameter `'1'` matching nothing. Rejected statements (`"status": "error"`) are mostly D2E config fragments that are not valid on their own. Report how many comparisons have non-empty rows.
+- Rows inserted into the plugin patient table (`"#MRI_PLUGIN_abc123"`, a local temporary table) stayed there after the rollback, so later statements saw them (hana-0093 sees the 10 rows hana-0091 inserted). A comparison has to keep those INSERTs too.
+
+## Corpus gate (Task 6)
+
+- `known_unsupported.toml`: per target and construct, the statements HANA runs that do not translate (`corpus_translates` in `tests/hana_corpus.rs`, a ratchet). `hana_rejected` lists the statements HANA itself rejects; they are not gated.
+- `snapshots/<target>.txt`: the translation of every statement that translates, for seven targets (`corpus_snapshots`; re-bless with `SNAPSHOT_BLESS=1`). A failing CI run uploads the files it would accept as the `hana-gate` artifact.
+- `accepted_differences.toml`: statements whose PostgreSQL or DuckDB rows differ from these rows, with the reason; `bug = true` where the translation is wrong. `corpus_runs_on_eunomia` (`tests/hana_eunomia.rs`, db-exec workflow) loads Eunomia with `tools/hana/eunomia_setup.py`, compares as above (numbers to 10 significant digits) and uploads each result as the `hana-eunomia` artifact.
