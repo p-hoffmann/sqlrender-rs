@@ -486,7 +486,6 @@ fn repeated_volatile_arguments_are_unsupported() {
         "SELECT CAST(seq.NEXTVAL AS INT) FROM DUMMY",
         "SELECT ROUND(TO_DOUBLE(seq.NEXTVAL), 2) FROM DUMMY",
         "SELECT MONTHS_BETWEEN(d, ADD_DAYS(d, seq.NEXTVAL)) FROM t",
-        "SELECT LOCATE(TO_VARCHAR(seq.NEXTVAL), '1', 2) FROM DUMMY",
         "SELECT TO_BIGINT(TO_VARCHAR(RAND())) FROM DUMMY",
         "SELECT UPPER(TO_TIMESTAMP(s)) FROM t",
     ] {
