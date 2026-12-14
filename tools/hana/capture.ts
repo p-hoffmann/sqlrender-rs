@@ -9,6 +9,9 @@
 //
 // Only SQL text and parameter TYPES are recorded; parameter values never reach the output.
 // Generation is deterministic: Math.random and QueryObject.shortId are seeded per case.
+// Ids are kept per source case: an existing corpus at --out (or --previous) supplies the ids of
+// the cases it already holds (matched by source, ignoring D2E line numbers); new cases get ids
+// after the highest one.
 
 import { describe as _d } from "jsr:@std/testing@1/bdd";
 import { expect } from "jsr:@std/expect@1";
@@ -16,7 +19,7 @@ import { parseArgs } from "jsr:@std/cli@1/parse-args";
 
 void _d;
 
-const args = parseArgs(Deno.args, { string: ["d2e", "out"] });
+const args = parseArgs(Deno.args, { string: ["d2e", "out", "previous"] });
 if (!args.d2e || !args.out) {
   console.error("usage: capture.ts --d2e <d2e checkout> --out <corpus.jsonl>");
   Deno.exit(2);
@@ -63,6 +66,8 @@ const { QueryObject } = await imp(`${FN}/_shared/alp-base-utils/src/QueryObject.
 const { translateHanaToPostgres, translateHanaToDuckdb } = await imp(
   `${FN}/_shared/alp-base-utils/src/helpers/hanaTranslation.ts`,
 );
+const { getCensoringThreshold } = await imp(`${QG}/src/utils/censoringThreshold.ts`);
+const conceptSets = await imp(`${QG}/src/utils/formatter/ConceptSetToConceptConverter.ts`);
 const { DisableLogger } = await imp(`${QG}/src/utils/Logger.ts`);
 DisableLogger();
 for (const m of ["log", "info", "warn", "debug", "error"] as const) console[m] = () => {};
@@ -83,6 +88,46 @@ interface Row {
 }
 const rows: Row[] = [];
 const seen = new Set<string>();
+const sources = new Set<string>();
+
+const previousIds = new Map<string, string>();
+{
+  const prev = args.previous ?? args.out;
+  let text = "";
+  try {
+    text = Deno.readTextFileSync(prev);
+  } catch (e) {
+    if (args.previous || !(e instanceof Deno.errors.NotFound)) throw e;
+  }
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    const r = JSON.parse(line);
+    previousIds.set(caseKey(r.source), r.id);
+  }
+}
+
+function caseKey(source: string): string {
+  return source.replace(/\.ts:\d+/g, ".ts");
+}
+
+function pushRow(r: Omit<Row, "id">) {
+  const key = caseKey(r.source);
+  if (sources.has(key)) throw new Error(`duplicate source: ${r.source}`);
+  sources.add(key);
+  rows.push({ id: previousIds.get(key) ?? "", ...r });
+}
+
+const idNumber = (id: string) => Number(id.slice("hana-".length));
+
+// Rows of cases already in the previous corpus keep their id; new cases are numbered after the
+// highest previous id, in generation order.
+function assignIds(): Row[] {
+  let next = Math.max(0, ...[...previousIds.values()].map(idNumber));
+  for (const r of rows) {
+    if (!r.id) r.id = `hana-${String(++next).padStart(4, "0")}`;
+  }
+  return [...rows].sort((a, b) => idNumber(a.id) - idNumber(b.id));
+}
 const failures: string[] = [];
 let duplicates = 0;
 
@@ -119,8 +164,7 @@ function record(source: string, queryString: string, parameterPlaceholders: any[
   }
   seen.add(sql);
   const t = translations(sql, prep.placeholders);
-  rows.push({
-    id: `hana-${String(rows.length + 1).padStart(4, "0")}`,
+  pushRow({
     source,
     sql,
     params: prep.placeholders.map((p: any) => p.type),
@@ -137,8 +181,7 @@ function recordLiteral(source: string, sql: string, paramTypes: string[] = []) {
   }
   seen.add(sql);
   const t = translations(sql, paramTypes.map((type) => ({ type })));
-  rows.push({
-    id: `hana-${String(rows.length + 1).padStart(4, "0")}`,
+  pushRow({
     source,
     sql,
     params: paramTypes,
@@ -299,7 +342,7 @@ async function runMriRequests() {
             settings,
             map,
             { insert: false },
-            "0",
+            getCensoringThreshold(config),
             dialect,
           );
           recordResult(name, await svc.generateQuery());
@@ -389,13 +432,28 @@ async function runCase(set: string, name: string, c: Case) {
   const cfg = CONFIGS[set];
   const source = `${seedFile} (${set}) :: ${name}`;
   await guarded(source, async () => {
-    const ifr: any = await bookmarkToIFRBackend(JSON.parse(JSON.stringify(c.bm)));
+    const config = backendConfig(cfg, !!c.entryExit);
+    // As api/controllers/query.ts: concept sets become concept ids before query generation.
+    const ifr: any = await conceptSets.updateIfrWithConcepts(
+      config,
+      await bookmarkToIFRBackend(JSON.parse(JSON.stringify(c.bm))),
+      "dataset",
+      "token",
+    );
     Object.assign(ifr, c.ifrExtra || {});
     if (c.type === "plugin") ifr.uniquePatientTempTableName = '"#MRI_PLUGIN_abc123"';
-    const config = backendConfig(cfg, !!c.entryExit);
     const settings = new Settings().initAdvancedSettings(config.advancedSettings);
     const pmap = settings.getPlaceholderMap();
-    const svc: any = new QueryGenSvc(c.type, ifr, config, settings, pmap, { insert: false, ...(c.opt || {}) }, "0", "hana");
+    const svc: any = new QueryGenSvc(
+      c.type,
+      ifr,
+      config,
+      settings,
+      pmap,
+      { insert: false, ...(c.opt || {}) },
+      getCensoringThreshold(config),
+      "hana",
+    );
     svc.uniquePatientTempTableName = "#TMP_PATIENTS_abc123";
     const r = await svc.generateQuery();
     recordResult(source, r);
@@ -440,8 +498,50 @@ async function runDomainValues(set: string, name: string, path: string, search =
   });
 }
 
-function sampleConstraint(type: string): any[] {
+// The most frequent non-zero concept id of each Eunomia GiBleed 5.3 column, so concept-set filters
+// select rows; 0 rows exist for the remaining columns, which get FALLBACK_CONCEPT_ID.
+const EUNOMIA_CONCEPT_IDS: Record<string, number> = {
+  'CONDERA."CONDITION_CONCEPT_ID"': 40481087,
+  'COND."CONDITION_CONCEPT_ID"': 40481087,
+  'COND."CONDITION_TYPE_CONCEPT_ID"': 32020,
+  'COND."CONDITION_SOURCE_CONCEPT_ID"': 40481087,
+  'DRUGERA."DRUG_CONCEPT_ID"': 1125315,
+  'DRUGEXP."DRUG_CONCEPT_ID"': 1127433,
+  'DRUGEXP."DRUG_TYPE_CONCEPT_ID"': 38000177,
+  'DRUGEXP."DRUG_SOURCE_CONCEPT_ID"': 1127433,
+  'MEAS."MEASUREMENT_CONCEPT_ID"': 3006322,
+  'MEAS."MEASUREMENT_TYPE_CONCEPT_ID"': 5001,
+  'OBS."OBSERVATION_CONCEPT_ID"': 4323208,
+  'OBS."OBSERVATION_TYPE_CONCEPT_ID"': 38000280,
+  'OBSPER."PERIOD_TYPE_CONCEPT_ID"': 44814724,
+  'PROC."PROCEDURE_CONCEPT_ID"': 4107731,
+  'PROC."PROCEDURE_TYPE_CONCEPT_ID"': 38000275,
+  'PROC."PROCEDURE_SOURCE_CONCEPT_ID"': 4107731,
+  'VISIT."VISIT_CONCEPT_ID"': 9201,
+  'VISIT."VISIT_TYPE_CONCEPT_ID"': 44818517,
+  'PATIENT."GENDER_CONCEPT_ID"': 8532,
+  'PATIENT."RACE_CONCEPT_ID"': 8527,
+  'PATIENT."ETHNICITY_CONCEPT_ID"': 38003563,
+};
+const FALLBACK_CONCEPT_ID = 4000000;
+
+// Concept-set id (as the UI sends it) -> concept ids, answered in place of terminology-svc.
+const conceptSetConcepts = new Map<string, number[]>();
+conceptSets.mockables.getConceptIdsFromTerminologySvc = (ids: string[]) =>
+  Promise.resolve(ids.flatMap((id) => conceptSetConcepts.get(id) ?? []));
+
+function conceptSetValue(label: string, expression: string): string {
+  const m = /@(\w+)\."(\w+)"/.exec(expression ?? "");
+  const id = (m && EUNOMIA_CONCEPT_IDS[`${m[1]}."${m[2]}"`]) ?? FALLBACK_CONCEPT_ID;
+  const setId = `conceptset:${label}`;
+  conceptSetConcepts.set(setId, [id]);
+  return setId;
+}
+
+function sampleConstraint(type: string, label = "", expression = ""): any[] {
   switch (String(type).toLowerCase()) {
+    case "conceptset":
+      return [expr("=", conceptSetValue(label, expression))];
     case "num":
     case "number":
     case "integer":
@@ -459,12 +559,17 @@ interface AttrRef {
   entity: string | null; // null = patient
   id: string;
   type: string;
+  expression: string;
 }
 function listAttributes(cdw: any): AttrRef[] {
   const out: AttrRef[] = [];
-  for (const [id, a] of Object.entries<any>(cdw.patient?.attributes || {})) out.push({ entity: null, id, type: a?.type });
+  for (const [id, a] of Object.entries<any>(cdw.patient?.attributes || {})) {
+    out.push({ entity: null, id, type: a?.type, expression: a?.expression });
+  }
   for (const [ent, e] of Object.entries<any>(cdw.patient?.interactions || {})) {
-    for (const [id, a] of Object.entries<any>(e?.attributes || {})) out.push({ entity: ent, id, type: a?.type });
+    for (const [id, a] of Object.entries<any>(e?.attributes || {})) {
+      out.push({ entity: ent, id, type: a?.type, expression: a?.expression });
+    }
   }
   return out;
 }
@@ -512,8 +617,8 @@ async function runSeededConfigs() {
       const inst = a.entity ? `${base}.1.attributes.${a.id}` : cfgAttr;
       const label = `${a.entity ?? "patient"}.${a.id}`;
       const card = a.entity
-        ? fc(base, 1, [attr(inst, cfgAttr, sampleConstraint(a.type))], "Entity A")
-        : fc("patient", 0, [attr(inst, cfgAttr, sampleConstraint(a.type))], "Basic Data");
+        ? fc(base, 1, [attr(inst, cfgAttr, sampleConstraint(a.type, `${set} ${label}`, a.expression))], "Entity A")
+        : fc("patient", 0, [attr(inst, cfgAttr, sampleConstraint(a.type, `${set} ${label}`, a.expression))], "Basic Data");
       const cards = a.entity ? [card] : [card];
       await runCase(set, `filter ${label}`, { type: "totalpcount", bm: bookmark(cards, [yAxis]) });
 
@@ -672,7 +777,8 @@ await runSeededConfigs();
 runHandPicked();
 runConfigExpressions();
 
-Deno.writeTextFileSync(args.out, rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+const ordered = assignIds();
+Deno.writeTextFileSync(args.out, ordered.map((r) => JSON.stringify(r)).join("\n") + "\n");
 function git(...a: string[]): string {
   const o = new Deno.Command("git", { args: ["-C", D2E, ...a], stdout: "piped", stderr: "null" }).outputSync();
   return new TextDecoder().decode(o.stdout).trim();
@@ -682,6 +788,7 @@ const FIX_BRANCHES = [
   "domain-values-count-hana",
   "dataset-filter-scopes",
   "dbdao-hana-placeholders",
+  "censoring-threshold-number",
 ];
 Deno.writeTextFileSync(
   args.out.replace(/\.jsonl$/, ".meta.json"),
