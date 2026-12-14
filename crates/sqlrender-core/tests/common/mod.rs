@@ -3,6 +3,7 @@
 pub mod cli_exec;
 pub mod exec;
 pub mod hana;
+pub mod hana_corpus;
 
 use serde::de::DeserializeOwned;
 use serde::Deserialize;

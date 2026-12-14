@@ -1,0 +1,3 @@
+# Corpus statements whose PostgreSQL or DuckDB rows differ from HANA's (hana_eunomia.rs,
+# corpus_runs_on_eunomia), one table per statement id: the targets, the reason, and
+# `bug = true` where the translation is wrong (to be fixed; the test then asks to remove it).

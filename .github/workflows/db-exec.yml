@@ -5,7 +5,8 @@ on:
 env:
   CARGO_BUILD_JOBS: 4
 
-# Execution tests that need a database service, one job per dialect.
+# Execution tests that need a database service, one job per dialect, and the HANA corpus run
+# on Eunomia (PostgreSQL and DuckDB against HANA's rows).
 # The DuckDB execution tests (embedded; they also cover trexdb, which translates like duckdb)
 # run in ci.yml's `cargo test --workspace`.
 jobs:
@@ -151,3 +152,67 @@ jobs:
       - run: cargo test -p sqlrender-core --test exec_iris -- --include-ignored
         env:
           IRIS_CONTAINER: iris
+
+  # The HANA corpus over Eunomia GiBleed (synthetic data, downloaded, never committed) on
+  # PostgreSQL and DuckDB, compared with the rows HANA returned (fixtures/hana/expected_rows).
+  # The data and DDL are the ones D2E's HANA ground-truth workflow loaded into HANA.
+  hana-eunomia:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PG_URL: postgres://postgres:pg@localhost:5432/postgres
+      EUNOMIA_SHA: 3d349dcdd79cc346b8e36eb837e49feffe7f7497 # OHDSI/EunomiaDatasets, GiBleed 5.3
+      CDM_SHA: b90ae94430e9a266891890a549ac188137fd7f00 # OHDSI/CommonDataModel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        id: eunomia
+        with:
+          path: ${{ runner.temp }}/eunomia-in
+          key: eunomia-${{ env.EUNOMIA_SHA }}-cdm-${{ env.CDM_SHA }}
+      - name: Fetch Eunomia GiBleed and the CDM DDL
+        if: steps.eunomia.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/eunomia-in/csv"
+          cd "$RUNNER_TEMP/eunomia-in"
+          curl -sfL -o gibleed.zip "https://raw.githubusercontent.com/OHDSI/EunomiaDatasets/$EUNOMIA_SHA/datasets/GiBleed/GiBleed_5.3.zip"
+          unzip -q -j gibleed.zip 'GiBleed_5.3/*.csv' -d csv
+          rm gibleed.zip
+          for v in 5.3 5.4; do
+            curl -sfL -o "cdm$v.sql" "https://raw.githubusercontent.com/OHDSI/CommonDataModel/$CDM_SHA/inst/ddl/$v/postgresql/OMOPCDM_postgresql_${v}_ddl.sql"
+          done
+      - name: Load Eunomia into PostgreSQL
+        run: |
+          in="$RUNNER_TEMP/eunomia-in"
+          python3 -I tools/hana/eunomia_setup.py --eunomia "$in/csv" --ddl53 "$in/cdm5.3.sql" \
+            --ddl54 "$in/cdm5.4.sql" --out "$RUNNER_TEMP/eunomia-setup"
+          psql "$PG_URL" -q -f "$RUNNER_TEMP/eunomia-setup/postgresql.sql"
+      - name: Run the corpus and compare with HANA's rows
+        env:
+          EUNOMIA_SETUP: ${{ runner.temp }}/eunomia-setup
+          HANA_EUNOMIA_OUT: ${{ runner.temp }}/hana-eunomia
+        run: |
+          export HANA_EUNOMIA_SUMMARY="$GITHUB_STEP_SUMMARY"
+          cargo test -p sqlrender-core --test hana_eunomia -- --include-ignored
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hana-eunomia
+          path: ${{ runner.temp }}/hana-eunomia/
+          if-no-files-found: ignore
