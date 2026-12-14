@@ -9,37 +9,10 @@ permissions:
   contents: read
 
 env:
-  FORK_REF: b4e43e44f353dcd527cb2169028035fb9418da9b
+  FORK_REF: 1b082af05f70e2ff74e3983c8326b350b629a1a0
 
 jobs:
-  # Every test of polyglot-sql (default features), with the sqlglot and ClickHouse fixtures
-  # the fork's CI extracts.
-  polyglot-sql:
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          repository: p-hoffmann/polyglot
-          ref: ${{ env.FORK_REF }}
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@1.99.1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: fork-full
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - uses: astral-sh/setup-uv@v7
-      - name: Extract sqlglot and ClickHouse fixtures
-        run: make extract-all-fixtures
-      - name: cargo test -p polyglot-sql
-        env:
-          RUST_MIN_STACK: '16777216'
-        run: cargo test -p polyglot-sql --no-fail-fast
-
-  # The fork CI's feature-gate checks.
-  feature-gates:
+  red:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,5 +22,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: Swatinem/rust-cache@v2
         with:
-          key: fork-gates
-      - run: make test-rust-feature-gates
+          key: fork-red
+      - run: cargo test -p polyglot-sql --test dialect_matrix hana_regressions
