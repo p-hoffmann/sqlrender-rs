@@ -169,8 +169,9 @@ fn param_types_field(obj: &JsValue) -> Result<Vec<ParamType>, Failure> {
             Some("number") => Ok(ParamType::Number),
             Some("date") => Ok(ParamType::Date),
             Some("timestamp") => Ok(ParamType::Timestamp),
+            Some("binary") => Ok(ParamType::Binary),
             _ => Err(invalid(
-                "option paramTypes must contain \"text\", \"number\", \"date\" or \"timestamp\"",
+                "option paramTypes must contain \"text\", \"number\", \"date\", \"timestamp\" or \"binary\"",
             )),
         })
         .collect()
