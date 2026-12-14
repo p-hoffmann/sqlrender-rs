@@ -222,3 +222,12 @@
 {"id": "probe-median-decimal-scale", "sql": "SELECT MEDIAN(x) FROM (SELECT 1.00 AS x FROM DUMMY UNION ALL SELECT 1.25 FROM DUMMY)", "checks": "DECIMAL median below the scale (1.125)"}
 {"id": "probe-median-double-case", "sql": "SELECT MEDIAN(CASE WHEN x > 0 THEN TO_DOUBLE(x) END) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY UNION ALL SELECT 4 FROM DUMMY)", "checks": "CASE of TO_DOUBLE"}
 {"id": "probe-median-double-col", "sql": "SELECT MEDIAN(y) FROM (SELECT TO_DOUBLE(x) y FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY UNION ALL SELECT 4 FROM DUMMY))", "checks": "derived TO_DOUBLE column"}
+{"id": "probe-cast-decimal-string-col", "sql": "SELECT CAST(s AS DECIMAL(10,2)) FROM (SELECT '2.555' AS s FROM DUMMY)", "checks": "CAST of a string column to DECIMAL(p,s): truncation or rounding"}
+{"id": "probe-cast-decimal-neg-string-col", "sql": "SELECT CAST(s AS DECIMAL(10,2)) FROM (SELECT '-2.555' AS s FROM DUMMY)", "checks": "CAST of a negative string column to DECIMAL(p,s)"}
+{"id": "probe-cast-decimal-double-col", "sql": "SELECT CAST(d AS DECIMAL(10,2)) FROM (SELECT TO_DOUBLE(2.555) AS d FROM DUMMY)", "checks": "CAST of a DOUBLE column to DECIMAL(p,s)"}
+{"id": "probe-cast-decimal-decimal-col", "sql": "SELECT CAST(d AS DECIMAL(10,2)) FROM (SELECT 2.555 AS d FROM DUMMY)", "checks": "CAST of a DECIMAL column to DECIMAL(p,s)"}
+{"id": "probe-to-varchar-to-timestamp-frac", "sql": "SELECT UPPER(TO_VARCHAR(TO_TIMESTAMP('2020-01-15 10:20:30.5'))) FROM DUMMY", "checks": "string form of a TIMESTAMP with a fraction"}
+{"id": "probe-upper-timestamp-col", "sql": "SELECT UPPER(ts) FROM (SELECT TO_TIMESTAMP('2020-01-15 10:20:30') AS ts FROM DUMMY)", "checks": "UPPER of a TIMESTAMP column: HANA's string form"}
+{"id": "probe-upper-integer-col", "sql": "SELECT UPPER(x) FROM (SELECT 42 AS x FROM DUMMY)", "checks": "UPPER of an INTEGER column"}
+{"id": "probe-lower-date-col", "sql": "SELECT LOWER(d) FROM (SELECT TO_DATE('2020-01-15') AS d FROM DUMMY)", "checks": "LOWER of a DATE column"}
+{"id": "probe-upper-decimal-col", "sql": "SELECT UPPER(d) FROM (SELECT 2.50 AS d FROM DUMMY)", "checks": "UPPER of a DECIMAL column"}
