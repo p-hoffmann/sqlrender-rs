@@ -1,5 +1,6 @@
 name: fork-tests
 
+# The polyglot fork's own Actions are disabled; this runs its test suites at a pinned commit.
 on:
   push:
     branches: ['fork-tests-*']
@@ -7,16 +8,46 @@ on:
 permissions:
   contents: read
 
+env:
+  FORK_REF: b4e43e44f353dcd527cb2169028035fb9418da9b
+
 jobs:
-  polyglot-hana:
+  # Every test of polyglot-sql (default features), with the sqlglot and ClickHouse fixtures
+  # the fork's CI extracts.
+  polyglot-sql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: p-hoffmann/polyglot
+          ref: ${{ env.FORK_REF }}
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: fork-full
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v7
+      - name: Extract sqlglot and ClickHouse fixtures
+        run: make extract-all-fixtures
+      - name: cargo test -p polyglot-sql
+        env:
+          RUST_MIN_STACK: '16777216'
+        run: cargo test -p polyglot-sql --no-fail-fast
+
+  # The fork CI's feature-gate checks.
+  feature-gates:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           repository: p-hoffmann/polyglot
-          ref: b4e43e44f353dcd527cb2169028035fb9418da9b
-          fetch-depth: 0
+          ref: ${{ env.FORK_REF }}
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p polyglot-sql --lib
-      - run: cargo test -p polyglot-sql --test custom_dialect_tests --test dialect_matrix
+        with:
+          key: fork-gates
+      - run: make test-rust-feature-gates
