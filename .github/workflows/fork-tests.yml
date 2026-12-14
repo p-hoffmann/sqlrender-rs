@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: p-hoffmann/polyglot
-          ref: 6b79369868e571b95377b8d627f658fb1dee47b7
+          ref: 9bb70d2598174551b5f735065498d84043f1560c
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: Swatinem/rust-cache@v2
