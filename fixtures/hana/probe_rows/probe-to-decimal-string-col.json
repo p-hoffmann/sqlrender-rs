@@ -1,0 +1,1 @@
+{"id":"probe-to-decimal-string-col","status":"ok","columns":[{"name":"TO_DECIMAL(S,10,2)","type":"DECIMAL"}],"row_count":1,"rows":[["2.55"]]}

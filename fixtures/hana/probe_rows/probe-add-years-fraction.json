@@ -1,0 +1,1 @@
+{"id":"probe-add-years-fraction","status":"ok","columns":[{"name":"TO_VARCHAR(ADD_YEARS(2020-01-15,1.9))","type":"VARCHAR"}],"row_count":1,"rows":[["2021-01-15"]]}

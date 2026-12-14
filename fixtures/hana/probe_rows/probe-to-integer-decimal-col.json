@@ -1,0 +1,1 @@
+{"id":"probe-to-integer-decimal-col","status":"ok","columns":[{"name":"TO_INTEGER(D)","type":"INTEGER"}],"row_count":1,"rows":[[-10]]}

@@ -1,0 +1,1 @@
+{"id":"probe-cast-varchar-exp-int","status":"ok","columns":[{"name":"CAST('1e1' AS INTEGER)","type":"INTEGER"}],"row_count":1,"rows":[[10]]}

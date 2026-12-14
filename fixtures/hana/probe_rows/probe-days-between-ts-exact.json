@@ -1,0 +1,1 @@
+{"id":"probe-days-between-ts-exact","status":"ok","columns":[{"name":"DAYS_BETWEEN(TO_TIMESTAMP('2020-01-01 10:00:00'),TO_TIMESTAMP('2020-01-02 10:00:00'))","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

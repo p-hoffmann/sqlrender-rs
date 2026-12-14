@@ -1,0 +1,1 @@
+{"id":"probe-median-double-case","status":"ok","columns":[{"name":"MEDIAN(CASEWHENX>0THENTO_DOUBLE(X)END)","type":"DOUBLE"}],"row_count":1,"rows":[[2.5]]}

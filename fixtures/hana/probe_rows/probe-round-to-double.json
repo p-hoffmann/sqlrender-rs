@@ -1,0 +1,1 @@
+{"id":"probe-round-to-double","status":"ok","columns":[{"name":"ROUND(TO_DOUBLE(2.5))","type":"DOUBLE"}],"row_count":1,"rows":[[3.0]]}

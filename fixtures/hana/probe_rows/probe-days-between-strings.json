@@ -1,0 +1,1 @@
+{"id":"probe-days-between-strings","status":"ok","columns":[{"name":"DAYS_BETWEEN('2020-01-01 23:00:00','2020-01-02 01:00:00')","type":"INTEGER"}],"row_count":1,"rows":[[0]]}

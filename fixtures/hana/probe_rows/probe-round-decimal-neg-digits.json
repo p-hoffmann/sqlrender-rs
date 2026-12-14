@@ -1,0 +1,1 @@
+{"id":"probe-round-decimal-neg-digits","status":"ok","columns":[{"name":"ROUND(25,-1)","type":"INTEGER"}],"row_count":1,"rows":[[30]]}

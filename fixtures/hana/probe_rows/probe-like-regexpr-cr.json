@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-cr","status":"ok","columns":[{"name":"CASEWHEN'A'||CHAR(13)||'C'LIKE_REGEXPR'A.C'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}
