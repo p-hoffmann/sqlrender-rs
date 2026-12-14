@@ -60,6 +60,7 @@ const HANA_ROW_CHECKED: &[&str] = &[
     "LIMIT",
     "MEDIAN",
     "TO_DATE",
+    "TO_DECIMAL",
     "TO_DOUBLE",
     "TO_NVARCHAR",
     "UPSERT",
