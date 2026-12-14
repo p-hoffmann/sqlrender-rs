@@ -140,6 +140,9 @@ impl Duck {
              INSERT INTO {PLUGIN_TABLE} {PLUGIN_ROWS}"
         ))
         .expect("DuckDB session setup");
+        // The bundled DuckDB fails to bind the first `YEAR(...) - n` of a connection
+        // ("age(BIGINT, INTEGER)"); later ones bind. One such expression first.
+        let _ = conn.execute_batch("SELECT YEAR(CURRENT_DATE) - 1");
         Duck(conn)
     }
 
@@ -315,10 +318,13 @@ fn bind_literals(sql: &str, params: &[String], values: &Json) -> String {
     out
 }
 
+/// A NULL as compared: no text value equals it.
+const NULL_CELL: &str = "\u{0}NULL";
+
 /// A cell as compared: see the module docs. `ty` is HANA's column type.
 fn canonical(cell: Option<&str>, ty: &str) -> String {
     let Some(s) = cell else {
-        return "NULL".to_string();
+        return NULL_CELL.to_string();
     };
     match ty {
         "DOUBLE" | "REAL" | "DECIMAL" | "SMALLDECIMAL" => match s.parse::<f64>() {
@@ -355,66 +361,307 @@ fn json_cell(v: &Json) -> Option<String> {
     }
 }
 
-/// Why `out` is not HANA's result `exp`, if it is not.
-fn compare(exp: &Json, out: &Output) -> Result<(), String> {
-    match out {
-        Output::Affected(n) => match exp["affected_rows"].as_u64() {
-            Some(e) if e == *n => Ok(()),
-            e => Err(format!("{n} rows changed, HANA {e:?}")),
-        },
-        Output::Rows(rows) => {
-            let types: Vec<&str> = exp["columns"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|c| c["type"].as_str().unwrap_or(""))
-                .collect();
-            let expected: Vec<Vec<String>> = exp["rows"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|r| {
-                    r.as_array()
-                        .unwrap()
-                        .iter()
-                        .zip(&types)
-                        .map(|(v, ty)| canonical(json_cell(v).as_deref(), ty))
-                        .collect()
-                })
-                .collect();
-            if let Some(r) = rows.iter().find(|r| r.len() != types.len()) {
-                return Err(format!("{} columns, HANA {}", r.len(), types.len()));
+/// `sql` with string literals, quoted identifiers and comments replaced by spaces.
+fn mask(c: &[char]) -> Vec<char> {
+    let mut m = c.to_vec();
+    let mut i = 0;
+    while i < c.len() {
+        let start = i;
+        match c[i] {
+            q @ ('\'' | '"') => {
+                i += 1;
+                while i < c.len() {
+                    if c[i] == q && c.get(i + 1) == Some(&q) {
+                        i += 2;
+                    } else if c[i] == q {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
             }
-            let mut actual: Vec<Vec<String>> = rows
-                .iter()
-                .map(|r| {
-                    r.iter()
-                        .zip(&types)
-                        .map(|(v, ty)| canonical(v.as_deref(), ty))
-                        .collect()
-                })
-                .collect();
-            if actual.len() != expected.len() {
-                return Err(format!("{} rows, HANA {}", actual.len(), expected.len()));
+            '-' if c.get(i + 1) == Some(&'-') => {
+                while i < c.len() && c[i] != '\n' {
+                    i += 1;
+                }
             }
-            let sequence =
-                exp["ordered"].as_bool() == Some(true) && exp["ties"].as_bool() == Some(false);
-            let mut expected = expected;
-            if !sequence {
-                actual.sort();
-                expected.sort();
+            '/' if c.get(i + 1) == Some(&'*') => {
+                i += 2;
+                while i < c.len() && !(c[i] == '*' && c.get(i + 1) == Some(&'/')) {
+                    i += 1;
+                }
+                i = (i + 2).min(c.len());
             }
-            match actual.iter().zip(&expected).position(|(a, e)| a != e) {
-                None => Ok(()),
-                Some(i) => Err(format!(
-                    "{} row {i}: {:?}, HANA {:?}",
-                    if sequence { "ordered" } else { "sorted" },
-                    actual[i],
-                    expected[i]
-                )),
+            _ => {
+                i += 1;
+                continue;
             }
         }
+        for x in &mut m[start..i] {
+            *x = ' ';
+        }
     }
+    m
+}
+
+/// The keys of the ORDER BY of the outermost query of HANA `sql` (not one in a subquery, CTE
+/// or OVER), as D2E's ground-truth workflow finds them, or `None`.
+fn order_keys(sql: &str) -> Option<Vec<String>> {
+    let c: Vec<char> = sql.chars().collect();
+    let m = mask(&c);
+    let mut depth = 0;
+    let flat: Vec<char> = m
+        .iter()
+        .map(|&ch| match ch {
+            '(' => {
+                depth += 1;
+                ' '
+            }
+            ')' => {
+                depth -= 1;
+                ' '
+            }
+            ch if depth == 0 => ch,
+            _ => ' ',
+        })
+        .collect();
+    // (start, end, upper-case text) of each word of the top level.
+    let mut words: Vec<(usize, usize, String)> = Vec::new();
+    let mut i = 0;
+    while i < flat.len() {
+        if flat[i].is_alphanumeric() || flat[i] == '_' {
+            let s = i;
+            while i < flat.len() && (flat[i].is_alphanumeric() || flat[i] == '_') {
+                i += 1;
+            }
+            words.push((s, i, flat[s..i].iter().collect::<String>().to_uppercase()));
+        } else {
+            i += 1;
+        }
+    }
+    let at = words
+        .windows(2)
+        .rposition(|w| w[0].2 == "ORDER" && w[1].2 == "BY")?;
+    let body = words[at + 1].1;
+    let mut end = c.len();
+    for (k, w) in words.iter().enumerate().skip(at + 2) {
+        let hint = w.2 == "WITH" && words.get(k + 1).is_some_and(|n| n.2 == "HINT");
+        if matches!(w.2.as_str(), "LIMIT" | "OFFSET" | "FOR") || hint {
+            end = w.0;
+            break;
+        }
+    }
+    if let Some(semi) = (body..end).find(|&i| flat[i] == ';') {
+        end = semi;
+    }
+    let mut keys = Vec::new();
+    let mut cur = String::new();
+    let mut d = 0;
+    for (&mk, &ch) in m[body..end].iter().zip(&c[body..end]) {
+        match mk {
+            '(' => d += 1,
+            ')' => d -= 1,
+            _ => {}
+        }
+        if mk == ',' && d == 0 {
+            keys.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(ch);
+        }
+    }
+    keys.push(cur);
+    Some(
+        keys.iter()
+            .map(String::as_str)
+            .map(strip_direction)
+            .collect(),
+    )
+}
+
+/// An ORDER BY key without `ASC`/`DESC` and `NULLS FIRST`/`NULLS LAST`.
+fn strip_direction(key: &str) -> String {
+    let mut words: Vec<String> = key.split_whitespace().map(str::to_string).collect();
+    loop {
+        let upper: Vec<String> = words.iter().map(|w| w.to_ascii_uppercase()).collect();
+        let n = upper.len();
+        if n >= 3 && upper[n - 2] == "NULLS" && (upper[n - 1] == "FIRST" || upper[n - 1] == "LAST")
+        {
+            words.truncate(n - 2);
+        } else if n >= 2 && (upper[n - 1] == "ASC" || upper[n - 1] == "DESC") {
+            words.truncate(n - 1);
+        } else {
+            return words.join(" ");
+        }
+    }
+}
+
+/// The output column an ORDER BY key sorts on: a position, or a (qualified) column name that
+/// names exactly one output column (unquoted names in upper case, as HANA reads them).
+fn key_column(key: &str, names: &[&str]) -> Option<usize> {
+    if !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit()) {
+        let i: usize = key.parse().ok()?;
+        return i.checked_sub(1).filter(|&j| j < names.len());
+    }
+    let ident = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+    let (prefix, name) = if let Some(inner) = key.strip_suffix('"') {
+        let open = inner.rfind('"')?;
+        (&inner[..open], inner[open + 1..].to_string())
+    } else {
+        let (prefix, last) = key.rsplit_once('.').map_or(("", key), |(p, l)| (p, l));
+        if !ident(last) {
+            return None;
+        }
+        (
+            if prefix.is_empty() {
+                ""
+            } else {
+                &key[..prefix.len() + 1]
+            },
+            last.to_uppercase(),
+        )
+    };
+    // The qualifier: nothing, or names (plain or quoted) each followed by a dot.
+    if !prefix.is_empty() {
+        let q = prefix.strip_suffix('.')?;
+        if !q
+            .split('.')
+            .all(|p| ident(p) || (p.len() > 2 && p.starts_with('"') && p.ends_with('"')))
+        {
+            return None;
+        }
+    }
+    let hits: Vec<usize> = (0..names.len()).filter(|&i| names[i] == name).collect();
+    match hits[..] {
+        [one] => Some(one),
+        _ => None,
+    }
+}
+
+/// How a result was compared.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Mode {
+    /// INSERT or UPSERT: rows changed.
+    Changed,
+    /// No ORDER BY: as multisets.
+    Multiset,
+    /// ORDER BY without ties: as sequences.
+    Sequence,
+    /// ORDER BY with ties: runs of equal sort keys in sequence, each run as a multiset.
+    Runs,
+    /// ORDER BY with ties on a key that is not an output column: as multisets.
+    TiesUnmapped,
+}
+
+/// How `out` is compared with HANA's result `exp` for HANA statement `hana_sql`, and why it
+/// differs, if it does.
+fn compare(exp: &Json, hana_sql: &str, out: &Output) -> (Mode, Result<(), String>) {
+    let rows = match out {
+        Output::Affected(n) => {
+            return (
+                Mode::Changed,
+                match exp["affected_rows"].as_u64() {
+                    Some(e) if e == *n => Ok(()),
+                    e => Err(format!("{n} rows changed, HANA {e:?}")),
+                },
+            )
+        }
+        Output::Rows(rows) => rows,
+    };
+    let columns = exp["columns"].as_array().unwrap();
+    let types: Vec<&str> = columns
+        .iter()
+        .map(|c| c["type"].as_str().unwrap_or(""))
+        .collect();
+    let names: Vec<&str> = columns
+        .iter()
+        .map(|c| c["name"].as_str().unwrap_or(""))
+        .collect();
+    let ordered = exp["ordered"].as_bool() == Some(true);
+    let ties = exp["ties"].as_bool() == Some(true);
+    let keys: Option<Vec<usize>> = (ordered && ties)
+        .then(|| order_keys(hana_sql))
+        .flatten()
+        .and_then(|keys| keys.iter().map(|k| key_column(k, &names)).collect());
+    let mode = match (ordered, ties, &keys) {
+        (false, _, _) => Mode::Multiset,
+        (true, false, _) => Mode::Sequence,
+        (true, true, Some(_)) => Mode::Runs,
+        (true, true, None) => Mode::TiesUnmapped,
+    };
+    let canon = |r: Vec<Option<&str>>| -> Vec<String> {
+        r.into_iter()
+            .zip(&types)
+            .map(|(v, ty)| canonical(v, ty))
+            .collect()
+    };
+    let mut expected: Vec<Vec<String>> = exp["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let cells: Vec<Option<String>> = r.as_array().unwrap().iter().map(json_cell).collect();
+            canon(cells.iter().map(|c| c.as_deref()).collect())
+        })
+        .collect();
+    if let Some(r) = rows.iter().find(|r| r.len() != types.len()) {
+        return (
+            mode,
+            Err(format!("{} columns, HANA {}", r.len(), types.len())),
+        );
+    }
+    let mut actual: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| canon(r.iter().map(|c| c.as_deref()).collect()))
+        .collect();
+    if actual.len() != expected.len() {
+        return (
+            mode,
+            Err(format!("{} rows, HANA {}", actual.len(), expected.len())),
+        );
+    }
+    let differ = |label: &str, i: usize, a: &[String], e: &[String]| -> Result<(), String> {
+        Err(format!("{label} row {i}: {a:?}, HANA {e:?}"))
+    };
+    let result = match mode {
+        Mode::Sequence => match actual.iter().zip(&expected).position(|(a, e)| a != e) {
+            None => Ok(()),
+            Some(i) => differ("ordered", i, &actual[i], &expected[i]),
+        },
+        Mode::Runs => {
+            let keys = keys.unwrap();
+            let key =
+                |r: &[String]| -> Vec<String> { keys.iter().map(|&k| r[k].clone()).collect() };
+            match (0..actual.len()).find(|&i| key(&actual[i]) != key(&expected[i])) {
+                Some(i) => differ("sort key of", i, &actual[i], &expected[i]),
+                None => {
+                    let mut start = 0;
+                    let mut out = Ok(());
+                    for i in 1..=expected.len() {
+                        if i == expected.len() || key(&expected[i]) != key(&expected[start]) {
+                            actual[start..i].sort();
+                            expected[start..i].sort();
+                            if let Some(j) = (start..i).find(|&j| actual[j] != expected[j]) {
+                                out = differ("tie run", j, &actual[j], &expected[j]);
+                                break;
+                            }
+                            start = i;
+                        }
+                    }
+                    out
+                }
+            }
+        }
+        _ => {
+            actual.sort();
+            expected.sort();
+            match actual.iter().zip(&expected).position(|(a, e)| a != e) {
+                None => Ok(()),
+                Some(i) => differ("sorted", i, &actual[i], &expected[i]),
+            }
+        }
+    };
+    (mode, result)
 }
 
 #[derive(Clone)]
@@ -427,8 +674,52 @@ enum Status {
 struct Outcome {
     id: String,
     status: Status,
+    mode: Option<Mode>,
+    legacy: Status,
     sql: Option<String>,
     sample: Vec<Vec<Option<String>>>,
+}
+
+/// The INSERTs into the plugin patient table that pick 10 cohort members by `LIMIT 10 OFFSET
+/// 10` without ORDER BY: each engine picks other members than HANA did. They are compared by
+/// the rows they change and rolled back; the table then gets the members HANA inserted,
+/// [`PLUGIN_COHORT_PERSONS`].
+const NONDETERMINISTIC_INSERTS: [&str; 2] = ["hana-0091", "hana-0640"];
+
+/// The person ids HANA's hana-0091 inserted into the plugin patient table: the patients of
+/// hana-0093 (column `8ec23007`) other than the 10 the table started with. `plugin_seed`
+/// checks them against the fixture.
+const PLUGIN_COHORT_PERSONS: [i64; 10] = [80, 149, 343, 371, 393, 421, 442, 518, 539, 616];
+
+fn plugin_seed_check() {
+    let exp = expected("hana-0093");
+    let col = exp["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|c| c["name"] == "8ec23007")
+        .expect("hana-0093 has the patient column 8ec23007");
+    let ids: BTreeSet<i64> = exp["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r[col].as_i64())
+        .collect();
+    let seeded: BTreeSet<i64> = PLUGIN_COHORT_PERSONS.into_iter().collect();
+    assert_eq!(ids.len(), 20, "hana-0093 patients: {ids:?}");
+    assert!(seeded.is_subset(&ids), "hana-0093 patients: {ids:?}");
+}
+
+/// Legacy D2E output with the schema names of this database.
+fn legacy_sql(row: &Row, target: &str) -> String {
+    let sql = if target == "postgresql" {
+        &row.legacy_postgresql
+    } else {
+        &row.legacy_duckdb
+    };
+    sql.replace("cdm_schema", "cdm")
+        .replace("vocab_schema", "vocab")
+        .replace("results_schema", "results")
 }
 
 fn run_target(target: &str, rows: &[Row], setup: &std::path::Path) -> Vec<Outcome> {
@@ -444,73 +735,114 @@ fn run_target(target: &str, rows: &[Row], setup: &std::path::Path) -> Vec<Outcom
         }
     }
     let values = meta()["params"].clone();
+    let seed = format!(
+        "INSERT INTO {PLUGIN_TABLE} SELECT * FROM cdm.\"person\" WHERE \"PERSON_ID\" IN ({})",
+        PLUGIN_COHORT_PERSONS.map(|p| p.to_string()).join(", ")
+    );
+    let run = |engine: &mut Box<dyn Engine>, sql: &str, exp: &Json, keep: bool| {
+        let dml = exp.get("affected_rows").is_some();
+        match engine.run(sql, dml, keep) {
+            Ok(out) => {
+                let sample = match &out {
+                    Output::Rows(rows) => rows.iter().take(20).cloned().collect(),
+                    Output::Affected(n) => vec![vec![Some(n.to_string())]],
+                };
+                Ok((out, sample))
+            }
+            Err(e) => Err(format!("error: {e}")),
+        }
+    };
     rows.iter()
         .map(|r| {
             let exp = expected(&r.id);
-            let sql = match translate_row(r, target) {
-                Ok(sql) => bind_literals(&sql, &r.params, &values),
-                Err(construct) => {
-                    return Outcome {
-                        id: r.id.clone(),
-                        status: Status::NotTranslated(construct),
-                        sql: None,
-                        sample: Vec::new(),
-                    }
-                }
-            };
-            let dml = exp.get("affected_rows").is_some();
-            let keep = r
+            let plugin_insert = r
                 .sql
                 .trim_start()
                 .to_ascii_uppercase()
                 .starts_with(&format!("INSERT INTO {PLUGIN_TABLE}").to_ascii_uppercase());
-            let (status, sample) = match engine.run(&sql, dml, keep) {
-                Ok(out) => {
-                    let sample = match &out {
-                        Output::Rows(rows) => rows.iter().take(20).cloned().collect(),
-                        Output::Affected(n) => vec![vec![Some(n.to_string())]],
-                    };
-                    match compare(&exp, &out) {
-                        Ok(()) => (Status::Match, sample),
-                        Err(why) => (Status::Differs(why), sample),
+            let nondeterministic = NONDETERMINISTIC_INSERTS.contains(&r.id.as_str());
+            let translated = translate_row(r, target);
+            let (status, mode, sql, sample) = match &translated {
+                Err(construct) => (
+                    Status::NotTranslated(construct.clone()),
+                    None,
+                    None,
+                    Vec::new(),
+                ),
+                Ok(sql) => {
+                    let sql = bind_literals(sql, &r.params, &values);
+                    let keep = plugin_insert && !nondeterministic;
+                    match run(&mut engine, &sql, &exp, keep) {
+                        Ok((out, sample)) => {
+                            let (mode, result) = compare(&exp, &r.sql, &out);
+                            let status = match result {
+                                Ok(()) => Status::Match,
+                                Err(why) => Status::Differs(why),
+                            };
+                            (status, Some(mode), Some(sql), sample)
+                        }
+                        Err(e) => (Status::Differs(e), None, Some(sql), Vec::new()),
                     }
                 }
-                Err(e) => (Status::Differs(format!("error: {e}")), Vec::new()),
             };
+            let legacy = bind_literals(&legacy_sql(r, target), &r.params, &values);
+            let legacy = match run(&mut engine, &legacy, &exp, false) {
+                Ok((out, _)) => match compare(&exp, &r.sql, &out).1 {
+                    Ok(()) => Status::Match,
+                    Err(why) => Status::Differs(why),
+                },
+                Err(e) => Status::Differs(e),
+            };
+            if nondeterministic {
+                engine
+                    .run(&seed, true, true)
+                    .unwrap_or_else(|e| panic!("{target}: seed the plugin table: {e}"));
+            }
             Outcome {
                 id: r.id.clone(),
                 status,
-                sql: Some(sql),
+                mode,
+                legacy,
+                sql,
                 sample,
             }
         })
         .collect()
 }
 
-/// `accepted_differences.toml`: `[[accepted]]` groups with `reason`, `bug`, `targets` and `ids`,
-/// as `(id, target) -> (reason, bug)`.
-fn accepted() -> BTreeMap<(String, String), (String, bool)> {
+/// One `[[accepted]]` group of `accepted_differences.toml`.
+struct Accepted {
+    reason: String,
+    bug: bool,
+    /// Text the difference must contain (the error or the row count), so a listed statement
+    /// that starts to fail for another reason is not accepted.
+    error: String,
+}
+
+/// `accepted_differences.toml`: `[[accepted]]` groups with `reason`, `bug`, `error`, `targets`
+/// and `ids`, per `(id, target)`.
+fn accepted() -> BTreeMap<(String, String), std::rc::Rc<Accepted>> {
     let path = hana_dir().join("accepted_differences.toml");
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let table: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
     let mut out = BTreeMap::new();
     let groups = table.get("accepted").and_then(|g| g.as_array());
     for group in groups.into_iter().flatten() {
-        let reason = group
-            .get("reason")
-            .and_then(|r| r.as_str())
-            .unwrap_or_default()
-            .to_string();
-        assert!(
-            !reason.trim().is_empty(),
-            "accepted difference without a reason"
-        );
-        let bug = group.get("bug").and_then(|b| b.as_bool()).unwrap_or(false);
+        let text = |key: &str| -> String {
+            let v = group.get(key).and_then(|r| r.as_str()).unwrap_or_default();
+            assert!(!v.trim().is_empty(), "accepted difference without {key}");
+            v.to_string()
+        };
+        let entry = std::rc::Rc::new(Accepted {
+            reason: text("reason"),
+            bug: group.get("bug").and_then(|b| b.as_bool()).unwrap_or(false),
+            error: text("error"),
+        });
         let list = |key: &str| -> Vec<String> {
             group
                 .get(key)
                 .and_then(|v| v.as_array())
-                .unwrap_or_else(|| panic!("accepted difference without {key}: {reason}"))
+                .unwrap_or_else(|| panic!("accepted difference without {key}: {}", entry.reason))
                 .iter()
                 .map(|v| v.as_str().unwrap().to_string())
                 .collect()
@@ -518,7 +850,7 @@ fn accepted() -> BTreeMap<(String, String), (String, bool)> {
         for t in list("targets") {
             assert!(TARGETS.contains(&t.as_str()), "unknown target {t}");
             for id in list("ids") {
-                let previous = out.insert((id.clone(), t.clone()), (reason.clone(), bug));
+                let previous = out.insert((id.clone(), t.clone()), entry.clone());
                 assert!(previous.is_none(), "{id} on {t} is accepted twice");
             }
         }
@@ -531,6 +863,7 @@ struct Counts {
     compared: usize,
     non_empty: usize,
     matched: usize,
+    non_empty_matched: usize,
     accepted: usize,
     failed: usize,
 }
@@ -540,17 +873,45 @@ impl Counts {
         self.compared += 1;
         self.non_empty += usize::from(non_empty);
         match state {
-            "match" => self.matched += 1,
+            "match" => {
+                self.matched += 1;
+                self.non_empty_matched += usize::from(non_empty);
+            }
             "accepted" => self.accepted += 1,
             _ => self.failed += 1,
         }
     }
 }
 
+/// An error message as a class: without quoted text, numbers and anything after the first line.
+fn error_kind(why: &str) -> String {
+    let first = why.lines().next().unwrap_or_default();
+    let mut out = String::new();
+    let mut quote = None;
+    for c in first.chars() {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '\'' || c == '"' => {
+                quote = Some(c);
+                out.push('…');
+            }
+            None if c.is_ascii_digit() => {
+                if !out.ends_with('N') {
+                    out.push('N');
+                }
+            }
+            None => out.push(c),
+        }
+    }
+    out.chars().take(100).collect()
+}
+
 #[test]
 #[ignore = "needs PG_URL and EUNOMIA_SETUP (tools/hana/eunomia_setup.py); run with --include-ignored"]
 fn corpus_runs_on_eunomia() {
     let setup = PathBuf::from(std::env::var("EUNOMIA_SETUP").expect("EUNOMIA_SETUP must be set"));
+    plugin_seed_check();
     let rows: Vec<Row> = load()
         .into_iter()
         .filter(|r| expected(&r.id)["status"] == "ok")
@@ -585,17 +946,31 @@ fn corpus_runs_on_eunomia() {
     let mut lines = vec![
         "## HANA corpus on Eunomia: PostgreSQL and DuckDB against HANA's rows".to_string(),
         String::new(),
-        "| target | HANA ok | not translated | compared | non-empty | match | accepted | failing |"
+        "| target | HANA ok | not translated | compared | non-empty | match | non-empty match \
+         | accepted | failing |"
             .to_string(),
-        "|---|---|---|---|---|---|---|---|".to_string(),
+        "|---|---|---|---|---|---|---|---|---|".to_string(),
     ];
+    let mut modes_lines = vec![
+        "| target | changed rows | multiset | sequence | tie runs | ties, keys not columns (multiset) |"
+            .to_string(),
+        "|---|---|---|---|---|---|".to_string(),
+    ];
+    let mut legacy_lines = vec![
+        "| target | both match | only new matches | only legacy matches | neither |".to_string(),
+        "|---|---|---|---|---|".to_string(),
+    ];
+    let mut legacy_errors: BTreeMap<(&str, String), usize> = BTreeMap::new();
     let mut per_construct: BTreeMap<(&str, &str), Counts> = BTreeMap::new();
     let mut matched_both: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut accepted_groups: BTreeMap<(bool, &str), Vec<String>> = BTreeMap::new();
+    let mut accepted_groups: BTreeMap<(bool, &str), usize> = BTreeMap::new();
+    let mut compared_keys: BTreeSet<(String, String)> = BTreeSet::new();
     let out_dir = std::env::var_os("HANA_EUNOMIA_OUT").map(PathBuf::from);
     for (target, outcomes) in &results {
         let mut c = Counts::default();
         let mut not_translated = 0;
+        let mut modes: BTreeMap<Mode, usize> = BTreeMap::new();
+        let mut legacy_outcomes = [0usize; 4];
         let mut details = String::new();
         for o in outcomes {
             let key = (o.id.clone(), target.to_string());
@@ -614,12 +989,18 @@ fn corpus_runs_on_eunomia() {
                     ("match", String::new())
                 }
                 Status::Differs(why) => match accepted.get(&key) {
-                    Some((reason, bug)) => {
-                        accepted_groups
-                            .entry((*bug, reason.as_str()))
-                            .or_default()
-                            .push(format!("{} on {target}", o.id));
+                    Some(a) if why.contains(&a.error) => {
+                        *accepted_groups
+                            .entry((a.bug, a.reason.as_str()))
+                            .or_default() += 1;
                         ("accepted", why.clone())
+                    }
+                    Some(a) => {
+                        problems.push(format!(
+                            "{} on {target} differs, but not with the accepted {:?}: {why}",
+                            o.id, a.error
+                        ));
+                        ("failing", why.clone())
                     }
                     None => {
                         problems.push(format!("{} on {target}: {why}", o.id));
@@ -628,6 +1009,7 @@ fn corpus_runs_on_eunomia() {
                 },
             };
             if !matches!(o.status, Status::NotTranslated(_)) {
+                compared_keys.insert(key);
                 let ne = non_empty[o.id.as_str()];
                 c.add(ne, state);
                 for k in &used[o.id.as_str()] {
@@ -637,11 +1019,34 @@ fn corpus_runs_on_eunomia() {
                         .add(ne, state);
                 }
             }
+            if let Some(mode) = o.mode {
+                *modes.entry(mode).or_default() += 1;
+            }
+            let new_ok = matches!(o.status, Status::Match);
+            let legacy_ok = matches!(o.legacy, Status::Match);
+            legacy_outcomes[match (new_ok, legacy_ok) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            }] += 1;
+            let legacy_reason = match &o.legacy {
+                Status::Differs(why) => {
+                    if why.starts_with("error: ") {
+                        *legacy_errors.entry((*target, error_kind(why))).or_default() += 1;
+                    }
+                    why.clone()
+                }
+                _ => String::new(),
+            };
             details.push_str(
                 &json!({
                     "id": o.id,
                     "state": state,
                     "reason": reason,
+                    "mode": o.mode.map(|m| format!("{m:?}")),
+                    "legacy": if legacy_ok { "match" } else { "differs" },
+                    "legacy_reason": legacy_reason,
                     "constructs": used[o.id.as_str()],
                     "sql": o.sql,
                     "rows": o.sample,
@@ -655,13 +1060,31 @@ fn corpus_runs_on_eunomia() {
             std::fs::write(dir.join(format!("{target}.jsonl")), details).unwrap();
         }
         lines.push(format!(
-            "| {target} | {} | {not_translated} | {} | {} | {} | {} | {} |",
+            "| {target} | {} | {not_translated} | {} | {} | {} | {} | {} | {} |",
             outcomes.len(),
             c.compared,
             c.non_empty,
             c.matched,
+            c.non_empty_matched,
             c.accepted,
             c.failed
+        ));
+        let m = |mode| modes.get(&mode).copied().unwrap_or(0);
+        modes_lines.push(format!(
+            "| {target} | {} | {} | {} | {} | {} |",
+            m(Mode::Changed),
+            m(Mode::Multiset),
+            m(Mode::Sequence),
+            m(Mode::Runs),
+            m(Mode::TiesUnmapped)
+        ));
+        let [a, b, l, n] = legacy_outcomes;
+        legacy_lines.push(format!("| {target} | {a} | {b} | {l} | {n} |"));
+    }
+    for key in accepted.keys().filter(|k| !compared_keys.contains(*k)) {
+        problems.push(format!(
+            "{} on {} is accepted but not compared: remove it from accepted_differences.toml",
+            key.0, key.1
         ));
     }
     // Constructs checked against HANA's rows: a non-empty statement using them matches on both.
@@ -690,14 +1113,19 @@ fn corpus_runs_on_eunomia() {
     }
 
     lines.push(String::new());
+    lines.push("How the results were compared:".to_string());
+    lines.push(String::new());
+    lines.extend(modes_lines);
+    lines.push(String::new());
     lines.push(
-        "| construct | target | compared | non-empty | match | accepted | failing |".to_string(),
+        "| construct | target | compared | non-empty | match | non-empty match | accepted | failing |"
+            .to_string(),
     );
-    lines.push("|---|---|---|---|---|---|---|".to_string());
+    lines.push("|---|---|---|---|---|---|---|---|".to_string());
     for ((k, t), c) in &per_construct {
         lines.push(format!(
-            "| {k} | {t} | {} | {} | {} | {} | {} |",
-            c.compared, c.non_empty, c.matched, c.accepted, c.failed
+            "| {k} | {t} | {} | {} | {} | {} | {} | {} |",
+            c.compared, c.non_empty, c.matched, c.non_empty_matched, c.accepted, c.failed
         ));
     }
     lines.push(String::new());
@@ -720,12 +1148,27 @@ fn corpus_runs_on_eunomia() {
     ));
     lines.push(String::new());
     lines.push("Accepted differences:".to_string());
-    for ((bug, reason), cases) in accepted_groups.iter().rev() {
+    for ((bug, reason), n) in accepted_groups.iter().rev() {
         lines.push(format!(
-            "- {}{} comparisons: {reason}",
-            if *bug { "bug, " } else { "" },
-            cases.len()
+            "- {}{n} comparisons: {reason}",
+            if *bug { "bug, " } else { "" }
         ));
+    }
+    lines.push(String::new());
+    lines.push(
+        "### Legacy D2E translation (corpus `legacy_postgresql`/`legacy_duckdb`) against HANA's rows \
+         (summary only)"
+            .to_string(),
+    );
+    lines.push(String::new());
+    lines.extend(legacy_lines);
+    lines.push(String::new());
+    lines.push("| target | legacy error | statements |".to_string());
+    lines.push("|---|---|---|".to_string());
+    let mut errors: Vec<_> = legacy_errors.into_iter().collect();
+    errors.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    for ((t, kind), n) in errors {
+        lines.push(format!("| {t} | {} | {n} |", kind.replace('|', "\\|")));
     }
     lines.push(String::new());
     lines.push(format!("Failing ({}):", problems.len()));
