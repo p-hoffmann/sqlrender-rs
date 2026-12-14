@@ -462,6 +462,45 @@ fn upper_and_lower_cast_values_that_are_not_text() {
     );
 }
 
+/// A parameter converted to an integer is read as text, so PostgreSQL can type it.
+#[test]
+fn integer_conversion_of_a_parameter_reads_text() {
+    let postgres = r#"SELECT CAST(CASE WHEN CAST($1 AS TEXT) ~ '^ *[+-]?[0-9]+([eE]\+?[0-9]+)? *$' THEN CAST(CAST(CAST($1 AS TEXT) AS NUMERIC) AS TEXT) ELSE 'not a valid number string: ' || CAST($1 AS TEXT) END AS INT), CAST(CASE WHEN CAST($2 AS TEXT) ~ '^ *[+-]?[0-9]+([eE]\+?[0-9]+)? *$' THEN CAST(CAST(CAST($2 AS TEXT) AS NUMERIC) AS TEXT) ELSE 'not a valid number string: ' || CAST($2 AS TEXT) END AS INT) FROM t"#;
+    let duckdb = r#"SELECT CAST(CASE WHEN REGEXP_FULL_MATCH(CAST($1 AS VARCHAR), ' *[+-]?[0-9]+([eE]\+?[0-9]+)? *') THEN CAST(CAST(CAST($1 AS VARCHAR) AS DECIMAL(38, 0)) AS VARCHAR) ELSE 'not a valid number string: ' || CAST($1 AS VARCHAR) END AS INT), CAST(CASE WHEN REGEXP_FULL_MATCH(CAST($2 AS VARCHAR), ' *[+-]?[0-9]+([eE]\+?[0-9]+)? *') THEN CAST(CAST(CAST($2 AS VARCHAR) AS DECIMAL(38, 0)) AS VARCHAR) ELSE 'not a valid number string: ' || CAST($2 AS VARCHAR) END AS INT) FROM t"#;
+    expect(
+        "SELECT CAST(? AS INT), TO_INTEGER(?) FROM t",
+        &dollar(),
+        &[
+            (TargetDialect::PostgreSql, postgres),
+            (TargetDialect::DuckDb, duckdb),
+            (TargetDialect::TrexDb, duckdb),
+        ],
+    );
+}
+
+/// Mappings that write an argument more than once reject a sequence or random value there.
+#[test]
+fn repeated_volatile_arguments_are_unsupported() {
+    for sql in [
+        "SELECT TO_INTEGER(seq.NEXTVAL) FROM DUMMY",
+        "SELECT CAST(seq.NEXTVAL AS INT) FROM DUMMY",
+        "SELECT ROUND(TO_DOUBLE(seq.NEXTVAL), 2) FROM DUMMY",
+        "SELECT MONTHS_BETWEEN(d, ADD_DAYS(d, seq.NEXTVAL)) FROM t",
+        "SELECT LOCATE(TO_VARCHAR(seq.NEXTVAL), '1', 2) FROM DUMMY",
+        "SELECT TO_BIGINT(TO_VARCHAR(RAND())) FROM DUMMY",
+        "SELECT UPPER(TO_TIMESTAMP(s)) FROM t",
+    ] {
+        for target in VERIFIED {
+            let got = hana(sql, target);
+            assert!(
+                matches!(got, Err(TranslateError::Unsupported { .. })),
+                "{sql} -> {}: {got:?}",
+                target.name()
+            );
+        }
+    }
+}
+
 const VERIFIED: [TargetDialect; 3] = [
     TargetDialect::PostgreSql,
     TargetDialect::DuckDb,

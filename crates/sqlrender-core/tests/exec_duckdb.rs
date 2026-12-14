@@ -45,7 +45,12 @@ fn cell(v: Value) -> Option<String> {
                 rem % 60
             )
         }
-        other => format!("{other:?}"),
+        Value::Interval {
+            months,
+            days,
+            nanos,
+        } => format!("{months} months {days} days {nanos} ns"),
+        other => panic!("unsupported DuckDB value {other:?}"),
     })
 }
 
@@ -257,7 +262,7 @@ fn run_probe(probe: &Probe) -> ProbeOutcome {
     let rows = query_rows(&conn, &sql);
     match rows {
         Ok(rows) => ProbeOutcome::Rows(rows),
-        Err(e) => ProbeOutcome::Failed(format!("{sql}: {e}")),
+        Err(e) => ProbeOutcome::Failed(e.to_string()),
     }
 }
 

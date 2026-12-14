@@ -1,0 +1,1 @@
+{"id":"probe-cast-decimal-string-col","status":"ok","columns":[{"name":"CAST(S AS DECIMAL(10,2))","type":"DECIMAL"}],"row_count":1,"rows":[["2.55"]]}

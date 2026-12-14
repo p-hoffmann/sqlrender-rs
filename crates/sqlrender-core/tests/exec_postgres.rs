@@ -361,7 +361,10 @@ fn run_probe(client: &mut Client, probe: &Probe) -> ProbeOutcome {
                 })
                 .collect(),
         ),
-        Err(e) => ProbeOutcome::Failed(format!("{sql}: {e}")),
+        Err(e) => ProbeOutcome::Failed(
+            e.as_db_error()
+                .map_or_else(|| e.to_string(), |db| db.message().to_string()),
+        ),
     };
     for teardown in &probe.teardown {
         client
@@ -384,4 +387,43 @@ fn hana_probes_match_hana_express() {
         .filter_map(|probe| check_probe(probe, "postgresql", &run_probe(&mut client, probe)).err())
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// CAST(? AS INT) and TO_INTEGER(?) with a text parameter bound by the client: the parameter is
+/// read as text, so PostgreSQL can type it. `'10'` converts and `'10.9'` fails, as HANA's
+/// probe-cast-varchar-10-int and probe-cast-varchar-10.9-int show.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_integer_conversion_of_a_text_parameter() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let all = probes();
+    let probe = |id: &str| all.iter().find(|p| p.id == id).expect(id);
+    let (_, ok_rows) = probe("probe-cast-varchar-10-int")
+        .hana
+        .clone()
+        .expect("HANA's rows");
+    let want = ok_rows[0][0].as_i64().expect("an integer");
+    assert!(probe("probe-cast-varchar-10.9-int").hana.is_none());
+    let opts = TranslateOptions::new().with_param_style(sqlrender_core::ParamStyle::Dollar);
+    for sql in [
+        "SELECT CAST(? AS INT) FROM DUMMY",
+        "SELECT TO_INTEGER(?) FROM DUMMY",
+    ] {
+        let pg = sqlrender_core::translate_from(sql, "hana", "postgresql", &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e}"));
+        let row = client
+            .query_one(pg.as_str(), &[&"10"])
+            .unwrap_or_else(|e| panic!("{pg}: {e}"));
+        assert_eq!(i64::from(row.get::<_, i32>(0)), want, "{pg}");
+        let error = client.query_one(pg.as_str(), &[&"10.9"]).expect_err(&pg);
+        let message = error.as_db_error().map(|db| db.message().to_string());
+        assert!(
+            message
+                .as_deref()
+                .is_some_and(|m| m.contains("not a valid number string")),
+            "{pg}: {error}"
+        );
+    }
 }

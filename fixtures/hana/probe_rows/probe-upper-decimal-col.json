@@ -1,0 +1,1 @@
+{"id":"probe-upper-decimal-col","status":"ok","columns":[{"name":"UPPER(D)","type":"VARCHAR"}],"row_count":1,"rows":[["2.50"]]}

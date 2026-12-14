@@ -1,9 +1,10 @@
 //! HANA SQL evaluated on PostgreSQL and DuckDB after translation by polyglot's HANA dialect.
 //! Each statement returns one value; the expected value is the result HANA documents.
 //!
-//! Known difference: UPPER and LOWER of a TIMESTAMP with fractional seconds. HANA writes seven
-//! fractional digits (probe-to-varchar-timestamp-frac), while the targets write their own
-//! shortest form. The string form of a DOUBLE inside UPPER or LOWER is not probed.
+//! Known difference: UPPER and LOWER of a TIMESTAMP column of unknown type. HANA writes seven
+//! fractional digits, even when the fraction is zero (probe-upper-timestamp-col), while the
+//! targets write their own shortest form. A static TIMESTAMP is Unsupported there, as in
+//! TO_VARCHAR. The string form of a DOUBLE inside UPPER or LOWER is not probed.
 
 /// `(HANA statement, expected value)`. Dates and integral numbers in normalised form
 /// (see `exec::normalise_cell`).
@@ -75,20 +76,8 @@ pub const FUNCTIONS: &[(&str, &str)] = &[
     ("SELECT DAYOFMONTH(TO_DATE('2020-01-15')) FROM DUMMY", "15"),
     ("SELECT UPPER('abc') FROM DUMMY", "ABC"),
     ("SELECT LOWER('ABC') FROM DUMMY", "abc"),
-    // UPPER and LOWER of a number or datetime column use HANA's string form of the value: as
-    // probe-to-varchar-number, probe-to-varchar-date and probe-to-varchar-timestamp-nofrac.
-    (
-        "SELECT UPPER(x) FROM (SELECT 42 AS x FROM DUMMY) AS t",
-        "42",
-    ),
-    (
-        "SELECT LOWER(d) FROM (SELECT TO_DATE('2020-01-15') AS d FROM DUMMY) AS t",
-        "2020-01-15",
-    ),
-    (
-        "SELECT UPPER(ts) FROM (SELECT TO_TIMESTAMP('2020-01-15 10:20:30') AS ts FROM DUMMY) AS t",
-        "2020-01-15 10:20:30",
-    ),
+    // A number column compared through UPPER, as D2E writes it; UPPER(42) is '42'
+    // (probe-upper-integer-col).
     (
         "SELECT COUNT(*) FROM (SELECT 42 AS person_id FROM DUMMY) AS t \
          WHERE UPPER(person_id) = UPPER('42')",
@@ -454,6 +443,8 @@ pub struct Probe {
     pub teardown: Vec<String>,
     /// HANA's column types and rows; `None` where HANA rejected the probe.
     pub hana: Option<(Vec<String>, Vec<Vec<serde_json::Value>>)>,
+    /// HANA's error, where it rejected the probe.
+    pub hana_error: Option<String>,
 }
 
 pub fn probes() -> Vec<Probe> {
@@ -488,7 +479,9 @@ pub fn probes() -> Vec<Probe> {
                     .collect();
                 (types, values)
             });
+            let hana_error = rows["error"].as_str().map(str::to_string);
             Probe {
+                hana_error,
                 sql: probe["sql"].as_str().unwrap().to_string(),
                 setup: strings(&probe["setup"]),
                 teardown: strings(&probe["teardown"]),
@@ -621,6 +614,13 @@ const PROBES_AGREE: &[&str] = &[
     "to-decimal-string-col",
     "cast-decimal-2.555",
     "cast-varchar-decimal-2.555",
+    "cast-decimal-string-col",
+    "cast-decimal-neg-string-col",
+    "cast-decimal-double-col",
+    "cast-decimal-decimal-col",
+    "upper-integer-col",
+    "lower-date-col",
+    "upper-decimal-col",
     "cast-nvarchar",
     "round-2.5",
     "round-neg-2.5",
@@ -708,6 +708,7 @@ const PROBES_UNSUPPORTED: &[&str] = &[
     "to-varchar-seconddate",
     "to-varchar-seconddate-frac",
     "to-varchar-to-timestamp",
+    "to-varchar-to-timestamp-frac",
     "cast-seconddate",
     // Not mapped.
     "weekday-monday",
@@ -761,6 +762,10 @@ pub fn probe_expectation(id: &str, target: &str) -> ProbeExpect {
         ("abs-floor-ceil", _) => ProbeExpect::NotCompared(
             "HANA writes FLOOR and CEIL of a DECIMAL with one fractional digit in a concatenation",
         ),
+        ("upper-timestamp-col", _) => ProbeExpect::NotCompared(
+            "HANA writes a TIMESTAMP with seven fractional digits; a column of unknown type is \
+             cast as the target writes it (known difference)",
+        ),
         ("contains-subquery", _) => ProbeExpect::NotCompared(
             "HANA rejects CONTAINS on a derived column; the substring mapping does not",
         ),
@@ -775,6 +780,7 @@ pub enum ProbeOutcome {
     Unsupported(String),
     /// Any other translation error.
     NotTranslated(String),
+    /// The database's error message (without the statement).
     Failed(String),
     Rows(Vec<Vec<Option<String>>>),
 }
@@ -835,8 +841,21 @@ pub fn check_probe(probe: &Probe, target: &str, outcome: &ProbeOutcome) -> Resul
         (ProbeExpect::NotCompared(_), _, _) => Ok(()),
         (ProbeExpect::Unsupported, _, ProbeOutcome::Unsupported(_)) => Ok(()),
         (ProbeExpect::Unsupported, _, _) => fail("Unsupported".into()),
-        (ProbeExpect::Agrees, None, ProbeOutcome::Unsupported(_) | ProbeOutcome::Failed(_)) => {
-            Ok(())
+        (ProbeExpect::Agrees, None, ProbeOutcome::Unsupported(_)) => Ok(()),
+        (ProbeExpect::Agrees, None, ProbeOutcome::Failed(e)) => {
+            let hana = probe.hana_error.as_deref().unwrap_or_default();
+            // The only HANA errors the mappings reproduce: text that is not a number, which
+            // the translation turns into a failing conversion of its own marker text.
+            let wanted: &[&str] = match target {
+                _ if !hana.contains("not a valid number string") => &[],
+                "postgresql" => &["invalid input syntax for type", "not a valid number string"],
+                _ => &["Conversion Error", "not a valid number string"],
+            };
+            if !wanted.is_empty() && wanted.iter().all(|w| e.contains(w)) {
+                Ok(())
+            } else {
+                fail(format!("HANA's error ({hana})"))
+            }
         }
         (ProbeExpect::Agrees, None, _) => fail("an error, as on HANA".into()),
         (ProbeExpect::Agrees, Some((types, want)), ProbeOutcome::Rows(rows)) => {
