@@ -1,0 +1,1 @@
+{"id":"probe-integer-division","status":"ok","columns":[{"name":"7/2","type":"DECIMAL"}],"row_count":1,"rows":[["3.5"]]}

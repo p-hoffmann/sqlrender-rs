@@ -1,0 +1,1 @@
+{"id":"probe-cast-dec-half-int","status":"ok","columns":[{"name":"CAST(2.5 AS INTEGER)","type":"INTEGER"}],"row_count":1,"rows":[[2]]}

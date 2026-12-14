@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-flag-i","status":"ok","columns":[{"name":"CASEWHEN'ABC'LIKE_REGEXPR'A.C'FLAG'I'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

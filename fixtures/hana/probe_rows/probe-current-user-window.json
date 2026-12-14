@@ -1,0 +1,1 @@
+{"id":"probe-current-user-window","status":"ok","columns":[{"name":"SUM(C)","type":"BIGINT"}],"row_count":1,"rows":[[9]]}

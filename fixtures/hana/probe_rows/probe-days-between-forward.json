@@ -1,0 +1,1 @@
+{"id":"probe-days-between-forward","status":"ok","columns":[{"name":"DAYS_BETWEEN(TO_DATE('2009-12-05'),TO_DATE('2010-01-05'))","type":"INTEGER"}],"row_count":1,"rows":[[31]]}

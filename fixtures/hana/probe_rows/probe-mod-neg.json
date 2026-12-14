@@ -1,0 +1,1 @@
+{"id":"probe-mod-neg","status":"ok","columns":[{"name":"MOD(-7,3)","type":"INTEGER"}],"row_count":1,"rows":[[-1]]}

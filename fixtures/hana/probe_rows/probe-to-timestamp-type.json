@@ -1,0 +1,1 @@
+{"id":"probe-to-timestamp-type","status":"ok","columns":[{"name":"TO_TIMESTAMP('2020-01-15 10:20:30')","type":"TIMESTAMP"}],"row_count":1,"rows":[["2020-01-15 10:20:30"]]}

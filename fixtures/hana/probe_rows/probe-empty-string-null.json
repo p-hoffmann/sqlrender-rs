@@ -1,0 +1,1 @@
+{"id":"probe-empty-string-null","status":"ok","columns":[{"name":"CASEWHEN''ISNULLTHEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[0]]}

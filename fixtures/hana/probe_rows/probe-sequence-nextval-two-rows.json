@@ -1,0 +1,1 @@
+{"id":"probe-sequence-nextval-two-rows","status":"ok","columns":[{"name":"A","type":"BIGINT"}],"row_count":2,"rows":[[1],[2]]}

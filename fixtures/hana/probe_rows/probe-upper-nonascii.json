@@ -1,0 +1,1 @@
+{"id":"probe-upper-nonascii","status":"ok","columns":[{"name":"UPPER('äb')","type":"VARCHAR"}],"row_count":1,"rows":[["ÄB"]]}

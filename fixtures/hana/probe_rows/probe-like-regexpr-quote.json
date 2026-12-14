@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-quote","status":"ok","columns":[{"name":"CASEWHEN'IT''SCOLOUR'LIKE_REGEXPR'IT''SCOLOU?R'FLAG'I'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

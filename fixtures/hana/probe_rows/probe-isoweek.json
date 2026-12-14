@@ -1,0 +1,1 @@
+{"id":"probe-isoweek","status":"ok","columns":[{"name":"ISOWEEK(2020-01-06)","type":"VARCHAR"}],"row_count":1,"rows":[["2020-W02"]]}

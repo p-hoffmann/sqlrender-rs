@@ -1,0 +1,1 @@
+{"id":"probe-add-seconds-date","status":"ok","columns":[{"name":"TO_VARCHAR(ADD_SECONDS(2020-01-01,1))","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-01 00:00:01.0000000"]]}

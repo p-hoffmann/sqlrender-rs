@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-null","status":"ok","columns":[{"name":"CASEWHENNOT('A'LIKE_REGEXPRNULL)THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[0]]}

@@ -1,0 +1,1 @@
+{"id":"probe-years-between-jun02-jun01","status":"ok","columns":[{"name":"YEARS_BETWEEN(TO_DATE('2019-06-02'),TO_DATE('2021-06-01'))","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-backslash-d","status":"ok","columns":[{"name":"CASEWHEN'A1'LIKE_REGEXPR'\\D'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

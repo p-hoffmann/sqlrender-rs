@@ -1,0 +1,1 @@
+{"id":"probe-concat-null","status":"ok","columns":[{"name":"'a'||NULL||'b'","type":"VARCHAR"}],"row_count":1,"rows":[[null]]}

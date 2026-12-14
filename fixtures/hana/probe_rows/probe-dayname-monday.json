@@ -1,0 +1,1 @@
+{"id":"probe-dayname-monday","status":"ok","columns":[{"name":"DAYNAME(2020-01-06)","type":"VARCHAR"}],"row_count":1,"rows":[["MONDAY"]]}

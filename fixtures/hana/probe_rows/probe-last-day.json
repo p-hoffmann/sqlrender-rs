@@ -1,0 +1,1 @@
+{"id":"probe-last-day","status":"ok","columns":[{"name":"TO_VARCHAR(LAST_DAY(2020-02-10))","type":"VARCHAR"}],"row_count":1,"rows":[["2020-02-29"]]}

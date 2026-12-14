@@ -1,0 +1,1 @@
+{"id":"probe-years-between-backwards","status":"ok","columns":[{"name":"YEARS_BETWEEN(TO_DATE('2021-06-01'),TO_DATE('2019-06-01'))","type":"INTEGER"}],"row_count":1,"rows":[[-2]]}

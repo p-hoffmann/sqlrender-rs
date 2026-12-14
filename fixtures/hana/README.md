@@ -2,6 +2,7 @@
 
 - `corpus.jsonl`, `corpus.meta.json`: HANA statements captured from D2E query-gen with `tools/hana/capture.ts`.
 - `expected_rows/<id>.json`: what HANA Express returns for each corpus statement over the Eunomia GiBleed CDM (synthetic data), or HANA's error for a statement it rejects. `expected_rows/_meta.json` records the corpus commit, the data, the image digest, the fixed parameter values per type, and the counts (ok with rows / ok empty / DML / rejected / ordered / ordered with ties).
+- `probes.jsonl`: self-contained HANA SELECTs over literals and `FROM DUMMY` (no CDM tables), each `{id, sql, checks}`, with optional `setup`/`teardown` statements (the sequence probes). They pin function semantics the HANA to PostgreSQL/DuckDB mappings depend on. `probe_rows/<id>.json` has the same format as `expected_rows` (`status` ok with columns, types and rows, or HANA's `error`); the types are HANA's result column types. The `HANA ground truth` workflow runs them with the corpus, from the same commit, and uploads `probe_rows/` in the same artifact.
 
 ## Refreshing
 

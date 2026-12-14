@@ -1,0 +1,1 @@
+{"id":"probe-left-neg","status":"ok","columns":[{"name":"LEFT('abcdef',-1)","type":"VARCHAR"}],"row_count":1,"rows":[[""]]}

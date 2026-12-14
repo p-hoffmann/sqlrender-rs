@@ -1,0 +1,1 @@
+{"id":"probe-to-decimal-4","status":"ok","columns":[{"name":"TO_DECIMAL(12345.6789)","type":"DECIMAL"}],"row_count":1,"rows":[["12345.6789"]]}

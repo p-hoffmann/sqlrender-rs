@@ -1,0 +1,1 @@
+{"id":"probe-substr-0-nolen","status":"ok","columns":[{"name":"SUBSTR('abcdef',0)","type":"VARCHAR"}],"row_count":1,"rows":[["abcdef"]]}

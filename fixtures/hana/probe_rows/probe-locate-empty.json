@@ -1,0 +1,1 @@
+{"id":"probe-locate-empty","status":"ok","columns":[{"name":"LOCATE('abc','')","type":"INTEGER"}],"row_count":1,"rows":[[1]]}
