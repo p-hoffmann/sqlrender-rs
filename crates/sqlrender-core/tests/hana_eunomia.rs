@@ -236,9 +236,7 @@ fn bind_literals(sql: &str, params: &[String], values: &Json) -> String {
                     i > 0 && (c[i - 1] == 'E' || c[i - 1] == 'e') && (i < 2 || !word(c[i - 2]));
                 i += 1;
                 while i < c.len() {
-                    if escapes && c[i] == '\\' {
-                        i += 2;
-                    } else if c[i] == '\'' && c.get(i + 1) == Some(&'\'') {
+                    if (escapes && c[i] == '\\') || (c[i] == '\'' && c.get(i + 1) == Some(&'\'')) {
                         i += 2;
                     } else if c[i] == '\'' {
                         i += 1;
@@ -298,7 +296,7 @@ fn canonical(cell: Option<&str>, ty: &str) -> String {
     };
     match ty {
         "DOUBLE" | "REAL" | "DECIMAL" | "SMALLDECIMAL" => match s.parse::<f64>() {
-            Ok(v) if v == 0.0 => "0".to_string(),
+            Ok(0.0) => "0".to_string(),
             Ok(v) => format!("{v:.9e}"),
             Err(_) => s.to_string(),
         },
