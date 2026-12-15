@@ -752,9 +752,6 @@ pub fn probe_expectation(id: &str, target: &str) -> ProbeExpect {
         ("cast-nvarchar-len", _) => ProbeExpect::Agrees,
         // Known differences outside the function mappings (division, implicit number-to-text
         // conversion, CONTAINS on a derived column), recorded for a later task.
-        ("integer-division" | "months-between-type-ts", "postgresql") => ProbeExpect::NotCompared(
-            "HANA divides integers exactly; PostgreSQL's integer division truncates",
-        ),
         ("integer-division" | "months-between-type-ts", _) => ProbeExpect::Agrees,
         ("integer-division-type", _) => ProbeExpect::NotCompared(
             "HANA writes an integer quotient as a DECIMAL with six fractional digits",

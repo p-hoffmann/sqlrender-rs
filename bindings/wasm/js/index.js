@@ -112,6 +112,11 @@ export function translateUncheckedForTests(sql, target, options) {
   return call("translateUncheckedForTests", [sql, target, options]);
 }
 
+/** For tests: traps the module (a Rust panic). */
+export function panicForTests() {
+  return call("panicForTests", []);
+}
+
 /** For tests: whether the current instance overflowed and has not been replaced yet. */
 export function isPoisonedForTests() {
   return poisoned;

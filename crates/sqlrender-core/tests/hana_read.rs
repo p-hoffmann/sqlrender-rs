@@ -42,6 +42,69 @@ fn relatives_of_verified_targets_are_rejected() {
     .is_ok());
 }
 
+/// Only PostgreSQL, DuckDB and TrexDB have verified HANA mappings; every other target rejects
+/// HANA input, even a plain query, naming the target.
+#[test]
+fn unverified_targets_reject_hana_input() {
+    let verified = [
+        TargetDialect::PostgreSql,
+        TargetDialect::DuckDb,
+        TargetDialect::TrexDb,
+    ];
+    let mut failures = Vec::new();
+    for &target in TargetDialect::all() {
+        for sql in [
+            "SELECT a FROM t",
+            r#"SELECT "a" FROM "s"."t" WHERE "b" = 1"#,
+            "INSERT INTO t (a) VALUES (1)",
+        ] {
+            let got = hana(sql, target);
+            let rejected = matches!(&got, Err(TranslateError::Unsupported { construct, target: t })
+                if construct.contains("HANA input") && t == target.name());
+            if rejected == verified.contains(&target) {
+                failures.push(format!("{sql} -> {}: {got:?}", target.name()));
+            }
+        }
+        assert!(
+            translate_from(
+                "SELECT a FROM t",
+                "sql server",
+                target.name(),
+                &TranslateOptions::default()
+            )
+            .is_ok(),
+            "{}",
+            target.name()
+        );
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// MERGE and UPDATE with a FROM list have no verified mapping: PostgreSQL reads a target
+/// table repeated in FROM as a second instance (a self-join), HANA as the target itself.
+#[test]
+fn merge_and_update_from_are_unsupported() {
+    for sql in [
+        "MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET b = s.b",
+        "UPDATE t SET b = s.b FROM t, s WHERE t.a = s.a",
+        "UPDATE t SET b = s.b FROM s WHERE t.a = s.a",
+    ] {
+        for target in [
+            TargetDialect::PostgreSql,
+            TargetDialect::DuckDb,
+            TargetDialect::TrexDb,
+        ] {
+            let got = hana(sql, target);
+            assert!(
+                matches!(&got, Err(TranslateError::Unsupported { .. })),
+                "{sql} -> {}: {got:?}",
+                target.name()
+            );
+        }
+    }
+    assert!(hana("UPDATE t SET b = 1 WHERE a = 2", TargetDialect::PostgreSql).is_ok());
+}
+
 /// A plain query with quoted names reads the same from HANA as from SQL Server.
 #[test]
 fn hana_identity_select() {

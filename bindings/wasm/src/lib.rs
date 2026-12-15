@@ -411,6 +411,14 @@ pub fn translate_unchecked_for_tests(
     translate_with(sql, "sql server", target, &options, false)
 }
 
+/// Panics, which traps the module (`panic = abort`), so a test can check how the wrapper
+/// handles a trap. Not part of the API.
+#[doc(hidden)]
+#[wasm_bindgen(js_name = panicForTests)]
+pub fn panic_for_tests() {
+    panic!("panicForTests");
+}
+
 /// The supported target dialect names.
 #[wasm_bindgen(js_name = supportedDialects)]
 pub fn supported_dialects() -> Vec<String> {

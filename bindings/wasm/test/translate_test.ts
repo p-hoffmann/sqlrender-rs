@@ -1,5 +1,6 @@
 import {
   isPoisonedForTests,
+  panicForTests,
   reinitialize,
   SqlRenderError,
   supportedDialects,
@@ -178,6 +179,19 @@ Deno.test("a real call stack overflow is reported and the instance is replaced",
   assert(translate(subqueryNest(3), "duckdb").length > 0, "still translates real statements");
 });
 
+Deno.test("a trap is reported as Engine and the instance is replaced", async () => {
+  try {
+    panicForTests();
+    throw new Error("expected a trap");
+  } catch (e) {
+    assert(e instanceof SqlRenderError && e.kind === "Engine", `${e}`);
+    assert(isPoisonedForTests(), "the instance should be marked unusable");
+  }
+  await reinitialize();
+  assert(!isPoisonedForTests(), "replaced");
+  assert(translate(SQL, "postgresql") === LIMIT_10, "after reinitialize()");
+});
+
 Deno.test("the module is still usable after the errors", () => {
   assert(translate(SQL, "postgresql") === LIMIT_10, "usable");
 });
@@ -262,6 +276,9 @@ Deno.test("invalid options and sources are rejected", () => {
     { schemaPlaceholders: { SCHEMA: 1 } },
     { schemaPlaceholders: ["cdm"] },
     { schemaPlaceholders: "cdm" },
+    { schemaPlaceholders: new Map([["SCHEMA", "cdm"]]) },
+    { upsertKeys: { T: ["K"] } },
+    { paramstyle: "dollar" },
   ];
   for (const options of bad) {
     // deno-lint-ignore no-explicit-any

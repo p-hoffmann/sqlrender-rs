@@ -98,6 +98,22 @@ mod tests {
         ));
     }
 
+    /// HANA output is not verified: only reading HANA is.
+    #[test]
+    fn hana_is_not_a_write_dialect() {
+        for read in ["postgres", "tsql", "duckdb"] {
+            for write in ["hana", "HANA", "saphana"] {
+                assert!(
+                    matches!(
+                        transpile("SELECT 1", read, write),
+                        Err(TranslateError::Unsupported { .. })
+                    ),
+                    "{read} -> {write}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn ohdsi_applies_pipeline() {
         let plain = transpile("SELECT DATEADD(day, 1, a) FROM t", "tsql", "duckdb").unwrap();
