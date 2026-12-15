@@ -150,10 +150,7 @@ jobs:
           exit 1
       # `--include-ignored` runs the tests that need IRIS_CONTAINER; every script passes.
       # `--nocapture` keeps the IRIS errors `boolean_literals_as_written` prints as evidence.
-      # One test at a time: with sessions in parallel, `boolean_literals` failed repeatedly
-      # (also on a commit that had passed) with `<INVALID OREF>` in IRIS's cached query class
-      # (`%sqlcq.USER.cls4`), which the parallel probes of the same query shape also create.
-      - run: cargo test -p sqlrender-core --test exec_iris -- --include-ignored --nocapture --test-threads=1
+      - run: cargo test -p sqlrender-core --test exec_iris -- --include-ignored --nocapture
         env:
           IRIS_CONTAINER: iris
 

@@ -45,6 +45,11 @@ const CHUNK: usize = 8000;
 /// The lines of ObjectScript that run `sql` (one statement, without its `;`) and print its
 /// result set, if any (see the module docs): `sql` put into `q` piece by piece, then one line
 /// that runs `q`.
+///
+/// A statement that fails with SQLCODE -400 `<INVALID OREF>` runs once more in the same
+/// session: IRIS 2026.1 sometimes fails so in the `%OnNew` of a newly compiled cached query
+/// (`%sqlcq.USER.cls3`), in CI on most runs since 2026-12-15 and locally in 7 of 16 fresh
+/// containers with `--cpus 0.25`; the second run of the compiled query succeeded in all 7.
 fn statement_line(sql: &str) -> String {
     let sql = sql.replace(['\r', '\n'], " ");
     let chars: Vec<char> = sql.chars().collect();
@@ -61,7 +66,9 @@ fn statement_line(sql: &str) -> String {
         lines.push("set q=\"\"".into());
     }
     lines.push(
-        "try { set st=##class(%SQL.Statement).%New(1) set rs=st.%ExecDirect(.st,q) \
+        "try { for a=1:1:2 { set st=##class(%SQL.Statement).%New(1) \
+         set rs=st.%ExecDirect(.st,q) \
+         quit:'((rs.%SQLCODE=-400)&&(rs.%Message[\"<INVALID OREF>\")&&(a=1)) } \
          if rs.%SQLCODE<0 { write !,\"OHDSI_ERROR \",rs.%SQLCODE,\" \",rs.%Message,! \
          do $system.Process.Terminate(,1) } \
          if rs.%StatementType=1 { set md=rs.%GetMetadata(),n=md.columns.Count() \
