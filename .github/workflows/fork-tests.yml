@@ -16,7 +16,7 @@ jobs:
       matrix:
         ref:
           - 6002f49935c400aa7bc5a18f1ac19dd19d9bbc02
-          - c6d756d
+          - c6d756d4684da0bed015afd1156f647aac830977
           - 7d3ea413b7c9971be2dd1a487908b92a4d08a8c4
     steps:
       - uses: actions/checkout@v7
