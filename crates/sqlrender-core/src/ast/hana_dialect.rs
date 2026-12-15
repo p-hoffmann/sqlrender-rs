@@ -30,19 +30,41 @@
 //! every parameter is there once, in input order; otherwise the binding would be wrong, and the
 //! statement is unsupported.
 //!
+//! ## Verified targets
+//!
+//! Only PostgreSQL, DuckDB and TrexDB ([`VERIFIED_TARGETS`]) read HANA: their mappings are
+//! checked against HANA Express (`fixtures/hana/probes.jsonl`, the corpus on Eunomia). Every
+//! other target rejects HANA input as a whole, construct `HANA input`. `MERGE` and `UPDATE …
+//! FROM` are rejected on every target.
+//!
 //! ## Known differences from HANA
 //!
-//! Only PostgreSQL, DuckDB and TrexDB read HANA with verified mappings; Netezza, written by
-//! PostgreSQL's generator, is rejected. Where the result can still differ from HANA:
+//! Where the result on a verified target can still differ from HANA:
 //!
 //! - `CONTAINS(col, x, FUZZY(…))` is a case-insensitive substring match (D2E's behaviour on
 //!   other databases), not HANA's term-based fuzzy search: `CONTAINS(…, 'cat', FUZZY(0.8))`
-//!   (corpus hana-0777) finds rows HANA does not.
+//!   (corpus hana-0777) finds rows HANA does not. On a derived column HANA rejects `CONTAINS`;
+//!   the translation runs.
 //! - `LIKE_REGEXPR` runs on the target's regex engine: `.` and `$` treat newlines differently
 //!   from HANA's PCRE.
+//! - `LIKE` (not probed on HANA): PostgreSQL reads `\` in a pattern as its default escape
+//!   character, HANA has none.
 //! - `CURRENT_USER` is the target connection's user, not the HANA user.
+//! - `CURRENT_TIMESTAMP` is the target's, a timestamp with time zone in the session's time
+//!   zone; HANA's is the server's local time.
 //! - `CAST(x AS INT)` of numeric text with a fraction (`'10.9'`) truncates; HANA may raise an
 //!   error instead.
+//! - A quotient is exact on every target (PostgreSQL's dividend is cast to `DECIMAL`), but a
+//!   number written as text keeps the target's digits: HANA writes `TO_VARCHAR(7 / 2)` as
+//!   `3.500000` (PostgreSQL `3.5000000000000000`, DuckDB `3.5`) and `FLOOR(2.7) || ''` as
+//!   `2.0`.
+//! - `UPPER`, `LOWER` and `TO_VARCHAR` of a TIMESTAMP column (a type the statement does not
+//!   show) give the target's text form; HANA writes seven fractional digits.
+//! - `ROUND` of a DOUBLE column whose type the statement does not show rounds a tie to even on
+//!   PostgreSQL; HANA rounds it away from zero.
+//! - A quoted user function whose name is also a target built-in calls the built-in: DuckDB
+//!   matches function names in any case (`"Md5"(x)` is `md5`), PostgreSQL looks in
+//!   `pg_catalog` first.
 //! - UPSERT keys ([`TranslateOptions::upsert_keys`]) are matched by table name, ignoring the
 //!   schema.
 
@@ -62,20 +84,26 @@ use std::collections::BTreeMap;
 pub(super) const NAME: &str = "hana";
 
 /// Whether the HANA path translates a statement of this kind: queries (with `WITH` and set
-/// operations), `INSERT`, `UPDATE`, `DELETE`, `CREATE TABLE`, `DROP TABLE`, `MERGE` and
-/// `UPSERT`. polyglot still checks what is HANA-specific inside them.
+/// operations), `INSERT`, `UPDATE` without a `FROM` list, `DELETE`, `CREATE TABLE`, `DROP TABLE`
+/// and `UPSERT`. polyglot still checks what is HANA-specific inside them. `MERGE` is not
+/// verified; HANA's `UPDATE t … FROM t, s` names the target table again in `FROM`, which
+/// PostgreSQL reads as a second instance of it (a self-join).
 fn translatable(statement: &Expression) -> bool {
     match statement {
+        Expression::Update(u) => {
+            u.from_clause.is_none()
+                && u.from_joins.is_empty()
+                && u.extra_tables.is_empty()
+                && u.table_joins.is_empty()
+        }
         Expression::Select(_)
         | Expression::Union(_)
         | Expression::Intersect(_)
         | Expression::Except(_)
         | Expression::Insert(_)
-        | Expression::Update(_)
         | Expression::Delete(_)
         | Expression::CreateTable(_)
         | Expression::DropTable(_)
-        | Expression::Merge(_)
         | Expression::Upsert(_) => true,
         Expression::Paren(p) => translatable(&p.this),
         Expression::Subquery(s) => translatable(&s.this),
@@ -88,11 +116,12 @@ fn translatable(statement: &Expression) -> bool {
 fn check_statement_kinds(stmt: &str, target: TargetDialect) -> polyglot_sql::Result<()> {
     for statement in super::parse(stmt, NAME)? {
         if !translatable(&statement) {
+            let kind = match &statement {
+                Expression::Update(_) => "UPDATE … FROM",
+                other => other.variant_name(),
+            };
             return Err(polyglot_sql::Error::unsupported(
-                format!(
-                    "HANA {} statement has no verified target mapping",
-                    statement.variant_name()
-                ),
+                format!("HANA {kind} statement has no verified target mapping"),
                 target.name(),
             ));
         }
@@ -100,22 +129,23 @@ fn check_statement_kinds(stmt: &str, target: TargetDialect) -> polyglot_sql::Res
     Ok(())
 }
 
-/// polyglot decides HANA support by its base dialect, so a target written through the
-/// PostgreSQL or DuckDB generator (Netezza) would receive mappings only verified on
-/// PostgreSQL and DuckDB. Those targets are rejected until they are verified themselves.
-fn reject_unverified_relative(target: TargetDialect) -> polyglot_sql::Result<()> {
-    let base = super::profile::profile(target).base;
-    let verified = matches!(
-        target,
-        TargetDialect::PostgreSql | TargetDialect::DuckDb | TargetDialect::TrexDb
-    );
-    if !verified && matches!(base, DialectType::PostgreSQL | DialectType::DuckDB) {
-        return Err(polyglot_sql::Error::unsupported(
-            format!("HANA SQL read for {} (no verified mappings)", target.name()),
-            target.name(),
-        ));
+/// The targets whose HANA mappings are verified against HANA. polyglot decides HANA support
+/// by its base dialect, and plain SQL differs elsewhere too (Oracle reads `''` as NULL, SQL
+/// Server compares text without case), so every other target rejects HANA input.
+pub(crate) const VERIFIED_TARGETS: [TargetDialect; 3] = [
+    TargetDialect::PostgreSql,
+    TargetDialect::DuckDb,
+    TargetDialect::TrexDb,
+];
+
+fn reject_unverified_target(target: TargetDialect) -> polyglot_sql::Result<()> {
+    if VERIFIED_TARGETS.contains(&target) {
+        return Ok(());
     }
-    Ok(())
+    Err(polyglot_sql::Error::unsupported(
+        "HANA input (no verified mappings for this target)",
+        target.name(),
+    ))
 }
 
 /// Translates one HANA statement (no terminator) for `ctx.target`, and gives the number of
@@ -129,7 +159,7 @@ pub(crate) fn translate_statement(
     statement: usize,
 ) -> Result<(String, usize), TranslateError> {
     let fail = |e| error(e, ctx.target, statement);
-    reject_unverified_relative(ctx.target).map_err(fail)?;
+    reject_unverified_target(ctx.target).map_err(fail)?;
     let (stmt, params) =
         protect(stmt, &opts.schema_placeholders, params_before, ctx.target).map_err(fail)?;
     let ctx = TransformCtx {
@@ -341,13 +371,13 @@ impl Drop for BindingGuard {
 /// Every `$n` [`protect`] wrote: `?n` or `$n` as [`Binding::style`] says, cast to `DATE` or
 /// `TIMESTAMP` when the `n`-th type is one. Runs before the target's own transform, so the
 /// target spells the type.
-fn bind(expr: Expression, ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
+fn bind(expr: Expression, _ctx: &TransformCtx) -> polyglot_sql::Result<Expression> {
     let Some(binding) = BINDING.with(|b| b.borrow().clone()) else {
         return Ok(expr);
     };
     transform_all(expr, &|e| {
         Ok(match protected_index(&e) {
-            Some(n) => parameter(n, &binding, ctx.target),
+            Some(n) => parameter(n, &binding),
             None => e,
         })
     })
@@ -370,7 +400,7 @@ fn protected_index(e: &Expression) -> Option<u32> {
     }
 }
 
-fn parameter(n: u32, binding: &Binding, target: TargetDialect) -> Expression {
+fn parameter(n: u32, binding: &Binding) -> Expression {
     let this = match binding.style {
         // `?n`, made plain `?` after generation by [`question_marks`].
         ParamStyle::Question => Expression::Placeholder(Placeholder { index: Some(n) }),
@@ -390,11 +420,6 @@ fn parameter(n: u32, binding: &Binding, target: TargetDialect) -> Expression {
         .unwrap_or_default();
     let to = match ty {
         ParamType::Date => DataType::Date,
-        // BigQuery's TIMESTAMP has a time zone and does not compare with DATETIME, the type of
-        // OMOP's datetime columns there; polyglot maps every timestamp to TIMESTAMP.
-        ParamType::Timestamp if target == TargetDialect::BigQuery => DataType::Custom {
-            name: "datetime".to_string(),
-        },
         ParamType::Timestamp => DataType::Timestamp {
             precision: None,
             timezone: false,
@@ -543,6 +568,8 @@ mod tests {
             "SET SCHEMA s",
             "CREATE PROCEDURE p AS BEGIN SELECT 1 FROM DUMMY; END",
             "CREATE VIEW v AS SELECT 1 FROM DUMMY",
+            "MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET b = s.b",
+            "UPDATE t SET b = s.b FROM t, s WHERE t.a = s.a",
         ] {
             assert!(
                 matches!(

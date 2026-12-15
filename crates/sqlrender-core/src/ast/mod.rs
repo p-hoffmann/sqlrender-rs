@@ -395,7 +395,7 @@ pub(crate) fn transpile_general(
     read: &str,
     write: &str,
 ) -> Result<Vec<String>, TranslateError> {
-    use polyglot_sql::Dialect;
+    use polyglot_sql::{Dialect, DialectType};
     let engine = |e: polyglot_sql::Error| {
         if is_parse_error(&e) {
             TranslateError::Parse {
@@ -427,6 +427,13 @@ pub(crate) fn transpile_general(
         if ohdsi_dialect::is_internal(name) || Dialect::get_by_name(name).is_none() {
             return Err(TranslateError::UnknownDialect(name.to_string()));
         }
+    }
+    // Only reading HANA is verified; polyglot's HANA output is not.
+    if Dialect::get_by_name(write).is_some_and(|d| d.dialect_type() == DialectType::HANA) {
+        return Err(TranslateError::Unsupported {
+            construct: "HANA output (only HANA input is verified)".to_string(),
+            target: write.to_string(),
+        });
     }
     polyglot_sql::transpile_by_name(sql, read, write).map_err(engine)
 }

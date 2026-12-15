@@ -27,7 +27,9 @@ use crate::translate::guarded;
 ///
 /// `read == "hana"` is SAP HANA SQL read as [`crate::translate_from()`]`(sql, "hana", write, …)`
 /// reads it, with `write` a SqlRender dialect name, one string per input statement; a HANA
-/// construct without a verified translation is [`TranslateError::Unsupported`].
+/// construct without a verified translation, and every target but PostgreSQL, DuckDB and
+/// TrexDB, is [`TranslateError::Unsupported`]. HANA as `write` is
+/// [`TranslateError::Unsupported`]: polyglot's HANA output is not verified.
 pub fn transpile(sql: &str, read: &str, write: &str) -> Result<Vec<String>, TranslateError> {
     guarded(|| crate::ast::transpile_general(sql, read, write))?
 }

@@ -116,7 +116,8 @@ pub fn supported_dialects() -> &'static [TargetDialect] {
     &SUPPORTED
 }
 
-/// The dialect [`crate::translate_from()`] reads.
+/// The dialect [`crate::translate_from()`] reads, by [`SourceDialect::name`]; it parses from
+/// that name (`"hana".parse::<SourceDialect>()`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourceDialect {
     /// OHDSI SQL: T-SQL with SqlRender's `@parameters`, as [`crate::translate()`] reads it.
@@ -136,8 +137,19 @@ impl SourceDialect {
         }
     }
 
+    /// Every source dialect, in the order of the enum.
     pub fn all() -> &'static [SourceDialect] {
         &SOURCES
+    }
+
+    /// The targets this source translates to: every supported dialect for OHDSI SQL;
+    /// PostgreSQL, DuckDB and TrexDB for HANA, the targets whose HANA mappings are verified
+    /// against HANA (every other target is [`crate::TranslateError::Unsupported`]).
+    pub fn targets(&self) -> &'static [TargetDialect] {
+        match self {
+            Self::SqlServer => supported_dialects(),
+            Self::Hana => &crate::ast::hana_dialect::VERIFIED_TARGETS,
+        }
     }
 }
 

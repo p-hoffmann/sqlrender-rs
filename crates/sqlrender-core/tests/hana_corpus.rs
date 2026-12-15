@@ -105,16 +105,9 @@ fn corpus_translation_count() {
     );
 }
 
-/// Targets whose translations are snapshotted in `fixtures/hana/snapshots/<target>.txt`.
-const SNAPSHOT_TARGETS: &[&str] = &[
-    "postgresql",
-    "duckdb",
-    "snowflake",
-    "bigquery",
-    "sql server",
-    "oracle",
-    "spark",
-];
+/// Targets whose translations are snapshotted in `fixtures/hana/snapshots/<target>.txt`. TrexDB
+/// translates as DuckDB; every other target rejects HANA input (`known_unsupported.toml`).
+const SNAPSHOT_TARGETS: &[&str] = &["postgresql", "duckdb"];
 
 /// Per target, each statement HANA runs (corpus order) with its translation or the construct
 /// that stops it.
@@ -187,8 +180,8 @@ const KNOWN_UNSUPPORTED_HEADER: &str = "\
 # translator's Unsupported error). A ratchet: `corpus_translates` fails when a listed statement
 # translates (remove it) or an unlisted one fails. Statements HANA itself rejects are not gated;
 # they are listed in `hana_rejected` (the statements whose expected_rows status is error).
-# Only postgresql, duckdb and trexdb have verified HANA mappings; the other targets reject
-# every HANA-specific construct by design.
+# Only postgresql, duckdb and trexdb have verified HANA mappings; every other target rejects
+# HANA input as a whole.
 ";
 
 /// Step 1 of the corpus gate: every statement HANA runs translates to every target or is

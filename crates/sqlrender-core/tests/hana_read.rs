@@ -1,56 +1,40 @@
 //! The `hana` read dialect: SAP HANA SQL in, every target out.
 
 use sqlrender_core::{
-    translate_from, ParamStyle, ParamType, TargetDialect, TranslateError, TranslateOptions,
+    translate_from, ParamStyle, ParamType, SourceDialect, TargetDialect, TranslateError,
+    TranslateOptions,
 };
 
 fn hana(sql: &str, target: TargetDialect) -> Result<String, TranslateError> {
     translate_from(sql, "hana", target.name(), &TranslateOptions::default())
 }
 
-/// Targets that read HANA at all: every one but those written by an unverified relative of
-/// the PostgreSQL or DuckDB generator (see `relatives_of_verified_targets_are_rejected`).
+/// The targets that read HANA: PostgreSQL, DuckDB and TrexDB.
 fn hana_targets() -> impl Iterator<Item = TargetDialect> {
+    SourceDialect::Hana.targets().iter().copied()
+}
+
+/// The targets that reject HANA input.
+fn unverified() -> impl Iterator<Item = TargetDialect> {
     TargetDialect::all()
         .iter()
         .copied()
-        .filter(|t| *t != TargetDialect::Netezza)
-}
-
-/// Netezza is written by PostgreSQL's generator, which polyglot would give the HANA mappings
-/// verified on PostgreSQL only. It rejects HANA input, naming the target, until verified.
-#[test]
-fn relatives_of_verified_targets_are_rejected() {
-    for sql in [
-        "SELECT a FROM t",
-        "SELECT a FROM t WHERE s LIKE_REGEXPR 'a' FLAG 'i'",
-        "SELECT CAST(s AS INT) FROM t",
-    ] {
-        let got = hana(sql, TargetDialect::Netezza);
-        assert!(
-            matches!(&got, Err(TranslateError::Unsupported { construct, target })
-                if target == "netezza" && construct.contains("netezza")),
-            "{sql}: {got:?}"
-        );
-    }
-    assert!(translate_from(
-        "SELECT a FROM t",
-        "sql server",
-        "netezza",
-        &TranslateOptions::default()
-    )
-    .is_ok());
+        .filter(|t| !SourceDialect::Hana.targets().contains(t))
 }
 
 /// Only PostgreSQL, DuckDB and TrexDB have verified HANA mappings; every other target rejects
 /// HANA input, even a plain query, naming the target.
 #[test]
 fn unverified_targets_reject_hana_input() {
-    let verified = [
-        TargetDialect::PostgreSql,
-        TargetDialect::DuckDb,
-        TargetDialect::TrexDb,
-    ];
+    let verified = SourceDialect::Hana.targets();
+    assert_eq!(
+        verified,
+        [
+            TargetDialect::PostgreSql,
+            TargetDialect::DuckDb,
+            TargetDialect::TrexDb
+        ]
+    );
     let mut failures = Vec::new();
     for &target in TargetDialect::all() {
         for sql in [
@@ -89,11 +73,7 @@ fn merge_and_update_from_are_unsupported() {
         "UPDATE t SET b = s.b FROM t, s WHERE t.a = s.a",
         "UPDATE t SET b = s.b FROM s WHERE t.a = s.a",
     ] {
-        for target in [
-            TargetDialect::PostgreSql,
-            TargetDialect::DuckDb,
-            TargetDialect::TrexDb,
-        ] {
+        for target in hana_targets() {
             let got = hana(sql, target);
             assert!(
                 matches!(&got, Err(TranslateError::Unsupported { .. })),
@@ -128,16 +108,16 @@ fn hana_identity_select() {
 /// passed through.
 #[test]
 fn unmapped_hana_function_is_unsupported() {
-    // ADD_DAYS is mapped for postgresql and duckdb only.
-    let err = hana(r#"SELECT ADD_DAYS("d", 1) FROM "t""#, TargetDialect::Sqlite).unwrap_err();
+    // WEEKDAY has no mapping.
+    let err = hana(r#"SELECT WEEKDAY("d") FROM "t""#, TargetDialect::DuckDb).unwrap_err();
     match &err {
         TranslateError::Unsupported { construct, target } => {
-            assert!(construct.contains("ADD_DAYS"), "{err}");
-            assert_eq!(target, "sqlite");
+            assert!(construct.contains("WEEKDAY"), "{err}");
+            assert_eq!(target, "duckdb");
         }
         other => panic!("expected Unsupported, got {other:?}"),
     }
-    assert!(err.to_string().contains("sqlite"), "{err}");
+    assert!(err.to_string().contains("duckdb"), "{err}");
 }
 
 #[test]
@@ -186,15 +166,6 @@ fn unlisted_statement_kinds_are_unsupported() {
     }
 }
 
-/// The targets the placeholder and parameter tests cover.
-const TARGETS: [TargetDialect; 5] = [
-    TargetDialect::PostgreSql,
-    TargetDialect::DuckDb,
-    TargetDialect::Snowflake,
-    TargetDialect::BigQuery,
-    TargetDialect::SqlServer,
-];
-
 fn cdm() -> TranslateOptions {
     TranslateOptions::new().with_schema_placeholder("SCHEMA", "cdm")
 }
@@ -218,23 +189,9 @@ fn expect(sql: &str, opts: &TranslateOptions, want: &[(TargetDialect, &str)]) {
     assert!(failures.is_empty(), "{sql}\n{}", failures.join("\n"));
 }
 
-/// `want` for PostgreSQL, DuckDB and Snowflake, `bigquery` and `sql_server` for the others.
-fn five<'a>(
-    want: &'a str,
-    bigquery: &'a str,
-    sql_server: &'a str,
-) -> Vec<(TargetDialect, &'a str)> {
-    TARGETS
-        .iter()
-        .map(|&t| {
-            let w = match t {
-                TargetDialect::BigQuery => bigquery,
-                TargetDialect::SqlServer => sql_server,
-                _ => want,
-            };
-            (t, w)
-        })
-        .collect()
+/// `want` on every target that reads HANA.
+fn verified(want: &str) -> Vec<(TargetDialect, &str)> {
+    hana_targets().map(|t| (t, want)).collect()
 }
 
 #[test]
@@ -242,21 +199,13 @@ fn schema_placeholder_is_substituted_quoted() {
     expect(
         "SELECT * FROM $$SCHEMA$$.person",
         &cdm(),
-        &five(
-            r#"SELECT * FROM "cdm".person"#,
-            "select * from `cdm`.person",
-            "SELECT * FROM [cdm].person",
-        ),
+        &verified(r#"SELECT * FROM "cdm".person"#),
     );
     // A column qualified with the schema.
     expect(
         r#"SELECT $$SCHEMA$$."concept".domain_id FROM $$SCHEMA$$."concept""#,
         &cdm(),
-        &five(
-            r#"SELECT "cdm"."concept".domain_id FROM "cdm"."concept""#,
-            "select `cdm`.`concept`.domain_id from `cdm`.`concept`",
-            "SELECT [cdm].[concept].domain_id FROM [cdm].[concept]",
-        ),
+        &verified(r#"SELECT "cdm"."concept".domain_id FROM "cdm"."concept""#),
     );
 }
 
@@ -265,11 +214,7 @@ fn placeholder_before_quoted_name_with_colons() {
     expect(
         r#"SELECT "PERSON_ID" FROM $$SCHEMA$$."VIEW::GDM.CONSENT_BASE""#,
         &cdm(),
-        &five(
-            r#"SELECT "PERSON_ID" FROM "cdm"."VIEW::GDM.CONSENT_BASE""#,
-            "select `PERSON_ID` from `cdm`.`VIEW::GDM.CONSENT_BASE`",
-            "SELECT [PERSON_ID] FROM [cdm].[VIEW::GDM.CONSENT_BASE]",
-        ),
+        &verified(r#"SELECT "PERSON_ID" FROM "cdm"."VIEW::GDM.CONSENT_BASE""#),
     );
 }
 
@@ -279,20 +224,12 @@ fn unknown_placeholder_is_kept_as_written() {
     expect(
         "SELECT * FROM $$OTHER$$.person",
         &cdm(),
-        &five(
-            "SELECT * FROM $$OTHER$$.person",
-            "select * from $$OTHER$$.person",
-            "SELECT * FROM $$OTHER$$.person",
-        ),
+        &verified("SELECT * FROM $$OTHER$$.person"),
     );
     expect(
         "INSERT INTO $$OTHER$$.t SELECT a FROM $$SCHEMA$$.s",
         &cdm(),
-        &five(
-            r#"INSERT INTO $$OTHER$$.t SELECT a FROM "cdm".s"#,
-            "insert into $$OTHER$$.t select a from `cdm`.s",
-            "INSERT INTO $$OTHER$$.t SELECT a FROM [cdm].s",
-        ),
+        &verified(r#"INSERT INTO $$OTHER$$.t SELECT a FROM "cdm".s"#),
     );
 }
 
@@ -302,11 +239,7 @@ fn placeholder_in_literal_or_quoted_name_is_text() {
     expect(
         r#"SELECT "$$SCHEMA$$" FROM $$SCHEMA$$.t WHERE b = '$$SCHEMA$$'"#,
         &cdm(),
-        &five(
-            r#"SELECT "$$SCHEMA$$" FROM "cdm".t WHERE b = '$$SCHEMA$$'"#,
-            "select `$$SCHEMA$$` from `cdm`.t where b = '$$SCHEMA$$'",
-            "SELECT [$$SCHEMA$$] FROM [cdm].t WHERE b = '$$SCHEMA$$'",
-        ),
+        &verified(r#"SELECT "$$SCHEMA$$" FROM "cdm".t WHERE b = '$$SCHEMA$$'"#),
     );
 }
 
@@ -315,39 +248,23 @@ fn question_mark_in_literal_is_not_a_parameter() {
     expect(
         "SELECT a FROM t WHERE a = ? AND b LIKE '%?%'",
         &dollar(),
-        &five(
-            "SELECT a FROM t WHERE a = $1 AND b LIKE '%?%'",
-            "select a from t where a = $1 and b like '%?%'",
-            "SELECT a FROM t WHERE a = @P1 AND b LIKE '%?%'",
-        ),
+        &verified("SELECT a FROM t WHERE a = $1 AND b LIKE '%?%'"),
     );
     expect(
         r#"SELECT "what?" FROM t WHERE c = 'what?' AND d = ?"#,
         &TranslateOptions::default(),
-        &five(
-            r#"SELECT "what?" FROM t WHERE c = 'what?' AND d = ?"#,
-            "select `what?` from t where c = 'what?' and d = ?",
-            "SELECT [what?] FROM t WHERE c = 'what?' AND d = ?",
-        ),
+        &verified(r#"SELECT "what?" FROM t WHERE c = 'what?' AND d = ?"#),
     );
 }
 
-/// An escaped quote in a literal stays escaped (BigQuery and Snowflake spell it `\'`), and the
-/// `?` in it stays text.
+/// An escaped quote in a literal stays escaped, and the `?` in it stays text.
 #[test]
 fn escaped_literal_with_question_mark_is_kept() {
-    let sql = "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = ?";
-    let mut want = five(
-        "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = $1",
-        r"select a from t where b = 'it\'s colou?r' and c = $1",
-        "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = @P1",
+    expect(
+        "SELECT a FROM t WHERE b = 'it''s colou?r' AND c = ?",
+        &dollar(),
+        &verified("SELECT a FROM t WHERE b = 'it''s colou?r' AND c = $1"),
     );
-    for (target, w) in &mut want {
-        if *target == TargetDialect::Snowflake {
-            *w = r"SELECT a FROM t WHERE b = 'it\'s colou?r' AND c = $1";
-        }
-    }
-    expect(sql, &dollar(), &want);
 }
 
 #[test]
@@ -369,21 +286,13 @@ fn dollar_params_numbered_in_order() {
     expect(
         "SELECT a FROM t WHERE b = ? AND c IN (?, ?)",
         &dollar(),
-        &five(
-            "SELECT a FROM t WHERE b = $1 AND c IN ($2, $3)",
-            "select a from t where b = $1 and c in ($2, $3)",
-            "SELECT a FROM t WHERE b = @P1 AND c IN (@P2, @P3)",
-        ),
+        &verified("SELECT a FROM t WHERE b = $1 AND c IN ($2, $3)"),
     );
     // Numbered in order of appearance, wherever the tree keeps the `WITH`.
     expect(
         "WITH c AS (SELECT a FROM t WHERE a = ?) SELECT a FROM c WHERE a = ?",
         &dollar(),
-        &five(
-            "WITH c AS (SELECT a FROM t WHERE a = $1) SELECT a FROM c WHERE a = $2",
-            "with c as (select a from t where a = $1) select a from c where a = $2",
-            "WITH c AS (SELECT a FROM t WHERE a = @P1) SELECT a FROM c WHERE a = @P2",
-        ),
+        &verified("WITH c AS (SELECT a FROM t WHERE a = $1) SELECT a FROM c WHERE a = $2"),
     );
     // Across statements.
     expect(
@@ -398,11 +307,7 @@ fn dollar_params_numbered_in_order() {
     expect(
         "SELECT a FROM t WHERE b = ? AND c IN (?, ?)",
         &TranslateOptions::default(),
-        &five(
-            "SELECT a FROM t WHERE b = ? AND c IN (?, ?)",
-            "select a from t where b = ? and c in (?, ?)",
-            "SELECT a FROM t WHERE b = ? AND c IN (?, ?)",
-        ),
+        &verified("SELECT a FROM t WHERE b = ? AND c IN (?, ?)"),
     );
 }
 
@@ -431,16 +336,6 @@ fn date_param_is_cast() {
             "SELECT a FROM t WHERE d >= CAST(? AS DATE) AND e < CAST(? AS TIMESTAMP) AND f = ? AND g = ?",
         )],
     );
-    // BigQuery: a timestamp without time zone is DATETIME, the type of OMOP's datetime columns
-    // there (BigQuery cannot compare DATETIME with TIMESTAMP).
-    expect(
-        sql,
-        &TranslateOptions::new().with_param_types(types),
-        &[(
-            TargetDialect::BigQuery,
-            "select a from t where d >= cast(? as date) and e < cast(? as datetime) and f = ? and g = ?",
-        )],
-    );
 }
 
 /// A binary parameter (D2E binds a Node `Buffer` for a BLOB) is written as is, as a text one is,
@@ -465,48 +360,25 @@ fn binary_param_is_not_cast() {
     expect(
         sql,
         &dollar().with_param_types(binary),
-        &VERIFIED.map(|target| {
-            (
-                target,
-                r#"INSERT INTO "Config" ("Id", "Data", "Changed") VALUES ($1, $2, CAST($3 AS DATE))"#,
-            )
-        }),
+        &verified(
+            r#"INSERT INTO "Config" ("Id", "Data", "Changed") VALUES ($1, $2, CAST($3 AS DATE))"#,
+        ),
     );
     expect(
         "UPDATE t SET b = ? WHERE a = ?",
         &TranslateOptions::new().with_param_types([ParamType::Binary, ParamType::Binary]),
-        &five(
-            "UPDATE t SET b = ? WHERE a = ?",
-            "update t set b = ? where a = ?",
-            "UPDATE t SET b = ? WHERE a = ?",
-        ),
+        &verified("UPDATE t SET b = ? WHERE a = ?"),
     );
 }
 
-/// T-SQL prints `LIMIT ? OFFSET ?` as `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`: plain `?` would
-/// bind the limit and the offset swapped, so that is unsupported; numbered ones stay right.
+/// `?` parameters stay in order (polyglot's T-SQL output would swap the limit and the offset
+/// of `LIMIT ? OFFSET ?`; `question_marks` rejects that, see its unit test).
 #[test]
-fn reordered_question_marks_are_unsupported() {
-    let sql = "SELECT a FROM t ORDER BY a LIMIT ? OFFSET ?";
-    let got = translate_from(sql, "hana", "sql server", &TranslateOptions::default());
-    assert!(
-        matches!(&got, Err(TranslateError::Unsupported { construct, target })
-            if construct.contains("reordered") && target == "sql server"),
-        "{got:?}"
-    );
-    let numbered = translate_from(sql, "hana", "sql server", &dollar()).unwrap();
-    assert!(
-        numbered.contains("OFFSET @P2 ROWS") && numbered.contains("NEXT @P1 ROWS"),
-        "{numbered}"
-    );
-    // In order on a target that keeps `LIMIT … OFFSET`.
+fn question_marks_stay_in_order() {
     expect(
-        sql,
+        "SELECT a FROM t ORDER BY a LIMIT ? OFFSET ?",
         &TranslateOptions::default(),
-        &[(
-            TargetDialect::PostgreSql,
-            "SELECT a FROM t ORDER BY a NULLS FIRST LIMIT ? OFFSET ?",
-        )],
+        &verified("SELECT a FROM t ORDER BY a NULLS FIRST LIMIT ? OFFSET ?"),
     );
 }
 
@@ -533,7 +405,7 @@ fn hana_options_are_ignored_for_sql_server_input() {
         .with_param_style(ParamStyle::Dollar)
         .with_param_types([ParamType::Date]);
     let sql = "SELECT a FROM @schema.t WHERE b = 'x?'";
-    for &target in &TARGETS {
+    for &target in TargetDialect::all() {
         assert_eq!(
             translate_from(sql, "sql server", target.name(), &opts),
             translate_from(
@@ -548,8 +420,6 @@ fn hana_options_are_ignored_for_sql_server_input() {
     }
 }
 
-/// The targets HANA predicates and statements are verified on: PostgreSQL and DuckDB (TrexDB
-/// translates like DuckDB).
 /// HANA's UPPER and LOWER take a number or datetime as its string form; the targets have no
 /// UPPER(integer), so a value that is not statically text is cast to VARCHAR first. A parameter
 /// stays uncast, so typed binding still applies.
@@ -561,7 +431,7 @@ fn upper_and_lower_cast_values_that_are_not_text() {
         "SELECT a FROM t WHERE UPPER(person_id) = UPPER(?) AND LOWER(d) = LOWER('x') \
          AND UPPER(TRIM(s)) = 'X'",
         &dollar(),
-        &VERIFIED.map(|target| (target, want)),
+        &verified(want),
     );
 }
 
@@ -592,7 +462,7 @@ fn repeated_volatile_arguments_are_unsupported() {
         "SELECT TO_BIGINT(TO_VARCHAR(RAND())) FROM DUMMY",
         "SELECT UPPER(TO_TIMESTAMP(s)) FROM t",
     ] {
-        for target in VERIFIED {
+        for target in hana_targets() {
             let got = hana(sql, target);
             assert!(
                 matches!(got, Err(TranslateError::Unsupported { .. })),
@@ -602,29 +472,6 @@ fn repeated_volatile_arguments_are_unsupported() {
         }
     }
 }
-
-const VERIFIED: [TargetDialect; 3] = [
-    TargetDialect::PostgreSql,
-    TargetDialect::DuckDb,
-    TargetDialect::TrexDb,
-];
-
-/// Targets without a verified mapping for them.
-const UNVERIFIED: [TargetDialect; 13] = [
-    TargetDialect::SqlServer,
-    TargetDialect::Pdw,
-    TargetDialect::Synapse,
-    TargetDialect::Oracle,
-    TargetDialect::Redshift,
-    TargetDialect::BigQuery,
-    TargetDialect::Snowflake,
-    TargetDialect::Spark,
-    TargetDialect::Hive,
-    TargetDialect::Impala,
-    TargetDialect::Sqlite,
-    TargetDialect::Iris,
-    TargetDialect::Netezza,
-];
 
 /// HANA input, then the PostgreSQL and the DuckDB output.
 const PREDICATES: &[(&str, &str, &str)] = &[
@@ -669,7 +516,7 @@ const PREDICATES: &[(&str, &str, &str)] = &[
 fn predicates_and_statements_on_verified_targets() {
     let mut failures = Vec::new();
     for (sql, postgres, duckdb) in PREDICATES {
-        for target in VERIFIED {
+        for target in hana_targets() {
             let want = if target == TargetDialect::PostgreSql {
                 postgres
             } else {
@@ -683,10 +530,7 @@ fn predicates_and_statements_on_verified_targets() {
                 ));
             }
         }
-        if sql.contains("HINT") {
-            continue;
-        }
-        for target in UNVERIFIED {
+        for target in unverified() {
             let got = hana(sql, target);
             if !matches!(got, Err(TranslateError::Unsupported { .. })) {
                 failures.push(format!(
@@ -727,7 +571,7 @@ fn unverified_predicates_are_unsupported() {
         "SELECT MEDIAN(x) FROM t",
         "SELECT a FROM t WHERE s LIKE_REGEXPR 'a$*'",
     ] {
-        for target in VERIFIED.into_iter().chain(UNVERIFIED) {
+        for target in TargetDialect::all().iter().copied() {
             let got = hana(sql, target);
             if !matches!(got, Err(TranslateError::Unsupported { .. })) {
                 failures.push(format!(
@@ -749,26 +593,18 @@ fn upsert_with_primary_key_is_insert_on_conflict() {
         opts.with_upsert_key("ConfigDbModels_UserDefaultConfig", ["User", "ConfigType"])
     };
     let want = r#"INSERT INTO "ConfigDbModels_UserDefaultConfig" ("User", "ConfigType", "ConfigId", "ConfigVersion") VALUES ($1, $2, $3, $4) ON CONFLICT("User", "ConfigType") DO UPDATE SET "ConfigId" = EXCLUDED."ConfigId", "ConfigVersion" = EXCLUDED."ConfigVersion""#;
-    expect(
-        UPSERT,
-        &keys(dollar()),
-        &VERIFIED.map(|target| (target, want)),
-    );
+    expect(UPSERT, &keys(dollar()), &verified(want));
     let question =
         translate_from(UPSERT, "hana", "postgresql", &keys(TranslateOptions::new())).unwrap();
     assert!(
         question.contains("VALUES (?, ?, ?, ?) ON CONFLICT"),
         "{question}"
     );
-    let sqlite = translate_from(UPSERT, "hana", "sqlite", &keys(TranslateOptions::new())).unwrap();
-    assert!(sqlite.contains("ON CONFLICT"), "{sqlite}");
-    for target in UNVERIFIED {
-        if matches!(target, TargetDialect::Sqlite | TargetDialect::Netezza) {
-            continue;
-        }
+    // SQLite's ON CONFLICT included: no other target is verified.
+    for target in unverified() {
         let got = translate_from(UPSERT, "hana", target.name(), &keys(dollar()));
         assert!(
-            matches!(&got, Err(TranslateError::Unsupported { construct, .. }) if construct.contains("UPSERT")),
+            matches!(&got, Err(TranslateError::Unsupported { .. })),
             "{}: {got:?}",
             target.name()
         );
@@ -836,7 +672,7 @@ fn quoted_function_names_keep_their_quotes() {
             r#"SELECT "cdm"."My_Func"(a) FROM t"#,
         ),
     ] {
-        expect(sql, &opts, &VERIFIED.map(|target| (target, want)));
+        expect(sql, &opts, &verified(want));
     }
     // An unquoted name is upper case on HANA only; a quoted spelling of a HANA built-in in
     // another case may name that built-in on DuckDB.
@@ -845,7 +681,7 @@ fn quoted_function_names_keep_their_quotes() {
         "SELECT s.My_Func(a) FROM t",
         r#"SELECT "Upper"(a) FROM t"#,
     ] {
-        for target in VERIFIED {
+        for target in hana_targets() {
             let got = translate_from(sql, "hana", target.name(), &opts);
             assert!(
                 matches!(&got, Err(TranslateError::Unsupported { .. })),
@@ -859,7 +695,7 @@ fn quoted_function_names_keep_their_quotes() {
         r#"SELECT "My_Func"(a) FROM t"#,
         r#"SELECT * FROM "S"."Config_Delete"(?)"#,
     ] {
-        for target in UNVERIFIED {
+        for target in unverified() {
             let got = translate_from(sql, "hana", target.name(), &opts);
             assert!(
                 matches!(&got, Err(TranslateError::Unsupported { .. })),
