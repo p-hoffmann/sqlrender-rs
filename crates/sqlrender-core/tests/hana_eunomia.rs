@@ -14,7 +14,9 @@
 //!   those rows after the rollback (a local temporary table), and later statements saw them.
 //!
 //! A difference fails the test unless `fixtures/hana/accepted_differences.toml` lists it with a
-//! reason (`bug = true` where the translation is wrong). The summary goes to
+//! reason (`bug = true` where the translation is wrong). A statement that does not translate is
+//! only counted here, not failed: `corpus_translates` (tests/hana_corpus.rs, a ratchet over
+//! `known_unsupported.toml`) fails for it. The summary goes to
 //! `HANA_EUNOMIA_SUMMARY` (Markdown, appended), each result to `HANA_EUNOMIA_OUT/<target>.jsonl`.
 //!
 //! Needs `PG_URL` (a database loaded with `<setup>/postgresql.sql`) and `EUNOMIA_SETUP` (the

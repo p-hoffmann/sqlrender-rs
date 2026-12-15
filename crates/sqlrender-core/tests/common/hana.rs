@@ -500,6 +500,10 @@ pub enum ProbeExpect {
     Agrees,
     /// No verified mapping: the translation is `Unsupported`.
     Unsupported,
+    /// A known difference from HANA, for the reason given (listed in the module docs of
+    /// `ast::hana_dialect`): the target translates and its result differs from HANA's. Fails
+    /// when it starts to agree, so the entry is not kept after a fix.
+    KnownDifference(&'static str),
     /// Not compared, for the reason given.
     NotCompared(&'static str),
 }
@@ -750,20 +754,21 @@ pub fn probe_expectation(id: &str, target: &str) -> ProbeExpect {
         // DuckDB neither enforces nor truncates a VARCHAR length.
         ("cast-nvarchar-len", "duckdb") => ProbeExpect::Unsupported,
         ("cast-nvarchar-len", _) => ProbeExpect::Agrees,
-        // Known differences outside the function mappings (division, implicit number-to-text
-        // conversion, CONTAINS on a derived column), recorded for a later task.
+        // HANA divides integers exactly; PostgreSQL's dividend is cast to DECIMAL.
         ("integer-division" | "months-between-type-ts", _) => ProbeExpect::Agrees,
-        ("integer-division-type", _) => ProbeExpect::NotCompared(
-            "HANA writes an integer quotient as a DECIMAL with six fractional digits",
+        // Known differences outside the function mappings: implicit number-to-text conversion,
+        // a TIMESTAMP column of unknown type as text, CONTAINS on a derived column.
+        ("integer-division-type", _) => ProbeExpect::KnownDifference(
+            "HANA writes a quotient as text with six fractional digits (3.500000)",
         ),
-        ("abs-floor-ceil", _) => ProbeExpect::NotCompared(
+        ("abs-floor-ceil", _) => ProbeExpect::KnownDifference(
             "HANA writes FLOOR and CEIL of a DECIMAL with one fractional digit in a concatenation",
         ),
-        ("upper-timestamp-col", _) => ProbeExpect::NotCompared(
+        ("upper-timestamp-col", _) => ProbeExpect::KnownDifference(
             "HANA writes a TIMESTAMP with seven fractional digits; a column of unknown type is \
-             cast as the target writes it (known difference)",
+             cast as the target writes it",
         ),
-        ("contains-subquery", _) => ProbeExpect::NotCompared(
+        ("contains-subquery", _) => ProbeExpect::KnownDifference(
             "HANA rejects CONTAINS on a derived column; the substring mapping does not",
         ),
         (s, _) if PROBES_AGREE.contains(&s) => ProbeExpect::Agrees,
@@ -834,12 +839,29 @@ pub fn check_probe(probe: &Probe, target: &str, outcome: &ProbeOutcome) -> Resul
             describe()
         ))
     };
-    match (expect, &probe.hana, outcome) {
-        (ProbeExpect::NotCompared(_), _, _) => Ok(()),
-        (ProbeExpect::Unsupported, _, ProbeOutcome::Unsupported(_)) => Ok(()),
-        (ProbeExpect::Unsupported, _, _) => fail("Unsupported".into()),
-        (ProbeExpect::Agrees, None, ProbeOutcome::Unsupported(_)) => Ok(()),
-        (ProbeExpect::Agrees, None, ProbeOutcome::Failed(e)) => {
+    match (expect, outcome) {
+        (ProbeExpect::NotCompared(_), _) => Ok(()),
+        (ProbeExpect::Unsupported, ProbeOutcome::Unsupported(_)) => Ok(()),
+        (ProbeExpect::Unsupported, _) => fail("Unsupported".into()),
+        (ProbeExpect::Agrees, _) => agrees(probe, target, outcome).or_else(fail),
+        (
+            ProbeExpect::KnownDifference(_),
+            ProbeOutcome::Unsupported(_) | ProbeOutcome::NotTranslated(_),
+        ) => fail("a translation (known difference)".into()),
+        (ProbeExpect::KnownDifference(why), _) => match agrees(probe, target, outcome) {
+            Ok(()) => fail(format!(
+                "a result that differs from HANA ({why}); it agrees now: expect Agrees"
+            )),
+            Err(_) => Ok(()),
+        },
+    }
+}
+
+/// `Ok` when `outcome` is HANA's result (or its error), else what HANA gave.
+fn agrees(probe: &Probe, target: &str, outcome: &ProbeOutcome) -> Result<(), String> {
+    match (&probe.hana, outcome) {
+        (None, ProbeOutcome::Unsupported(_)) => Ok(()),
+        (None, ProbeOutcome::Failed(e)) => {
             let hana = probe.hana_error.as_deref().unwrap_or_default();
             // The only HANA errors the mappings reproduce: text that is not a number, which
             // the translation turns into a failing conversion of its own marker text.
@@ -851,11 +873,11 @@ pub fn check_probe(probe: &Probe, target: &str, outcome: &ProbeOutcome) -> Resul
             if !wanted.is_empty() && wanted.iter().all(|w| e.contains(w)) {
                 Ok(())
             } else {
-                fail(format!("HANA's error ({hana})"))
+                Err(format!("HANA's error ({hana})"))
             }
         }
-        (ProbeExpect::Agrees, None, _) => fail("an error, as on HANA".into()),
-        (ProbeExpect::Agrees, Some((types, want)), ProbeOutcome::Rows(rows)) => {
+        (None, _) => Err("an error, as on HANA".into()),
+        (Some((types, want)), ProbeOutcome::Rows(rows)) => {
             let same_row = |got: &[Option<String>], want: &[serde_json::Value]| {
                 got.len() == want.len()
                     && got
@@ -888,9 +910,9 @@ pub fn check_probe(probe: &Probe, target: &str, outcome: &ProbeOutcome) -> Resul
             if equal {
                 Ok(())
             } else {
-                fail(format!("HANA's {want:?} ({types:?})"))
+                Err(format!("HANA's {want:?} ({types:?})"))
             }
         }
-        (ProbeExpect::Agrees, Some((_, want)), _) => fail(format!("HANA's {want:?}")),
+        (Some((_, want)), _) => Err(format!("HANA's {want:?}")),
     }
 }
