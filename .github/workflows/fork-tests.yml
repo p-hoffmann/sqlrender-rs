@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  FORK_REF: 1b082af05f70e2ff74e3983c8326b350b629a1a0
+  FORK_REF: 7d3ea413b7c9971be2dd1a487908b92a4d08a8c4
 
 jobs:
   red:
