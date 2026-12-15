@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
-members = ["crates/sqlrender-core", "crates/sqlrender-cli", "crates/sqlrender-jni"]
+members = ["crates/sqlrender-core", "crates/sqlrender-cli", "crates/sqlrender-jni", "bindings/wasm"]
 # The R package's crate has its own workspace and lockfile.
 exclude = ["bindings/r/src/rust"]
 
 [patch.crates-io]
-polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "c6d756d4684da0bed015afd1156f647aac830977" }
+polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "7d3ea413b7c9971be2dd1a487908b92a4d08a8c4" }
 
 # Never use polyglot's own `release` profile (whole-program LTO, opt-level z): it gets OOM-killed.
 [profile.release]

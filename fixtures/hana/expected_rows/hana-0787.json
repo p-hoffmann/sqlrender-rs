@@ -1,0 +1,1 @@
+{"id":"hana-0787","status":"ok","ordered":false,"columns":[{"name":"schema_name","type":"VARCHAR"},{"name":"total_subjects","type":"BIGINT"},{"name":"age","type":"BIGINT"}],"row_count":1,"rows":[["CDM",2694,26]]}

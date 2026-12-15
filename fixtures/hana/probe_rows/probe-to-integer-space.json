@@ -1,0 +1,1 @@
+{"id":"probe-to-integer-space","status":"ok","columns":[{"name":"TO_INTEGER(' 42')","type":"INTEGER"}],"row_count":1,"rows":[[42]]}

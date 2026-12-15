@@ -1,0 +1,1 @@
+{"id":"probe-substr-1-3","status":"ok","columns":[{"name":"SUBSTR('abcdef',1,3)","type":"VARCHAR"}],"row_count":1,"rows":[["abc"]]}

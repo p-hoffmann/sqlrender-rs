@@ -1,5 +1,9 @@
 mod common;
-use common::exec::{assert_result, load_script, prepare, Script};
+use common::exec::{assert_result, load_script, normalise_cell, prepare, Script};
+use common::hana::{
+    check_probe, hana_to, hana_translate, probe_translation, probes, Probe, ProbeOutcome, Step,
+    DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES, REGEX_FLAG_I,
+};
 use duckdb::types::{TimeUnit, Value};
 use duckdb::Connection;
 use sqlrender_core::{split::split_sql, translate, TargetDialect, TranslateOptions};
@@ -41,6 +45,11 @@ fn cell(v: Value) -> Option<String> {
                 rem % 60
             )
         }
+        Value::Interval {
+            months,
+            days,
+            nanos,
+        } => format!("{months} months {days} days {nanos} ns"),
         other => panic!("unsupported DuckDB value {other:?}"),
     })
 }
@@ -132,6 +141,140 @@ mod datediff_month_boundary {
     fn trexdb() {
         run("datediff_month_boundary", TargetDialect::TrexDb, "trexdb");
     }
+}
+
+/// HANA statements translated by polyglot's HANA dialect (the `translate_from` pipeline is not
+/// used yet), evaluated on DuckDB.
+fn hana_values(cases: &[(&str, &str)], normalise: bool) {
+    let conn = Connection::open_in_memory().unwrap();
+    let mut failures = Vec::new();
+    for (sql, expected) in cases {
+        let translated = hana_to(sql, "duckdb");
+        let value = conn
+            .query_row(&translated, [], |row| row.get::<_, Value>(0))
+            .map(|v| {
+                let v = cell(v);
+                if normalise {
+                    normalise_cell(v.as_deref())
+                } else {
+                    v.unwrap_or_default()
+                }
+            });
+        match value {
+            Ok(value) if value == *expected => {}
+            other => failures.push(format!(
+                "{sql}\n  duckdb: {translated}\n  expected {expected}, got {other:?}"
+            )),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn hana_functions() {
+    hana_values(FUNCTIONS, true);
+}
+
+#[test]
+fn hana_date_difference_semantics() {
+    hana_values(DATE_DIFFERENCES, true);
+}
+
+#[test]
+fn hana_date_results_stay_dates() {
+    hana_values(DATE_TYPED, false);
+}
+
+/// Runs `steps` on a new in-memory database; the value of the last one.
+fn hana_script(steps: &[Step]) -> Result<String, String> {
+    let conn = Connection::open_in_memory().map_err(|e| e.to_string())?;
+    let (last, setup) = steps.split_last().expect("a script has a query");
+    for step in setup {
+        let sql = match step {
+            Step::Hana(sql) => hana_translate(sql, "duckdb"),
+            Step::Native(sql) => sql.to_string(),
+        };
+        conn.execute_batch(&sql)
+            .map_err(|e| format!("{sql}: {e}"))?;
+    }
+    let Step::Hana(query) = last else {
+        panic!("a script ends in a HANA query")
+    };
+    let sql = hana_translate(query, "duckdb");
+    conn.query_row(&sql, [], |row| row.get::<_, Value>(0))
+        .map(|v| normalise_cell(cell(v).as_deref()))
+        .map_err(|e| format!("{sql}: {e}"))
+}
+
+#[test]
+fn regex_flag_i_is_case_insensitive() {
+    for (sql, expected) in REGEX_FLAG_I {
+        assert_eq!(
+            hana_script(&[Step::Hana(sql)]).as_deref(),
+            Ok(*expected),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn hana_predicates_and_statements() {
+    let mut failures = Vec::new();
+    for (steps, expected) in PREDICATES {
+        let value = hana_script(steps);
+        if value.as_deref() != Ok(*expected) {
+            let Step::Hana(query) = steps.last().unwrap() else {
+                unreachable!()
+            };
+            failures.push(format!("{query}\n  expected {expected}, got {value:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Every row of `sql`, each column as `cell` writes it.
+fn query_rows(conn: &Connection, sql: &str) -> duckdb::Result<Vec<Vec<Option<String>>>> {
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query([])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let columns = row.as_ref().column_count();
+        out.push(
+            (0..columns)
+                .map(|i| row.get::<_, Value>(i).map(cell))
+                .collect::<duckdb::Result<_>>()?,
+        );
+    }
+    Ok(out)
+}
+
+/// A HANA probe on a new in-memory DuckDB database, after its setup.
+fn run_probe(probe: &Probe) -> ProbeOutcome {
+    let sql = match probe_translation(probe, "duckdb") {
+        Ok(sql) => sql,
+        Err(outcome) => return outcome,
+    };
+    let conn = Connection::open_in_memory().unwrap();
+    for setup in &probe.setup {
+        conn.execute_batch(setup)
+            .unwrap_or_else(|e| panic!("{}: {setup}: {e}", probe.id));
+    }
+    let rows = query_rows(&conn, &sql);
+    match rows {
+        Ok(rows) => ProbeOutcome::Rows(rows),
+        Err(e) => ProbeOutcome::Failed(e.to_string()),
+    }
+}
+
+/// Every HANA probe gives HANA Express's result on DuckDB, or is rejected as its expectation
+/// says (`common::hana::probe_expectation`). This also checks that every probe has one.
+#[test]
+fn hana_probes_match_hana_express() {
+    let failures: Vec<String> = probes()
+        .iter()
+        .filter_map(|probe| check_probe(probe, "duckdb", &run_probe(probe)).err())
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// `tsql` translated for `target` and run on a new in-memory database: the rows of the last

@@ -1,7 +1,11 @@
+mod common;
+
+use serde::Deserialize;
 use sqlrender_core::{
-    guarded, supported_dialects, translate, translate_single_statement, TargetDialect,
-    TranslateError, TranslateOptions,
+    guarded, supported_dialects, translate, translate_from, translate_single_statement,
+    SourceDialect, TargetDialect, TranslateError, TranslateOptions,
 };
+use std::collections::HashSet;
 
 fn duck(sql: &str) -> Result<String, TranslateError> {
     translate(sql, TargetDialect::DuckDb, &TranslateOptions::default())
@@ -469,4 +473,92 @@ fn tsql_static_method_call_is_kept() {
         out.contains("geography::Point(47.65, -122.34, 4326)"),
         "{out}"
     );
+}
+
+#[derive(Deserialize)]
+struct CorpusCase {
+    sql: String,
+    temp_emulation_schema: Option<String>,
+}
+
+/// `translate` is `translate_from` with `"sql server"` input: byte-identical output (or the same
+/// error) for every distinct input of SqlRender's fixtures on every target.
+#[test]
+fn translate_equals_translate_from_sql_server() {
+    let mut inputs = Vec::new();
+    let mut seen = HashSet::new();
+    for file in ["sqlrender/translate.json", "sqlrender/patterns.json"] {
+        let fx = common::load::<CorpusCase>(file);
+        for c in fx.cases {
+            let key = (
+                fx.session_id.clone(),
+                c.sql.clone(),
+                c.temp_emulation_schema.clone(),
+            );
+            if seen.insert(key) {
+                inputs.push((fx.session_id.clone(), c.sql, c.temp_emulation_schema));
+            }
+        }
+    }
+    let failures: Vec<String> = std::thread::scope(|scope| {
+        let handles: Vec<_> = TargetDialect::all()
+            .iter()
+            .map(|&target| {
+                let inputs = &inputs;
+                scope.spawn(move || {
+                    let mut failures = Vec::new();
+                    for (session_id, sql, schema) in inputs {
+                        let mut opts = TranslateOptions::new().with_session_id(session_id.clone());
+                        opts.temp_emulation_schema = schema.clone();
+                        let want = translate(sql, target, &opts);
+                        let got = translate_from(sql, "sql server", target.name(), &opts);
+                        if got != want {
+                            failures.push(format!(
+                                "{} {sql:?}: translate {want:?}, translate_from {got:?}",
+                                target.name()
+                            ));
+                        }
+                    }
+                    failures
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn source_dialect_names() {
+    assert_eq!(
+        "sql server".parse::<SourceDialect>().unwrap(),
+        SourceDialect::SqlServer
+    );
+    assert_eq!(
+        "HANA".parse::<SourceDialect>().unwrap(),
+        SourceDialect::Hana
+    );
+    assert_eq!(SourceDialect::SqlServer.name(), "sql server");
+    assert_eq!(SourceDialect::Hana.name(), "hana");
+    let err = "mysql".parse::<SourceDialect>().unwrap_err();
+    assert!(matches!(err, TranslateError::UnknownDialect(_)), "{err:?}");
+    assert!(err.to_string().contains("sql server, hana"), "{err}");
+}
+
+#[test]
+fn translate_from_rejects_unknown_dialects() {
+    let opts = TranslateOptions::default();
+    assert!(matches!(
+        translate_from("SELECT 1", "mysql", "duckdb", &opts),
+        Err(TranslateError::UnknownDialect(_))
+    ));
+    for source in ["sql server", "hana"] {
+        assert!(matches!(
+            translate_from("SELECT 1", source, "nosuchdb", &opts),
+            Err(TranslateError::UnknownDialect(_))
+        ));
+    }
 }

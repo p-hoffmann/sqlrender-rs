@@ -1,0 +1,1 @@
+{"id":"probe-like-underscore","status":"ok","columns":[{"name":"CASEWHEN'A'LIKE'_'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

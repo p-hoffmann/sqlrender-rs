@@ -1,0 +1,1 @@
+{"id":"probe-months-between-ts-time","status":"ok","columns":[{"name":"MONTHS_BETWEEN(TO_TIMESTAMP('2020-01-15 10:00:00'),TO_TIMESTAMP('2020-02-15 09:00:00'))","type":"INTEGER"}],"row_count":1,"rows":[[0]]}

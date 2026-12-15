@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-number","status":"ok","columns":[{"name":"CASEWHEN12345LIKE_REGEXPR'23'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

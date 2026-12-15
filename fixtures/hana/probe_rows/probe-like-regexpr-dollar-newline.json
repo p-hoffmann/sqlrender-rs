@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-dollar-newline","status":"ok","columns":[{"name":"CASEWHEN'A'||CHAR(10)LIKE_REGEXPR'A$'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

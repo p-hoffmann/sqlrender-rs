@@ -1,0 +1,1 @@
+{"id":"probe-cast-double-col-int","status":"ok","columns":[{"name":"CAST(D AS INTEGER)","type":"INTEGER"}],"row_count":1,"rows":[[-10]]}

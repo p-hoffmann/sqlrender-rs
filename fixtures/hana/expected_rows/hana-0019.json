@@ -1,0 +1,1 @@
+{"id":"hana-0019","status":"ok","ordered":true,"ties":false,"columns":[{"name":"9649c260","type":"BIGINT"},{"name":"3004f385","type":"DECIMAL"},{"name":"totalpcount","type":"BIGINT"}],"row_count":1,"rows":[[null,null,0]]}

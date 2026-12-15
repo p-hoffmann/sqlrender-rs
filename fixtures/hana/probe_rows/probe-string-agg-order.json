@@ -1,0 +1,1 @@
+{"id":"probe-string-agg-order","status":"ok","columns":[{"name":"STRING_AGG(S,',' ORDERBY SASC)","type":"VARCHAR"}],"row_count":1,"rows":[["a,b"]]}

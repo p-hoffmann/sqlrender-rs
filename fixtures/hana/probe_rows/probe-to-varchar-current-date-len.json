@@ -1,0 +1,1 @@
+{"id":"probe-to-varchar-current-date-len","status":"ok","columns":[{"name":"LENGTH(TO_VARCHAR(CURRENT_DATE))","type":"INTEGER"}],"row_count":1,"rows":[[10]]}

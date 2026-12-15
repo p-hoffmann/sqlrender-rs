@@ -1,0 +1,14 @@
+[package]
+name = "sqlrender-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "WebAssembly build of sqlrender-core for Deno and Node"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+sqlrender-core = { path = "../../crates/sqlrender-core" }
+wasm-bindgen = "=0.2.130"
+js-sys = "=0.3.107"

@@ -24,6 +24,12 @@ use crate::translate::guarded;
 /// needs as several (e.g. `SELECT … INTO #t FROM …`, which is followed by `ANALYZE t`) stays
 /// one string holding all of them, joined as `translate` joins them. The names of the internal
 /// OHDSI dialects are not accepted anywhere else.
+///
+/// `read == "hana"` is SAP HANA SQL read as [`crate::translate_from()`]`(sql, "hana", write, …)`
+/// reads it, with `write` a SqlRender dialect name, one string per input statement; a HANA
+/// construct without a verified translation, and every target but PostgreSQL, DuckDB and
+/// TrexDB, is [`TranslateError::Unsupported`]. HANA as `write` is
+/// [`TranslateError::Unsupported`]: polyglot's HANA output is not verified.
 pub fn transpile(sql: &str, read: &str, write: &str) -> Result<Vec<String>, TranslateError> {
     guarded(|| crate::ast::transpile_general(sql, read, write))?
 }
@@ -66,6 +72,48 @@ mod tests {
             transpile("SELECT FROM FROM", "tsql", "duckdb"),
             Err(TranslateError::Parse { .. })
         ));
+    }
+
+    #[test]
+    fn hana_reads_as_translate_from() {
+        assert_eq!(
+            transpile(
+                "SELECT \"a\" FROM \"t\"; SELECT 2 FROM \"t\"",
+                "hana",
+                "postgresql"
+            )
+            .unwrap(),
+            vec!["SELECT \"a\" FROM \"t\"", "SELECT 2 FROM \"t\""]
+        );
+        assert!(matches!(
+            transpile("SET SCHEMA s", "hana", "duckdb"),
+            Err(TranslateError::Unsupported { .. })
+        ));
+        assert!(matches!(
+            transpile("SELECT MY_UDF(d) FROM t", "hana", "duckdb"),
+            Err(TranslateError::Unsupported { .. })
+        ));
+        // `write` is a SqlRender dialect name, as with `read == "ohdsi"`.
+        assert!(matches!(
+            transpile("SELECT 1", "hana", "tsql"),
+            Err(TranslateError::UnknownDialect(_))
+        ));
+    }
+
+    /// HANA output is not verified: only reading HANA is.
+    #[test]
+    fn hana_is_not_a_write_dialect() {
+        for read in ["postgres", "tsql", "duckdb"] {
+            for write in ["hana", "HANA", "saphana"] {
+                assert!(
+                    matches!(
+                        transpile("SELECT 1", read, write),
+                        Err(TranslateError::Unsupported { .. })
+                    ),
+                    "{read} -> {write}"
+                );
+            }
+        }
     }
 
     #[test]

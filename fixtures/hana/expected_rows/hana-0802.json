@@ -1,0 +1,1 @@
+{"id":"hana-0802","status":"error","code":257,"error":"sql syntax error: incorrect syntax near \"@RESULT_COHORT_DEF\": line 1 col 48 (at pos 48)"}

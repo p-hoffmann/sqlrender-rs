@@ -1,0 +1,1 @@
+{"id":"probe-to-decimal-neg-string","status":"ok","columns":[{"name":"TO_DECIMAL('-2.555',10,2)","type":"DECIMAL"}],"row_count":1,"rows":[["-2.55"]]}

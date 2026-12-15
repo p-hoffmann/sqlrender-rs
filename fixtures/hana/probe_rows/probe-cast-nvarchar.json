@@ -1,0 +1,1 @@
+{"id":"probe-cast-nvarchar","status":"ok","columns":[{"name":"CAST('abc' AS NVARCHAR)","type":"NVARCHAR"}],"row_count":1,"rows":[["abc"]]}

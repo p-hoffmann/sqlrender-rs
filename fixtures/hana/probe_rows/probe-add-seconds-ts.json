@@ -1,0 +1,1 @@
+{"id":"probe-add-seconds-ts","status":"ok","columns":[{"name":"TO_VARCHAR(ADD_SECONDS(TO_TIMESTAMP('2012-01-01 23:30:45'),1800))","type":"VARCHAR"}],"row_count":1,"rows":[["2012-01-02 00:00:45.0000000"]]}

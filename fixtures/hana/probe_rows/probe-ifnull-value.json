@@ -1,0 +1,1 @@
+{"id":"probe-ifnull-value","status":"ok","columns":[{"name":"IFNULL('a','b')","type":"VARCHAR"}],"row_count":1,"rows":[["a"]]}

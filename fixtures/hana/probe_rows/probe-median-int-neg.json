@@ -1,0 +1,1 @@
+{"id":"probe-median-int-neg","status":"ok","columns":[{"name":"MEDIAN(X)","type":"INTEGER"}],"row_count":1,"rows":[[-2]]}

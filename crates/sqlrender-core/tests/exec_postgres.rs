@@ -1,5 +1,9 @@
 mod common;
-use common::exec::{assert_result, load_script, prepare};
+use common::exec::{assert_result, load_script, normalise_cell, prepare};
+use common::hana::{
+    check_probe, hana_to, hana_translate, probe_translation, probes, Probe, ProbeOutcome, Step,
+    DATE_DIFFERENCES, DATE_TYPED, FUNCTIONS, PREDICATES, REGEX_FLAG_I,
+};
 use postgres::{Client, NoTls, SimpleQueryMessage};
 use sqlrender_core::{translate, TargetDialect, TranslateOptions};
 
@@ -236,6 +240,318 @@ WHERE  LOWER(nspname) = 'pg_catalog'
                 .unwrap_or_else(|e| panic!("row_count {count:?} is not a bigint: {e}"));
         }
     }
+}
+
+/// HANA statements translated by polyglot's HANA dialect (the `translate_from` pipeline is not
+/// used yet), evaluated on PostgreSQL.
+fn hana_values(cases: &[(&str, &str)], normalise: bool) {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let mut failures = Vec::new();
+    for (sql, expected) in cases {
+        let translated = hana_to(sql, "postgresql");
+        let value = client.simple_query(&translated).map(|messages| {
+            messages.iter().find_map(|m| match m {
+                SimpleQueryMessage::Row(row) if normalise => Some(normalise_cell(row.get(0))),
+                SimpleQueryMessage::Row(row) => Some(row.get(0).unwrap_or_default().to_string()),
+                _ => None,
+            })
+        });
+        match value {
+            Ok(Some(value)) if value == *expected => {}
+            other => failures.push(format!(
+                "{sql}\n  postgres: {translated}\n  expected {expected}, got {other:?}"
+            )),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_functions() {
+    hana_values(FUNCTIONS, true);
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_date_difference_semantics() {
+    hana_values(DATE_DIFFERENCES, true);
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_date_results_stay_dates() {
+    hana_values(DATE_TYPED, false);
+}
+
+/// Runs `steps` on a new connection; the value of the last one.
+fn hana_script(steps: &[Step]) -> Result<String, String> {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).map_err(|e| e.to_string())?;
+    let mut value = None;
+    for step in steps {
+        let sql = match step {
+            Step::Hana(sql) => hana_translate(sql, "postgresql"),
+            Step::Native(sql) => sql.to_string(),
+        };
+        let messages = client
+            .simple_query(&sql)
+            .map_err(|e| format!("{sql}: {e}"))?;
+        value = messages.iter().find_map(|m| match m {
+            SimpleQueryMessage::Row(row) => Some(normalise_cell(row.get(0))),
+            _ => None,
+        });
+    }
+    value.ok_or_else(|| "no row".to_string())
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn regex_flag_i_is_case_insensitive() {
+    for (sql, expected) in REGEX_FLAG_I {
+        assert_eq!(
+            hana_script(&[Step::Hana(sql)]).as_deref(),
+            Ok(*expected),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_predicates_and_statements() {
+    let mut failures = Vec::new();
+    for (steps, expected) in PREDICATES {
+        let value = hana_script(steps);
+        if value.as_deref() != Ok(*expected) {
+            let Step::Hana(query) = steps.last().unwrap() else {
+                unreachable!()
+            };
+            failures.push(format!("{query}\n  expected {expected}, got {value:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A HANA probe on PostgreSQL: its setup and teardown run as written.
+fn run_probe(client: &mut Client, probe: &Probe) -> ProbeOutcome {
+    let sql = match probe_translation(probe, "postgresql") {
+        Ok(sql) => sql,
+        Err(outcome) => return outcome,
+    };
+    for setup in &probe.setup {
+        client
+            .simple_query(setup)
+            .unwrap_or_else(|e| panic!("{}: {setup}: {e}", probe.id));
+    }
+    let outcome = match client.simple_query(&sql) {
+        Ok(messages) => ProbeOutcome::Rows(
+            messages
+                .iter()
+                .filter_map(|m| match m {
+                    SimpleQueryMessage::Row(row) => Some(
+                        (0..row.len())
+                            .map(|i| row.get(i).map(str::to_string))
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        Err(e) => ProbeOutcome::Failed(
+            e.as_db_error()
+                .map_or_else(|| e.to_string(), |db| db.message().to_string()),
+        ),
+    };
+    for teardown in &probe.teardown {
+        client
+            .simple_query(teardown)
+            .unwrap_or_else(|e| panic!("{}: {teardown}: {e}", probe.id));
+    }
+    outcome
+}
+
+/// Every HANA probe gives HANA Express's result on PostgreSQL, or is rejected as its
+/// expectation says (`common::hana::probe_expectation`).
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_probes_match_hana_express() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let failures: Vec<String> = probes()
+        .iter()
+        .filter_map(|probe| check_probe(probe, "postgresql", &run_probe(&mut client, probe)).err())
+        .collect();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// CAST(? AS INT) and TO_INTEGER(?) with a text parameter bound by the client: the parameter is
+/// read as text, so PostgreSQL can type it. `'10'` converts and `'10.9'` fails, as HANA's
+/// probe-cast-varchar-10-int and probe-cast-varchar-10.9-int show.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_integer_conversion_of_a_text_parameter() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    let all = probes();
+    let probe = |id: &str| all.iter().find(|p| p.id == id).expect(id);
+    let (_, ok_rows) = probe("probe-cast-varchar-10-int")
+        .hana
+        .clone()
+        .expect("HANA's rows");
+    let want = ok_rows[0][0].as_i64().expect("an integer");
+    assert!(probe("probe-cast-varchar-10.9-int").hana.is_none());
+    let opts = TranslateOptions::new().with_param_style(sqlrender_core::ParamStyle::Dollar);
+    for sql in [
+        "SELECT CAST(? AS INT) FROM DUMMY",
+        "SELECT TO_INTEGER(?) FROM DUMMY",
+    ] {
+        let pg = sqlrender_core::translate_from(sql, "hana", "postgresql", &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e}"));
+        let row = client
+            .query_one(pg.as_str(), &[&"10"])
+            .unwrap_or_else(|e| panic!("{pg}: {e}"));
+        assert_eq!(i64::from(row.get::<_, i32>(0)), want, "{pg}");
+        let error = client.query_one(pg.as_str(), &[&"10.9"]).expect_err(&pg);
+        let message = error.as_db_error().map(|db| db.message().to_string());
+        assert!(
+            message
+                .as_deref()
+                .is_some_and(|m| m.contains("not a valid number string")),
+            "{pg}: {error}"
+        );
+    }
+}
+
+/// A quoted mixed-case function name reaches PostgreSQL quoted, so the call finds the function
+/// (D2E deletes a configuration through one in FROM), in every form HANA writes it.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_quoted_function_names_resolve() {
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    client
+        .batch_execute(
+            r#"DROP SCHEMA IF EXISTS "Hana_Quoted_Fn" CASCADE;
+            CREATE SCHEMA "Hana_Quoted_Fn";
+            CREATE FUNCTION "Hana_Quoted_Fn"."Config_Delete"(a INT, b TEXT, c TEXT)
+                RETURNS SETOF INT LANGUAGE sql AS $$ SELECT a + length(b) + length(c) UNION ALL SELECT 0 $$;
+            CREATE FUNCTION "Hana_Quoted_Fn"."Add_One"(a INT) RETURNS INT LANGUAGE sql AS $$ SELECT a + 1 $$;
+            SET search_path TO "Hana_Quoted_Fn", public"#,
+        )
+        .expect("create the functions");
+    let opts = TranslateOptions::new()
+        .with_param_style(sqlrender_core::ParamStyle::Dollar)
+        .with_schema_placeholder("SCHEMA", "Hana_Quoted_Fn");
+    let pg = |sql: &str| {
+        sqlrender_core::translate_from(sql, "hana", "postgresql", &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e}"))
+    };
+    let mut failures = Vec::new();
+    for (sql, want) in [
+        (r#"select count(*) from "Config_Delete"(?,?,?)"#, vec!["2"]),
+        (
+            r#"SELECT * FROM "Hana_Quoted_Fn"."Config_Delete"(?, ?, ?) ORDER BY 1"#,
+            vec!["0", "4"],
+        ),
+        (
+            r#"SELECT * FROM $$SCHEMA$$."Config_Delete"(?, ?, ?) ORDER BY 1"#,
+            vec!["0", "4"],
+        ),
+    ] {
+        let translated = pg(sql);
+        let rows = client
+            .query(translated.as_str(), &[&1i32, &"ab", &"c"])
+            .map(|rows| {
+                rows.iter()
+                    .map(|r| {
+                        r.try_get::<_, i64>(0)
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|_| r.get::<_, i32>(0).to_string())
+                    })
+                    .collect::<Vec<_>>()
+            });
+        match rows {
+            Ok(rows) if rows == want => {}
+            other => failures.push(format!("{sql}\n  {translated}\n  {other:?}")),
+        }
+    }
+    for sql in [
+        r#"SELECT "Add_One"(?) FROM DUMMY"#,
+        r#"SELECT "Hana_Quoted_Fn"."Add_One"(?) FROM DUMMY"#,
+        r#"SELECT $$SCHEMA$$."Add_One"(?) FROM DUMMY"#,
+    ] {
+        let translated = pg(sql);
+        match client.query_one(translated.as_str(), &[&1i32]) {
+            Ok(row) if row.get::<_, i32>(0) == 2 => {}
+            other => failures.push(format!("{sql}\n  {translated}\n  {other:?}")),
+        }
+    }
+    client
+        .batch_execute(r#"DROP SCHEMA "Hana_Quoted_Fn" CASCADE"#)
+        .expect("drop the functions");
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A binary parameter (D2E binds a Node `Buffer` for a BLOB) is bound as `bytea`, uncast, in a
+/// translated INSERT and UPDATE, and reads back byte for byte.
+#[test]
+#[ignore = "needs PG_URL; run with --include-ignored"]
+fn hana_binary_parameter_is_bytea() {
+    use sqlrender_core::{ParamStyle, ParamType};
+    let url =
+        std::env::var("PG_URL").expect("PG_URL must be set (postgres://user:pass@host:port/db)");
+    let mut client = Client::connect(&url, NoTls).expect("connect to PG_URL");
+    client
+        .batch_execute(
+            r#"DROP TABLE IF EXISTS "Hana_Binary_Param";
+            CREATE TABLE "Hana_Binary_Param" ("Id" TEXT, "Data" BYTEA)"#,
+        )
+        .expect("create the table");
+    let pg = |sql: &str, types: &[ParamType]| {
+        let opts = TranslateOptions::new()
+            .with_param_style(ParamStyle::Dollar)
+            .with_param_types(types.iter().copied());
+        sqlrender_core::translate_from(sql, "hana", "postgresql", &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e}"))
+    };
+    let insert = pg(
+        r#"INSERT INTO "Hana_Binary_Param" ("Id", "Data") VALUES (?, ?)"#,
+        &[ParamType::Text, ParamType::Binary],
+    );
+    let update = pg(
+        r#"UPDATE "Hana_Binary_Param" SET "Data" = ? WHERE "Id" = ?"#,
+        &[ParamType::Binary, ParamType::Text],
+    );
+    let select = pg(
+        r#"SELECT "Data" FROM "Hana_Binary_Param" WHERE "Id" = ?"#,
+        &[ParamType::Text],
+    );
+    let inserted: Vec<u8> = vec![0, 1, 0x7f, 0x80, 0xff, b'\'', b'\\', b'?'];
+    client
+        .execute(insert.as_str(), &[&"a", &inserted])
+        .unwrap_or_else(|e| panic!("{insert}: {e}"));
+    let read = |client: &mut Client| -> Vec<u8> {
+        client
+            .query_one(select.as_str(), &[&"a"])
+            .unwrap_or_else(|e| panic!("{select}: {e}"))
+            .get(0)
+    };
+    assert_eq!(read(&mut client), inserted, "{insert}");
+    let updated: Vec<u8> = (0..=255).collect();
+    client
+        .execute(update.as_str(), &[&updated, &"a"])
+        .unwrap_or_else(|e| panic!("{update}: {e}"));
+    assert_eq!(read(&mut client), updated, "{update}");
+    client
+        .batch_execute(r#"DROP TABLE "Hana_Binary_Param""#)
+        .expect("drop the table");
 }
 
 /// A client for `PG_URL`.

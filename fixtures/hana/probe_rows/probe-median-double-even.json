@@ -1,0 +1,1 @@
+{"id":"probe-median-double-even","status":"ok","columns":[{"name":"MEDIAN(TO_DOUBLE(X))","type":"DOUBLE"}],"row_count":1,"rows":[[2.5]]}

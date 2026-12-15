@@ -1,0 +1,1 @@
+{"id":"probe-seconds-between-forward","status":"ok","columns":[{"name":"SECONDS_BETWEEN(TO_TIMESTAMP('2009-12-05 00:00:00'),TO_TIMESTAMP('2010-01-05 00:00:00'))","type":"BIGINT"}],"row_count":1,"rows":[[2678400]]}

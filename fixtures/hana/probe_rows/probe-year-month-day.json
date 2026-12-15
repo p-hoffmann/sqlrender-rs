@@ -1,0 +1,1 @@
+{"id":"probe-year-month-day","status":"ok","columns":[{"name":"YEAR(2020-01-15) ||'-'||MONTH(2020-01-15) ||'-'||DAYOFMONTH(2020-01-15) ","type":"VARCHAR"}],"row_count":1,"rows":[["2020-1-15"]]}

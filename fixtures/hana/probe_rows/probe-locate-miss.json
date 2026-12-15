@@ -1,0 +1,1 @@
+{"id":"probe-locate-miss","status":"ok","columns":[{"name":"LOCATE('abc','z')","type":"INTEGER"}],"row_count":1,"rows":[[0]]}

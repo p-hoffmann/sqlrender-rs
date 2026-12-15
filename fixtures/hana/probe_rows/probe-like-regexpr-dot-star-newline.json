@@ -1,0 +1,1 @@
+{"id":"probe-like-regexpr-dot-star-newline","status":"ok","columns":[{"name":"CASEWHEN'A'||CHAR(10)||'B'LIKE_REGEXPR'A.*B'THEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[0]]}

@@ -1,0 +1,1 @@
+{"id":"probe-lower-nonascii","status":"ok","columns":[{"name":"LOWER('ÄB')","type":"VARCHAR"}],"row_count":1,"rows":[["äb"]]}

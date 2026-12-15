@@ -28,9 +28,17 @@ jobs:
       - name: cargo test --workspace
         env:
           SQLGLOT_SUMMARY: ${{ runner.temp }}/sqlglot-summary.md
+          HANA_GATE_OUT: ${{ runner.temp }}/hana-gate
         run: |
           cargo test --workspace
           { echo "## sqlglot compatibility (pinned fixture)"; echo; cat "$SQLGLOT_SUMMARY"; } >> "$GITHUB_STEP_SUMMARY"
+      # What a failing HANA corpus gate would accept (known_unsupported.toml, snapshots), to review.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: hana-gate
+          path: ${{ runner.temp }}/hana-gate/
+          if-no-files-found: ignore
 
   # The stack tests in release too: frames and inlining differ from debug, and only the Java
   # tests would otherwise see a release build.

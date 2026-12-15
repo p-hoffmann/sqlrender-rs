@@ -1,0 +1,1 @@
+{"id":"probe-round-double-neg-digits","status":"ok","columns":[{"name":"ROUND(CAST(25 AS DOUBLE),-1)","type":"DOUBLE"}],"row_count":1,"rows":[[30.0]]}

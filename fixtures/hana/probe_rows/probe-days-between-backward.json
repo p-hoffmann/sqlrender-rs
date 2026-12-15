@@ -1,0 +1,1 @@
+{"id":"probe-days-between-backward","status":"ok","columns":[{"name":"DAYS_BETWEEN(TO_DATE('2020-02-01'),TO_DATE('2020-01-31'))","type":"INTEGER"}],"row_count":1,"rows":[[-1]]}

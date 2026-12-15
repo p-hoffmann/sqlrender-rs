@@ -1,0 +1,1 @@
+{"id":"probe-years-between-ts-time","status":"ok","columns":[{"name":"YEARS_BETWEEN(TO_TIMESTAMP('2019-06-01 10:00:00'),TO_TIMESTAMP('2020-06-01 09:00:00'))","type":"INTEGER"}],"row_count":1,"rows":[[0]]}

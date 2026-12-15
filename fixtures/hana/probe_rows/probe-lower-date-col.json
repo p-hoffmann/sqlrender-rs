@@ -1,0 +1,1 @@
+{"id":"probe-lower-date-col","status":"ok","columns":[{"name":"LOWER(D)","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-15"]]}

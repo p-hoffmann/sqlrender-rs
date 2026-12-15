@@ -1,0 +1,1 @@
+{"id":"probe-add-seconds-fraction","status":"ok","columns":[{"name":"TO_VARCHAR(ADD_SECONDS(TO_TIMESTAMP('2020-01-01 00:00:00'),1.5))","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-01 00:00:01.5000000"]]}

@@ -1,0 +1,1 @@
+{"id":"probe-to-varchar-timestamp-frac","status":"ok","columns":[{"name":"TO_VARCHAR(2020-01-15 10:20:30.123)","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-15 10:20:30.1230000"]]}

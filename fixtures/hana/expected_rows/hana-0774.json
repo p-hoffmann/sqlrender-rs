@@ -1,0 +1,1 @@
+{"id":"hana-0774","status":"error","code":259,"error":"invalid table name:  Could not find table/view KM_BASE in schema CDM: line 1 col 149 (at pos 148)"}

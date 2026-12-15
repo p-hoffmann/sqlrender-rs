@@ -1,0 +1,1 @@
+{"id":"probe-cast-varchar-bigint-fraction","status":"error","code":339,"error":"invalid number: not a valid number string '10.9' at \"to_bigint\" function (at pos 7) "}

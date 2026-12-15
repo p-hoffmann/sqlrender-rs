@@ -1,0 +1,1 @@
+{"id":"hana-0013","status":"error","code":259,"error":"invalid table name:  Could not find table/view legacy.cdw.db.models::DWViews.Patient in schema CDM: line 1 col 141 (at pos 140)"}

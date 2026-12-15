@@ -563,6 +563,7 @@ mod tests {
         let opts = TranslateOptions {
             temp_emulation_schema: Some("temp_schema".into()),
             session_id: Some("abcdefgh".into()),
+            ..Default::default()
         };
         crate::translate::translate_any_target(sql, TargetDialect::Snowflake, &opts).unwrap()
     }

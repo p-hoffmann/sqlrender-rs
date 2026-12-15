@@ -1,0 +1,1 @@
+{"id":"probe-round-neg-2.5","status":"ok","columns":[{"name":"ROUND(-2.5)","type":"DECIMAL"}],"row_count":1,"rows":[["-3"]]}

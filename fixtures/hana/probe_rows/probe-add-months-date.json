@@ -1,0 +1,1 @@
+{"id":"probe-add-months-date","status":"ok","columns":[{"name":"ADD_MONTHS(2020-01-01,1)","type":"DATE"}],"row_count":1,"rows":[["2020-02-01"]]}

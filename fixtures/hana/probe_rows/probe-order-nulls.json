@@ -1,0 +1,1 @@
+{"id":"probe-order-nulls","status":"ok","columns":[{"name":"TO_VARCHAR(X)","type":"VARCHAR"}],"row_count":2,"rows":[[null],["1"]]}

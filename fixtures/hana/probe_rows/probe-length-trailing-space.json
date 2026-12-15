@@ -1,0 +1,1 @@
+{"id":"probe-length-trailing-space","status":"ok","columns":[{"name":"LENGTH('ab  ')","type":"INTEGER"}],"row_count":1,"rows":[[4]]}

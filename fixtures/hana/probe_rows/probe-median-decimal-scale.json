@@ -1,0 +1,1 @@
+{"id":"probe-median-decimal-scale","status":"ok","columns":[{"name":"MEDIAN(X)","type":"DECIMAL"}],"row_count":1,"rows":[["1.12"]]}

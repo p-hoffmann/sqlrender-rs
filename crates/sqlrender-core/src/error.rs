@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-/// Why [`crate::translate()`] failed. New variants may be added in minor releases.
+/// Why [`crate::translate()`] or [`crate::translate_from()`] failed. New variants may be added in minor releases.
 #[derive(Debug, Error, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TranslateError {
@@ -18,6 +18,10 @@ pub enum TranslateError {
     Parse { statement: usize, message: String },
     #[error("engine error: {0}")]
     Engine(String),
+    /// A construct of the source SQL that has no verified translation for the target. It is
+    /// rejected rather than passed through. `target` is the target dialect's name.
+    #[error("unsupported on {target}: {construct}")]
+    Unsupported { construct: String, target: String },
 }
 
 /// Why [`crate::render()`] failed. New variants may be added in minor releases.

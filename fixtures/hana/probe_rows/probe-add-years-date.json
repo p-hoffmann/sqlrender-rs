@@ -1,0 +1,1 @@
+{"id":"probe-add-years-date","status":"ok","columns":[{"name":"ADD_YEARS(2020-01-01,1)","type":"DATE"}],"row_count":1,"rows":[["2021-01-01"]]}

@@ -72,6 +72,7 @@ pub(crate) const MARKERS: &[&str] = &[
     super::ohdsi_dialect::NOT_TRUE_PARKED,
     super::ohdsi_dialect::NOT_FALSE_PARKED,
     super::ohdsi_dialect::LATERAL_ON_TRUE,
+    super::hana_dialect::PLACEHOLDER_MARK,
 ];
 
 #[cfg(test)]
@@ -137,6 +138,7 @@ pub(crate) mod test_util {
         let opts = TranslateOptions {
             temp_emulation_schema: None,
             session_id: Some("abcdefgh".into()),
+            ..Default::default()
         };
         crate::translate::translate_any_target(sql, target, &opts)
             .unwrap_or_else(|e| panic!("{sql}: {e}"))

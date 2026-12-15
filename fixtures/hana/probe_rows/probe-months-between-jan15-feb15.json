@@ -1,0 +1,1 @@
+{"id":"probe-months-between-jan15-feb15","status":"ok","columns":[{"name":"MONTHS_BETWEEN(TO_DATE('2020-01-15'),TO_DATE('2020-02-15'))","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

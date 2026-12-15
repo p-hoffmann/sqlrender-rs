@@ -1,0 +1,1 @@
+{"id":"probe-locate-occurrence","status":"ok","columns":[{"name":"LOCATE('abcabcabc','b',1,2)","type":"INTEGER"}],"row_count":1,"rows":[[5]]}

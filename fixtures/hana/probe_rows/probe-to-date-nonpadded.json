@@ -1,0 +1,1 @@
+{"id":"probe-to-date-nonpadded","status":"ok","columns":[{"name":"TO_VARCHAR(TO_DATE('2020-1-5'))","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-05"]]}

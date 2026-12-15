@@ -1,0 +1,1 @@
+{"id":"probe-to-nvarchar-number","status":"ok","columns":[{"name":"TO_NVARCHAR(42)","type":"NVARCHAR"}],"row_count":1,"rows":[["42"]]}

@@ -1,0 +1,1 @@
+{"id":"probe-current-user-nonnull","status":"ok","columns":[{"name":"CASEWHENCURRENT_USERISNOTNULLTHEN1ELSE0END","type":"INTEGER"}],"row_count":1,"rows":[[1]]}

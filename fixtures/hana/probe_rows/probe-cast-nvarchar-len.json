@@ -1,0 +1,1 @@
+{"id":"probe-cast-nvarchar-len","status":"ok","columns":[{"name":"CAST('abcdef' AS NVARCHAR(3))","type":"NVARCHAR"}],"row_count":1,"rows":[["abc"]]}

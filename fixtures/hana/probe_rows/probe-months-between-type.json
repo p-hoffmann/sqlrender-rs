@@ -1,0 +1,1 @@
+{"id":"probe-months-between-type","status":"ok","columns":[{"name":"TO_VARCHAR(MONTHS_BETWEEN(TO_DATE('2020-01-15'),TO_DATE('2020-02-15')))","type":"VARCHAR"}],"row_count":1,"rows":[["1"]]}

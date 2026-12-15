@@ -1,0 +1,1 @@
+{"id":"probe-to-date-fmt","status":"ok","columns":[{"name":"TO_VARCHAR(TO_DATE('15.01.2020','DD.MM.YYYY'))","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-15"]]}

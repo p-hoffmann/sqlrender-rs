@@ -1,0 +1,1 @@
+{"id":"probe-median-double-col","status":"ok","columns":[{"name":"MEDIAN(Y)","type":"DOUBLE"}],"row_count":1,"rows":[[2.5]]}

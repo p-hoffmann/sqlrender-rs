@@ -1,0 +1,1 @@
+{"id":"probe-to-varchar-ts-fmt","status":"ok","columns":[{"name":"TO_VARCHAR(2020-01-15 13:20:30,'YYYY-MM-DD HH24:MI:SS')","type":"VARCHAR"}],"row_count":1,"rows":[["2020-01-15 13:20:30"]]}

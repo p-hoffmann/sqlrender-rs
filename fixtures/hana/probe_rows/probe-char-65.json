@@ -1,0 +1,1 @@
+{"id":"probe-char-65","status":"ok","columns":[{"name":"CHAR(65)","type":"VARCHAR"}],"row_count":1,"rows":[["A"]]}

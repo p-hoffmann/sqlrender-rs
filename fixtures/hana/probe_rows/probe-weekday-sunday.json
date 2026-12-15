@@ -1,0 +1,1 @@
+{"id":"probe-weekday-sunday","status":"ok","columns":[{"name":"WEEKDAY(2020-01-12)","type":"INTEGER"}],"row_count":1,"rows":[[6]]}

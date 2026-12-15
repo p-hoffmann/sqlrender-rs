@@ -1,0 +1,1 @@
+{"id":"probe-length-basic","status":"ok","columns":[{"name":"LENGTH('abcd')","type":"INTEGER"}],"row_count":1,"rows":[[4]]}

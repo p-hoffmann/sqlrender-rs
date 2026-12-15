@@ -25,6 +25,10 @@
 //! is expanded on its parse tree and each part translated on its own (see
 //! [`transforms::expand`]).
 //!
+//! SAP HANA input (`translate_from(sql, "hana", …)`) takes another path, without either hook's
+//! transforms: polyglot's own HANA reader, then the target's write dialect (see
+//! [`hana_dialect`]).
+//!
 //! Which transforms run, and through which write dialect, is the target's
 //! [`profile::TargetProfile`]; targets that share a profile (trexdb and duckdb; sql server, pdw
 //! and synapse; sqlite and sqlite extended) are told apart through `TransformCtx::target`.
@@ -136,6 +140,7 @@
 //! `alter_table_include_column_keyword` off for DuckDB and SQLite
 //! (`ohdsi_dialect::writer_settings`).
 
+pub(crate) mod hana_dialect;
 mod ohdsi_dialect;
 pub(crate) mod profile;
 pub(crate) mod spark_insert;
@@ -390,7 +395,7 @@ pub(crate) fn transpile_general(
     read: &str,
     write: &str,
 ) -> Result<Vec<String>, TranslateError> {
-    use polyglot_sql::Dialect;
+    use polyglot_sql::{Dialect, DialectType};
     let engine = |e: polyglot_sql::Error| {
         if is_parse_error(&e) {
             TranslateError::Parse {
@@ -410,11 +415,25 @@ pub(crate) fn transpile_general(
         let opts = crate::TranslateOptions::default();
         return crate::translate::translate_statements(sql, target, &opts).map(|(out, _)| out);
     }
+    if read.eq_ignore_ascii_case(hana_dialect::NAME) {
+        // One HANA contract: the `translate_from(sql, "hana", write)` path, statement by
+        // statement.
+        let target = TargetDialect::from_name(write)?;
+        let opts = crate::TranslateOptions::default();
+        return crate::translate::hana_statements(sql, target, &opts).map(|(out, _)| out);
+    }
     for name in [read, write] {
         // The OHDSI dialects are internal: only `read == "ohdsi"` selects them.
         if ohdsi_dialect::is_internal(name) || Dialect::get_by_name(name).is_none() {
             return Err(TranslateError::UnknownDialect(name.to_string()));
         }
+    }
+    // Only reading HANA is verified; polyglot's HANA output is not.
+    if Dialect::get_by_name(write).is_some_and(|d| d.dialect_type() == DialectType::HANA) {
+        return Err(TranslateError::Unsupported {
+            construct: "HANA output (only HANA input is verified)".to_string(),
+            target: write.to_string(),
+        });
     }
     polyglot_sql::transpile_by_name(sql, read, write).map_err(engine)
 }
@@ -430,12 +449,25 @@ fn transpile(stmt: &str, target: &str) -> polyglot_sql::Result<String> {
 /// stack-safe at that depth (`stacker` feature).
 const MAX_AST_DEPTH: usize = 4096;
 
+/// The parser depth limit on wasm32. polyglot lowers its default there to 32, which refuses
+/// ordinary nesting; the WebAssembly binding gives its module a stack for the native limit
+/// (polyglot's 1024, which the deepest statement the AST guard accepts needs) and bounds the
+/// nesting itself.
+#[cfg(target_arch = "wasm32")]
+const WASM_MAX_PARSER_DEPTH: usize = 1024;
+
 /// polyglot's complexity guard with [`MAX_AST_DEPTH`].
 fn complexity_guard() -> polyglot_sql::ComplexityGuardOptions {
-    polyglot_sql::ComplexityGuardOptions {
+    #[allow(unused_mut)]
+    let mut guard = polyglot_sql::ComplexityGuardOptions {
         max_ast_depth: Some(MAX_AST_DEPTH),
         ..Default::default()
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        guard.max_parser_depth = Some(WASM_MAX_PARSER_DEPTH);
     }
+    guard
 }
 
 /// `polyglot_sql::transpile_by_name(sql, "ohdsi", target)` under [`complexity_guard`].

@@ -1,0 +1,233 @@
+{"id": "probe-months-between-jan31-feb29", "sql": "SELECT MONTHS_BETWEEN(TO_DATE('2020-01-31'), TO_DATE('2020-02-29')) FROM DUMMY", "checks": "MONTHS_BETWEEN month-end to shorter month end; mapping assumes 0 (completed months) "}
+{"id": "probe-months-between-mar31-feb29", "sql": "SELECT MONTHS_BETWEEN(TO_DATE('2020-03-31'), TO_DATE('2020-02-29')) FROM DUMMY", "checks": "backwards month-end; mapping assumes -1"}
+{"id": "probe-months-between-jan15-feb15", "sql": "SELECT MONTHS_BETWEEN(TO_DATE('2020-01-15'), TO_DATE('2020-02-15')) FROM DUMMY", "checks": "same day of month; assumes 1"}
+{"id": "probe-months-between-jan15-mar15", "sql": "SELECT MONTHS_BETWEEN(TO_DATE('2020-01-15'), TO_DATE('2020-03-15')) FROM DUMMY", "checks": "assumes 2"}
+{"id": "probe-months-between-mar15-jan15", "sql": "SELECT MONTHS_BETWEEN(TO_DATE('2020-03-15'), TO_DATE('2020-01-15')) FROM DUMMY", "checks": "sign; assumes -2"}
+{"id": "probe-months-between-jan31-feb01", "sql": "SELECT MONTHS_BETWEEN(TO_DATE('2020-01-31'), TO_DATE('2020-02-01')) FROM DUMMY", "checks": "boundary vs completed; assumes 0"}
+{"id": "probe-months-between-jan15-feb14", "sql": "SELECT MONTHS_BETWEEN(TO_DATE('2020-01-15'), TO_DATE('2020-02-14')) FROM DUMMY", "checks": "assumes 0"}
+{"id": "probe-months-between-ts-feb29-0900", "sql": "SELECT MONTHS_BETWEEN(TO_TIMESTAMP('2020-01-31 10:00:00'), TO_TIMESTAMP('2020-02-29 09:00:00')) FROM DUMMY", "checks": "time of day effect (before start time); mapping ignores time of day (assumes 0)"}
+{"id": "probe-months-between-ts-feb29-1100", "sql": "SELECT MONTHS_BETWEEN(TO_TIMESTAMP('2020-01-31 10:00:00'), TO_TIMESTAMP('2020-02-29 11:00:00')) FROM DUMMY", "checks": "time of day effect (after start time); mapping ignores time of day (assumes 0)"}
+{"id": "probe-months-between-type", "sql": "SELECT TO_VARCHAR(MONTHS_BETWEEN(TO_DATE('2020-01-15'), TO_DATE('2020-02-15'))) FROM DUMMY", "checks": "result type/rendering of MONTHS_BETWEEN"}
+{"id": "probe-months-between-type-ts", "sql": "SELECT MONTHS_BETWEEN(TO_DATE('2020-01-15'), TO_DATE('2020-02-15')) / 2 FROM DUMMY", "checks": "whether MONTHS_BETWEEN returns an integer or fractional number (division shows it)"}
+{"id": "probe-years-between-feb29-feb28", "sql": "SELECT YEARS_BETWEEN(TO_DATE('2020-02-29'), TO_DATE('2021-02-28')) FROM DUMMY", "checks": "assumes 0"}
+{"id": "probe-years-between-feb29-mar01", "sql": "SELECT YEARS_BETWEEN(TO_DATE('2020-02-29'), TO_DATE('2021-03-01')) FROM DUMMY", "checks": "assumes 1"}
+{"id": "probe-years-between-dec31-jan01", "sql": "SELECT YEARS_BETWEEN(TO_DATE('2019-12-31'), TO_DATE('2020-01-01')) FROM DUMMY", "checks": "assumes 0"}
+{"id": "probe-years-between-jun02-jun01", "sql": "SELECT YEARS_BETWEEN(TO_DATE('2019-06-02'), TO_DATE('2021-06-01')) FROM DUMMY", "checks": "assumes 1"}
+{"id": "probe-years-between-jun01-jun01", "sql": "SELECT YEARS_BETWEEN(TO_DATE('2019-06-01'), TO_DATE('2021-06-01')) FROM DUMMY", "checks": "assumes 2"}
+{"id": "probe-years-between-backwards", "sql": "SELECT YEARS_BETWEEN(TO_DATE('2021-06-01'), TO_DATE('2019-06-01')) FROM DUMMY", "checks": "sign; assumes -2"}
+{"id": "probe-days-between-forward", "sql": "SELECT DAYS_BETWEEN(TO_DATE('2009-12-05'), TO_DATE('2010-01-05')) FROM DUMMY", "checks": "b - a; assumes 31"}
+{"id": "probe-days-between-backward", "sql": "SELECT DAYS_BETWEEN(TO_DATE('2020-02-01'), TO_DATE('2020-01-31')) FROM DUMMY", "checks": "sign; assumes -1"}
+{"id": "probe-days-between-timestamps", "sql": "SELECT DAYS_BETWEEN(TO_TIMESTAMP('2020-01-01 23:00:00'), TO_TIMESTAMP('2020-01-02 01:00:00')) FROM DUMMY", "checks": "time of day on timestamp input; mapping casts to DATE (assumes 1)"}
+{"id": "probe-seconds-between-forward", "sql": "SELECT SECONDS_BETWEEN(TO_TIMESTAMP('2009-12-05 00:00:00'), TO_TIMESTAMP('2010-01-05 00:00:00')) FROM DUMMY", "checks": "assumes 2678400"}
+{"id": "probe-seconds-between-midnight", "sql": "SELECT SECONDS_BETWEEN(TO_TIMESTAMP('2020-01-01 23:59:59'), TO_TIMESTAMP('2020-01-02 00:00:01')) FROM DUMMY", "checks": "assumes 2"}
+{"id": "probe-seconds-between-backward", "sql": "SELECT SECONDS_BETWEEN(TO_TIMESTAMP('2020-01-02 00:00:01'), TO_TIMESTAMP('2020-01-01 23:59:59')) FROM DUMMY", "checks": "sign; assumes -2"}
+{"id": "probe-add-days-date", "sql": "SELECT ADD_DAYS(DATE '2020-01-01', 1) FROM DUMMY", "checks": "ADD_DAYS on a DATE: value and result type (column type); mapping assumes DATE"}
+{"id": "probe-add-days-date-varchar", "sql": "SELECT TO_VARCHAR(ADD_DAYS(DATE '2020-01-01', 1)) FROM DUMMY", "checks": "ADD_DAYS on a DATE as text; assumes YYYY-MM-DD with no time"}
+{"id": "probe-add-days-date-sqltype", "sql": "SELECT ADD_DAYS(DATE '2020-01-01', 1) AS v FROM DUMMY", "checks": "column type of the result"}
+{"id": "probe-add-months-date", "sql": "SELECT ADD_MONTHS(DATE '2020-01-01', 1) FROM DUMMY", "checks": "ADD_MONTHS on a DATE: value and result type (column type); mapping assumes DATE"}
+{"id": "probe-add-months-date-varchar", "sql": "SELECT TO_VARCHAR(ADD_MONTHS(DATE '2020-01-01', 1)) FROM DUMMY", "checks": "ADD_MONTHS on a DATE as text; assumes YYYY-MM-DD with no time"}
+{"id": "probe-add-months-date-sqltype", "sql": "SELECT ADD_MONTHS(DATE '2020-01-01', 1) AS v FROM DUMMY", "checks": "column type of the result"}
+{"id": "probe-add-years-date", "sql": "SELECT ADD_YEARS(DATE '2020-01-01', 1) FROM DUMMY", "checks": "ADD_YEARS on a DATE: value and result type (column type); mapping assumes DATE"}
+{"id": "probe-add-years-date-varchar", "sql": "SELECT TO_VARCHAR(ADD_YEARS(DATE '2020-01-01', 1)) FROM DUMMY", "checks": "ADD_YEARS on a DATE as text; assumes YYYY-MM-DD with no time"}
+{"id": "probe-add-years-date-sqltype", "sql": "SELECT ADD_YEARS(DATE '2020-01-01', 1) AS v FROM DUMMY", "checks": "column type of the result"}
+{"id": "probe-add-months-clamp", "sql": "SELECT TO_VARCHAR(ADD_MONTHS(DATE '2020-01-31', 1)) FROM DUMMY", "checks": "month-end clamping; assumes 2020-02-29"}
+{"id": "probe-add-months-clamp-back", "sql": "SELECT TO_VARCHAR(ADD_MONTHS(DATE '2020-03-31', -1)) FROM DUMMY", "checks": "clamping backwards; assumes 2020-02-29"}
+{"id": "probe-add-months-lastday", "sql": "SELECT TO_VARCHAR(ADD_MONTHS(DATE '2020-02-29', 1)) FROM DUMMY", "checks": "whether end-of-month is preserved (ADD_MONTHS_LAST distinction); PG interval gives 2020-03-29"}
+{"id": "probe-add-years-leap", "sql": "SELECT TO_VARCHAR(ADD_YEARS(DATE '2020-02-29', 1)) FROM DUMMY", "checks": "assumes 2021-02-28"}
+{"id": "probe-add-days-fraction", "sql": "SELECT TO_VARCHAR(ADD_DAYS(DATE '2020-01-01', 1.5)) FROM DUMMY", "checks": "fractional day argument (mapping multiplies an interval)"}
+{"id": "probe-add-seconds-date", "sql": "SELECT TO_VARCHAR(ADD_SECONDS(DATE '2020-01-01', 1)) FROM DUMMY", "checks": "ADD_SECONDS on DATE; assumes 2020-01-01 00:00:01"}
+{"id": "probe-add-seconds-ts", "sql": "SELECT TO_VARCHAR(ADD_SECONDS(TO_TIMESTAMP('2012-01-01 23:30:45'), 1800)) FROM DUMMY", "checks": "assumes 2012-01-02 00:00:45 (and rendering with fractional digits)"}
+{"id": "probe-add-days-timestamp-type", "sql": "SELECT TO_VARCHAR(ADD_DAYS(TO_TIMESTAMP('2020-01-01 10:20:30'), 1)) FROM DUMMY", "checks": "ADD_DAYS on a timestamp keeps time; rendering"}
+{"id": "probe-to-varchar-date", "sql": "SELECT TO_VARCHAR(DATE '2020-01-15') FROM DUMMY", "checks": "default rendering of a DATE"}
+{"id": "probe-to-varchar-timestamp-frac", "sql": "SELECT TO_VARCHAR(TIMESTAMP '2020-01-15 10:20:30.123') FROM DUMMY", "checks": "TIMESTAMP with fractional seconds: number of fractional digits"}
+{"id": "probe-to-varchar-timestamp-nofrac", "sql": "SELECT TO_VARCHAR(TIMESTAMP '2020-01-15 10:20:30') FROM DUMMY", "checks": "TIMESTAMP without fraction: are zeros appended"}
+{"id": "probe-to-varchar-seconddate", "sql": "SELECT TO_VARCHAR(CAST('2020-01-15 10:20:30' AS SECONDDATE)) FROM DUMMY", "checks": "SECONDDATE default rendering"}
+{"id": "probe-to-varchar-seconddate-frac", "sql": "SELECT TO_VARCHAR(CAST('2020-01-15 10:20:30.789' AS SECONDDATE)) FROM DUMMY", "checks": "SECONDDATE truncates fractions?"}
+{"id": "probe-to-varchar-to-timestamp", "sql": "SELECT TO_VARCHAR(TO_TIMESTAMP('2020-01-15 10:20:30')) FROM DUMMY", "checks": "TO_VARCHAR(TO_TIMESTAMP(..)); mapping rejects (assumes 7 digits)"}
+{"id": "probe-to-varchar-current-date-len", "sql": "SELECT LENGTH(TO_VARCHAR(CURRENT_DATE)) FROM DUMMY", "checks": "assumes 10"}
+{"id": "probe-to-varchar-date-fmt", "sql": "SELECT TO_VARCHAR(DATE '2020-01-15', 'DD/MM/YYYY') FROM DUMMY", "checks": "assumes 15/01/2020"}
+{"id": "probe-to-varchar-ts-fmt", "sql": "SELECT TO_VARCHAR(TIMESTAMP '2020-01-15 13:20:30', 'YYYY-MM-DD HH24:MI:SS') FROM DUMMY", "checks": "HH24 mask"}
+{"id": "probe-to-varchar-number", "sql": "SELECT TO_VARCHAR(42) FROM DUMMY", "checks": "assumes 42"}
+{"id": "probe-to-varchar-decimal", "sql": "SELECT TO_VARCHAR(2.50) FROM DUMMY", "checks": "decimal rendering"}
+{"id": "probe-to-nvarchar-number", "sql": "SELECT TO_NVARCHAR(42) FROM DUMMY", "checks": "assumes 42"}
+{"id": "probe-to-date-fmt", "sql": "SELECT TO_VARCHAR(TO_DATE('15.01.2020', 'DD.MM.YYYY')) FROM DUMMY", "checks": "assumes 2020-01-15"}
+{"id": "probe-to-date-type", "sql": "SELECT TO_DATE('2020-01-15') FROM DUMMY", "checks": "TO_DATE result type"}
+{"id": "probe-to-timestamp-type", "sql": "SELECT TO_TIMESTAMP('2020-01-15 10:20:30') FROM DUMMY", "checks": "TO_TIMESTAMP result type"}
+{"id": "probe-to-date-nonpadded", "sql": "SELECT TO_VARCHAR(TO_DATE('2020-1-5')) FROM DUMMY", "checks": "lenient parse of a non padded date"}
+{"id": "probe-current-utctimestamp-type", "sql": "SELECT CURRENT_UTCTIMESTAMP FROM DUMMY", "checks": "type of CURRENT_UTCTIMESTAMP"}
+{"id": "probe-current-date-type", "sql": "SELECT CURRENT_DATE FROM DUMMY", "checks": "type of CURRENT_DATE"}
+{"id": "probe-year-month-day", "sql": "SELECT YEAR(DATE '2020-01-15') || '-' || MONTH(DATE '2020-01-15') || '-' || DAYOFMONTH(DATE '2020-01-15') FROM DUMMY", "checks": "assumes 2020-1-15"}
+{"id": "probe-year-type", "sql": "SELECT YEAR(DATE '2020-01-15') FROM DUMMY", "checks": "YEAR result type"}
+{"id": "probe-weekday-monday", "sql": "SELECT WEEKDAY(DATE '2020-01-06') FROM DUMMY", "checks": "WEEKDAY base: 0 = Monday in HANA; the fork rejects WEEKDAY (unsupported)"}
+{"id": "probe-weekday-sunday", "sql": "SELECT WEEKDAY(DATE '2020-01-12') FROM DUMMY", "checks": "WEEKDAY of Sunday (6 if Monday = 0)"}
+{"id": "probe-dayname-monday", "sql": "SELECT DAYNAME(DATE '2020-01-06') FROM DUMMY", "checks": "DAYNAME rendering"}
+{"id": "probe-dayofyear", "sql": "SELECT DAYOFYEAR(DATE '2020-02-01') FROM DUMMY", "checks": "DAYOFYEAR assumes 32"}
+{"id": "probe-monthname", "sql": "SELECT MONTHNAME(DATE '2020-02-01') FROM DUMMY", "checks": "MONTHNAME rendering"}
+{"id": "probe-quarter", "sql": "SELECT QUARTER(DATE '2020-05-01') FROM DUMMY", "checks": "QUARTER rendering (2020-Q2)"}
+{"id": "probe-last-day", "sql": "SELECT TO_VARCHAR(LAST_DAY(DATE '2020-02-10')) FROM DUMMY", "checks": "LAST_DAY"}
+{"id": "probe-isoweek", "sql": "SELECT ISOWEEK(DATE '2020-01-06') FROM DUMMY", "checks": "ISOWEEK rendering"}
+{"id": "probe-week", "sql": "SELECT WEEK(DATE '2020-01-06') FROM DUMMY", "checks": "WEEK"}
+{"id": "probe-median-int-even", "sql": "SELECT MEDIAN(x) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY UNION ALL SELECT 4 FROM DUMMY)", "checks": "MEDIAN over INTEGER 1,2,3,4; mapping assumes 2.5"}
+{"id": "probe-median-int-even-varchar", "sql": "SELECT TO_VARCHAR(MEDIAN(x)) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY UNION ALL SELECT 4 FROM DUMMY)", "checks": "text rendering of the MEDIAN result"}
+{"id": "probe-median-int-odd", "sql": "SELECT MEDIAN(x) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 10 FROM DUMMY)", "checks": "odd count; assumes 2"}
+{"id": "probe-median-int-null", "sql": "SELECT MEDIAN(x) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY UNION ALL SELECT 10 FROM DUMMY UNION ALL SELECT CAST(NULL AS INTEGER) FROM DUMMY)", "checks": "NULL skipped; assumes 2.5"}
+{"id": "probe-median-double-even", "sql": "SELECT MEDIAN(TO_DOUBLE(x)) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY UNION ALL SELECT 4 FROM DUMMY)", "checks": "assumes 2.5"}
+{"id": "probe-cast-varchar-10.9-int", "sql": "SELECT CAST('10.9' AS INT) FROM DUMMY", "checks": "numeric text with fraction cast to INT: truncation, rounding or error; mapping truncates (10)"}
+{"id": "probe-cast-varchar-10-int", "sql": "SELECT CAST('10' AS INT) FROM DUMMY", "checks": "assumes 10"}
+{"id": "probe-cast-dec-10.9-int", "sql": "SELECT CAST(10.9 AS INT) FROM DUMMY", "checks": "decimal cast to INT: round or truncate; mapping truncates (10)"}
+{"id": "probe-cast-neg-dec-int", "sql": "SELECT CAST(-10.9 AS INT) FROM DUMMY", "checks": "assumes -10"}
+{"id": "probe-cast-dec-half-int", "sql": "SELECT CAST(2.5 AS INT) FROM DUMMY", "checks": "assumes 2 if truncation"}
+{"id": "probe-cast-double-int", "sql": "SELECT CAST(CAST(10.9 AS DOUBLE) AS INT) FROM DUMMY", "checks": "double cast to INT"}
+{"id": "probe-to-integer-1", "sql": "SELECT TO_INTEGER('0.99999999999') FROM DUMMY", "checks": "assumes 0"}
+{"id": "probe-to-integer-2", "sql": "SELECT TO_INTEGER('0.9999999999999999999') FROM DUMMY", "checks": "19 nines; assumes 0 (DuckDB DECIMAL(38,18) path rounds 18+ digits)"}
+{"id": "probe-to-integer-3", "sql": "SELECT TO_INTEGER(42.9) FROM DUMMY", "checks": "assumes 42"}
+{"id": "probe-to-integer-4", "sql": "SELECT TO_INTEGER(-42.9) FROM DUMMY", "checks": "assumes -42"}
+{"id": "probe-to-integer-5", "sql": "SELECT TO_INTEGER('42') FROM DUMMY", "checks": "assumes 42"}
+{"id": "probe-to-integer-6", "sql": "SELECT TO_INTEGER('abc') FROM DUMMY", "checks": "error on non numeric"}
+{"id": "probe-to-bigint", "sql": "SELECT TO_BIGINT('9007199254740993') FROM DUMMY", "checks": "assumes 9007199254740993"}
+{"id": "probe-to-integer-type", "sql": "SELECT TO_INTEGER(42.9) FROM DUMMY", "checks": "type"}
+{"id": "probe-to-double", "sql": "SELECT TO_DOUBLE('2.5') FROM DUMMY", "checks": "assumes 2.5"}
+{"id": "probe-to-decimal-1", "sql": "SELECT TO_DECIMAL(2.5) FROM DUMMY", "checks": "TO_DECIMAL no precision; value"}
+{"id": "probe-to-decimal-2", "sql": "SELECT TO_DECIMAL(2.5, 10, 2) FROM DUMMY", "checks": "TO_DECIMAL with precision and scale"}
+{"id": "probe-to-decimal-3", "sql": "SELECT TO_DECIMAL('2.555', 10, 2) FROM DUMMY", "checks": "rounding on scale reduction"}
+{"id": "probe-to-decimal-4", "sql": "SELECT TO_DECIMAL(12345.6789) FROM DUMMY", "checks": "TO_DECIMAL without precision keeps the scale?"}
+{"id": "probe-to-decimal-5", "sql": "SELECT TO_VARCHAR(TO_DECIMAL(2.5)) FROM DUMMY", "checks": "text rendering"}
+{"id": "probe-cast-nvarchar", "sql": "SELECT CAST('abc' AS NVARCHAR) FROM DUMMY", "checks": "CAST to NVARCHAR with no length"}
+{"id": "probe-cast-nvarchar-len", "sql": "SELECT CAST('abcdef' AS NVARCHAR(3)) FROM DUMMY", "checks": "CAST to NVARCHAR(3): truncates or errors"}
+{"id": "probe-cast-seconddate", "sql": "SELECT TO_VARCHAR(CAST('2020-01-15 10:20:30' AS SECONDDATE)) FROM DUMMY", "checks": "assumes 2020-01-15 10:20:30"}
+{"id": "probe-round-2.5", "sql": "SELECT ROUND(2.5) FROM DUMMY", "checks": "decimal half; mapping assumes 3"}
+{"id": "probe-round-neg-2.5", "sql": "SELECT ROUND(-2.5) FROM DUMMY", "checks": "assumes -3"}
+{"id": "probe-round-double-2.5", "sql": "SELECT ROUND(CAST(2.5 AS DOUBLE)) FROM DUMMY", "checks": "DOUBLE half: away from zero (3) vs half-even (2)"}
+{"id": "probe-round-double-3.5", "sql": "SELECT ROUND(CAST(3.5 AS DOUBLE)) FROM DUMMY", "checks": "4 both ways"}
+{"id": "probe-round-double-0.125", "sql": "SELECT ROUND(CAST(0.125 AS DOUBLE), 2) FROM DUMMY", "checks": "0.125 exactly representable: 0.13 (away) vs 0.12 (even)"}
+{"id": "probe-round-2.345", "sql": "SELECT ROUND(2.345, 2) FROM DUMMY", "checks": "assumes 2.35"}
+{"id": "probe-round-double-0.5", "sql": "SELECT ROUND(CAST(0.5 AS DOUBLE)) FROM DUMMY", "checks": "1 (away) vs 0 (even)"}
+{"id": "probe-substr-0-3", "sql": "SELECT SUBSTR('abcdef', 0, 3) FROM DUMMY", "checks": "start 0: mapping treats as 1 giving abc; HANA may give ab"}
+{"id": "probe-substr-1-3", "sql": "SELECT SUBSTR('abcdef', 1, 3) FROM DUMMY", "checks": "abc"}
+{"id": "probe-substr-neg", "sql": "SELECT SUBSTR('abcdef', -2, 2) FROM DUMMY", "checks": "negative start counts from the end: mapping rejects"}
+{"id": "probe-substr-neg-2", "sql": "SELECT SUBSTR('abcdef', -2) FROM DUMMY", "checks": "negative start without length"}
+{"id": "probe-substr-2-3", "sql": "SELECT SUBSTR('abcdef', 2, 3) FROM DUMMY", "checks": "assumes bcd"}
+{"id": "probe-substr-0-nolen", "sql": "SELECT SUBSTR('abcdef', 0) FROM DUMMY", "checks": "start 0 without length; assumes abcdef"}
+{"id": "probe-substr-len-0", "sql": "SELECT SUBSTR('abcdef', 2, 0) FROM DUMMY", "checks": "empty string or NULL"}
+{"id": "probe-substr-neg-len", "sql": "SELECT SUBSTR('abcdef', 2, -1) FROM DUMMY", "checks": "negative length"}
+{"id": "probe-substr-beyond", "sql": "SELECT SUBSTR('abc', 5, 2) FROM DUMMY", "checks": "empty string or NULL"}
+{"id": "probe-substring-0-3", "sql": "SELECT SUBSTRING('abcdef', 0, 3) FROM DUMMY", "checks": "SUBSTRING synonym, start 0"}
+{"id": "probe-left-0", "sql": "SELECT LEFT('abcdef', 0) FROM DUMMY", "checks": "empty string or NULL"}
+{"id": "probe-left-2", "sql": "SELECT LEFT('abcdef', 2) FROM DUMMY", "checks": "ab"}
+{"id": "probe-left-neg", "sql": "SELECT LEFT('abcdef', -1) FROM DUMMY", "checks": "negative n; mapping rejects"}
+{"id": "probe-left-over", "sql": "SELECT LEFT('abc', 10) FROM DUMMY", "checks": "abc"}
+{"id": "probe-right-2", "sql": "SELECT RIGHT('abcdef', 2) FROM DUMMY", "checks": "ef"}
+{"id": "probe-locate-basic", "sql": "SELECT LOCATE('abcabc', 'b') FROM DUMMY", "checks": "assumes 2"}
+{"id": "probe-locate-start", "sql": "SELECT LOCATE('abcabc', 'b', 3) FROM DUMMY", "checks": "assumes 5"}
+{"id": "probe-locate-miss", "sql": "SELECT LOCATE('abc', 'z') FROM DUMMY", "checks": "assumes 0"}
+{"id": "probe-locate-start-miss", "sql": "SELECT LOCATE('abcabc', 'a', 5) FROM DUMMY", "checks": "assumes 0"}
+{"id": "probe-locate-empty", "sql": "SELECT LOCATE('abc', '') FROM DUMMY", "checks": "empty needle; mapping only accepts start <=1"}
+{"id": "probe-locate-start-0", "sql": "SELECT LOCATE('abcabc', 'b', 0) FROM DUMMY", "checks": "start 0"}
+{"id": "probe-locate-start-neg", "sql": "SELECT LOCATE('abcabc', 'b', -2) FROM DUMMY", "checks": "negative start"}
+{"id": "probe-locate-occurrence", "sql": "SELECT LOCATE('abcabcabc', 'b', 1, 2) FROM DUMMY", "checks": "occurrence 2 (mapping supports only on Trino)"}
+{"id": "probe-length-basic", "sql": "SELECT LENGTH('abcd') FROM DUMMY", "checks": "assumes 4"}
+{"id": "probe-length-nonascii", "sql": "SELECT LENGTH('Äb') FROM DUMMY", "checks": "character count"}
+{"id": "probe-length-trailing-space", "sql": "SELECT LENGTH('ab  ') FROM DUMMY", "checks": "trailing spaces counted"}
+{"id": "probe-upper-nonascii", "sql": "SELECT UPPER('äb') FROM DUMMY", "checks": "non ASCII upper casing"}
+{"id": "probe-lower-nonascii", "sql": "SELECT LOWER('ÄB') FROM DUMMY", "checks": "non ASCII lower casing"}
+{"id": "probe-ifnull-null", "sql": "SELECT IFNULL(NULL, 'b') FROM DUMMY", "checks": "b"}
+{"id": "probe-ifnull-value", "sql": "SELECT IFNULL('a', 'b') FROM DUMMY", "checks": "a"}
+{"id": "probe-concat-null", "sql": "SELECT 'a' || NULL || 'b' FROM DUMMY", "checks": "|| with NULL: HANA gives NULL"}
+{"id": "probe-empty-string-null", "sql": "SELECT CASE WHEN '' IS NULL THEN 1 ELSE 0 END FROM DUMMY", "checks": "HANA empty string is not NULL (unlike Oracle)"}
+{"id": "probe-abs-floor-ceil", "sql": "SELECT ABS(-3) || ',' || FLOOR(2.7) || ',' || CEIL(2.1) || ',' || FLOOR(-2.1) || ',' || CEIL(-2.1) FROM DUMMY", "checks": "assumes 3,2,3,-3,-2"}
+{"id": "probe-floor-type", "sql": "SELECT FLOOR(2.7) FROM DUMMY", "checks": "result type"}
+{"id": "probe-like-regexpr-flag-i", "sql": "SELECT CASE WHEN 'ABC' LIKE_REGEXPR 'a.c' FLAG 'i' THEN 1 ELSE 0 END FROM DUMMY", "checks": "assumes 1"}
+{"id": "probe-like-regexpr-no-flag", "sql": "SELECT CASE WHEN 'ABC' LIKE_REGEXPR 'a.c' THEN 1 ELSE 0 END FROM DUMMY", "checks": "case sensitive; assumes 0"}
+{"id": "probe-like-regexpr-newline", "sql": "SELECT CASE WHEN 'a' || CHAR(10) || 'c' LIKE_REGEXPR 'a.c' THEN 1 ELSE 0 END FROM DUMMY", "checks": "does . match newline; PG ~ matches, DuckDB RE2 does not"}
+{"id": "probe-like-regexpr-empty", "sql": "SELECT CASE WHEN 'abc' LIKE_REGEXPR '' THEN 1 ELSE 0 END FROM DUMMY", "checks": "empty pattern; assumes 1"}
+{"id": "probe-like-regexpr-unanchored", "sql": "SELECT CASE WHEN 'b' LIKE_REGEXPR 'abc|b' THEN 1 ELSE 0 END FROM DUMMY", "checks": "unanchored vs whole value; mapping assumes unanchored (1)"}
+{"id": "probe-like-regexpr-unanchored-2", "sql": "SELECT CASE WHEN 'xxABCxx' LIKE_REGEXPR 'B' THEN 1 ELSE 0 END FROM DUMMY", "checks": "substring match; assumes 1"}
+{"id": "probe-like-regexpr-anchored", "sql": "SELECT CASE WHEN 'abc' LIKE_REGEXPR '^b' THEN 1 ELSE 0 END FROM DUMMY", "checks": "assumes 0"}
+{"id": "probe-like-regexpr-nonascii-i", "sql": "SELECT CASE WHEN 'ÄBC' LIKE_REGEXPR 'äbc' FLAG 'i' THEN 1 ELSE 0 END FROM DUMMY", "checks": "non ASCII case folding with FLAG i"}
+{"id": "probe-like-regexpr-number", "sql": "SELECT CASE WHEN 12345 LIKE_REGEXPR '23' THEN 1 ELSE 0 END FROM DUMMY", "checks": "non string operand"}
+{"id": "probe-like-regexpr-null", "sql": "SELECT CASE WHEN NOT ('a' LIKE_REGEXPR NULL) THEN 1 ELSE 0 END FROM DUMMY", "checks": "NULL pattern"}
+{"id": "probe-like-regexpr-dot-star", "sql": "SELECT CASE WHEN 'abc' LIKE_REGEXPR '.*' THEN 1 ELSE 0 END FROM DUMMY", "checks": "1"}
+{"id": "probe-like-regexpr-backslash-d", "sql": "SELECT CASE WHEN 'a1' LIKE_REGEXPR '\\d' THEN 1 ELSE 0 END FROM DUMMY", "checks": "\\d support (mapping rejects \\w, \\b)"}
+{"id": "probe-like-regexpr-quote", "sql": "SELECT CASE WHEN 'it''s colour' LIKE_REGEXPR 'it''s colou?r' FLAG 'i' THEN 1 ELSE 0 END FROM DUMMY", "checks": "quote handling"}
+{"id": "probe-not-like-regexpr", "sql": "SELECT CASE WHEN 'abc' NOT LIKE_REGEXPR '^b' THEN 1 ELSE 0 END FROM DUMMY", "checks": "assumes 1"}
+{"id": "probe-like-underscore", "sql": "SELECT CASE WHEN 'a' LIKE '_' THEN 1 ELSE 0 END FROM DUMMY", "checks": "plain LIKE"}
+{"id": "probe-contains-subquery", "sql": "SELECT COUNT(*) FROM (SELECT 'Type 2 Diabetes' AS s FROM DUMMY UNION ALL SELECT '50% off' FROM DUMMY) AS t WHERE CONTAINS(s, 'DIAB', FUZZY(0.5))", "checks": "CONTAINS needs a column store table column; subquery likely errors (not probed on real tables)"}
+{"id": "probe-sequence-nextval-twice", "sql": "SELECT t6c_seq.NEXTVAL AS a, t6c_seq.NEXTVAL AS b FROM DUMMY", "checks": "NEXTVAL twice in one SELECT: HANA evaluates once per row (a = b) vs PG per call (1, 2)", "setup": ["CREATE SEQUENCE t6c_seq START WITH 1"], "teardown": ["DROP SEQUENCE t6c_seq"]}
+{"id": "probe-sequence-nextval-currval", "sql": "SELECT t6c_seq.NEXTVAL AS a, t6c_seq.CURRVAL AS b FROM DUMMY", "checks": "NEXTVAL and CURRVAL in one SELECT", "setup": ["CREATE SEQUENCE t6c_seq START WITH 1"], "teardown": ["DROP SEQUENCE t6c_seq"]}
+{"id": "probe-sequence-nextval-two-rows", "sql": "SELECT t6c_seq.NEXTVAL AS a FROM (SELECT 1 FROM DUMMY UNION ALL SELECT 2 FROM DUMMY)", "checks": "NEXTVAL per row", "setup": ["CREATE SEQUENCE t6c_seq START WITH 1"], "teardown": ["DROP SEQUENCE t6c_seq"]}
+{"id": "probe-current-user-nonnull", "sql": "SELECT CASE WHEN CURRENT_USER IS NOT NULL THEN 1 ELSE 0 END FROM DUMMY", "checks": "assumes 1"}
+{"id": "probe-current-user-window", "sql": "SELECT SUM(c) FROM (SELECT COUNT(1) OVER (PARTITION BY CURRENT_USER) AS c FROM (SELECT 1 AS a FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY))", "checks": "assumes 9"}
+{"id": "probe-order-nulls", "sql": "SELECT TO_VARCHAR(x) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT CAST(NULL AS INTEGER) FROM DUMMY) ORDER BY x", "checks": "default null ordering ascending (HANA: NULLS FIRST)"}
+{"id": "probe-string-agg-order", "sql": "SELECT STRING_AGG(s, ',' ORDER BY s) FROM (SELECT 'b' AS s FROM DUMMY UNION ALL SELECT 'a' FROM DUMMY)", "checks": "assumes a,b"}
+{"id": "probe-integer-division", "sql": "SELECT 7 / 2 FROM DUMMY", "checks": "INTEGER / INTEGER: decimal (3.5) in HANA vs integer in PG/DuckDB"}
+{"id": "probe-integer-division-type", "sql": "SELECT TO_VARCHAR(7 / 2) FROM DUMMY", "checks": "text of 7/2"}
+{"id": "probe-mod-neg", "sql": "SELECT MOD(-7, 3) FROM DUMMY", "checks": "sign of MOD"}
+{"id": "probe-days-between-ts-backward", "sql": "SELECT DAYS_BETWEEN(TO_TIMESTAMP('2020-01-02 01:00:00'), TO_TIMESTAMP('2020-01-01 23:00:00')) FROM DUMMY", "checks": "DAYS_BETWEEN elapsed time backwards under a day"}
+{"id": "probe-days-between-ts-under-two", "sql": "SELECT DAYS_BETWEEN(TO_TIMESTAMP('2020-01-01 10:00:00'), TO_TIMESTAMP('2020-01-03 09:00:00')) FROM DUMMY", "checks": "47 hours: elapsed days truncate to 1"}
+{"id": "probe-days-between-ts-under-two-back", "sql": "SELECT DAYS_BETWEEN(TO_TIMESTAMP('2020-01-03 09:00:00'), TO_TIMESTAMP('2020-01-01 10:00:00')) FROM DUMMY", "checks": "-47 hours: truncation toward zero (-1) or floor (-2)"}
+{"id": "probe-days-between-ts-exact", "sql": "SELECT DAYS_BETWEEN(TO_TIMESTAMP('2020-01-01 10:00:00'), TO_TIMESTAMP('2020-01-02 10:00:00')) FROM DUMMY", "checks": "exactly 24 hours"}
+{"id": "probe-days-between-date-ts", "sql": "SELECT DAYS_BETWEEN(TO_DATE('2020-01-01'), TO_TIMESTAMP('2020-01-01 23:00:00')) FROM DUMMY", "checks": "DATE and TIMESTAMP mixed"}
+{"id": "probe-days-between-strings", "sql": "SELECT DAYS_BETWEEN('2020-01-01 23:00:00', '2020-01-02 01:00:00') FROM DUMMY", "checks": "string arguments"}
+{"id": "probe-months-between-ts-time", "sql": "SELECT MONTHS_BETWEEN(TO_TIMESTAMP('2020-01-15 10:00:00'), TO_TIMESTAMP('2020-02-15 09:00:00')) FROM DUMMY", "checks": "time of day decides a completed month? date-based 1, elapsed 0"}
+{"id": "probe-years-between-ts-time", "sql": "SELECT YEARS_BETWEEN(TO_TIMESTAMP('2019-06-01 10:00:00'), TO_TIMESTAMP('2020-06-01 09:00:00')) FROM DUMMY", "checks": "time of day decides a completed year? date-based 1, elapsed 0"}
+{"id": "probe-seconds-between-frac", "sql": "SELECT SECONDS_BETWEEN(TO_TIMESTAMP('2020-01-01 00:00:00.9'), TO_TIMESTAMP('2020-01-01 00:00:02.1')) FROM DUMMY", "checks": "fractional seconds: elapsed 1.2 -> 1, whole-second difference 2"}
+{"id": "probe-seconds-between-frac-back", "sql": "SELECT SECONDS_BETWEEN(TO_TIMESTAMP('2020-01-01 00:00:02.1'), TO_TIMESTAMP('2020-01-01 00:00:00.9')) FROM DUMMY", "checks": "fractional seconds backwards"}
+{"id": "probe-add-days-neg-fraction", "sql": "SELECT TO_VARCHAR(ADD_DAYS(DATE '2020-01-01', -1.5)) FROM DUMMY", "checks": "negative fraction: truncation 2019-12-31, floor 2019-12-30"}
+{"id": "probe-add-days-fraction-1.9", "sql": "SELECT TO_VARCHAR(ADD_DAYS(DATE '2020-01-01', 1.9)) FROM DUMMY", "checks": "truncation 2020-01-02, rounding 2020-01-03"}
+{"id": "probe-add-days-ts-fraction", "sql": "SELECT TO_VARCHAR(ADD_DAYS(TO_TIMESTAMP('2020-01-01 10:00:00'), 1.5)) FROM DUMMY", "checks": "fractional days on a timestamp"}
+{"id": "probe-add-days-ts-neg-fraction", "sql": "SELECT TO_VARCHAR(ADD_DAYS(TO_TIMESTAMP('2020-01-01 10:00:00'), -1.5)) FROM DUMMY", "checks": "negative fractional days on a timestamp"}
+{"id": "probe-add-months-fraction", "sql": "SELECT TO_VARCHAR(ADD_MONTHS(DATE '2020-01-15', 1.9)) FROM DUMMY", "checks": "fractional months"}
+{"id": "probe-add-years-fraction", "sql": "SELECT TO_VARCHAR(ADD_YEARS(DATE '2020-01-15', 1.9)) FROM DUMMY", "checks": "fractional years"}
+{"id": "probe-add-days-double", "sql": "SELECT TO_VARCHAR(ADD_DAYS(DATE '2020-01-01', TO_DOUBLE(1.9))) FROM DUMMY", "checks": "DOUBLE day count"}
+{"id": "probe-add-seconds-fraction", "sql": "SELECT TO_VARCHAR(ADD_SECONDS(TO_TIMESTAMP('2020-01-01 00:00:00'), 1.5)) FROM DUMMY", "checks": "fractional seconds"}
+{"id": "probe-cast-varchar-space-int", "sql": "SELECT CAST(' 10 ' AS INT) FROM DUMMY", "checks": "surrounding spaces"}
+{"id": "probe-cast-varchar-plus-int", "sql": "SELECT CAST('+10' AS INT) FROM DUMMY", "checks": "leading plus"}
+{"id": "probe-cast-varchar-neg-int", "sql": "SELECT CAST('-10' AS INT) FROM DUMMY", "checks": "negative integer text"}
+{"id": "probe-cast-varchar-10.0-int", "sql": "SELECT CAST('10.0' AS INT) FROM DUMMY", "checks": "zero fraction in text"}
+{"id": "probe-cast-varchar-exp-int", "sql": "SELECT CAST('1e1' AS INT) FROM DUMMY", "checks": "exponent in text"}
+{"id": "probe-cast-varchar-col-int", "sql": "SELECT CAST(s AS INT) FROM (SELECT '10.9' AS s FROM DUMMY)", "checks": "VARCHAR column with a fraction"}
+{"id": "probe-cast-varchar-col-ok-int", "sql": "SELECT CAST(s AS INT) FROM (SELECT '1990' AS s FROM DUMMY)", "checks": "VARCHAR column with an integer"}
+{"id": "probe-cast-decimal-col-int", "sql": "SELECT CAST(d AS INT) FROM (SELECT 10.9 AS d FROM DUMMY)", "checks": "DECIMAL column truncates"}
+{"id": "probe-cast-double-col-int", "sql": "SELECT CAST(d AS INT) FROM (SELECT TO_DOUBLE(-10.9) AS d FROM DUMMY)", "checks": "DOUBLE column truncates"}
+{"id": "probe-cast-varchar-bigint-fraction", "sql": "SELECT CAST('10.9' AS BIGINT) FROM DUMMY", "checks": "BIGINT of text with a fraction"}
+{"id": "probe-to-bigint-fraction", "sql": "SELECT TO_BIGINT('10.9') FROM DUMMY", "checks": "TO_BIGINT of text with a fraction"}
+{"id": "probe-to-integer-space", "sql": "SELECT TO_INTEGER(' 42') FROM DUMMY", "checks": "TO_INTEGER of text with a leading space"}
+{"id": "probe-to-integer-col", "sql": "SELECT TO_INTEGER(s) FROM (SELECT '10.9' AS s FROM DUMMY)", "checks": "TO_INTEGER of a VARCHAR column with a fraction"}
+{"id": "probe-to-integer-decimal-col", "sql": "SELECT TO_INTEGER(d) FROM (SELECT -10.9 AS d FROM DUMMY)", "checks": "TO_INTEGER of a DECIMAL column"}
+{"id": "probe-to-decimal-neg-string", "sql": "SELECT TO_DECIMAL('-2.555', 10, 2) FROM DUMMY", "checks": "negative text: truncation -2.55, floor -2.56"}
+{"id": "probe-to-decimal-num-2.555", "sql": "SELECT TO_DECIMAL(2.555, 10, 2) FROM DUMMY", "checks": "exact numeric input"}
+{"id": "probe-to-decimal-num-neg-2.555", "sql": "SELECT TO_DECIMAL(-2.555, 10, 2) FROM DUMMY", "checks": "negative exact numeric input"}
+{"id": "probe-to-decimal-double", "sql": "SELECT TO_DECIMAL(TO_DOUBLE(2.555), 10, 2) FROM DUMMY", "checks": "DOUBLE input"}
+{"id": "probe-to-decimal-string-col", "sql": "SELECT TO_DECIMAL(s, 10, 2) FROM (SELECT '2.555' AS s FROM DUMMY)", "checks": "VARCHAR column input"}
+{"id": "probe-cast-decimal-2.555", "sql": "SELECT CAST(2.555 AS DECIMAL(10,2)) FROM DUMMY", "checks": "DECIMAL cast of an exact numeric"}
+{"id": "probe-cast-varchar-decimal-2.555", "sql": "SELECT CAST('2.555' AS DECIMAL(10,2)) FROM DUMMY", "checks": "DECIMAL cast of text"}
+{"id": "probe-round-double-neg-2.5", "sql": "SELECT ROUND(CAST(-2.5 AS DOUBLE)) FROM DUMMY", "checks": "half away from zero for negatives"}
+{"id": "probe-round-double-2.675", "sql": "SELECT ROUND(CAST(2.675 AS DOUBLE), 2) FROM DUMMY", "checks": "binary 2.67499999...: decimal rounding 2.68, binary 2.67"}
+{"id": "probe-round-double-1.005", "sql": "SELECT ROUND(CAST(1.005 AS DOUBLE), 2) FROM DUMMY", "checks": "binary 1.00499999...: decimal rounding 1.01, binary 1"}
+{"id": "probe-round-double-neg-digits", "sql": "SELECT ROUND(CAST(25 AS DOUBLE), -1) FROM DUMMY", "checks": "negative digits on a DOUBLE"}
+{"id": "probe-round-decimal-neg-digits", "sql": "SELECT ROUND(25, -1) FROM DUMMY", "checks": "negative digits on an integer"}
+{"id": "probe-round-double-col", "sql": "SELECT ROUND(d, 2) FROM (SELECT TO_DOUBLE(0.125) AS d FROM DUMMY)", "checks": "DOUBLE column"}
+{"id": "probe-round-to-double", "sql": "SELECT ROUND(TO_DOUBLE(2.5)) FROM DUMMY", "checks": "TO_DOUBLE argument"}
+{"id": "probe-like-regexpr-negclass-newline", "sql": "SELECT CASE WHEN 'a' || CHAR(10) || 'c' LIKE_REGEXPR 'a[^x]c' THEN 1 ELSE 0 END FROM DUMMY", "checks": "negated bracket expression and newline"}
+{"id": "probe-like-regexpr-dollar-newline", "sql": "SELECT CASE WHEN 'a' || CHAR(10) LIKE_REGEXPR 'a$' THEN 1 ELSE 0 END FROM DUMMY", "checks": "$ before a final newline"}
+{"id": "probe-like-regexpr-dollar-mid", "sql": "SELECT CASE WHEN 'a' || CHAR(10) || 'b' LIKE_REGEXPR 'a$' THEN 1 ELSE 0 END FROM DUMMY", "checks": "$ before an inner newline"}
+{"id": "probe-like-regexpr-caret-newline", "sql": "SELECT CASE WHEN 'a' || CHAR(10) || 'b' LIKE_REGEXPR '^b' THEN 1 ELSE 0 END FROM DUMMY", "checks": "^ after an inner newline"}
+{"id": "probe-like-regexpr-cr", "sql": "SELECT CASE WHEN 'a' || CHAR(13) || 'c' LIKE_REGEXPR 'a.c' THEN 1 ELSE 0 END FROM DUMMY", "checks": ". and carriage return"}
+{"id": "probe-like-regexpr-newline-flag-i", "sql": "SELECT CASE WHEN 'A' || CHAR(10) || 'c' LIKE_REGEXPR 'a.c' FLAG 'i' THEN 1 ELSE 0 END FROM DUMMY", "checks": ". and newline with FLAG i"}
+{"id": "probe-like-regexpr-dot-star-newline", "sql": "SELECT CASE WHEN 'a' || CHAR(10) || 'b' LIKE_REGEXPR 'a.*b' THEN 1 ELSE 0 END FROM DUMMY", "checks": ".* across a newline"}
+{"id": "probe-char-65", "sql": "SELECT CHAR(65) FROM DUMMY", "checks": "CHAR of an ASCII code"}
+{"id": "probe-median-int-2-3", "sql": "SELECT MEDIAN(x) FROM (SELECT 2 AS x FROM DUMMY UNION ALL SELECT 3 FROM DUMMY)", "checks": "integer median 2.5: half-even 2, half-up 3"}
+{"id": "probe-median-int-neg", "sql": "SELECT MEDIAN(x) FROM (SELECT -1 AS x FROM DUMMY UNION ALL SELECT -2 FROM DUMMY)", "checks": "integer median -1.5: half away -2, half-up/ceiling -1"}
+{"id": "probe-median-decimal", "sql": "SELECT MEDIAN(x) FROM (SELECT 1.0 AS x FROM DUMMY UNION ALL SELECT 2.0 FROM DUMMY)", "checks": "DECIMAL median 1.5"}
+{"id": "probe-median-decimal-scale", "sql": "SELECT MEDIAN(x) FROM (SELECT 1.00 AS x FROM DUMMY UNION ALL SELECT 1.25 FROM DUMMY)", "checks": "DECIMAL median below the scale (1.125)"}
+{"id": "probe-median-double-case", "sql": "SELECT MEDIAN(CASE WHEN x > 0 THEN TO_DOUBLE(x) END) FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY UNION ALL SELECT 4 FROM DUMMY)", "checks": "CASE of TO_DOUBLE"}
+{"id": "probe-median-double-col", "sql": "SELECT MEDIAN(y) FROM (SELECT TO_DOUBLE(x) y FROM (SELECT 1 AS x FROM DUMMY UNION ALL SELECT 2 FROM DUMMY UNION ALL SELECT 3 FROM DUMMY UNION ALL SELECT 4 FROM DUMMY))", "checks": "derived TO_DOUBLE column"}
+{"id": "probe-cast-decimal-string-col", "sql": "SELECT CAST(s AS DECIMAL(10,2)) FROM (SELECT '2.555' AS s FROM DUMMY)", "checks": "CAST of a string column to DECIMAL(p,s): truncation or rounding"}
+{"id": "probe-cast-decimal-neg-string-col", "sql": "SELECT CAST(s AS DECIMAL(10,2)) FROM (SELECT '-2.555' AS s FROM DUMMY)", "checks": "CAST of a negative string column to DECIMAL(p,s)"}
+{"id": "probe-cast-decimal-double-col", "sql": "SELECT CAST(d AS DECIMAL(10,2)) FROM (SELECT TO_DOUBLE(2.555) AS d FROM DUMMY)", "checks": "CAST of a DOUBLE column to DECIMAL(p,s)"}
+{"id": "probe-cast-decimal-decimal-col", "sql": "SELECT CAST(d AS DECIMAL(10,2)) FROM (SELECT 2.555 AS d FROM DUMMY)", "checks": "CAST of a DECIMAL column to DECIMAL(p,s)"}
+{"id": "probe-to-varchar-to-timestamp-frac", "sql": "SELECT UPPER(TO_VARCHAR(TO_TIMESTAMP('2020-01-15 10:20:30.5'))) FROM DUMMY", "checks": "string form of a TIMESTAMP with a fraction"}
+{"id": "probe-upper-timestamp-col", "sql": "SELECT UPPER(ts) FROM (SELECT TO_TIMESTAMP('2020-01-15 10:20:30') AS ts FROM DUMMY)", "checks": "UPPER of a TIMESTAMP column: HANA's string form"}
+{"id": "probe-upper-integer-col", "sql": "SELECT UPPER(x) FROM (SELECT 42 AS x FROM DUMMY)", "checks": "UPPER of an INTEGER column"}
+{"id": "probe-lower-date-col", "sql": "SELECT LOWER(d) FROM (SELECT TO_DATE('2020-01-15') AS d FROM DUMMY)", "checks": "LOWER of a DATE column"}
+{"id": "probe-upper-decimal-col", "sql": "SELECT UPPER(d) FROM (SELECT 2.50 AS d FROM DUMMY)", "checks": "UPPER of a DECIMAL column"}

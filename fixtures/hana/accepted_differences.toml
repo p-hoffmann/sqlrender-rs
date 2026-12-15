@@ -1,0 +1,22 @@
+# Corpus statements whose PostgreSQL or DuckDB rows differ from HANA's (hana_eunomia.rs,
+# corpus_runs_on_eunomia), in groups: the reason, `bug = true` where the translation is wrong
+# (to be fixed; the test then asks to remove the statement), `error`, a text the difference must
+# contain (else the statement fails), the targets and the statement ids.
+
+[[accepted]]
+reason = "Join R.CONCEPT_NAME = P.\"GENDER_CONCEPT_ID\" (a string column with an integer column, no parameter): HANA converts implicitly; PostgreSQL rejects character varying = integer (DuckDB converts)."
+bug = true
+error = "does not exist: character varying = integer"
+targets = ["postgresql"]
+ids = [
+  "hana-0009",
+]
+
+[[accepted]]
+reason = "CONTAINS(..., FUZZY) is translated as a case-insensitive substring match (D2E parity); HANA's fuzzy term search finds no row for this search text. Accepted deviation (Task 5 ruling)."
+bug = false
+error = "3 rows, HANA 0"
+targets = ["postgresql", "duckdb"]
+ids = [
+  "hana-0777",
+]
