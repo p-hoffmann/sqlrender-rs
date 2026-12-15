@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  FORK_REF: b4e43e44f353dcd527cb2169028035fb9418da9b
+  FORK_REF: 7d3ea413b7c9971be2dd1a487908b92a4d08a8c4
 
 jobs:
   # Every test of polyglot-sql (default features), with the sqlglot and ClickHouse fixtures
@@ -33,10 +33,14 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - name: Extract sqlglot and ClickHouse fixtures
         run: make extract-all-fixtures
+      # Without debug info and with two jobs, linking every test binary fits the runner's
+      # memory and disk.
       - name: cargo test -p polyglot-sql
         env:
           RUST_MIN_STACK: '16777216'
-        run: cargo test -p polyglot-sql --no-fail-fast
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: cargo test -p polyglot-sql --no-fail-fast -j 2
 
   # The fork CI's feature-gate checks.
   feature-gates:
