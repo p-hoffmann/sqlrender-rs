@@ -9,6 +9,7 @@ not SqlRender's regex replacement patterns.
 - `crates/sqlrender-cli`: a command-line front end.
 - `crates/sqlrender-jni` and `bindings/java`: the Java binding, a jar with the `org.ohdsi.sql` API.
 - `bindings/r`: the R binding, the package `SqlRenderRs`.
+- `bindings/wasm`: the WebAssembly binding for Deno and Node (`translate`, `translateFrom`).
 
 ## Status
 
@@ -99,6 +100,35 @@ connection, which is a DatabaseConnector concern, so `translate` never calls it.
 
 polyglot-sql is built from a patch-queue fork (`[patch.crates-io]` in `Cargo.toml`) that
 carries fixes not yet released upstream.
+
+## HANA input
+
+`translate_from(sql, source, target, &opts)` reads `source`, a `SourceDialect` name:
+`"sql server"` is OHDSI SQL, exactly as `translate` reads it; `"hana"` is SAP HANA SQL as
+Data2Evidence writes it, parsed by polyglot's HANA dialect and written for the target without
+SqlRender's rules. `SourceDialect::Hana.targets()` lists the targets HANA is read for:
+`postgresql`, `duckdb` and `trexdb`, whose mappings are checked against HANA Express. Every other
+target, and every HANA construct without a verified mapping (also `MERGE` and `UPDATE … FROM`),
+is `TranslateError::Unsupported { construct, target }`, never passed through.
+`transpile(sql, "hana", write)` reads HANA the same way; HANA as `write` is unsupported.
+
+`TranslateOptions` carries what HANA input needs and `translate` ignores:
+`with_schema_placeholder(name, value)` for `$$NAME$$` schema placeholders,
+`with_param_style(ParamStyle::Question | ParamStyle::Dollar)` for how `?` parameters are written,
+`with_param_types([ParamType::Text | Number | Date | Timestamp | Binary])` (a date or timestamp
+parameter is cast, a binary one never) and `with_upsert_key(table, columns)` for
+`UPSERT … WITH PRIMARY KEY`, which becomes `INSERT … ON CONFLICT`.
+
+The module docs of `crates/sqlrender-core/src/ast/hana_dialect.rs` list where the result can
+still differ from HANA; `fixtures/hana/README.md` describes the D2E corpus and the HANA ground
+truth it is compared with.
+
+## WebAssembly
+
+`bindings/wasm` builds `sqlrender-core` for Deno and Node: `translate(sql, target, options?)`
+and `translateFrom(sql, source, target, options?)` throw `SqlRenderError` with a `kind` (and
+`construct` for an unsupported HANA construct). Nesting is limited, because WebAssembly runs on
+the host's call stack; see `bindings/wasm/README.md`.
 
 ## R and Java bindings
 
