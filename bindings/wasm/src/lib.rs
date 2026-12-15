@@ -87,6 +87,16 @@ impl Options {
         if !value.is_object() {
             return Err(Failure::new("InvalidOption", "options must be an object"));
         }
+        // A mistyped or unsupported name (`paramstyle`, `upsertKeys`) would be ignored silently.
+        for key in js_sys::Object::keys(&js_sys::Object::from(value.clone())).iter() {
+            let key = key.as_string().unwrap_or_default();
+            if !OPTION_NAMES.contains(&key.as_str()) {
+                return Err(invalid(format!(
+                    "unknown option {key} (options are {})",
+                    OPTION_NAMES.join(", ")
+                )));
+            }
+        }
         Ok(Self {
             temp_emulation_schema: string_field(value, "tempEmulationSchema")?,
             session_id: string_field(value, "sessionId")?,
@@ -110,6 +120,15 @@ impl Options {
     }
 }
 
+/// The option names [`Options::from_js`] reads.
+const OPTION_NAMES: [&str; 5] = [
+    "tempEmulationSchema",
+    "sessionId",
+    "schemaPlaceholders",
+    "paramStyle",
+    "paramTypes",
+];
+
 fn invalid(msg: impl Into<String>) -> Failure {
     Failure::new("InvalidOption", msg)
 }
@@ -129,7 +148,8 @@ fn placeholders_field(obj: &JsValue) -> Result<BTreeMap<String, String>, Failure
         return Ok(BTreeMap::new());
     };
     let bad = || invalid("option schemaPlaceholders must be an object of strings");
-    if !v.is_object() || js_sys::Array::is_array(&v) {
+    // Object.entries of a Map is empty, so its entries would be dropped.
+    if !v.is_object() || js_sys::Array::is_array(&v) || v.is_instance_of::<js_sys::Map>() {
         return Err(bad());
     }
     let mut map = BTreeMap::new();
