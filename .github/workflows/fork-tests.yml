@@ -1,6 +1,5 @@
 name: fork-tests
 
-# The polyglot fork's own Actions are disabled; this runs its test suites at a pinned commit.
 on:
   push:
     branches: ['fork-tests-*']
@@ -8,19 +7,27 @@ on:
 permissions:
   contents: read
 
-env:
-  FORK_REF: 7d3ea413b7c9971be2dd1a487908b92a4d08a8c4
-
 jobs:
-  red:
+  # Where two suites the fork's own CI does not run started failing.
+  bisect:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref:
+          - 6002f49935c400aa7bc5a18f1ac19dd19d9bbc02
+          - c6d756d
+          - 7d3ea413b7c9971be2dd1a487908b92a4d08a8c4
     steps:
       - uses: actions/checkout@v7
         with:
           repository: p-hoffmann/polyglot
-          ref: ${{ env.FORK_REF }}
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: Swatinem/rust-cache@v2
         with:
-          key: fork-red
-      - run: cargo test -p polyglot-sql --test dialect_matrix hana_regressions
+          key: fork-bisect
+      - run: cargo test -p polyglot-sql --no-fail-fast --test sqlglot_compat --test tpch_transpile_stack
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
