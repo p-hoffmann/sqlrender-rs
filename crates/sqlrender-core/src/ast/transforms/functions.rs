@@ -44,9 +44,14 @@ pub(crate) fn round_cast_type(target: TargetDialect) -> Option<&'static str> {
         T::Redshift => Some("FLOAT"),
         T::Impala | T::Hive | T::Spark => Some("DOUBLE"),
         T::Sqlite | T::SqliteExtended => Some("REAL"),
-        T::SqlServer | T::Oracle | T::Pdw | T::BigQuery | T::Snowflake | T::Synapse | T::Iris => {
-            None
-        }
+        T::SqlServer
+        | T::Oracle
+        | T::Pdw
+        | T::BigQuery
+        | T::Snowflake
+        | T::Synapse
+        | T::Iris
+        | T::Hana => None,
     }
 }
 

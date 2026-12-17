@@ -21,6 +21,11 @@ pub enum TargetDialect {
     Synapse,
     Iris,
     TrexDb,
+    /// SAP HANA: a target only for DuckDB input ([`SourceDialect::DuckDb`], through
+    /// [`crate::translate_duckdb_to_hana()`]). It is not a SqlRender dialect: it is not in
+    /// [`TargetDialect::all()`], [`TargetDialect::from_name`] does not know it, and OHDSI SQL
+    /// and HANA input do not translate to it.
+    Hana,
 }
 
 const ALL: [TargetDialect; 17] = [
@@ -89,10 +94,11 @@ impl TargetDialect {
             Self::Synapse => "synapse",
             Self::Iris => "iris",
             Self::TrexDb => "trexdb",
+            Self::Hana => "hana",
         }
     }
 
-    /// Case-insensitive lookup by SqlRender name.
+    /// Case-insensitive lookup by SqlRender name, among [`TargetDialect::all()`].
     pub fn from_name(s: &str) -> Result<Self, TranslateError> {
         let wanted = s.trim().to_ascii_lowercase();
         ALL.iter()
@@ -107,6 +113,7 @@ impl TargetDialect {
             })
     }
 
+    /// Every SqlRender dialect, in SqlRender's order ([`TargetDialect::Hana`] is not one).
     pub fn all() -> &'static [TargetDialect] {
         &ALL
     }
@@ -117,23 +124,34 @@ pub fn supported_dialects() -> &'static [TargetDialect] {
 }
 
 /// The dialect [`crate::translate_from()`] reads, by [`SourceDialect::name`]; it parses from
-/// that name (`"hana".parse::<SourceDialect>()`).
+/// that name (`"hana".parse::<SourceDialect>()`). DuckDB input translates to HANA only, through
+/// [`crate::translate_duckdb_to_hana()`], which needs the HANA catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SourceDialect {
     /// OHDSI SQL: T-SQL with SqlRender's `@parameters`, as [`crate::translate()`] reads it.
     SqlServer,
     /// SAP HANA SQL.
     Hana,
+    /// DuckDB SQL, pushed down to SAP HANA (see [`crate::translate_duckdb_to_hana()`]).
+    DuckDb,
 }
 
-const SOURCES: [SourceDialect; 2] = [SourceDialect::SqlServer, SourceDialect::Hana];
+const SOURCES: [SourceDialect; 3] = [
+    SourceDialect::SqlServer,
+    SourceDialect::Hana,
+    SourceDialect::DuckDb,
+];
+
+/// The only target of DuckDB input.
+const DUCKDB_TARGETS: [TargetDialect; 1] = [TargetDialect::Hana];
 
 impl SourceDialect {
-    /// The dialect's name: `"sql server"` or `"hana"`.
+    /// The dialect's name: `"sql server"`, `"hana"` or `"duckdb"`.
     pub fn name(&self) -> &'static str {
         match self {
             Self::SqlServer => "sql server",
             Self::Hana => "hana",
+            Self::DuckDb => "duckdb",
         }
     }
 
@@ -144,11 +162,13 @@ impl SourceDialect {
 
     /// The targets this source translates to: every supported dialect for OHDSI SQL;
     /// PostgreSQL, DuckDB and TrexDB for HANA, the targets whose HANA mappings are verified
-    /// against HANA (every other target is [`crate::TranslateError::Unsupported`]).
+    /// against HANA (every other target is [`crate::TranslateError::Unsupported`]); HANA alone
+    /// for DuckDB.
     pub fn targets(&self) -> &'static [TargetDialect] {
         match self {
             Self::SqlServer => supported_dialects(),
             Self::Hana => &crate::ast::hana_dialect::VERIFIED_TARGETS,
+            Self::DuckDb => &DUCKDB_TARGETS,
         }
     }
 }
@@ -181,6 +201,10 @@ impl FromStr for SourceDialect {
 /// `temp_table_prefix(TargetDialect::Oracle, None)`.
 pub fn temp_table_prefix(target: TargetDialect, temp_emulation_schema: Option<&str>) -> String {
     use crate::ast::profile::{profile, TempStrategy};
+    // Not a SqlRender dialect: OHDSI SQL does not translate to it.
+    if target == TargetDialect::Hana {
+        return String::new();
+    }
     // Snowflake's temp tables are its own, but SqlRender names them as an emulating target
     // does (see `ast::transforms::snowflake`).
     let prefixed = target == TargetDialect::Snowflake
@@ -206,6 +230,26 @@ mod tests {
             assert_eq!(TargetDialect::from_name(d.name()).unwrap(), *d);
         }
         assert_eq!(TargetDialect::all().len(), 17);
+    }
+
+    /// HANA is a target of DuckDB input only.
+    #[test]
+    fn hana_is_a_target_of_duckdb_only() {
+        assert!(!TargetDialect::all().contains(&TargetDialect::Hana));
+        assert!(!supported_dialects().contains(&TargetDialect::Hana));
+        assert!(matches!(
+            TargetDialect::from_name("hana"),
+            Err(TranslateError::UnknownDialect(_))
+        ));
+        assert_eq!(SourceDialect::DuckDb.targets(), &[TargetDialect::Hana]);
+        for source in [SourceDialect::SqlServer, SourceDialect::Hana] {
+            assert!(!source.targets().contains(&TargetDialect::Hana));
+        }
+        assert_eq!(
+            "DuckDB".parse::<SourceDialect>().unwrap(),
+            SourceDialect::DuckDb
+        );
+        assert_eq!(temp_table_prefix(TargetDialect::Hana, Some("scratch")), "");
     }
 
     #[test]
