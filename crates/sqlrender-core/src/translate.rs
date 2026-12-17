@@ -67,12 +67,20 @@ pub fn translate_from(
 /// `h.cdm.person`); every table must be in it, as `<catalog_alias>.<schema>.<table>`, or, with
 /// a `default_schema` (the DuckDB session's default is that catalog and schema), as
 /// `<schema>.<table>` or `<table>`. A `WITH` query's own names are its own. `catalog` gives
-/// HANA's spelling of each schema, table and column; DuckDB matches them ignoring case.
+/// HANA's spelling of each schema, table and column, and each column's type; DuckDB matches
+/// names ignoring case.
+///
+/// With a `default_schema`, a one- or two-part name is taken to be a HANA table, but DuckDB
+/// may resolve it otherwise: a temporary table of the session with that name comes first, and
+/// `x.t` may be table `t` of a DuckDB catalog `x` (`temp`, `system`, `memory`, or another
+/// attached database). The caller must rule both out (or pass no `default_schema`); this
+/// function cannot see DuckDB's session.
 ///
 /// The result's select list is exactly [`crate::PushdownSql::columns`] items, aliased `"c1"` …
 /// `"cN"` in order; `*` and `t.*` are expanded from `catalog`. Anything without a translation
 /// known to give DuckDB's result (another statement kind, another catalog, a parameter, a
-/// function, …) is [`TranslateError::Unsupported`], with `target` `"hana"`.
+/// function, a comparison of operands DuckDB and HANA convert differently, …) is
+/// [`TranslateError::Unsupported`], with `target` `"hana"`.
 pub fn translate_duckdb_to_hana(
     sql: &str,
     catalog_alias: &str,

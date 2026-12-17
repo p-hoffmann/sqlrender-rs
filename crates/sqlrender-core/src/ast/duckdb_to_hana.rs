@@ -6,24 +6,38 @@
 //! the result on HANA must be DuckDB's:
 //!
 //! - one `SELECT`, with a `WITH` (not recursive) at the top: `FROM` with catalog tables and
-//!   `WITH` names, comma, `CROSS`, `INNER` and `LEFT` joins, `WHERE`, `GROUP BY` and `ORDER BY`
-//!   (`WITH` queries: `FROM` and `WHERE` only);
-//! - column references, `*` and `t.*`, string and decimal number literals, `NULL`, the
-//!   comparisons `=`, `<>`, `<`, `<=`, `>`, `>=`, `AND`, `OR`, `NOT`, `IS [NOT] NULL` and
-//!   parentheses.
+//!   `WITH` names, either a comma list or a chain of `CROSS`, `INNER` and `LEFT` joins,
+//!   `WHERE`, `GROUP BY` and `ORDER BY` (`WITH` queries: `FROM` and `WHERE` only);
+//! - in the select list, columns, `*` and `t.*` only (a literal's or a condition's output type
+//!   differs between the two);
+//! - in conditions, column references, string literals, integer literals within `INTEGER`,
+//!   decimal literals of at most 18 digits, `NULL`, the comparisons `=`, `<>`, `<`, `<=`, `>`,
+//!   `>=`, `AND`, `OR`, `NOT`, `IS [NOT] NULL` and parentheses.
+//!
+//! ## Types
+//!
+//! DuckDB and HANA convert mixed operands differently: `varchar_col = 5` compares text on
+//! DuckDB (the number becomes `VARCHAR`) and numbers on HANA. Every operand therefore has a
+//! [`Class`]: a column's from its HANA type ([`HanaColumn::data_type`]), a literal's from its
+//! kind. A comparison is translated only when both sides are of the same known class (`NULL`
+//! compares with anything, a predicate with nothing); `AND`, `OR`, `NOT`, `WHERE` and `ON`
+//! take predicates only (not a `BOOLEAN` column, which HANA does not read as one).
 //!
 //! ## Names
 //!
 //! DuckDB matches every name ignoring case, quoted or not; HANA matches a quoted name exactly.
 //! Each table is resolved through the [`HanaCatalog`] to HANA's spelling of its schema, name
 //! and columns, and every column reference is written qualified and quoted
-//! (`"PERSON"."PERSON_ID"`), so HANA never resolves a name on its own. A name that matches no
-//! column, or more than one, is unsupported. Table aliases, `WITH` names and the columns of a
-//! `WITH` query are written in lower case, quoted.
+//! (`"PERSON"."PERSON_ID"`), so HANA never resolves a name on its own. Names are compared in
+//! ASCII lower case; a name DuckDB folds otherwise does not resolve, which fails closed. A
+//! name that matches no column, or more than one, is unsupported. Table aliases, `WITH` names
+//! and the columns of a `WITH` query are written in lower case, quoted.
 //!
 //! A table is `<catalog alias>.<schema>.<table>`, or, with a default schema, `<schema>.<table>`
 //! or `<table>` (a one-part name is a `WITH` name first, as in DuckDB). Any other catalog
 //! (DuckDB's own tables, `temp`, another attached database) is unsupported.
+//!
+//! A join's `ON` sees the tables to its left and its own, as in DuckDB.
 //!
 //! ## Output columns
 //!
@@ -39,18 +53,25 @@
 use super::is_parse_error;
 use crate::error::TranslateError;
 use polyglot_sql::expressions::{
-    Alias, BinaryOp, Column, From, GroupBy, Identifier, IsNull, Join, JoinKind, Literal, Null,
+    Alias, BinaryOp, Column, Cte, From, GroupBy, Identifier, IsNull, Join, JoinKind, Literal, Null,
     OrderBy, Ordered, Paren, Select, Star, TableRef, UnaryOp, Where, With,
 };
 use polyglot_sql::{Dialect, DialectType, Expression};
 use std::collections::HashSet;
 
 /// The HANA side of the names in a DuckDB statement: how HANA spells a schema, a table and
-/// its columns. DuckDB matches names ignoring case; HANA does not.
+/// its columns, and the columns' types. DuckDB matches names ignoring case; HANA does not.
+///
+/// With a default schema, [`crate::translate_duckdb_to_hana()`] reads a one- or two-part
+/// table name as a table of this catalog. DuckDB may read it otherwise: a session's temporary
+/// table of that name comes first, and a two-part name may name a DuckDB catalog (`temp`,
+/// `system`, `memory`, another attached database). The caller must make sure that cannot
+/// happen, or pass no default schema.
 pub trait HanaCatalog {
     /// Exact HANA spelling of a schema, or None if absent / ambiguous by case.
     fn schema(&self, name: &str) -> Option<String>;
-    /// Exact HANA spelling of a table and its columns in declared order.
+    /// Exact HANA spelling of a table (in the schema as [`HanaCatalog::schema`] spells it)
+    /// and its columns in declared order, or None if absent / ambiguous by case.
     fn table(&self, schema: &str, name: &str) -> Option<HanaTable>;
 }
 
@@ -59,8 +80,18 @@ pub trait HanaCatalog {
 pub struct HanaTable {
     /// The table's name as HANA spells it.
     pub name: String,
-    /// Its columns as HANA spells them, in declared order.
-    pub columns: Vec<String>,
+    /// Its columns, in declared order.
+    pub columns: Vec<HanaColumn>,
+}
+
+/// A column of a [`HanaTable`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HanaColumn {
+    /// The column's name as HANA spells it.
+    pub name: String,
+    /// HANA's `DATA_TYPE_NAME` of the column (`SYS.TABLE_COLUMNS`, `SYS.VIEW_COLUMNS`), such as
+    /// `INTEGER` or `NVARCHAR`.
+    pub data_type: String,
 }
 
 /// A statement for HANA and the number of columns it returns.
@@ -83,9 +114,43 @@ fn unsupported<T>(construct: impl Into<String>) -> Result<T> {
     })
 }
 
-/// How DuckDB compares names.
+/// How names are compared: DuckDB's case-insensitive match, in ASCII.
 fn key(name: &str) -> String {
-    name.to_lowercase()
+    name.to_ascii_lowercase()
+}
+
+/// What an operand is, for comparisons: two operands compare alike on DuckDB and HANA only
+/// when both are of the same known class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    Numeric,
+    String,
+    Datetime,
+    Boolean,
+    /// A predicate (a comparison, `IS NULL`, `AND`, …): a condition, never an operand.
+    Predicate,
+    /// `NULL`: compares with anything.
+    Null,
+    /// A type without verified comparisons (`CHAR`, `ALPHANUM`, LOBs, …).
+    Unknown,
+}
+
+/// The class of a HANA `DATA_TYPE_NAME`. `CHAR` and `NCHAR` (padding), `ALPHANUM` (compares
+/// digits as numbers) and `SHORTTEXT` are not strings here.
+fn class_of(data_type: &str) -> Class {
+    match data_type.trim().to_ascii_uppercase().as_str() {
+        "TINYINT" | "SMALLINT" | "INTEGER" | "BIGINT" | "DECIMAL" | "SMALLDECIMAL" | "REAL"
+        | "DOUBLE" => Class::Numeric,
+        "VARCHAR" | "NVARCHAR" => Class::String,
+        "DATE" | "TIME" | "SECONDDATE" | "TIMESTAMP" => Class::Datetime,
+        "BOOLEAN" => Class::Boolean,
+        _ => Class::Unknown,
+    }
+}
+
+fn comparable(a: Class, b: Class) -> bool {
+    let known = |c| !matches!(c, Class::Unknown | Class::Predicate);
+    (a == Class::Null && known(b)) || (b == Class::Null && known(a)) || (a == b && known(a))
 }
 
 pub(crate) fn translate(
@@ -135,10 +200,17 @@ struct Translator<'a> {
     catalog: &'a dyn HanaCatalog,
 }
 
+/// A column as written for HANA, with its class.
+#[derive(Clone)]
+struct Col {
+    name: String,
+    class: Class,
+}
+
 /// A `WITH` query: its name and columns, as written for HANA (lower case).
 struct CteDef {
     name: String,
-    columns: Vec<String>,
+    columns: Vec<Col>,
 }
 
 /// A table of a `FROM` clause: the name DuckDB matches it by ([`key`]), the qualifier written
@@ -146,7 +218,7 @@ struct CteDef {
 struct Source {
     key: String,
     qualifier: String,
-    columns: Vec<String>,
+    columns: Vec<Col>,
 }
 
 /// Where a column reference is.
@@ -215,9 +287,84 @@ fn take(e: &mut Expression) -> Expression {
     std::mem::replace(e, Expression::Null(Null))
 }
 
+/// A `WITH` as the translation reads it, without its queries: anything else is unsupported.
+fn plain_with(with: &With) -> bool {
+    let mut rest = with.clone();
+    rest.ctes.clear();
+    rest.leading_comments.clear();
+    rest == With {
+        ctes: Vec::new(),
+        recursive: false,
+        leading_comments: Vec::new(),
+        search: None,
+    }
+}
+
+/// A `WITH` query as the translation reads it (`name AS (query)`), without its name and query.
+fn plain_cte(cte: &Cte) -> bool {
+    let mut rest = cte.clone();
+    rest.alias = Identifier::new("");
+    rest.this = Expression::Null(Null);
+    rest.comments.clear();
+    rest == Cte {
+        alias: Identifier::new(""),
+        this: Expression::Null(Null),
+        columns: Vec::new(),
+        materialized: None,
+        key_expressions: Vec::new(),
+        alias_first: true,
+        comments: Vec::new(),
+    }
+}
+
+/// A join as the translation reads it (`[INNER | LEFT [OUTER] | CROSS] JOIN t [ON …]` or a
+/// comma), without its table, condition and kind.
+fn plain_join(join: &Join) -> bool {
+    let mut rest = join.clone();
+    rest.this = Expression::Null(Null);
+    rest.on = None;
+    rest.kind = JoinKind::Inner;
+    rest.use_inner_keyword = false;
+    rest.use_outer_keyword = false;
+    rest.comments.clear();
+    rest == Join {
+        this: Expression::Null(Null),
+        on: None,
+        using: Vec::new(),
+        kind: JoinKind::Inner,
+        use_inner_keyword: false,
+        use_outer_keyword: false,
+        deferred_condition: false,
+        join_hint: None,
+        match_condition: None,
+        pivots: Vec::new(),
+        comments: Vec::new(),
+        nesting_group: 0,
+        directed: false,
+        nearest: None,
+    }
+}
+
+/// A `*` as the translation reads it (`*` or `t.*`), without its table.
+fn plain_star(star: &Star) -> bool {
+    let mut rest = star.clone();
+    rest.table = None;
+    rest.trailing_comments.clear();
+    rest.span = None;
+    rest == Star {
+        ilike: None,
+        table: None,
+        except: None,
+        replace: None,
+        rename: None,
+        trailing_comments: Vec::new(),
+        span: None,
+    }
+}
+
 impl Translator<'_> {
     /// The top-level query, and its output column names (`c1` …).
-    fn query(&self, s: Select) -> Result<(Select, Vec<String>)> {
+    fn query(&self, s: Select) -> Result<(Select, Vec<Col>)> {
         let mut parts = parts(s)?;
         let mut ctes = Vec::new();
         let with = match parts.with.take() {
@@ -230,16 +377,12 @@ impl Translator<'_> {
     }
 
     fn with(&self, mut with: With, defs: &mut Vec<CteDef>) -> Result<With> {
-        if with.recursive || with.search.is_some() {
-            return unsupported("DuckDB recursive WITH");
+        if !plain_with(&with) {
+            return unsupported("DuckDB recursive WITH or WITH option");
         }
         let mut ctes = Vec::with_capacity(with.ctes.len());
         for mut cte in std::mem::take(&mut with.ctes) {
-            if !cte.columns.is_empty()
-                || cte.materialized.is_some()
-                || !cte.key_expressions.is_empty()
-                || !cte.alias_first
-            {
+            if !plain_cte(&cte) {
                 return unsupported("DuckDB WITH query with a column list or options");
             }
             let name = key(&cte.alias.name);
@@ -265,15 +408,22 @@ impl Translator<'_> {
         Ok(with)
     }
 
-    /// One `SELECT` and its output column names: `c1` … at the top, else the names DuckDB
-    /// gives its columns, in lower case.
-    fn select(&self, p: Parts, ctes: &[CteDef], top: bool) -> Result<(Select, Vec<String>)> {
+    /// One `SELECT` and its output columns: `c1` … at the top, else the names DuckDB gives
+    /// its columns, in lower case.
+    fn select(&self, p: Parts, ctes: &[CteDef], top: bool) -> Result<(Select, Vec<Col>)> {
         if !top && (p.group_by.is_some() || p.order_by.is_some() || !p.joins.is_empty()) {
             return unsupported("DuckDB WITH query with JOIN, GROUP BY or ORDER BY");
         }
         let Some(from) = p.from else {
             return unsupported("DuckDB SELECT without FROM");
         };
+        let comma =
+            from.expressions.len() > 1 || p.joins.iter().any(|j| j.kind == JoinKind::Implicit);
+        let explicit = p.joins.iter().any(|j| j.kind != JoinKind::Implicit);
+        if comma && explicit {
+            // `FROM a, b JOIN c ON …` joins `b` and `c` first: `ON` cannot see `a`.
+            return unsupported("DuckDB FROM mixing a comma list and JOIN");
+        }
         let mut out = Select::new();
         let mut sources = Vec::new();
         let mut from_out = Vec::with_capacity(from.expressions.len());
@@ -283,9 +433,18 @@ impl Translator<'_> {
         out.from = Some(From {
             expressions: from_out,
         });
-        let mut joins = Vec::with_capacity(p.joins.len());
+        let no_aliases = HashSet::new();
         for join in p.joins {
-            joins.push(self.join(join, ctes, &mut sources)?);
+            let mut join = self.join(join, ctes, &mut sources)?;
+            if let Some(on) = join.on.take() {
+                // The tables to the left of the join, and its own.
+                let scope = Scope {
+                    sources: &sources,
+                    aliases: &no_aliases,
+                };
+                join.on = Some(scope.condition(on)?);
+            }
+            out.joins.push(join);
         }
 
         let aliases: HashSet<String> = p
@@ -301,39 +460,32 @@ impl Translator<'_> {
             aliases: &aliases,
         };
 
-        out.joins = joins
-            .into_iter()
-            .map(|(mut join, on)| {
-                join.on = on.map(|e| scope.expr(e, Clause::Other)).transpose()?;
-                Ok(join)
-            })
-            .collect::<Result<_>>()?;
-
         let mut items = Vec::new();
         for item in p.expressions {
             scope.item(item, &mut items)?;
         }
-        let mut names: Vec<String> = Vec::with_capacity(items.len());
-        for (i, (e, name)) in items.into_iter().enumerate() {
-            let name = if top {
-                format!("c{}", i + 1)
-            } else {
-                match name {
-                    Some(n) if !names.contains(&n) => n,
-                    Some(_) => {
-                        return unsupported("DuckDB WITH query with a column name used twice")
-                    }
-                    None => return unsupported("DuckDB WITH query with an unnamed column"),
+        let mut names: Vec<Col> = Vec::with_capacity(items.len());
+        for (i, (e, col)) in items.into_iter().enumerate() {
+            let col = if top {
+                Col {
+                    name: format!("c{}", i + 1),
+                    ..col
                 }
+            } else if names.iter().any(|n| n.name == col.name) {
+                return unsupported("DuckDB WITH query with a column name used twice");
+            } else {
+                col
             };
-            out.expressions
-                .push(Expression::Alias(Box::new(Alias::new(e, quoted(&name)))));
-            names.push(name);
+            out.expressions.push(Expression::Alias(Box::new(Alias::new(
+                e,
+                quoted(&col.name),
+            ))));
+            names.push(col);
         }
 
         if let Some(w) = p.where_clause {
             out.where_clause = Some(Where {
-                this: scope.expr(w.this, Clause::Other)?,
+                this: scope.condition(w.this)?,
             });
         }
         if let Some(g) = p.group_by {
@@ -345,7 +497,7 @@ impl Translator<'_> {
                 if matches!(e, Expression::Literal(_)) {
                     return unsupported("DuckDB GROUP BY position");
                 }
-                exprs.push(scope.expr(e, Clause::Other)?);
+                exprs.push(scope.expr(e, Clause::Other)?.0);
             }
             out.group_by = Some(GroupBy {
                 expressions: exprs,
@@ -366,7 +518,7 @@ impl Translator<'_> {
                 if matches!(ord.this, Expression::Literal(_)) {
                     return unsupported("DuckDB ORDER BY position");
                 }
-                let this = scope.expr(ord.this, Clause::OrderBy)?;
+                let this = scope.expr(ord.this, Clause::OrderBy)?.0;
                 let mut item = if ord.desc {
                     Ordered::desc(this)
                 } else {
@@ -385,28 +537,14 @@ impl Translator<'_> {
         Ok((out, names))
     }
 
-    /// A join written for HANA (without its condition), and its condition as DuckDB wrote it.
-    fn join(
-        &self,
-        mut join: Join,
-        ctes: &[CteDef],
-        sources: &mut Vec<Source>,
-    ) -> Result<(Join, Option<Expression>)> {
-        let on = join.on.take();
-        let plain = join.using.is_empty()
-            && join.match_condition.is_none()
-            && join.pivots.is_empty()
-            && !join.deferred_condition
-            && join.join_hint.is_none()
-            && join.nesting_group == 0
-            && !join.directed
-            && join.nearest.is_none();
+    /// A join with its table written for HANA, its condition still as DuckDB wrote it.
+    fn join(&self, mut join: Join, ctes: &[CteDef], sources: &mut Vec<Source>) -> Result<Join> {
         let kind_ok = match join.kind {
-            JoinKind::Implicit | JoinKind::Cross => on.is_none(),
-            JoinKind::Inner | JoinKind::Left => on.is_some(),
+            JoinKind::Implicit | JoinKind::Cross => join.on.is_none(),
+            JoinKind::Inner | JoinKind::Left => join.on.is_some(),
             _ => false,
         };
-        if !plain || !kind_ok {
+        if !plain_join(&join) || !kind_ok {
             return unsupported(format!("DuckDB {:?} join", join.kind));
         }
         join.this = self.table(take(&mut join.this), ctes, sources)?;
@@ -414,7 +552,7 @@ impl Translator<'_> {
         if join.kind == JoinKind::Inner {
             join.use_inner_keyword = true;
         }
-        Ok((join, on))
+        Ok(join)
     }
 
     /// A table of `FROM` or `JOIN`, written for HANA, its [`Source`] added to `sources`.
@@ -472,7 +610,14 @@ impl Translator<'_> {
                 Source {
                     key: key(&table.name),
                     qualifier: table.name,
-                    columns: table.columns,
+                    columns: table
+                        .columns
+                        .into_iter()
+                        .map(|c| Col {
+                            class: class_of(&c.data_type),
+                            name: c.name,
+                        })
+                        .collect(),
                 }
             }
         };
@@ -516,28 +661,25 @@ impl Translator<'_> {
 
 impl Scope<'_> {
     /// A select-list item, appended to `items` with the name DuckDB gives its column (lower
-    /// case), `*` and `t.*` expanded.
-    fn item(&self, e: Expression, items: &mut Vec<(Expression, Option<String>)>) -> Result<()> {
+    /// case) and its class, `*` and `t.*` expanded. Only columns: the output type of anything
+    /// else (a literal, a condition) is not the same on HANA.
+    fn item(&self, e: Expression, items: &mut Vec<(Expression, Col)>) -> Result<()> {
         match e {
             Expression::Star(star) => {
-                let Star {
-                    ilike: None,
-                    except: None,
-                    replace: None,
-                    rename: None,
-                    table,
-                    ..
-                } = star
-                else {
+                if !plain_star(&star) {
                     return unsupported("DuckDB * with options");
-                };
-                let sources: Vec<&Source> = match table {
+                }
+                let sources: Vec<&Source> = match &star.table {
                     None => self.sources.iter().collect(),
                     Some(t) => vec![self.source(&t.name)?],
                 };
                 for s in sources {
                     for c in &s.columns {
-                        items.push((column(&s.qualifier, c), Some(key(c))));
+                        let col = Col {
+                            name: key(&c.name),
+                            class: c.class,
+                        };
+                        items.push((column(&s.qualifier, &c.name), col));
                     }
                 }
             }
@@ -546,13 +688,18 @@ impl Scope<'_> {
                     return unsupported("DuckDB alias with a column list");
                 }
                 let name = key(&a.alias.name);
-                items.push((self.expr(a.this, Clause::Other)?, Some(name)));
+                let Expression::Column(c) = a.this else {
+                    return unsupported("DuckDB select-list item other than a column");
+                };
+                let (e, class) = self.column(*c, Clause::Other)?;
+                items.push((e, Col { name, class }));
             }
             Expression::Column(c) => {
                 let name = key(&c.name.name);
-                items.push((self.column(*c, Clause::Other)?, Some(name)));
+                let (e, class) = self.column(*c, Clause::Other)?;
+                items.push((e, Col { name, class }));
             }
-            other => items.push((self.expr(other, Clause::Other)?, None)),
+            _ => return unsupported("DuckDB select-list item other than a column"),
         }
         Ok(())
     }
@@ -561,19 +708,19 @@ impl Scope<'_> {
         let k = key(qualifier);
         match self.sources.iter().find(|s| s.key == k) {
             Some(s) => Ok(s),
-            None => unsupported("DuckDB column of a table not in FROM"),
+            None => unsupported("DuckDB column of a table not in scope"),
         }
     }
 
-    fn column(&self, c: Column, clause: Clause) -> Result<Expression> {
+    fn column(&self, c: Column, clause: Clause) -> Result<(Expression, Class)> {
         if c.join_mark {
             return unsupported("DuckDB (+) join marker");
         }
         let k = key(&c.name.name);
-        let in_source = |s: &Source| -> Result<Option<Expression>> {
-            let mut found = s.columns.iter().filter(|col| key(col) == k);
+        let in_source = |s: &Source| -> Result<Option<(Expression, Class)>> {
+            let mut found = s.columns.iter().filter(|col| key(&col.name) == k);
             match (found.next(), found.next()) {
-                (Some(col), None) => Ok(Some(column(&s.qualifier, col))),
+                (Some(col), None) => Ok(Some((column(&s.qualifier, &col.name), col.class))),
                 (None, _) => Ok(None),
                 (Some(_), Some(_)) => unsupported("DuckDB column name ambiguous by case on HANA"),
             }
@@ -602,64 +749,103 @@ impl Scope<'_> {
         }
     }
 
-    fn binary(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
+    /// A condition (`WHERE`, `ON`, an operand of `AND`, `OR`, `NOT`).
+    fn condition(&self, e: Expression) -> Result<Expression> {
+        match self.expr(e, Clause::Other)? {
+            (e, Class::Predicate) => Ok(e),
+            _ => unsupported("DuckDB condition that is not a predicate"),
+        }
+    }
+
+    /// A comparison of two operands of the same class.
+    fn comparison(&self, op: BinaryOp) -> Result<Box<BinaryOp>> {
+        let (left, l) = self.expr(op.left, Clause::Other)?;
+        let (right, r) = self.expr(op.right, Clause::Other)?;
+        if !comparable(l, r) {
+            return unsupported(format!(
+                "DuckDB comparison of {l:?} and {r:?} (DuckDB and HANA convert differently)"
+            ));
+        }
+        Ok(Box::new(BinaryOp::new(left, right)))
+    }
+
+    fn logical(&self, op: BinaryOp) -> Result<Box<BinaryOp>> {
         Ok(Box::new(BinaryOp::new(
-            self.expr(op.left, clause)?,
-            self.expr(op.right, clause)?,
+            self.condition(op.left)?,
+            self.condition(op.right)?,
         )))
     }
 
-    fn expr(&self, e: Expression, clause: Clause) -> Result<Expression> {
-        Ok(match e {
-            Expression::Column(c) => self.column(*c, clause)?,
+    fn expr(&self, e: Expression, clause: Clause) -> Result<(Expression, Class)> {
+        match e {
+            Expression::Column(c) => self.column(*c, clause),
             Expression::Literal(l) => match *l {
-                Literal::String(s) => Expression::Literal(Box::new(Literal::String(s))),
-                Literal::Number(n) if is_decimal(&n) => {
-                    Expression::Literal(Box::new(Literal::Number(n)))
-                }
-                _ => return unsupported("DuckDB literal"),
+                Literal::String(s) => Ok((
+                    Expression::Literal(Box::new(Literal::String(s))),
+                    Class::String,
+                )),
+                Literal::Number(n) if is_number(&n) => Ok((
+                    Expression::Literal(Box::new(Literal::Number(n))),
+                    Class::Numeric,
+                )),
+                _ => unsupported("DuckDB literal outside INTEGER or 18 decimal digits"),
             },
-            Expression::Null(n) => Expression::Null(n),
-            Expression::Eq(op) => Expression::Eq(self.binary(*op, clause)?),
-            Expression::Neq(op) => Expression::Neq(self.binary(*op, clause)?),
-            Expression::Lt(op) => Expression::Lt(self.binary(*op, clause)?),
-            Expression::Lte(op) => Expression::Lte(self.binary(*op, clause)?),
-            Expression::Gt(op) => Expression::Gt(self.binary(*op, clause)?),
-            Expression::Gte(op) => Expression::Gte(self.binary(*op, clause)?),
-            Expression::And(op) => Expression::And(self.binary(*op, clause)?),
-            Expression::Or(op) => Expression::Or(self.binary(*op, clause)?),
-            Expression::Not(op) => Expression::Not(Box::new(UnaryOp {
-                this: self.expr(op.this, clause)?,
+            Expression::Null(n) => Ok((Expression::Null(n), Class::Null)),
+            Expression::Eq(op) => boolean(Expression::Eq(self.comparison(*op)?)),
+            Expression::Neq(op) => boolean(Expression::Neq(self.comparison(*op)?)),
+            Expression::Lt(op) => boolean(Expression::Lt(self.comparison(*op)?)),
+            Expression::Lte(op) => boolean(Expression::Lte(self.comparison(*op)?)),
+            Expression::Gt(op) => boolean(Expression::Gt(self.comparison(*op)?)),
+            Expression::Gte(op) => boolean(Expression::Gte(self.comparison(*op)?)),
+            Expression::And(op) => boolean(Expression::And(self.logical(*op)?)),
+            Expression::Or(op) => boolean(Expression::Or(self.logical(*op)?)),
+            Expression::Not(op) => boolean(Expression::Not(Box::new(UnaryOp {
+                this: self.condition(op.this)?,
                 inferred_type: None,
-            })),
-            Expression::IsNull(n) => Expression::IsNull(Box::new(IsNull {
-                this: self.expr(n.this, clause)?,
+            }))),
+            Expression::IsNull(n) => boolean(Expression::IsNull(Box::new(IsNull {
+                this: self.expr(n.this, clause)?.0,
                 not: n.not,
                 postfix_form: false,
-            })),
-            Expression::Paren(p) => Expression::Paren(Box::new(Paren {
-                this: self.expr(p.this, clause)?,
-                trailing_comments: Vec::new(),
-            })),
-            Expression::Placeholder(_) | Expression::Parameter(_) => {
-                return unsupported("DuckDB parameter")
-            }
-            other => {
-                return unsupported(format!(
-                    "DuckDB {} expression (no verified HANA mapping)",
-                    other.variant_name()
+            }))),
+            Expression::Paren(p) => {
+                let (this, class) = self.expr(p.this, clause)?;
+                Ok((
+                    Expression::Paren(Box::new(Paren {
+                        this,
+                        trailing_comments: Vec::new(),
+                    })),
+                    class,
                 ))
             }
-        })
+            Expression::Placeholder(_) | Expression::Parameter(_) => {
+                unsupported("DuckDB parameter")
+            }
+            other => unsupported(format!(
+                "DuckDB {} expression (no verified HANA mapping)",
+                other.variant_name()
+            )),
+        }
     }
 }
 
-/// A number literal DuckDB and HANA read alike: digits with at most one `.`.
-fn is_decimal(n: &str) -> bool {
-    let (int, frac) = n.split_once('.').unwrap_or((n, ""));
-    !(int.is_empty() && frac.is_empty())
-        && int.bytes().all(|b| b.is_ascii_digit())
-        && frac.bytes().all(|b| b.is_ascii_digit())
+/// A predicate's translation.
+fn boolean(e: Expression) -> Result<(Expression, Class)> {
+    Ok((e, Class::Predicate))
+}
+
+/// A number literal of the same type on DuckDB and HANA: an integer within `INTEGER`
+/// (DuckDB's type for it; a larger one is `BIGINT` or `HUGEINT`), or a decimal of at most 18
+/// digits (DuckDB's widest `DECIMAL` of 64 bits).
+fn is_number(n: &str) -> bool {
+    let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+    match n.split_once('.') {
+        None => !n.is_empty() && digits(n) && n.parse::<i32>().is_ok(),
+        Some((int, frac)) => {
+            let int = int.trim_start_matches('0');
+            n != "." && digits(int) && digits(frac) && int.len() + frac.len() <= 18
+        }
+    }
 }
 
 #[cfg(test)]
@@ -667,12 +853,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn decimal_literals() {
-        for n in ["1", "10.5", ".5", "5."] {
-            assert!(is_decimal(n), "{n}");
+    fn number_literals() {
+        for n in [
+            "1",
+            "2147483647",
+            "10.5",
+            ".5",
+            "5.",
+            "0.000000000000000001",
+            "1234567890.12345678",
+        ] {
+            assert!(is_number(n), "{n}");
         }
-        for n in ["", ".", "1e10", "0x10", "1_000", "1.2.3", "-1"] {
-            assert!(!is_decimal(n), "{n}");
+        for n in [
+            "",
+            ".",
+            "2147483648",
+            "99999999999",
+            "1e10",
+            "0x10",
+            "1_000",
+            "1.2.3",
+            "-1",
+            "1234567890.123456789",
+        ] {
+            assert!(!is_number(n), "{n}");
         }
+    }
+
+    #[test]
+    fn classes() {
+        assert_eq!(class_of("NVARCHAR"), Class::String);
+        assert_eq!(class_of("integer"), Class::Numeric);
+        assert_eq!(class_of("ALPHANUM"), Class::Unknown);
+        assert_eq!(class_of("CHAR"), Class::Unknown);
+        assert!(comparable(Class::Numeric, Class::Null));
+        assert!(!comparable(Class::String, Class::Numeric));
+        assert!(!comparable(Class::Unknown, Class::Unknown));
+        assert!(!comparable(Class::Predicate, Class::Predicate));
+        assert!(!comparable(Class::Null, Class::Predicate));
+        assert!(comparable(Class::Boolean, Class::Boolean));
     }
 }

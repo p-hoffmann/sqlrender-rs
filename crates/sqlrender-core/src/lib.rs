@@ -40,7 +40,7 @@ pub(crate) mod tokenize;
 mod translate;
 mod transpile;
 
-pub use ast::duckdb_to_hana::{HanaCatalog, HanaTable, PushdownSql};
+pub use ast::duckdb_to_hana::{HanaCatalog, HanaColumn, HanaTable, PushdownSql};
 pub use check::translate_check;
 pub use dialect::{supported_dialects, temp_table_prefix, SourceDialect, TargetDialect};
 pub use error::{RenderError, TranslateError};
