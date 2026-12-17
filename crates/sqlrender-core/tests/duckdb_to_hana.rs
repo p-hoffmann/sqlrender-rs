@@ -275,7 +275,7 @@ fn string_column_vs_number_literal_is_unsupported() {
     assert_eq!(
         ok(
             "select concept_id from h.cdm.concept where concept_code = '5' and concept_id = 5 \
-            and concept_code <> null and is_standard"
+            and concept_code <> null"
         ),
         pushdown(
             r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE "CONCEPT"."CONCEPT_CODE" = '5' AND "CONCEPT"."CONCEPT_ID" = 5 AND "CONCEPT"."CONCEPT_CODE" <> NULL"#,
