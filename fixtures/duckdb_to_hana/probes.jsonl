@@ -145,5 +145,7 @@
 {"id": "date-trunc-where", "sql": "SELECT id FROM h.probe.old_dates WHERE date_trunc('year', CAST(d AS DATE)) = CAST(d AS DATE)", "expect": "agrees", "note": "date_trunc inside a condition, compared with a DuckDB DATE"}
 {"id": "cast-varchar-int-date", "sql": "SELECT id, CAST(id - 3 AS VARCHAR), CAST(CAST(d AS DATE) AS VARCHAR) FROM h.probe.old_dates", "expect": "agrees", "note": "negative integers and years below 1000 as text"}
 {"id": "decimal-as-double", "sql": "SELECT id, x FROM h.probe.decs", "expect": "agrees", "note": "long DECIMAL(38,20) output, compared bit for bit with hdbconnect's DECIMAL to f64 (trex's scan)"}
+{"id": "decimal-min-max", "sql": "SELECT min(x), max(x), count(*) FROM h.probe.decs", "expect": "agrees", "note": "min/max of a long DECIMAL(38,20), written bare (Ruling N)"}
+{"id": "decimal-case-coalesce", "sql": "SELECT id, CASE WHEN id > 2 THEN x END, coalesce(x, NULL) FROM h.probe.decs", "expect": "agrees", "note": "CASE and coalesce keeping a long DECIMAL(38,20) bare (Ruling N)"}
 {"id": "decimal-as-double-where", "sql": "SELECT id FROM h.probe.decs WHERE x > 0.33333333333333333", "expect": "unsupported", "note": "Task 2 declines it: a HANA DECIMAL column (DOUBLE in trex) vs a decimal literal"}
 {"id": "order-text-non-bmp", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s DESC, id", "expect": "agrees", "ordered": true, "note": "UTF-8 byte order vs HANA's order with an emoji and a combining sequence"}
