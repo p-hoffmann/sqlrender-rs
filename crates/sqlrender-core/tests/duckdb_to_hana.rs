@@ -391,10 +391,31 @@ fn limit_and_offset() {
         hana("select person_id from h.cdm.person limit 0"),
         r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" LIMIT 0"#
     );
+    // Ordered by every GROUP BY expression: no two rows are equal in the order.
+    assert_eq!(
+        hana("select gender_concept_id, count(*) from h.cdm.person group by gender_concept_id \
+              order by gender_concept_id limit 2"),
+        r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY "PERSON"."GENDER_CONCEPT_ID" NULLS LAST LIMIT 2"#
+    );
+    // In a WITH query: with a LIMIT the order is written, without it is not observable.
+    assert_eq!(
+        hana("with c as (select person_id from h.cdm.person order by person_id desc limit 3) select person_id from c"),
+        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" DESC NULLS LAST LIMIT 3) SELECT "c"."person_id" AS "c1" FROM "c""#
+    );
+    assert_eq!(
+        hana("with c as (select person_id from h.cdm.person order by year_of_birth) select person_id from c"),
+        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON") SELECT "c"."person_id" AS "c1" FROM "c""#
+    );
     for sql in [
         "select person_id from h.cdm.person offset 5",
         "select person_id from h.cdm.person limit 1 + 1",
+        "select person_id from h.cdm.person limit 1",
+        // Rows equal in year_of_birth may be cut either way.
+        "select person_id from h.cdm.person order by year_of_birth limit 1",
+        "select person_id, year_of_birth from h.cdm.person order by person_id limit 1",
         "with c as (select person_id from h.cdm.person limit 1) select person_id from c",
+        "select t.person_id from (select person_id, year_of_birth from h.cdm.person order by year_of_birth limit 1) t",
+        "with c as (select person_id from h.cdm.person order by 1) select person_id from c",
     ] {
         unsupported(sql);
     }

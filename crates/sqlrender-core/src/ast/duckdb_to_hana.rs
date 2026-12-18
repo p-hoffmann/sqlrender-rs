@@ -48,8 +48,14 @@
 //! - One `SELECT` [`DISTINCT`], with a `WITH` (not recursive) at the top: `FROM` with catalog
 //!   tables, `WITH` names and subqueries with an alias (derived tables), either a comma list
 //!   or a chain of `CROSS`, `INNER` and `LEFT` joins, `WHERE`, `GROUP BY`, `HAVING`,
-//!   `ORDER BY`, and at the top `LIMIT n [OFFSET m]` (integer literals). `WITH` queries and
-//!   subqueries: no `ORDER BY` or `LIMIT`.
+//!   `ORDER BY`, `LIMIT n [OFFSET m]` (integer literals). In a `WITH` query or derived table an
+//!   `ORDER BY` without `LIMIT` is not observable: it is checked and not written. `IN` and
+//!   `EXISTS` subqueries: no `ORDER BY` or `LIMIT`.
+//! - `LIMIT` (other than `LIMIT 0`) only under an `ORDER BY` that leaves no choice of rows:
+//!   one that holds every `GROUP BY` expression (no two rows are equal in it), or every output
+//!   column (rows equal in it are equal). Otherwise rows equal in the order may be cut either
+//!   way by either engine: unsupported, as is a `LIMIT` without `ORDER BY`. Unique keys of a
+//!   table are not known.
 //! - A derived table is read as a `WITH` query is (its computed columns aliased, the classes
 //!   of its columns kept), in a scope of its own: DuckDB lets it read the tables to its left
 //!   (a lateral join), and a name it does not find among its own tables is unsupported.
@@ -663,6 +669,16 @@ fn row_count(e: &Expression) -> bool {
     matches!(e, Expression::Literal(l) if matches!(l.as_ref(), Literal::Number(n) if is_number(n) && !n.contains('.')))
 }
 
+/// The integer literal 0.
+fn is_zero(e: &Expression) -> bool {
+    match e {
+        Expression::Literal(l) => {
+            matches!(l.as_ref(), Literal::Number(n) if n.bytes().all(|b| b == b'0'))
+        }
+        _ => false,
+    }
+}
+
 impl Translator<'_> {
     /// The top-level query, and its output column names (`c1` …).
     fn query(&self, s: Select) -> Result<(Select, Vec<Col>)> {
@@ -721,8 +737,10 @@ impl Translator<'_> {
         if p.with.is_some() {
             return unsupported("DuckDB WITH in a subquery");
         }
-        if mode != Mode::Top && (p.order_by.is_some() || p.limit.is_some() || p.offset.is_some()) {
-            return unsupported("DuckDB ORDER BY or LIMIT in a WITH query or subquery");
+        if matches!(mode, Mode::In | Mode::Exists)
+            && (p.order_by.is_some() || p.limit.is_some() || p.offset.is_some())
+        {
+            return unsupported("DuckDB ORDER BY or LIMIT in an IN or EXISTS subquery");
         }
         let Some(from) = p.from else {
             return unsupported("DuckDB SELECT without FROM");
@@ -890,25 +908,37 @@ impl Translator<'_> {
                 comments: Vec::new(),
             });
         }
+        let mut order = Vec::new();
         if let Some(o) = p.order_by {
             if o.siblings {
                 return unsupported("DuckDB ORDER SIBLINGS BY");
             }
-            let mut exprs = Vec::with_capacity(o.expressions.len());
             for ord in o.expressions {
-                exprs.push(scope.ordered(ord, Clause::AliasVisible)?);
+                order.push(scope.ordered(ord, Clause::AliasVisible)?);
             }
-            out.order_by = Some(OrderBy {
-                expressions: exprs,
-                siblings: false,
-                comments: Vec::new(),
-            });
         }
         match (p.limit, p.offset) {
             (None, None) => {}
             (Some(limit), offset) => {
                 if limit.percent || !row_count(&limit.this) {
                     return unsupported("DuckDB LIMIT other than an INTEGER literal");
+                }
+                // Rows equal in the order may be cut either way, by DuckDB and by HANA: the
+                // order must be total (see `Scope::total`), or rows equal in it must be equal in
+                // every output column. `LIMIT 0` returns no row either way.
+                let by: Vec<&Expression> = order.iter().map(|o| &o.this).collect();
+                let outputs = || {
+                    out.expressions.iter().map(|e| match e {
+                        Expression::Alias(a) => &a.this,
+                        e => e,
+                    })
+                };
+                let total = !by.is_empty()
+                    && (scope.total(&by) || outputs().all(|e| by.contains(&e)));
+                if !total && !is_zero(&limit.this) {
+                    return unsupported(
+                        "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row",
+                    );
                 }
                 out.limit = Some(Limit {
                     this: limit.this,
@@ -926,6 +956,15 @@ impl Translator<'_> {
                 }
             }
             (None, Some(_)) => return unsupported("DuckDB OFFSET without LIMIT"),
+        }
+        // The order of a WITH query or a derived table without a LIMIT is not observable (the
+        // statement's own ORDER BY orders its result): it is checked, and not written.
+        if !order.is_empty() && (mode == Mode::Top || out.limit.is_some()) {
+            out.order_by = Some(OrderBy {
+                expressions: order,
+                siblings: false,
+                comments: Vec::new(),
+            });
         }
         Ok((out, names))
     }
