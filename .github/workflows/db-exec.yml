@@ -226,6 +226,7 @@ jobs:
   # DuckDB → HANA probes (fixtures/duckdb_to_hana): each probe on DuckDB and, translated, on
   # HANA Express, compared by value. HANA Express takes several minutes to start, so the test
   # builds meanwhile; the wait for "Startup finished!" is the one trex's integration tests use.
+  # The image is newer than trex's 2.00.082.00.20250528.1, which Docker Hub no longer has.
   hana:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -239,7 +240,7 @@ jobs:
         run: |
           docker run -d --name hana --hostname hana -p 39041:39041 -v hana-data:/hana/mounts \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-            saplabs/hanaexpress:2.00.082.00.20250528.1 \
+            saplabs/hanaexpress:2.00.089.06.20261109.1 \
             --agree-to-sap-license --dont-check-system --dont-check-mount-points \
             --master-password Toor1234
       - uses: dtolnay/rust-toolchain@stable

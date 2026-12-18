@@ -2373,12 +2373,12 @@ dependencies = [
 
 [[package]]
 name = "serde_db"
-version = "0.12.1"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da3763544dab30c65ac1f8f8d3c4371d48d07390257b8064c7f37e8cf46b5647"
+checksum = "fd66cfb165a46b82c6e6f41883e41c8efa811d5242e08e6f9fb112bbce0ceede"
 dependencies = [
  "serde",
- "thiserror 2.0.21",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
