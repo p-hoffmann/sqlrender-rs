@@ -6,8 +6,9 @@ use sqlrender_core::{
 };
 
 /// Schema `CDM` with `PERSON(PERSON_ID, GENDER_CONCEPT_ID, YEAR_OF_BIRTH)`,
-/// `OBSERVATION_PERIOD(PERSON_ID, OBSERVATION_PERIOD_ID, OBSERVATION_PERIOD_START_DATE)` and
-/// `CONCEPT(CONCEPT_ID, CONCEPT_CODE, IS_STANDARD)`, found ignoring case.
+/// `OBSERVATION_PERIOD(PERSON_ID, OBSERVATION_PERIOD_ID, OBSERVATION_PERIOD_START_DATE)`,
+/// `CONCEPT(CONCEPT_ID, CONCEPT_CODE, IS_STANDARD)` and `MEASUREMENT` (a column of each other
+/// HANA type), found ignoring case.
 struct Catalog;
 
 impl HanaCatalog for Catalog {
@@ -36,6 +37,19 @@ impl HanaCatalog for Catalog {
                 ("CONCEPT_ID", "INTEGER"),
                 ("CONCEPT_CODE", "NVARCHAR"),
                 ("IS_STANDARD", "BOOLEAN"),
+            ]
+        } else if name.eq_ignore_ascii_case("measurement") {
+            &[
+                ("MEASUREMENT_ID", "BIGINT"),
+                ("VALUE_AS_NUMBER", "DOUBLE"),
+                ("RANGE_LOW", "DECIMAL"),
+                ("QUANTITY", "REAL"),
+                ("UNIT_SOURCE_VALUE", "VARCHAR"),
+                ("MEASUREMENT_DATE", "DATE"),
+                ("MEASUREMENT_TIME", "TIME"),
+                ("MEASUREMENT_DATETIME", "TIMESTAMP"),
+                ("VALUE_SOURCE_VALUE", "CHAR"),
+                ("OPERATOR_CONCEPT_ID", "SMALLINT"),
             ]
         } else {
             return None;
@@ -247,12 +261,8 @@ fn parameters_are_unsupported() {
 }
 
 #[test]
-fn functions_and_other_clauses_are_unsupported_for_now() {
+fn other_clauses_are_unsupported() {
     for sql in [
-        "select count(*) from h.cdm.person",
-        "select distinct person_id from h.cdm.person",
-        "select person_id from h.cdm.person limit 1",
-        "select person_id from h.cdm.person where person_id + 1 = 2",
         "select person_id from h.cdm.person union all select person_id from h.cdm.person",
         "select 1",
         "select person_id = 1 from h.cdm.person",
@@ -351,4 +361,366 @@ fn join_conditions_see_only_the_tables_to_their_left() {
          join h.cdm.observation_period op on op.person_id = c.concept_id \
          join h.cdm.concept c on c.concept_id = p.gender_concept_id",
     );
+}
+
+/// The HANA statement for `sql`.
+fn hana(sql: &str) -> String {
+    ok(sql).sql
+}
+
+#[test]
+fn order_by_writes_duckdb_null_order() {
+    // DuckDB sorts NULLs last ascending and descending (default_null_order NULLS_LAST).
+    assert_eq!(
+        hana("select person_id from h.cdm.person order by year_of_birth"),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."YEAR_OF_BIRTH" NULLS LAST"#
+    );
+    assert_eq!(
+        hana("select person_id from h.cdm.person order by year_of_birth desc"),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."YEAR_OF_BIRTH" DESC NULLS LAST"#
+    );
+}
+
+#[test]
+fn limit_and_offset() {
+    assert_eq!(
+        hana("select person_id from h.cdm.person order by person_id limit 10 offset 5"),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" NULLS LAST LIMIT 10 OFFSET 5"#
+    );
+    assert_eq!(
+        hana("select person_id from h.cdm.person limit 0"),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" LIMIT 0"#
+    );
+    for sql in [
+        "select person_id from h.cdm.person offset 5",
+        "select person_id from h.cdm.person limit 1 + 1",
+        "with c as (select person_id from h.cdm.person limit 1) select person_id from c",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn aggregates() {
+    assert_eq!(
+        ok("select count(*), count(distinct gender_concept_id), count(year_of_birth) from h.cdm.person"),
+        pushdown(
+            r#"SELECT COUNT(*) AS "c1", COUNT(DISTINCT "PERSON"."GENDER_CONCEPT_ID") AS "c2", COUNT("PERSON"."YEAR_OF_BIRTH") AS "c3" FROM "CDM"."PERSON""#,
+            3
+        )
+    );
+    // DuckDB sums integers into a HUGEINT and averages 32-bit integers as DOUBLE(sum) /
+    // DOUBLE(count).
+    assert_eq!(
+        hana("select gender_concept_id, sum(person_id), avg(year_of_birth), min(year_of_birth), max(person_id) \
+              from h.cdm.person group by gender_concept_id having count(*) > 1"),
+        r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", CAST(SUM("PERSON"."PERSON_ID") AS BIGINT) AS "c2", (CAST(SUM("PERSON"."YEAR_OF_BIRTH") AS DOUBLE) / CAST(COUNT("PERSON"."YEAR_OF_BIRTH") AS DOUBLE)) AS "c3", MIN("PERSON"."YEAR_OF_BIRTH") AS "c4", MAX("PERSON"."PERSON_ID") AS "c5" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID" HAVING COUNT(*) > 1"#
+    );
+    assert_eq!(
+        hana("select min(value_as_number), max(measurement_date), min(quantity) from h.cdm.measurement"),
+        r#"SELECT MIN("MEASUREMENT"."VALUE_AS_NUMBER") AS "c1", MAX("MEASUREMENT"."MEASUREMENT_DATE") AS "c2", MIN("MEASUREMENT"."QUANTITY") AS "c3" FROM "CDM"."MEASUREMENT""#
+    );
+    for sql in [
+        // DuckDB averages BIGINT in long double, and sums floating point in its own order.
+        "select avg(person_id) from h.cdm.person",
+        "select avg(value_as_number) from h.cdm.measurement",
+        "select sum(value_as_number) from h.cdm.measurement",
+        "select sum(range_low) from h.cdm.measurement",
+        "select sum(distinct year_of_birth) from h.cdm.person",
+        "select count(*) filter (where year_of_birth > 1) from h.cdm.person",
+        "select count(distinct value_source_value) from h.cdm.measurement",
+        "select min(value_source_value) from h.cdm.measurement",
+        "select string_agg(concept_code, ',') from h.cdm.concept",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn casts() {
+    assert_eq!(
+        hana("select year_of_birth::INTEGER, CAST(year_of_birth AS VARCHAR), CAST(gender_concept_id AS BIGINT), \
+              CAST(year_of_birth AS DOUBLE) from h.cdm.person"),
+        r#"SELECT CAST("PERSON"."YEAR_OF_BIRTH" AS INTEGER) AS "c1", CAST("PERSON"."YEAR_OF_BIRTH" AS NVARCHAR(5000)) AS "c2", CAST("PERSON"."GENDER_CONCEPT_ID" AS BIGINT) AS "c3", CAST("PERSON"."YEAR_OF_BIRTH" AS DOUBLE) AS "c4" FROM "CDM"."PERSON""#
+    );
+    assert_eq!(
+        hana("select measurement_date::date, CAST(measurement_datetime AS DATE), CAST(unit_source_value AS VARCHAR) \
+              from h.cdm.measurement where measurement_date::date >= DATE '2020-01-01' and CAST('2021-01-01' AS DATE) > measurement_date::date"),
+        r#"SELECT CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) AS "c1", CAST("MEASUREMENT"."MEASUREMENT_DATETIME" AS DATE) AS "c2", CAST("MEASUREMENT"."UNIT_SOURCE_VALUE" AS NVARCHAR(5000)) AS "c3" FROM "CDM"."MEASUREMENT" WHERE CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) >= DATE '2020-01-01' AND CAST('2021-01-01' AS DATE) > CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE)"#
+    );
+    for sql in [
+        // DuckDB rounds a fraction, HANA truncates; text parses differently.
+        "select value_as_number::INTEGER from h.cdm.measurement",
+        "select unit_source_value::INTEGER from h.cdm.measurement",
+        "select CAST(value_as_number AS VARCHAR) from h.cdm.measurement",
+        "select CAST(measurement_datetime AS VARCHAR) from h.cdm.measurement",
+        "select CAST(unit_source_value AS DATE) from h.cdm.measurement",
+        "select CAST('2020-1-1' AS DATE) from h.cdm.measurement",
+        "select CAST(measurement_datetime AS TIMESTAMP) from h.cdm.measurement",
+        "select CAST(year_of_birth AS DECIMAL(10, 2)) from h.cdm.person",
+        "select CAST(year_of_birth AS TINYINT) from h.cdm.person",
+        "select CAST(year_of_birth AS REAL) from h.cdm.person",
+        "select [year_of_birth] from h.cdm.person",
+        "select {'a': year_of_birth} from h.cdm.person",
+        "select CAST(year_of_birth AS INTEGER[]) from h.cdm.person",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn text_functions() {
+    assert_eq!(
+        hana("select concept_code || 'x', lower(concept_code), upper(concept_code), length(concept_code), \
+              trim(concept_code), substring(concept_code, 2, 3), replace(concept_code, 'a', 'b') \
+              from h.cdm.concept where concept_code ilike 'a%' and concept_code not like '%b' and concept_code not ilike 'c'"),
+        r#"SELECT "CONCEPT"."CONCEPT_CODE" || 'x' AS "c1", LOWER("CONCEPT"."CONCEPT_CODE") AS "c2", UPPER("CONCEPT"."CONCEPT_CODE") AS "c3", LENGTH("CONCEPT"."CONCEPT_CODE") AS "c4", TRIM("CONCEPT"."CONCEPT_CODE") AS "c5", SUBSTRING("CONCEPT"."CONCEPT_CODE", 2, 3) AS "c6", REPLACE("CONCEPT"."CONCEPT_CODE", 'a', 'b') AS "c7" FROM "CDM"."CONCEPT" WHERE LOWER("CONCEPT"."CONCEPT_CODE") LIKE LOWER('a%') AND "CONCEPT"."CONCEPT_CODE" NOT LIKE '%b' AND LOWER("CONCEPT"."CONCEPT_CODE") NOT LIKE LOWER('c')"#
+    );
+    for sql in [
+        "select concept_id || 'x' from h.cdm.concept",
+        "select lower(concept_id) from h.cdm.concept",
+        "select substring(concept_code, 0, 2) from h.cdm.concept",
+        "select substring(concept_code, concept_id, 2) from h.cdm.concept",
+        "select replace(concept_code, '', 'b') from h.cdm.concept",
+        "select replace(concept_code, concept_code, 'b') from h.cdm.concept",
+        "select trim(concept_code, 'x') from h.cdm.concept",
+        "select ltrim(concept_code) from h.cdm.concept",
+        "select concept_id from h.cdm.concept where concept_code like 'a!%' escape '!'",
+        "select concept_id from h.cdm.concept where concept_code ilike 5",
+        "select regexp_matches(concept_code, 'a') from h.cdm.concept",
+        "select regexp_replace(concept_code, 'a', 'b') from h.cdm.concept",
+        "select lower(value_source_value) from h.cdm.measurement",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn date_functions() {
+    assert_eq!(
+        hana(
+            "select date_trunc('year', op.observation_period_start_date::date), \
+              year(op.observation_period_start_date::date), \
+              date_diff('day', op.observation_period_start_date::date, DATE '2020-01-01') \
+              from h.cdm.observation_period op"
+        ),
+        r#"SELECT ADD_DAYS(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE), 1 - DAYOFYEAR(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE))) AS "c1", YEAR(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE)) AS "c2", DAYS_BETWEEN(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE), DATE '2020-01-01') AS "c3" FROM "CDM"."OBSERVATION_PERIOD" AS "op""#
+    );
+    assert_eq!(
+        hana("with x as (select measurement_date::date as d from h.cdm.measurement) \
+              select month(d), day(d), date_trunc('month', d), date_diff('month', d, d), date_diff('year', d, d) from x"),
+        r#"WITH "x" AS (SELECT CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) AS "d" FROM "CDM"."MEASUREMENT") SELECT MONTH("x"."d") AS "c1", DAYOFMONTH("x"."d") AS "c2", ADD_DAYS("x"."d", 1 - DAYOFMONTH("x"."d")) AS "c3", ((YEAR("x"."d") - YEAR("x"."d")) * 12 + (MONTH("x"."d") - MONTH("x"."d"))) AS "c4", (YEAR("x"."d") - YEAR("x"."d")) AS "c5" FROM "x""#
+    );
+    for sql in [
+        // A HANA DATE column is text on DuckDB: year(VARCHAR) does not bind.
+        "select year(measurement_date) from h.cdm.measurement",
+        "select date_trunc('week', measurement_date::date) from h.cdm.measurement",
+        "select date_trunc('hour', measurement_date::date) from h.cdm.measurement",
+        "select date_diff('hour', measurement_date::date, measurement_date::date) from h.cdm.measurement",
+        "select date_trunc(unit_source_value, measurement_date::date) from h.cdm.measurement",
+        // DuckDB's date is the session's time zone's.
+        "select current_date from h.cdm.measurement",
+        "select measurement_id from h.cdm.measurement where measurement_date::date = current_date",
+        "select strftime(measurement_date::date, '%Y') from h.cdm.measurement",
+        "select now() from h.cdm.measurement",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn arithmetic_and_division() {
+    // DuckDB's `/` is DOUBLE division, for integers too.
+    assert_eq!(
+        hana("select year_of_birth / gender_concept_id, (year_of_birth + 1) * 2 - person_id, -year_of_birth \
+              from h.cdm.person where year_of_birth - 1 > 1900"),
+        r#"SELECT CAST("PERSON"."YEAR_OF_BIRTH" AS DOUBLE) / CAST("PERSON"."GENDER_CONCEPT_ID" AS DOUBLE) AS "c1", ("PERSON"."YEAR_OF_BIRTH" + 1) * 2 - "PERSON"."PERSON_ID" AS "c2", -"PERSON"."YEAR_OF_BIRTH" AS "c3" FROM "CDM"."PERSON" WHERE "PERSON"."YEAR_OF_BIRTH" - 1 > 1900"#
+    );
+    // A HANA DECIMAL is DOUBLE on DuckDB.
+    assert_eq!(
+        hana("select value_as_number * operator_concept_id, range_low / 2, range_low from h.cdm.measurement \
+              where value_as_number > 0 and range_low <= value_as_number"),
+        r#"SELECT "MEASUREMENT"."VALUE_AS_NUMBER" * "MEASUREMENT"."OPERATOR_CONCEPT_ID" AS "c1", CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2", CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) AS "c3" FROM "CDM"."MEASUREMENT" WHERE "MEASUREMENT"."VALUE_AS_NUMBER" > 0 AND CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) <= "MEASUREMENT"."VALUE_AS_NUMBER""#
+    );
+    for sql in [
+        "select year_of_birth // 2 from h.cdm.person",
+        "select year_of_birth % 2 from h.cdm.person",
+        "select year_of_birth * 1.5 from h.cdm.person",
+        "select year_of_birth / 1.5 from h.cdm.person",
+        "select quantity * 2 from h.cdm.measurement",
+        "select quantity / quantity from h.cdm.measurement",
+        "select value_as_number * measurement_id from h.cdm.measurement",
+        "select year_of_birth + null from h.cdm.person",
+        "select unit_source_value + 1 from h.cdm.measurement",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn approximate_numbers_compare_only_with_their_own_kind() {
+    // DuckDB compares FLOAT with a literal as FLOAT (0.1::FLOAT = 0.1).
+    for sql in [
+        "select measurement_id from h.cdm.measurement where quantity = 0.1",
+        "select measurement_id from h.cdm.measurement where quantity = 1",
+        "select measurement_id from h.cdm.measurement where quantity = value_as_number",
+        "select measurement_id from h.cdm.measurement where value_as_number = 0.1",
+        "select measurement_id from h.cdm.measurement where value_as_number = measurement_id",
+    ] {
+        unsupported(sql);
+    }
+    assert_eq!(
+        hana("select measurement_id from h.cdm.measurement where quantity < quantity and value_as_number = operator_concept_id"),
+        r#"SELECT "MEASUREMENT"."MEASUREMENT_ID" AS "c1" FROM "CDM"."MEASUREMENT" WHERE "MEASUREMENT"."QUANTITY" < "MEASUREMENT"."QUANTITY" AND "MEASUREMENT"."VALUE_AS_NUMBER" = "MEASUREMENT"."OPERATOR_CONCEPT_ID""#
+    );
+}
+
+#[test]
+fn temporal_columns_compare_only_with_their_own_type() {
+    // DuckDB compares the ISO text of HANA DATE, TIME and TIMESTAMP columns (every fractional
+    // digit of a TIMESTAMP kept), which orders as HANA's values do.
+    assert_eq!(
+        hana("select m.measurement_id from h.cdm.measurement m, h.cdm.measurement n \
+              where m.measurement_date < n.measurement_date and m.measurement_time = n.measurement_time \
+              and m.measurement_datetime >= n.measurement_datetime order by m.measurement_datetime"),
+        r#"SELECT "m"."MEASUREMENT_ID" AS "c1" FROM "CDM"."MEASUREMENT" AS "m", "CDM"."MEASUREMENT" AS "n" WHERE "m"."MEASUREMENT_DATE" < "n"."MEASUREMENT_DATE" AND "m"."MEASUREMENT_TIME" = "n"."MEASUREMENT_TIME" AND "m"."MEASUREMENT_DATETIME" >= "n"."MEASUREMENT_DATETIME" ORDER BY "m"."MEASUREMENT_DATETIME" NULLS LAST"#
+    );
+    for sql in [
+        "select measurement_id from h.cdm.measurement where measurement_time = measurement_date",
+        "select measurement_id from h.cdm.measurement where measurement_datetime > measurement_date",
+        "select measurement_id from h.cdm.measurement where measurement_date = measurement_date::date",
+        "select measurement_id from h.cdm.measurement where measurement_time = '10:00:00'",
+        "select measurement_id from h.cdm.measurement where measurement_date = DATE '2020-01-01'",
+        "select measurement_id from h.cdm.measurement where measurement_date = unit_source_value",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn unknown_types_are_selected_but_not_computed() {
+    // CHAR pads, ALPHANUM compares digits as numbers: only selected as they are.
+    assert_eq!(
+        hana("select value_source_value from h.cdm.measurement"),
+        r#"SELECT "MEASUREMENT"."VALUE_SOURCE_VALUE" AS "c1" FROM "CDM"."MEASUREMENT""#
+    );
+    for sql in [
+        "select measurement_id from h.cdm.measurement where value_source_value = 'a'",
+        "select value_source_value from h.cdm.measurement group by value_source_value",
+        "select value_source_value from h.cdm.measurement order by value_source_value",
+        "select distinct value_source_value from h.cdm.measurement",
+        "select coalesce(value_source_value, value_source_value) from h.cdm.measurement",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn conditional_expressions() {
+    assert_eq!(
+        hana("select coalesce(year_of_birth, person_id, 0), \
+              case when year_of_birth < 1950 then 'old' when year_of_birth is null then null else 'young' end, \
+              case gender_concept_id when 8507 then 1 else 2 end \
+              from h.cdm.person where year_of_birth between 1900 and 2000 and gender_concept_id not in (1, 2)"),
+        r#"SELECT COALESCE("PERSON"."YEAR_OF_BIRTH", "PERSON"."PERSON_ID", 0) AS "c1", CASE WHEN "PERSON"."YEAR_OF_BIRTH" < 1950 THEN 'old' WHEN "PERSON"."YEAR_OF_BIRTH" IS NULL THEN NULL ELSE 'young' END AS "c2", CASE "PERSON"."GENDER_CONCEPT_ID" WHEN 8507 THEN 1 ELSE 2 END AS "c3" FROM "CDM"."PERSON" WHERE "PERSON"."YEAR_OF_BIRTH" BETWEEN 1900 AND 2000 AND "PERSON"."GENDER_CONCEPT_ID" NOT IN (1, 2)"#
+    );
+    for sql in [
+        // DuckDB's type of mixed results is a DECIMAL or a VARCHAR conversion.
+        "select case when year_of_birth > 1 then 1 else 1.5 end from h.cdm.person",
+        "select case when year_of_birth > 1 then 1 else 'a' end from h.cdm.person",
+        "select coalesce(year_of_birth, '0') from h.cdm.person",
+        "select case when year_of_birth then 1 end from h.cdm.person",
+        "select case year_of_birth when '1' then 1 end from h.cdm.person",
+        "select coalesce(null, null) from h.cdm.person",
+        "select person_id from h.cdm.person where year_of_birth in (1, '2')",
+        "select person_id from h.cdm.person where year_of_birth between '1' and 2",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn subqueries() {
+    assert_eq!(
+        hana("select person_id from h.cdm.person p where person_id in (select person_id from h.cdm.observation_period) \
+              and not exists (select 1 from h.cdm.observation_period op where op.person_id = p.person_id)"),
+        r#"SELECT "p"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" AS "p" WHERE "p"."PERSON_ID" IN (SELECT "OBSERVATION_PERIOD"."PERSON_ID" AS "person_id" FROM "CDM"."OBSERVATION_PERIOD") AND NOT EXISTS(SELECT 1 FROM "CDM"."OBSERVATION_PERIOD" AS "op" WHERE "op"."PERSON_ID" = "p"."PERSON_ID")"#
+    );
+    for sql in [
+        "select person_id from h.cdm.person where person_id in (select person_id, year_of_birth from h.cdm.person)",
+        "select person_id from h.cdm.person where person_id in (select concept_code from h.cdm.concept)",
+        "select person_id from h.cdm.person where person_id in (select person_id from h.cdm.person order by 1)",
+        "select person_id from h.cdm.person where exists (select count(*) from h.cdm.concept)",
+        // HANA would read "c" as the subquery's table.
+        "select person_id from h.cdm.person c where exists (select 1 from h.cdm.concept c where year_of_birth = concept_id)",
+        "select (select max(person_id) from h.cdm.person) from h.cdm.person",
+        "select x from (select person_id as x from h.cdm.person) t",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn row_number_window() {
+    assert_eq!(
+        hana("select person_id, row_number() over (partition by gender_concept_id order by year_of_birth desc, person_id) \
+              from h.cdm.person"),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1", ROW_NUMBER() OVER (PARTITION BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY "PERSON"."YEAR_OF_BIRTH" DESC NULLS LAST, "PERSON"."PERSON_ID" NULLS LAST) AS "c2" FROM "CDM"."PERSON""#
+    );
+    for sql in [
+        "select rank() over (order by person_id) from h.cdm.person",
+        "select sum(person_id) over () from h.cdm.person",
+        "select row_number() over (order by person_id rows between unbounded preceding and current row) from h.cdm.person",
+        "select person_id from h.cdm.person qualify row_number() over (order by person_id) = 1",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn distinct_and_computed_items() {
+    assert_eq!(
+        hana("select distinct gender_concept_id, year_of_birth + 1 as y from h.cdm.person"),
+        r#"SELECT DISTINCT "PERSON"."GENDER_CONCEPT_ID" AS "c1", "PERSON"."YEAR_OF_BIRTH" + 1 AS "c2" FROM "CDM"."PERSON""#
+    );
+    // A WITH query names computed items.
+    assert_eq!(
+        hana("with c as (select gender_concept_id as g, count(*) as n from h.cdm.person group by gender_concept_id) \
+              select g from c where n > 1"),
+        r#"WITH "c" AS (SELECT "PERSON"."GENDER_CONCEPT_ID" AS "g", COUNT(*) AS "n" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID") SELECT "c"."g" AS "c1" FROM "c" WHERE "c"."n" > 1"#
+    );
+    unsupported("with c as (select count(*) from h.cdm.person) select * from c");
+}
+
+#[test]
+fn deferred_task_1_cases() {
+    // A predicate is not an operand of IS NULL.
+    unsupported("select person_id from h.cdm.person where (person_id = 1) is null");
+    // A parenthesised position is a position on DuckDB.
+    unsupported("select person_id from h.cdm.person group by (1)");
+    unsupported("select person_id from h.cdm.person order by (1)");
+    unsupported("select person_id from h.cdm.person order by ((2))");
+    // GROUP BY, HAVING and ORDER BY may read a select-list alias on DuckDB.
+    unsupported("select year_of_birth / 10 as person_id from h.cdm.person group by person_id");
+    unsupported("select count(*) as person_id from h.cdm.person having person_id > 1");
+    // A column's alias of its own name reads the same either way.
+    assert_eq!(
+        hana("select year_of_birth as year_of_birth from h.cdm.person order by year_of_birth"),
+        r#"SELECT "PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."YEAR_OF_BIRTH" NULLS LAST"#
+    );
+}
+
+#[test]
+fn unsupported_duckdb_features() {
+    for sql in [
+        "select person_id from h.cdm.person using sample 10",
+        "select * from read_csv('x.csv')",
+        "select * from read_parquet('x.parquet')",
+        "select person_id from h.cdm.person qualify person_id = 1",
+        "select list_value(person_id) from h.cdm.person",
+        "select regexp_full_match(concept_code, 'a') from h.cdm.concept",
+        "select person_id from h.cdm.person where person_id = 2147483648",
+    ] {
+        unsupported(sql);
+    }
 }
