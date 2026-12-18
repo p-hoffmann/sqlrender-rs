@@ -1,6 +1,11 @@
 name: db-exec
 on:
   pull_request:
+  workflow_dispatch:
+  # The DuckDB → HANA work branches, which have no pull request of their own.
+  push:
+    branches:
+      - "duckdb-to-hana-t*"
 
 env:
   CARGO_BUILD_JOBS: 4
@@ -217,3 +222,45 @@ jobs:
           name: hana-eunomia
           path: ${{ runner.temp }}/hana-eunomia/
           if-no-files-found: ignore
+
+  # DuckDB → HANA probes (fixtures/duckdb_to_hana): each probe on DuckDB and, translated, on
+  # HANA Express, compared by value. HANA Express takes several minutes to start, so the test
+  # builds meanwhile; the wait for "Startup finished!" is the one trex's integration tests use.
+  hana:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The master password of trex's CI HANA Express (integration-tests/docker-compose.hana.yml),
+      # for a throwaway container; not a secret.
+      HANA_TEST_URL: hdbsqls://SYSTEM:Toor1234@localhost:39041/HDB?insecure_omit_server_certificate_check
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start HANA Express
+        run: |
+          docker run -d --name hana --hostname hana -p 39041:39041 -v hana-data:/hana/mounts \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            saplabs/hanaexpress:2.00.082.00.20250528.1 \
+            --agree-to-sap-license --dont-check-system --dont-check-mount-points \
+            --master-password Toor1234
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p sqlrender-core --test exec_duckdb_to_hana --no-run
+      - name: Wait for HANA Express
+        run: |
+          for i in $(seq 1 120); do
+            if docker logs hana 2>&1 | grep -q "Startup finished!"; then
+              echo "HANA startup finished after ~$((i * 5))s"
+              sleep 5
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timeout waiting for HANA (10 min)"
+          docker logs hana 2>&1 | tail -20
+          exit 1
+      # `--include-ignored` runs the probes on HANA; `--nocapture` prints every probe's outcome.
+      - run: |
+          export DUCKDB_TO_HANA_SUMMARY="$GITHUB_STEP_SUMMARY"
+          cargo test -p sqlrender-core --test exec_duckdb_to_hana -- --include-ignored --nocapture

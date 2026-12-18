@@ -1,0 +1,133 @@
+{"id": "select-star", "sql": "SELECT * FROM h.probe.nums", "expect": "agrees"}
+{"id": "select-columns-alias", "sql": "SELECT n.id, n.d AS amount FROM h.probe.nums AS n", "expect": "agrees"}
+{"id": "select-table-star", "sql": "SELECT p.* FROM h.probe.persons AS p", "expect": "agrees"}
+{"id": "select-boolean-column", "sql": "SELECT id, flag FROM h.probe.nums", "expect": "agrees"}
+{"id": "select-timestamp-column", "sql": "SELECT id, ts FROM h.probe.events", "expect": "agrees"}
+{"id": "select-date-column", "sql": "SELECT id, d FROM h.probe.events", "expect": "agrees"}
+{"id": "empty-result", "sql": "SELECT * FROM h.probe.empty_t", "expect": "agrees"}
+{"id": "empty-result-where", "sql": "SELECT id, i FROM h.probe.nums WHERE i = 999", "expect": "agrees"}
+{"id": "where-int-eq", "sql": "SELECT id FROM h.probe.nums WHERE i = 7", "expect": "agrees"}
+{"id": "where-int-neq-skips-null", "sql": "SELECT id FROM h.probe.nums WHERE i <> 7", "expect": "agrees"}
+{"id": "where-is-null", "sql": "SELECT id FROM h.probe.nums WHERE i IS NULL", "expect": "agrees"}
+{"id": "where-is-not-null", "sql": "SELECT id FROM h.probe.nums WHERE i IS NOT NULL", "expect": "agrees"}
+{"id": "where-and-or-not", "sql": "SELECT id FROM h.probe.nums WHERE NOT (i = 7) OR b IS NULL", "expect": "agrees"}
+{"id": "where-not-null-operand", "sql": "SELECT id FROM h.probe.nums WHERE NOT (i > 0 AND d > 0)", "expect": "agrees"}
+{"id": "where-int-col-vs-col", "sql": "SELECT id FROM h.probe.nums WHERE i > b", "expect": "agrees"}
+{"id": "where-bigint-vs-int-literal", "sql": "SELECT id FROM h.probe.nums WHERE b > 2", "expect": "agrees"}
+{"id": "where-decimal-vs-decimal-literal", "sql": "SELECT id FROM h.probe.nums WHERE d >= 1.5", "expect": "agrees"}
+{"id": "where-decimal-vs-int-literal", "sql": "SELECT id FROM h.probe.nums WHERE d = 0", "expect": "agrees"}
+{"id": "where-double-vs-decimal-literal-eq", "sql": "SELECT id FROM h.probe.nums WHERE f = 0.1", "expect": "agrees"}
+{"id": "where-double-vs-decimal-literal-lt", "sql": "SELECT id FROM h.probe.nums WHERE f < 2.5", "expect": "agrees"}
+{"id": "where-double-vs-int-literal", "sql": "SELECT id FROM h.probe.nums WHERE f = 3", "expect": "agrees"}
+{"id": "where-double-vs-negative-decimal", "sql": "SELECT id FROM h.probe.nums WHERE f > -2.5", "expect": "agrees"}
+{"id": "where-double-vs-decimal-col", "sql": "SELECT id FROM h.probe.nums WHERE f > d", "expect": "agrees"}
+{"id": "where-null-literal", "sql": "SELECT id FROM h.probe.nums WHERE i = NULL", "expect": "agrees"}
+{"id": "str-eq-literal", "sql": "SELECT id FROM h.probe.texts WHERE s = 'apple'", "expect": "agrees"}
+{"id": "str-eq-is-case-sensitive", "sql": "SELECT id FROM h.probe.texts WHERE s = 'Apple'", "expect": "agrees"}
+{"id": "str-eq-unicode", "sql": "SELECT id FROM h.probe.texts WHERE s = 'Straße'", "expect": "agrees"}
+{"id": "str-eq-cjk", "sql": "SELECT id FROM h.probe.texts WHERE s = '日本'", "expect": "agrees"}
+{"id": "str-eq-trailing-space", "sql": "SELECT id FROM h.probe.texts WHERE s = 'zebra'", "expect": "agrees"}
+{"id": "str-eq-with-trailing-space", "sql": "SELECT id FROM h.probe.texts WHERE s = 'zebra '", "expect": "agrees"}
+{"id": "str-eq-empty", "sql": "SELECT id FROM h.probe.texts WHERE s = ''", "expect": "agrees"}
+{"id": "str-neq-literal", "sql": "SELECT id FROM h.probe.texts WHERE s <> 'apple'", "expect": "agrees"}
+{"id": "str-lt-literal", "sql": "SELECT id FROM h.probe.texts WHERE s < 'b'", "expect": "agrees"}
+{"id": "str-gt-literal-unicode", "sql": "SELECT id FROM h.probe.texts WHERE s > 'z'", "expect": "agrees"}
+{"id": "str-gte-uppercase", "sql": "SELECT id FROM h.probe.texts WHERE s >= 'Z'", "expect": "agrees"}
+{"id": "str-col-vs-col", "sql": "SELECT id FROM h.probe.texts WHERE s = s2", "expect": "agrees"}
+{"id": "str-col-lt-col", "sql": "SELECT id FROM h.probe.texts WHERE s < s2", "expect": "agrees"}
+{"id": "date-eq-timestamp", "sql": "SELECT e.id FROM h.probe.events AS e WHERE e.d = e.ts", "expect": "agrees"}
+{"id": "date-lt-timestamp", "sql": "SELECT e.id FROM h.probe.events AS e WHERE e.d < e.ts", "expect": "agrees"}
+{"id": "date-gte-timestamp", "sql": "SELECT e.id FROM h.probe.events AS e WHERE e.d >= e.ts", "expect": "agrees"}
+{"id": "order-nulls-asc", "sql": "SELECT id, i FROM h.probe.nums ORDER BY i, id", "expect": "agrees", "ordered": true}
+{"id": "order-nulls-desc", "sql": "SELECT id, i FROM h.probe.nums ORDER BY i DESC, id", "expect": "agrees", "ordered": true}
+{"id": "order-nulls-first-explicit", "sql": "SELECT id, i FROM h.probe.nums ORDER BY i ASC NULLS FIRST, id DESC", "expect": "agrees", "ordered": true}
+{"id": "order-nulls-last-desc-explicit", "sql": "SELECT id, i FROM h.probe.nums ORDER BY i DESC NULLS LAST, id", "expect": "agrees", "ordered": true}
+{"id": "order-decimal", "sql": "SELECT id, d FROM h.probe.nums ORDER BY d, id", "expect": "agrees", "ordered": true}
+{"id": "order-double-desc", "sql": "SELECT id, f FROM h.probe.nums ORDER BY f DESC, id", "expect": "agrees", "ordered": true}
+{"id": "order-text", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s, id", "expect": "agrees", "ordered": true}
+{"id": "order-text-desc", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s DESC, id", "expect": "agrees", "ordered": true}
+{"id": "order-date", "sql": "SELECT id, d FROM h.probe.events ORDER BY d, id", "expect": "agrees", "ordered": true}
+{"id": "order-timestamp-desc", "sql": "SELECT id, ts FROM h.probe.events ORDER BY ts DESC, id", "expect": "agrees", "ordered": true}
+{"id": "inner-join", "sql": "SELECT p.name, e.id FROM h.probe.persons AS p INNER JOIN h.probe.events AS e ON p.person_id = e.person_id", "expect": "agrees"}
+{"id": "left-join", "sql": "SELECT p.person_id, e.id, e.d FROM h.probe.persons AS p LEFT JOIN h.probe.events AS e ON p.person_id = e.person_id", "expect": "agrees"}
+{"id": "left-join-condition-on-right", "sql": "SELECT p.person_id, e.id FROM h.probe.persons AS p LEFT JOIN h.probe.events AS e ON p.person_id = e.person_id AND e.d > e.ts", "expect": "agrees"}
+{"id": "cross-join-empty", "sql": "SELECT p.person_id, x.id FROM h.probe.persons AS p CROSS JOIN h.probe.empty_t AS x", "expect": "agrees"}
+{"id": "cross-join", "sql": "SELECT p.person_id, m.id FROM h.probe.persons AS p CROSS JOIN h.probe.nums AS m WHERE m.i = 7", "expect": "agrees"}
+{"id": "comma-join", "sql": "SELECT p.name, e.d FROM h.probe.persons AS p, h.probe.events AS e WHERE p.person_id = e.person_id", "expect": "agrees"}
+{"id": "group-by-null-group", "sql": "SELECT gender_concept_id FROM h.probe.persons GROUP BY gender_concept_id", "expect": "agrees"}
+{"id": "group-by-two", "sql": "SELECT person_id, d FROM h.probe.events GROUP BY person_id, d", "expect": "agrees"}
+{"id": "group-by-order", "sql": "SELECT gender_concept_id FROM h.probe.persons GROUP BY gender_concept_id ORDER BY gender_concept_id DESC", "expect": "agrees", "ordered": true}
+{"id": "with-query", "sql": "WITH x AS (SELECT id, i FROM h.probe.nums WHERE i IS NOT NULL) SELECT * FROM x WHERE i = 7", "expect": "agrees"}
+{"id": "with-query-join", "sql": "WITH x AS (SELECT person_id FROM h.probe.persons WHERE year_of_birth < 1985) SELECT x.person_id, e.id FROM x INNER JOIN h.probe.events AS e ON x.person_id = e.person_id", "expect": "agrees"}
+{"id": "identifier-case", "sql": "SELECT id, val FROM h.probe.mixed WHERE val = 'a'", "expect": "agrees"}
+{"id": "identifier-case-upper", "sql": "SELECT ID, VAL FROM H.PROBE.MIXED ORDER BY ID", "expect": "agrees", "ordered": true}
+{"id": "str-vs-int-literal", "sql": "SELECT id FROM h.probe.texts WHERE s = 5", "expect": "unsupported"}
+{"id": "int-vs-str-literal", "sql": "SELECT id FROM h.probe.nums WHERE i = '7'", "expect": "unsupported"}
+{"id": "date-vs-str-literal", "sql": "SELECT id FROM h.probe.events WHERE d = '2020-01-15'", "expect": "unsupported"}
+{"id": "timestamp-vs-str-literal", "sql": "SELECT id FROM h.probe.events WHERE ts > '2020-01-01'", "expect": "unsupported"}
+{"id": "date-vs-int", "sql": "SELECT e.id FROM h.probe.events AS e WHERE e.d > e.id", "expect": "unsupported"}
+{"id": "bigint-literal", "sql": "SELECT id FROM h.probe.nums WHERE b = 10000000000", "expect": "unsupported"}
+{"id": "boolean-column-as-condition", "sql": "SELECT id FROM h.probe.nums WHERE flag", "expect": "unsupported"}
+{"id": "literal-select-item", "sql": "SELECT 1 FROM h.probe.nums", "expect": "unsupported"}
+{"id": "order-by-position", "sql": "SELECT id FROM h.probe.nums ORDER BY 1", "expect": "unsupported"}
+{"id": "group-by-all", "sql": "SELECT i FROM h.probe.nums GROUP BY ALL", "expect": "unsupported"}
+{"id": "table-function", "sql": "SELECT * FROM read_csv('x.csv')", "expect": "unsupported"}
+{"id": "regexp", "sql": "SELECT id FROM h.probe.texts WHERE regexp_matches(s, '^a')", "expect": "unsupported"}
+{"id": "strftime", "sql": "SELECT strftime(d, '%d/%m/%Y') FROM h.probe.events", "expect": "unsupported"}
+{"id": "qualify", "sql": "SELECT id FROM h.probe.nums QUALIFY row_number() OVER (ORDER BY id) = 1", "expect": "unsupported"}
+{"id": "using-sample", "sql": "SELECT id FROM h.probe.nums USING SAMPLE 2", "expect": "unsupported"}
+{"id": "list-value", "sql": "SELECT [i, 1] FROM h.probe.nums", "expect": "unsupported"}
+{"id": "struct-value", "sql": "SELECT {'a': i} FROM h.probe.nums", "expect": "unsupported"}
+{"id": "other-catalog", "sql": "SELECT * FROM memory.main.x", "expect": "unsupported"}
+{"id": "insert", "sql": "INSERT INTO h.probe.empty_t VALUES (1, 'a')", "expect": "unsupported"}
+{"id": "limit-offset", "sql": "SELECT id FROM h.probe.nums ORDER BY id LIMIT 2 OFFSET 1", "expect": "agrees", "ordered": true, "needs": "task2"}
+{"id": "count-star", "sql": "SELECT count(*) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "count-column", "sql": "SELECT count(i) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "count-distinct", "sql": "SELECT count(DISTINCT i) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "count-star-empty", "sql": "SELECT count(*) FROM h.probe.empty_t", "expect": "agrees", "needs": "task2"}
+{"id": "sum-int-type", "sql": "SELECT sum(i) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "sum-bigint", "sql": "SELECT sum(b) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "sum-decimal", "sql": "SELECT sum(d) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "sum-empty", "sql": "SELECT sum(id) FROM h.probe.empty_t", "expect": "agrees", "needs": "task2"}
+{"id": "avg-int", "sql": "SELECT avg(i) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "avg-decimal", "sql": "SELECT avg(d) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "min-max-int", "sql": "SELECT min(i), max(i) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "min-max-text", "sql": "SELECT min(s), max(s) FROM h.probe.texts", "expect": "agrees", "needs": "task2"}
+{"id": "min-max-date", "sql": "SELECT min(d), max(ts) FROM h.probe.events", "expect": "agrees", "needs": "task2"}
+{"id": "group-by-count", "sql": "SELECT gender_concept_id, count(*) FROM h.probe.persons GROUP BY gender_concept_id", "expect": "agrees", "needs": "task2"}
+{"id": "cast-int-to-varchar", "sql": "SELECT id, CAST(i AS VARCHAR) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "cast-decimal-to-integer", "sql": "SELECT id, d::INTEGER FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "cast-double-to-integer", "sql": "SELECT id, CAST(f AS INTEGER) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "cast-decimal-to-varchar", "sql": "SELECT id, CAST(d AS VARCHAR) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "cast-double-to-varchar", "sql": "SELECT id, CAST(f AS VARCHAR) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "cast-date-to-varchar", "sql": "SELECT id, CAST(d AS VARCHAR) FROM h.probe.events", "expect": "agrees", "needs": "task2"}
+{"id": "cast-timestamp-to-varchar", "sql": "SELECT id, CAST(ts AS VARCHAR) FROM h.probe.events", "expect": "agrees", "needs": "task2"}
+{"id": "concat", "sql": "SELECT id, s || s2 FROM h.probe.texts", "expect": "agrees", "needs": "task2"}
+{"id": "like", "sql": "SELECT id FROM h.probe.texts WHERE s LIKE 'a%'", "expect": "agrees", "needs": "task2"}
+{"id": "ilike", "sql": "SELECT id FROM h.probe.texts WHERE s ILIKE 'a%'", "expect": "agrees", "needs": "task2"}
+{"id": "ilike-unicode", "sql": "SELECT id FROM h.probe.texts WHERE s ILIKE 'äPFEL'", "expect": "agrees", "needs": "task2"}
+{"id": "ilike-unicode-accent", "sql": "SELECT id FROM h.probe.texts WHERE s ILIKE 'ÉMILE'", "expect": "agrees", "needs": "task2"}
+{"id": "lower", "sql": "SELECT id, lower(s) FROM h.probe.texts", "expect": "agrees", "needs": "task2"}
+{"id": "upper", "sql": "SELECT id, upper(s) FROM h.probe.texts", "expect": "agrees", "needs": "task2"}
+{"id": "length", "sql": "SELECT id, length(s) FROM h.probe.texts", "expect": "agrees", "needs": "task2"}
+{"id": "substring", "sql": "SELECT id, substring(s, 2, 3) FROM h.probe.texts", "expect": "agrees", "needs": "task2"}
+{"id": "trim", "sql": "SELECT id, trim(s) FROM h.probe.texts", "expect": "agrees", "needs": "task2"}
+{"id": "replace", "sql": "SELECT id, replace(s, 'a', 'o') FROM h.probe.texts", "expect": "agrees", "needs": "task2"}
+{"id": "date-trunc-year", "sql": "SELECT id, date_trunc('year', d) FROM h.probe.events", "expect": "agrees", "needs": "task2"}
+{"id": "date-trunc-month-timestamp", "sql": "SELECT id, date_trunc('month', ts) FROM h.probe.events", "expect": "agrees", "needs": "task2"}
+{"id": "year", "sql": "SELECT id, year(d) FROM h.probe.events", "expect": "agrees", "needs": "task2"}
+{"id": "date-diff-day", "sql": "SELECT e.id, date_diff('day', e.d, f.d) FROM h.probe.events AS e INNER JOIN h.probe.events AS f ON e.person_id = f.person_id", "expect": "agrees", "needs": "task2"}
+{"id": "current-date", "sql": "SELECT id FROM h.probe.events WHERE d < current_date", "expect": "agrees", "needs": "task2"}
+{"id": "date-literal", "sql": "SELECT id FROM h.probe.events WHERE d >= DATE '2020-03-01'", "expect": "agrees", "needs": "task2"}
+{"id": "coalesce", "sql": "SELECT id, coalesce(i, 0) FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "case", "sql": "SELECT id, CASE WHEN i > 5 THEN 'big' WHEN i IS NULL THEN NULL ELSE 'small' END FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "in-list", "sql": "SELECT id FROM h.probe.nums WHERE i IN (2, 7)", "expect": "agrees", "needs": "task2"}
+{"id": "in-subquery", "sql": "SELECT person_id FROM h.probe.persons WHERE person_id IN (SELECT person_id FROM h.probe.events)", "expect": "agrees", "needs": "task2"}
+{"id": "not-in-subquery-null", "sql": "SELECT person_id FROM h.probe.persons WHERE person_id NOT IN (SELECT person_id FROM h.probe.events)", "expect": "agrees", "needs": "task2"}
+{"id": "exists", "sql": "SELECT p.person_id FROM h.probe.persons AS p WHERE EXISTS (SELECT 1 FROM h.probe.events AS e WHERE e.person_id = p.person_id)", "expect": "agrees", "needs": "task2"}
+{"id": "window-row-number", "sql": "SELECT id, row_number() OVER (PARTITION BY person_id ORDER BY d, id) FROM h.probe.events ORDER BY id", "expect": "agrees", "ordered": true, "needs": "task2"}
+{"id": "window-row-number-desc", "sql": "SELECT id, row_number() OVER (PARTITION BY person_id ORDER BY d DESC, id) FROM h.probe.events ORDER BY id", "expect": "agrees", "ordered": true, "needs": "task2"}
+{"id": "int-division", "sql": "SELECT id, i / 2 FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "int-division-by-zero", "sql": "SELECT id, i / 0 FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "decimal-division", "sql": "SELECT id, d / 4 FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
+{"id": "integer-arithmetic", "sql": "SELECT id, i + 1, i * 2, i - b FROM h.probe.nums", "expect": "agrees", "needs": "task2"}
