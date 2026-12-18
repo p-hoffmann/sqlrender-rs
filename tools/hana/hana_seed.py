@@ -83,14 +83,22 @@ def convert(value, typ):
     return value
 
 
-def ex(cur, sql, quiet=False):
+def ex(cur, sql):
+    """Runs a seed statement; any error stops the seed."""
     try:
         cur.execute(sql)
-        return True
     except dbapi.Error as e:
-        if not quiet:
-            log(f"seed: {e.errorcode} {e.errortext} :: {sql[:200]}")
-        return False
+        sys.exit(f"seed: {e.errorcode} {e.errortext} :: {sql[:200]}")
+
+
+def drop_schema(cur, schema):
+    """DROP SCHEMA … CASCADE of a schema an earlier run may have left; only its absence
+    (HANA error 362, invalid schema name) is tolerated."""
+    try:
+        cur.execute(f"DROP SCHEMA {schema} CASCADE")
+    except dbapi.Error as e:
+        if e.errorcode != 362:
+            sys.exit(f"seed: {e.errorcode} {e.errortext} :: DROP SCHEMA {schema} CASCADE")
 
 
 def load(conn, eunomia_dir, ddl53, ddl54):
@@ -105,7 +113,7 @@ def load(conn, eunomia_dir, ddl53, ddl54):
 
     cur = conn.cursor()
     for s in (DATA, CDM, VOCAB, RESULTS):
-        ex(cur, f"DROP SCHEMA {s} CASCADE", quiet=True)
+        drop_schema(cur, s)
         ex(cur, f"CREATE SCHEMA {s}")
 
     for t, cols in tables.items():
@@ -164,8 +172,7 @@ def both_case_table(cur, schema, name, cols):
     defs = [f'"{c}" {ty}' for c, ty in cols]
     twins = [f'"{c.lower()}" {ty} GENERATED ALWAYS AS "{c}"' for c, ty in cols
              if c.lower() != c and ty != "NCLOB"]
-    if not ex(cur, f'CREATE COLUMN TABLE {schema}."{name}" ({", ".join(defs + twins)})'):
-        ex(cur, f'CREATE COLUMN TABLE {schema}."{name}" ({", ".join(defs)})')
+    ex(cur, f'CREATE COLUMN TABLE {schema}."{name}" ({", ".join(defs + twins)})')
 
 
 def derived(cur):

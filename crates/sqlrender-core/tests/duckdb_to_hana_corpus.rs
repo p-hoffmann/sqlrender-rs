@@ -21,12 +21,16 @@
 //! ## The catalog
 //!
 //! [`Catalog`] is HANA's: `SYS.TABLE_COLUMNS` and `SYS.VIEW_COLUMNS` of schemas `CDM`, `VOCAB` and
-//! `RESULTS`, as `tools/hana/hana_seed.py` builds them. The seed gives each table two views,
-//! `"PERSON"` and `"person"`, each with every column under both cases (`"PERSON_ID"`,
-//! `"person_id"`), so D2E's quoted names resolve as on D2E's HANA. DuckDB matches names ignoring
-//! case, so trex sees one table with one column per name: the catalog keeps one object per name
-//! ignoring case (the upper-case one; the twins have the same rows) and its first column per
-//! name (the upper-case one; the twin has the same value).
+//! `RESULTS`, as `tools/hana/hana_seed.py` builds them, under the rewriter's contract: a name
+//! that matches more than one object ignoring case is `None`, so the statement declines, as it
+//! would in trex. The seed gives each table two views, `"PERSON"` and `"person"`, each with
+//! every column under both cases (`"PERSON_ID"`, `"person_id"`), so D2E's quoted names resolve
+//! as on D2E's HANA; DuckDB matches names ignoring case, so these names are ambiguous.
+//!
+//! The report measures what that costs ([`ambiguity`]): for each statement that declines at a
+//! case-ambiguous name, whether it translates with every twin collapsed to its upper-case member
+//! (the twins hold the same rows and values), and which names it needs resolved. Those
+//! statements are compared on HANA too, outside the gate.
 //!
 //! DuckDB's types follow trex's `map_hana_type`: a HANA `DATE` or `TIMESTAMP` column is text
 //! on DuckDB, a `DECIMAL` is `DOUBLE`. A statement that computes with dates (most of the
@@ -34,10 +38,11 @@
 //!
 //! ## Rows
 //!
-//! Both statements run on HANA, so their values are compared directly, after the mapping trex
-//! applies to a result (temporal values as text, decimals as `DOUBLE`): numbers by value (an
-//! integral value equal across `INTEGER` and `DOUBLE`, others to 13 significant digits), text
-//! exactly. The round trip returns `c1` … `cN`, compared by position. Rows are compared as a
+//! Both statements run on HANA, so their values are compared bit for bit ([`cell`]): integers
+//! as integers (of any width), a `DECIMAL` as its exact digits, a `DOUBLE` or `REAL` by its bits
+//! (`-0.0` as `0.0`), text and temporal values as HANA delivers them. The column types must
+//! agree too ([`type_class`]): a `DECIMAL` against a `DOUBLE` fails. The round trip returns `c1`
+//! … `cN`, compared by position. Rows are compared as a
 //! sequence when the original's `ORDER BY` determines the order (`expected_rows` says
 //! `"ordered": true, "ties": false`), else as a multiset.
 //!
@@ -45,7 +50,9 @@
 //!
 //! `fixtures/duckdb_to_hana/known_unsupported.toml` lists, per stage (`hana_to_duckdb`,
 //! `duckdb_to_hana`) and construct, the statements that do not round-trip. A ratchet: the test
-//! fails when a listed statement round-trips (remove it) or an unlisted one does not. A failing
+//! fails when a listed statement round-trips (remove it), an unlisted one does not, or one fails
+//! (a HANA error, different rows or types, or a harness failure such as a DuckDB translation
+//! that does not re-parse). A failing
 //! run writes the file it would accept to `DUCKDB_TO_HANA_GATE_OUT` and prints it.
 //!
 //! `corpus_round_trips_on_hana_express` needs `HANA_TEST_URL` and the seeded CDM (db-exec
@@ -60,6 +67,7 @@ use polyglot_sql::{Dialect, DialectType, Expression};
 use sqlrender_core::{
     translate_duckdb_to_hana, HanaCatalog, HanaColumn, HanaTable, PushdownSql, TranslateError,
 };
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
@@ -159,51 +167,13 @@ fn hana_original(sql: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // Catalog
 
-/// The seeded CDM as trex's DuckDB sees it: one object per name and one column per name,
-/// ignoring case (see the module documentation).
-struct Catalog {
-    /// Per HANA schema, its objects in name order.
+/// HANA's catalog of the seeded CDM: per schema, its tables and views in name order, each with
+/// its columns in declared order.
+struct Base {
     schemas: BTreeMap<String, Vec<HanaTable>>,
 }
 
-impl HanaCatalog for Catalog {
-    fn schema(&self, name: &str) -> Option<String> {
-        let mut found = self.schemas.keys().filter(|s| s.eq_ignore_ascii_case(name));
-        match (found.next(), found.next()) {
-            (Some(s), None) => Some(s.clone()),
-            _ => None,
-        }
-    }
-
-    fn table(&self, schema: &str, name: &str) -> Option<HanaTable> {
-        let found: Vec<&HanaTable> = self
-            .schemas
-            .get(schema)?
-            .iter()
-            .filter(|t| t.name.eq_ignore_ascii_case(name))
-            .collect();
-        let table = match found.as_slice() {
-            [t] => *t,
-            // The seed's case twins ("PERSON", "person"): the upper-case one.
-            many => *many
-                .iter()
-                .find(|t| t.name == t.name.to_ascii_uppercase())?,
-        };
-        let mut seen = BTreeSet::new();
-        let columns = table
-            .columns
-            .iter()
-            .filter(|c| seen.insert(c.name.to_ascii_lowercase()))
-            .cloned()
-            .collect();
-        Some(HanaTable {
-            name: table.name.clone(),
-            columns,
-        })
-    }
-}
-
-impl Catalog {
+impl Base {
     fn from_hana(hana: &hdbconnect::Connection) -> Self {
         let schemas = SCHEMAS.map(|s| format!("'{s}'")).join(", ");
         let rs = hana
@@ -216,11 +186,19 @@ impl Catalog {
                  ORDER BY SCHEMA_NAME, TABLE_NAME, POSITION"
             ))
             .unwrap_or_else(|e| panic!("catalog: {e}"));
-        let mut schemas: BTreeMap<String, Vec<HanaTable>> = BTreeMap::new();
-        for row in rs {
+        let rows = rs.into_iter().map(|row| {
             let (schema, table, name, data_type, _position): (String, String, String, String, i32) =
                 row.and_then(|r| r.try_into())
                     .unwrap_or_else(|e| panic!("catalog row: {e}"));
+            (schema, table, name, data_type)
+        });
+        Self::from_rows(rows)
+    }
+
+    /// From `(schema, table, column, DATA_TYPE_NAME)` in schema, table and column order.
+    fn from_rows(rows: impl IntoIterator<Item = (String, String, String, String)>) -> Self {
+        let mut schemas: BTreeMap<String, Vec<HanaTable>> = BTreeMap::new();
+        for (schema, table, name, data_type) in rows {
             let tables = schemas.entry(schema).or_default();
             if tables.last().is_none_or(|t| t.name != table) {
                 tables.push(HanaTable {
@@ -231,7 +209,109 @@ impl Catalog {
             let t = tables.last_mut().expect("pushed above");
             t.columns.push(HanaColumn { name, data_type });
         }
-        Catalog { schemas }
+        Base { schemas }
+    }
+}
+
+/// [`Base`] under the rewriter's [`HanaCatalog`] contract, which is what trex does: a table
+/// name that matches more than one object ignoring case is `None` (the statement declines), and
+/// a table keeps all its columns (a column name that matches more than one is the rewriter's to
+/// decline). The seed has such case twins everywhere (`"PERSON"` and `"person"`, `"PERSON_ID"`
+/// and `"person_id"`, see the module documentation).
+///
+/// To measure what that costs, `resolve` names twins to collapse to their upper-case member (the
+/// seed's twins hold the same rows and values), as `schema.table` or `schema.table.column` in
+/// lower case; `all_columns` collapses every column twin. [`Catalog::strict`] collapses none.
+/// The lookups are recorded.
+struct Catalog<'a> {
+    base: &'a Base,
+    resolve: BTreeSet<String>,
+    all_columns: bool,
+    /// Table names that matched more than one object, as `schema.table` in lower case.
+    ambiguous: RefCell<BTreeSet<String>>,
+    /// Tables returned, as `schema.table` in lower case, with the keys of their column twins.
+    returned: RefCell<BTreeMap<String, Vec<String>>>,
+}
+
+impl<'a> Catalog<'a> {
+    fn new(base: &'a Base, resolve: BTreeSet<String>, all_columns: bool) -> Self {
+        Catalog {
+            base,
+            resolve,
+            all_columns,
+            ambiguous: RefCell::default(),
+            returned: RefCell::default(),
+        }
+    }
+
+    fn strict(base: &'a Base) -> Self {
+        Self::new(base, BTreeSet::new(), false)
+    }
+}
+
+impl HanaCatalog for Catalog<'_> {
+    fn schema(&self, name: &str) -> Option<String> {
+        let mut found = self
+            .base
+            .schemas
+            .keys()
+            .filter(|s| s.eq_ignore_ascii_case(name));
+        match (found.next(), found.next()) {
+            (Some(s), None) => Some(s.clone()),
+            _ => None,
+        }
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<HanaTable> {
+        let table_key = format!(
+            "{}.{}",
+            schema.to_ascii_lowercase(),
+            name.to_ascii_lowercase()
+        );
+        let found: Vec<&HanaTable> = self
+            .base
+            .schemas
+            .get(schema)?
+            .iter()
+            .filter(|t| t.name.eq_ignore_ascii_case(name))
+            .collect();
+        let table = match found.as_slice() {
+            [] => return None,
+            [t] => *t,
+            _ if !self.resolve.contains(&table_key) => {
+                self.ambiguous.borrow_mut().insert(table_key);
+                return None;
+            }
+            many => *many
+                .iter()
+                .find(|t| t.name == t.name.to_ascii_uppercase())?,
+        };
+        let mut count = BTreeMap::<String, usize>::new();
+        for c in &table.columns {
+            *count.entry(c.name.to_ascii_lowercase()).or_default() += 1;
+        }
+        let twins = count
+            .iter()
+            .filter(|(_, n)| **n > 1)
+            .map(|(c, _)| format!("{table_key}.{c}"))
+            .collect();
+        let mut seen = BTreeSet::new();
+        let columns = table
+            .columns
+            .iter()
+            .filter(|c| {
+                let k = c.name.to_ascii_lowercase();
+                let collapse =
+                    self.all_columns || self.resolve.contains(&format!("{table_key}.{k}"));
+                !collapse || seen.insert(k)
+            })
+            .cloned()
+            .collect();
+        self.returned.borrow_mut().insert(table_key, twins);
+        Some(HanaTable {
+            name: table.name.clone(),
+            columns,
+        })
     }
 }
 
@@ -252,9 +332,10 @@ fn hana_connection() -> hdbconnect::Connection {
     conn
 }
 
-/// A result: its column names, and its rows as [`cell`]s.
+/// A result: its column names and type classes ([`type_class`]), and its rows as [`cell`]s.
 struct Rows {
     names: Vec<String>,
+    types: Vec<String>,
     rows: Vec<Vec<String>>,
 }
 
@@ -264,13 +345,13 @@ fn rows_of(rs: hdbconnect::ResultSet) -> Result<Rows, String> {
         .iter()
         .map(|f| f.displayname().to_string())
         .collect();
-    let types: Vec<TypeId> = metadata.iter().map(|f| f.type_id()).collect();
+    let types = metadata.iter().map(|f| type_class(f.type_id())).collect();
     let mut rows = Vec::new();
     for row in rs {
         let row = row.map_err(|e| e.to_string())?;
-        rows.push(row.zip(types.iter()).map(|(v, t)| cell(v, *t)).collect());
+        rows.push(row.map(cell).collect());
     }
-    Ok(Rows { names, rows })
+    Ok(Rows { names, types, rows })
 }
 
 /// The original corpus statement on HANA, with its parameters bound.
@@ -290,69 +371,85 @@ fn run_original(hana: &hdbconnect::Connection, row: &Row) -> Result<Rows, String
     rows_of(response.into_result_set().map_err(|e| e.to_string())?)
 }
 
-/// trex's `normalize_hana_timestamp` (as in exec_duckdb_to_hana): `T` to a space, trailing
-/// fractional zeros and a bare `.` dropped.
-fn normalize_hana_timestamp(s: &str) -> String {
-    let mut out = if s.len() > 10 && s.as_bytes()[10] == b'T' {
-        let mut t = s.to_string();
-        t.replace_range(10..11, " ");
-        t
-    } else {
-        s.to_string()
+/// The class of a HANA result column type compared between the original and the round trip:
+/// integers of every width are one class (compared as integers), every other numeric type its
+/// own (a `DECIMAL` against a `DOUBLE` is a type mismatch).
+fn type_class(t: TypeId) -> String {
+    match t {
+        TypeId::TINYINT | TypeId::SMALLINT | TypeId::INT | TypeId::BIGINT => "integer".into(),
+        TypeId::DOUBLE => "double".into(),
+        TypeId::REAL => "real".into(),
+        TypeId::CHAR
+        | TypeId::VARCHAR
+        | TypeId::NCHAR
+        | TypeId::NVARCHAR
+        | TypeId::STRING
+        | TypeId::NSTRING
+        | TypeId::SHORTTEXT
+        | TypeId::TEXT
+        | TypeId::CLOB
+        | TypeId::NCLOB => "text".into(),
+        TypeId::BOOLEAN => "boolean".into(),
+        TypeId::DAYDATE => "date".into(),
+        TypeId::LONGDATE | TypeId::SECONDDATE => "timestamp".into(),
+        TypeId::SECONDTIME => "time".into(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// A decimal number's digits in one form (as exec_duckdb_to_hana's `exact`): no sign for zero,
+/// no leading zeros before the point, no trailing zeros after it, no point without a fraction.
+fn exact(s: &str) -> String {
+    let (negative, digits) = match s.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, s.strip_prefix('+').unwrap_or(s)),
     };
-    if let Some(dot) = out.find('.') {
-        let trimmed_len = out[dot + 1..].trim_end_matches('0').len();
-        out.truncate(dot + 1 + trimmed_len);
-        if out.ends_with('.') {
-            out.truncate(dot);
-        }
-    }
-    out
-}
-
-/// A number as compared: integral values (within 2^53) as integers, others to 13 significant
-/// digits.
-fn number(x: f64) -> String {
-    if x.is_finite() && x.fract() == 0.0 && x.abs() < 9_007_199_254_740_992.0 {
-        format!("n:{}", x as i64)
-    } else if x.is_finite() {
-        format!("n:{x:.12e}")
+    let (int, frac) = digits.split_once('.').unwrap_or((digits, ""));
+    let int = int.trim_start_matches('0');
+    let frac = frac.trim_end_matches('0');
+    let int = if int.is_empty() { "0" } else { int };
+    let body = if frac.is_empty() {
+        int.to_string()
     } else {
-        format!("n:{x}")
+        format!("{int}.{frac}")
+    };
+    if negative && body != "0" {
+        format!("-{body}")
+    } else {
+        body
     }
 }
 
-/// A HANA value as trex delivers it to DuckDB (`map_hana_type`: temporal values as text,
-/// decimals as `DOUBLE`), in a form compared by equality.
-fn cell(v: HdbValue<'static>, t: TypeId) -> String {
+/// A HANA value, compared bit for bit: integers as integers, a `DECIMAL` as its exact digits,
+/// a `DOUBLE` or `REAL` by its bits (`-0.0` as `0.0`), everything else as HANA delivers it.
+fn cell(v: HdbValue<'static>) -> String {
     use HdbValue as H;
     match v {
         H::NULL => "null".to_string(),
-        H::TINYINT(n) => format!("n:{n}"),
-        H::SMALLINT(n) => format!("n:{n}"),
-        H::INT(n) => format!("n:{n}"),
-        H::BIGINT(n) if n.unsigned_abs() < (1 << 53) => format!("n:{n}"),
-        H::BIGINT(n) => format!("n:{n} (beyond 2^53)"),
-        H::DECIMAL(d) => d
-            .to_plain_string()
-            .parse::<f64>()
-            .map_or_else(|_| format!("decimal:{d}"), number),
-        H::DOUBLE(x) => number(x),
-        H::REAL(x) => number(f64::from(x)),
-        H::BOOLEAN(b) => format!("b:{b}"),
-        v @ (H::DAYDATE(_) | H::SECONDTIME(_) | H::LONGDATE(_) | H::SECONDDATE(_)) => {
-            format!("s:{}", normalize_hana_timestamp(&v.to_string()))
+        H::TINYINT(n) => format!("int:{n}"),
+        H::SMALLINT(n) => format!("int:{n}"),
+        H::INT(n) => format!("int:{n}"),
+        H::BIGINT(n) => format!("int:{n}"),
+        H::DECIMAL(d) => format!("decimal:{}", exact(&d.to_plain_string())),
+        H::DOUBLE(x) => {
+            let x = if x == 0.0 { 0.0 } else { x };
+            format!("double:{:016x} ({x:e})", x.to_bits())
         }
-        H::STRING(s) if matches!(t, TypeId::DAYDATE | TypeId::LONGDATE | TypeId::SECONDDATE) => {
-            format!("s:{}", normalize_hana_timestamp(&s))
+        H::REAL(x) => {
+            let x = if x == 0.0 { 0.0 } else { x };
+            format!("real:{:08x} ({x:e})", x.to_bits())
         }
-        H::STRING(s) => format!("s:{s}"),
+        H::BOOLEAN(b) => format!("bool:{b}"),
+        H::STRING(s) => format!("text:{s}"),
         H::SYNC_NCLOB(l) => l
             .into_string()
-            .map_or_else(|e| format!("nclob error: {e}"), |s| format!("s:{s}")),
+            .map_or_else(|e| format!("nclob error: {e}"), |s| format!("text:{s}")),
         H::SYNC_CLOB(l) => l
             .into_string()
-            .map_or_else(|e| format!("clob error: {e}"), |s| format!("s:{s}")),
+            .map_or_else(|e| format!("clob error: {e}"), |s| format!("text:{s}")),
+        v @ (H::DAYDATE(_) | H::SECONDTIME(_) | H::LONGDATE(_) | H::SECONDDATE(_)) => {
+            format!("temporal:{v}")
+        }
         other => format!("other:{other:?}"),
     }
 }
@@ -377,18 +474,22 @@ fn construct(e: TranslateError) -> String {
     }
 }
 
-/// The round trip of `row`: its DuckDB statement and the pushdown, or where it stops.
-fn round_trip(row: &Row, catalog: &Catalog) -> Result<PushdownSql, Outcome> {
+/// The DuckDB statement of `row` as the pushdown gets it, or where the round trip stops
+/// before: at HANA → DuckDB, or a harness failure (the DuckDB statement does not re-parse).
+fn pushdown_input(row: &Row) -> Result<String, Outcome> {
     let duckdb = translate_row(row, "duckdb")
         .map_err(|construct| Outcome::Unsupported(HANA_TO_DUCKDB, construct))?;
-    let input = round_trip_input(&duckdb, &row.params).map_err(|e| {
-        Outcome::Unsupported(
-            DUCKDB_TO_HANA,
-            format!("round-trip input: {}", error_class(&e)),
-        )
-    })?;
-    translate_duckdb_to_hana(&input, ALIAS, None, catalog)
-        .map_err(|e| Outcome::Unsupported(DUCKDB_TO_HANA, construct(e)))
+    round_trip_input(&duckdb, &row.params).map_err(|e| {
+        Outcome::Failed(format!(
+            "harness: the DuckDB translation does not re-parse or re-generate: {}",
+            error_class(&e)
+        ))
+    })
+}
+
+/// The pushdown of `input` with `catalog`, or the construct that stops it.
+fn pushdown(input: &str, catalog: &Catalog) -> Result<PushdownSql, String> {
+    translate_duckdb_to_hana(input, ALIAS, None, catalog).map_err(construct)
 }
 
 fn show(rows: &[Vec<String>]) -> String {
@@ -399,11 +500,8 @@ fn show(rows: &[Vec<String>]) -> String {
         .join(" ")
 }
 
-fn check(row: &Row, hana: &hdbconnect::Connection, catalog: &Catalog) -> Outcome {
-    let push = match round_trip(row, catalog) {
-        Ok(push) => push,
-        Err(outcome) => return outcome,
-    };
+/// The rows of `row`'s original and of its pushdown on HANA, compared.
+fn compare_on_hana(row: &Row, push: &PushdownSql, hana: &hdbconnect::Connection) -> Outcome {
     let original = match run_original(hana, row) {
         Ok(rows) => rows,
         Err(e) => return Outcome::Failed(format!("the original fails on HANA: {e}")),
@@ -428,6 +526,12 @@ fn check(row: &Row, hana: &hdbconnect::Connection, catalog: &Catalog) -> Outcome
             "{} columns in the original, {} in the round trip",
             original.names.len(),
             push.columns
+        ));
+    }
+    if original.types != trip.types {
+        return Outcome::Failed(format!(
+            "column types differ: original {:?}, round trip {:?}",
+            original.types, trip.types
         ));
     }
     let e = expected(&row.id);
@@ -455,6 +559,152 @@ fn check(row: &Row, hana: &hdbconnect::Connection, catalog: &Catalog) -> Outcome
         ));
     }
     Outcome::Agrees(a.len())
+}
+
+/// `row` round-tripped with the strict catalog and, where it translates, compared on HANA;
+/// also its pushdown input, for [`ambiguity`].
+fn check(row: &Row, hana: &hdbconnect::Connection, base: &Base) -> (Outcome, Option<String>) {
+    let input = match pushdown_input(row) {
+        Ok(input) => input,
+        Err(outcome) => return (outcome, None),
+    };
+    let outcome = match pushdown(&input, &Catalog::strict(base)) {
+        Ok(push) => compare_on_hana(row, &push, hana),
+        Err(c) => Outcome::Unsupported(DUCKDB_TO_HANA, c),
+    };
+    (outcome, Some(input))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Case-ambiguous names
+
+/// The construct of a column name that matches more than one column ignoring case.
+const COLUMN_AMBIGUOUS: &str = "DuckDB column name ambiguous by case on HANA";
+
+/// What case-ambiguous names cost a statement the strict catalog declines at one.
+struct Ambiguity {
+    /// The outcome with every case twin collapsed.
+    resolved: Result<PushdownSql, String>,
+    /// The ambiguous table names the statement uses (`schema.table`), and, where `resolved`
+    /// translates, the fewest column names (`schema.table.column`) to collapse with them for it
+    /// to translate.
+    names: Vec<String>,
+}
+
+fn outcome_key(r: &Result<PushdownSql, String>) -> &str {
+    match r {
+        Ok(_) => "translates",
+        Err(c) => c,
+    }
+}
+
+/// [`Ambiguity`] of a statement whose pushdown `input` the strict catalog declines at a
+/// case-ambiguous name, else None.
+fn ambiguity(input: &str, base: &Base) -> Option<Ambiguity> {
+    let strict = Catalog::strict(base);
+    let first = pushdown(input, &strict);
+    let at_table = !strict.ambiguous.borrow().is_empty();
+    if first.is_ok() || !(at_table || outcome_key(&first) == COLUMN_AMBIGUOUS) {
+        return None;
+    }
+    // Collapse every table the statement finds ambiguous, and every column twin.
+    let mut tables = BTreeSet::new();
+    let (resolved, returned) = loop {
+        let catalog = Catalog::new(base, tables.clone(), true);
+        let out = pushdown(input, &catalog);
+        let ambiguous = catalog.ambiguous.take();
+        if ambiguous.is_empty() {
+            break (out, catalog.returned.take());
+        }
+        tables.extend(ambiguous);
+    };
+    let mut names: Vec<String> = tables.iter().cloned().collect();
+    if resolved.is_ok() {
+        // The fewest column twins: drop each one whose collapse the translation does not need.
+        let mut needed: BTreeSet<String> = returned.into_values().flatten().collect();
+        for c in needed.clone() {
+            let mut trial: BTreeSet<String> = tables.clone();
+            trial.extend(needed.iter().filter(|n| **n != c).cloned());
+            if pushdown(input, &Catalog::new(base, trial, false)).is_ok() {
+                needed.remove(&c);
+            }
+        }
+        names.extend(needed);
+    }
+    Some(Ambiguity { resolved, names })
+}
+
+/// The report section on case-ambiguous names; the statements that decline only because of
+/// them are also compared on HANA with the twins collapsed (not gated).
+fn ambiguity_report(
+    rows: &[Row],
+    inputs: &BTreeMap<&str, String>,
+    base: &Base,
+    hana: &hdbconnect::Connection,
+) -> String {
+    let mut found: Vec<(&Row, Ambiguity)> = Vec::new();
+    for row in rows {
+        if let Some(input) = inputs.get(row.id.as_str()) {
+            if let Some(a) = ambiguity(input, base) {
+                found.push((row, a));
+            }
+        }
+    }
+    let only: Vec<&(&Row, Ambiguity)> = found.iter().filter(|(_, a)| a.resolved.is_ok()).collect();
+    let mut out = format!(
+        "\n### Case-ambiguous names\n\n\
+         {} statements decline at a name that is ambiguous by case on HANA (the seed's \
+         `\"PERSON\"`/`\"person\"` twins). With every twin collapsed to its upper-case member, \
+         **{} translate** (they decline only because of case-ambiguous names); {} stop at \
+         another construct.\n",
+        found.len(),
+        only.len(),
+        found.len() - only.len()
+    );
+    let mut by_name = BTreeMap::<&str, Vec<&str>>::new();
+    for (row, a) in &only {
+        for n in &a.names {
+            by_name.entry(n.as_str()).or_default().push(row.id.as_str());
+        }
+    }
+    if !only.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nNames those {} statements need resolved:\n\n| statements | name |\n|---:|---|",
+            only.len()
+        );
+        let mut names: Vec<_> = by_name.iter().collect();
+        names.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)));
+        for (name, ids) in names {
+            let _ = writeln!(out, "| {} | `{name}` |", ids.len());
+        }
+        let _ = writeln!(out, "\nWith the twins collapsed, on HANA:\n");
+        for (row, a) in &only {
+            let push = a.resolved.as_ref().expect("filtered on is_ok");
+            let verdict = match compare_on_hana(row, push, hana) {
+                Outcome::Agrees(n) => format!("agrees ({n} rows)"),
+                Outcome::Failed(why) => format!("FAILED: {why}"),
+                Outcome::Unsupported(..) => unreachable!("compare_on_hana does not decline"),
+            };
+            let _ = writeln!(out, "- {}: {verdict}; names {}", row.id, a.names.join(", "));
+        }
+    }
+    let mut after = BTreeMap::<&str, usize>::new();
+    for (_, a) in found.iter().filter(|(_, a)| a.resolved.is_err()) {
+        *after.entry(outcome_key(&a.resolved)).or_default() += 1;
+    }
+    if !after.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe others, with the twins collapsed, stop at:\n\n| statements | construct |\n|---:|---|"
+        );
+        let mut rows: Vec<_> = after.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        for (construct, n) in rows {
+            let _ = writeln!(out, "| {n} | {} |", construct.replace('|', "\\|"));
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -659,6 +909,81 @@ fn round_trip_input_qualifies_tables_and_inlines_parameters() {
     assert!(got.contains("$2"), "{got}");
 }
 
+/// A small seeded-CDM catalog for the tests without HANA: `CDM.PERSON` and its case twin view
+/// `CDM.person`, each with `PERSON_ID` and its twin `person_id`, and `CDM.DEATH`.
+fn small_base() -> Base {
+    let col = |t: &str, c: &str, ty: &str| {
+        (
+            "CDM".to_string(),
+            t.to_string(),
+            c.to_string(),
+            ty.to_string(),
+        )
+    };
+    Base::from_rows([
+        col("DEATH", "PERSON_ID", "INTEGER"),
+        col("PERSON", "PERSON_ID", "INTEGER"),
+        col("PERSON", "person_id", "INTEGER"),
+        col("PERSON", "YEAR_OF_BIRTH", "INTEGER"),
+        col("person", "PERSON_ID", "INTEGER"),
+        col("person", "person_id", "INTEGER"),
+        col("person", "YEAR_OF_BIRTH", "INTEGER"),
+    ])
+}
+
+/// A `WITH` name that shadows a schema-qualified table: only `cdm.person` goes to the HANA
+/// catalog, `FROM person` reads the `WITH` query.
+#[test]
+fn cte_shadowing_a_schema_qualified_table() {
+    let input = round_trip_input(
+        "WITH person AS (SELECT d.person_id FROM cdm.death AS d WHERE d.person_id > 1) \
+         SELECT person.person_id FROM person",
+        &[],
+    )
+    .unwrap();
+    assert!(input.contains("FROM h.cdm.death AS d"), "{input}");
+    assert!(input.contains("FROM person"), "{input}");
+    assert!(
+        !input.contains("h.person") && !input.contains("cdm.person"),
+        "{input}"
+    );
+    let base = small_base();
+    let push = pushdown(&input, &Catalog::strict(&base)).unwrap_or_else(|c| panic!("{c}: {input}"));
+    assert!(push.sql.contains("\"CDM\".\"DEATH\""), "{}", push.sql);
+    assert!(!push.sql.contains("\"PERSON\""), "{}", push.sql);
+    assert_eq!(push.columns, 1);
+}
+
+/// The strict catalog follows the rewriter's contract: a table name ambiguous by case is None;
+/// with the twins resolved, a column ambiguous by case is the rewriter's to decline; with every
+/// twin collapsed, the statement translates, and [`ambiguity`] names exactly the twins it needs.
+#[test]
+fn case_twins_decline_unless_resolved() {
+    let base = small_base();
+    let strict = Catalog::strict(&base);
+    assert!(strict.table("CDM", "person").is_none());
+    assert!(strict.ambiguous.borrow().contains("cdm.person"));
+    assert_eq!(
+        strict.table("CDM", "death").map(|t| t.name),
+        Some("DEATH".to_string())
+    );
+    let input = "SELECT p.person_id FROM h.cdm.person AS p";
+    assert_eq!(
+        pushdown(input, &strict).err().as_deref(),
+        Some("DuckDB table unknown to HANA")
+    );
+    let tables = Catalog::new(&base, BTreeSet::from(["cdm.person".to_string()]), false);
+    assert_eq!(
+        pushdown(input, &tables).err().as_deref(),
+        Some(COLUMN_AMBIGUOUS)
+    );
+    let a = ambiguity(input, &base).expect("declines at a case-ambiguous name");
+    assert!(a.resolved.is_ok());
+    assert_eq!(a.names, ["cdm.person", "cdm.person.person_id"]);
+    // A statement without ambiguous names has no Ambiguity.
+    assert!(ambiguity("SELECT d.person_id FROM h.cdm.death AS d", &base).is_none());
+}
+
 /// `known_unsupported.toml` parses, names each statement once, and only SELECTs HANA runs.
 #[test]
 fn known_unsupported_is_well_formed() {
@@ -676,17 +1001,24 @@ fn known_unsupported_is_well_formed() {
 #[ignore = "needs HANA_TEST_URL and the Eunomia CDM (tools/hana/hana_seed.py); run with --include-ignored"]
 fn corpus_round_trips_on_hana_express() {
     let hana = hana_connection();
-    let catalog = Catalog::from_hana(&hana);
+    let base = Base::from_hana(&hana);
     for schema in SCHEMAS {
         assert!(
-            catalog.schemas.get(schema).is_some_and(|t| !t.is_empty()),
+            base.schemas.get(schema).is_some_and(|t| !t.is_empty()),
             "no tables in HANA schema {schema}: seed the CDM with tools/hana/hana_seed.py"
         );
     }
     let rows = selects();
+    let mut inputs = BTreeMap::<&str, String>::new();
     let outcomes: Vec<(&Row, Outcome)> = rows
         .iter()
-        .map(|r| (r, check(r, &hana, &catalog)))
+        .map(|r| {
+            let (outcome, input) = check(r, &hana, &base);
+            if let Some(input) = input {
+                inputs.insert(r.id.as_str(), input);
+            }
+            (r, outcome)
+        })
         .collect();
     for (row, outcome) in &outcomes {
         match outcome {
@@ -695,7 +1027,8 @@ fn corpus_round_trips_on_hana_express() {
             Outcome::Failed(why) => println!("  FAILED      {}  {why}", row.id),
         }
     }
-    let (problems, proposal, report) = gate(&outcomes);
+    let (problems, proposal, mut report) = gate(&outcomes);
+    report.push_str(&ambiguity_report(&rows, &inputs, &base, &hana));
     println!("{report}");
     if let Ok(path) = std::env::var("DUCKDB_TO_HANA_SUMMARY") {
         use std::io::Write as _;
