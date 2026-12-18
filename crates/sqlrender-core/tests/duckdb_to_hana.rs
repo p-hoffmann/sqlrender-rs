@@ -444,16 +444,19 @@ fn casts() {
         r#"SELECT CAST("PERSON"."YEAR_OF_BIRTH" AS INTEGER) AS "c1", CAST("PERSON"."YEAR_OF_BIRTH" AS NVARCHAR(5000)) AS "c2", CAST("PERSON"."GENDER_CONCEPT_ID" AS BIGINT) AS "c3", CAST("PERSON"."YEAR_OF_BIRTH" AS DOUBLE) AS "c4" FROM "CDM"."PERSON""#
     );
     assert_eq!(
-        hana("select measurement_date::date, CAST(measurement_datetime AS DATE), CAST(unit_source_value AS VARCHAR) \
+        hana("select measurement_date::date, CAST(measurement_datetime AS DATE), CAST(unit_source_value AS VARCHAR), \
+              measurement_datetime::VARCHAR \
               from h.cdm.measurement where measurement_date::date >= DATE '2020-01-01' and CAST('2021-01-01' AS DATE) > measurement_date::date"),
-        r#"SELECT CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) AS "c1", CAST("MEASUREMENT"."MEASUREMENT_DATETIME" AS DATE) AS "c2", CAST("MEASUREMENT"."UNIT_SOURCE_VALUE" AS NVARCHAR(5000)) AS "c3" FROM "CDM"."MEASUREMENT" WHERE CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) >= DATE '2020-01-01' AND CAST('2021-01-01' AS DATE) > CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE)"#
+        r#"SELECT CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) AS "c1", CAST("MEASUREMENT"."MEASUREMENT_DATETIME" AS DATE) AS "c2", "MEASUREMENT"."UNIT_SOURCE_VALUE" AS "c3", "MEASUREMENT"."MEASUREMENT_DATETIME" AS "c4" FROM "CDM"."MEASUREMENT" WHERE CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) >= DATE '2020-01-01' AND CAST('2021-01-01' AS DATE) > CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE)"#
     );
     for sql in [
         // DuckDB rounds a fraction, HANA truncates; text parses differently.
         "select value_as_number::INTEGER from h.cdm.measurement",
         "select unit_source_value::INTEGER from h.cdm.measurement",
         "select CAST(value_as_number AS VARCHAR) from h.cdm.measurement",
-        "select CAST(measurement_datetime AS VARCHAR) from h.cdm.measurement",
+        // Already text on DuckDB, but still a DATE on HANA: not comparable with text.
+        "select measurement_id from h.cdm.measurement where CAST(measurement_date AS VARCHAR) = '2020-01-01'",
+        "select CAST(CAST(measurement_date AS VARCHAR) AS INTEGER) from h.cdm.measurement",
         "select CAST(unit_source_value AS DATE) from h.cdm.measurement",
         "select CAST('2020-1-1' AS DATE) from h.cdm.measurement",
         "select CAST(measurement_datetime AS TIMESTAMP) from h.cdm.measurement",
@@ -471,25 +474,36 @@ fn casts() {
 #[test]
 fn text_functions() {
     assert_eq!(
-        hana("select concept_code || 'x', lower(concept_code), upper(concept_code), length(concept_code), \
-              trim(concept_code), substring(concept_code, 2, 3), replace(concept_code, 'a', 'b') \
-              from h.cdm.concept where concept_code ilike 'a%' and concept_code not like '%b' and concept_code not ilike 'c'"),
-        r#"SELECT "CONCEPT"."CONCEPT_CODE" || 'x' AS "c1", LOWER("CONCEPT"."CONCEPT_CODE") AS "c2", UPPER("CONCEPT"."CONCEPT_CODE") AS "c3", LENGTH("CONCEPT"."CONCEPT_CODE") AS "c4", TRIM("CONCEPT"."CONCEPT_CODE") AS "c5", SUBSTRING("CONCEPT"."CONCEPT_CODE", 2, 3) AS "c6", REPLACE("CONCEPT"."CONCEPT_CODE", 'a', 'b') AS "c7" FROM "CDM"."CONCEPT" WHERE LOWER("CONCEPT"."CONCEPT_CODE") LIKE LOWER('a%') AND "CONCEPT"."CONCEPT_CODE" NOT LIKE '%b' AND LOWER("CONCEPT"."CONCEPT_CODE") NOT LIKE LOWER('c')"#
+        hana(
+            "select trim(concept_code) from h.cdm.concept \
+              where concept_code like 'a%' and concept_code not like '%b'"
+        ),
+        r#"SELECT TRIM("CONCEPT"."CONCEPT_CODE") AS "c1" FROM "CDM"."CONCEPT" WHERE "CONCEPT"."CONCEPT_CODE" LIKE 'a%' AND "CONCEPT"."CONCEPT_CODE" NOT LIKE '%b'"#
     );
     for sql in [
-        "select concept_id || 'x' from h.cdm.concept",
-        "select lower(concept_id) from h.cdm.concept",
-        "select substring(concept_code, 0, 2) from h.cdm.concept",
-        "select substring(concept_code, concept_id, 2) from h.cdm.concept",
-        "select replace(concept_code, '', 'b') from h.cdm.concept",
-        "select replace(concept_code, concept_code, 'b') from h.cdm.concept",
+        // Case mapping differs (DuckDB: upper('ß') = 'ẞ').
+        "select lower(concept_code) from h.cdm.concept",
+        "select upper(concept_code) from h.cdm.concept",
+        "select concept_id from h.cdm.concept where concept_code ilike 'a%'",
+        "select concept_id from h.cdm.concept where concept_code not ilike 'a%'",
+        // Characters outside the BMP may count differently.
+        "select length(concept_code) from h.cdm.concept",
+        "select substring(concept_code, 2, 3) from h.cdm.concept",
+        "select concept_id from h.cdm.concept where concept_code like 'a_'",
+        "select concept_id from h.cdm.concept where 'abc' like concept_code",
+        // HANA past 5000 characters is unverified.
+        "select concept_code || 'x' from h.cdm.concept",
+        "select replace(concept_code, 'a', 'b') from h.cdm.concept",
+        // HANA reads a quoted literal as VARCHAR.
+        "select concept_id from h.cdm.concept where concept_code = 'ä'",
+        "select concept_id from h.cdm.concept where concept_code like '€%'",
         "select trim(concept_code, 'x') from h.cdm.concept",
         "select ltrim(concept_code) from h.cdm.concept",
         "select concept_id from h.cdm.concept where concept_code like 'a!%' escape '!'",
-        "select concept_id from h.cdm.concept where concept_code ilike 5",
+        "select concept_id from h.cdm.concept where concept_code like 5",
         "select regexp_matches(concept_code, 'a') from h.cdm.concept",
         "select regexp_replace(concept_code, 'a', 'b') from h.cdm.concept",
-        "select lower(value_source_value) from h.cdm.measurement",
+        "select trim(value_source_value) from h.cdm.measurement",
     ] {
         unsupported(sql);
     }
@@ -499,25 +513,39 @@ fn text_functions() {
 fn date_functions() {
     assert_eq!(
         hana(
-            "select date_trunc('year', op.observation_period_start_date::date), \
-              year(op.observation_period_start_date::date), \
+            "select year(op.observation_period_start_date::date), \
               date_diff('day', op.observation_period_start_date::date, DATE '2020-01-01') \
-              from h.cdm.observation_period op"
+              from h.cdm.observation_period op \
+              where date_trunc('year', op.observation_period_start_date::date) = DATE '2020-01-01'"
         ),
-        r#"SELECT ADD_DAYS(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE), 1 - DAYOFYEAR(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE))) AS "c1", YEAR(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE)) AS "c2", DAYS_BETWEEN(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE), DATE '2020-01-01') AS "c3" FROM "CDM"."OBSERVATION_PERIOD" AS "op""#
+        r#"SELECT YEAR(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE)) AS "c1", DAYS_BETWEEN(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE), DATE '2020-01-01') AS "c2" FROM "CDM"."OBSERVATION_PERIOD" AS "op" WHERE ADD_DAYS(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE), 1 - DAYOFYEAR(CAST("op"."OBSERVATION_PERIOD_START_DATE" AS DATE))) = DATE '2020-01-01'"#
     );
     assert_eq!(
-        hana("with x as (select measurement_date::date as d from h.cdm.measurement) \
-              select month(d), day(d), date_trunc('month', d), date_diff('month', d, d), date_diff('year', d, d) from x"),
-        r#"WITH "x" AS (SELECT CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) AS "d" FROM "CDM"."MEASUREMENT") SELECT MONTH("x"."d") AS "c1", DAYOFMONTH("x"."d") AS "c2", ADD_DAYS("x"."d", 1 - DAYOFMONTH("x"."d")) AS "c3", ((YEAR("x"."d") - YEAR("x"."d")) * 12 + (MONTH("x"."d") - MONTH("x"."d"))) AS "c4", (YEAR("x"."d") - YEAR("x"."d")) AS "c5" FROM "x""#
+        hana("with x as (select measurement_date::date as d, date_trunc('month', measurement_date::date) as m \
+              from h.cdm.measurement) \
+              select month(d), day(d), date_diff('month', d, m), date_diff('year', d, d), m::date from x where m < d"),
+        r#"WITH "x" AS (SELECT CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) AS "d", ADD_DAYS(CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE), 1 - DAYOFMONTH(CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE))) AS "m" FROM "CDM"."MEASUREMENT") SELECT MONTH("x"."d") AS "c1", DAYOFMONTH("x"."d") AS "c2", ((YEAR("x"."m") - YEAR("x"."d")) * 12 + (MONTH("x"."m") - MONTH("x"."d"))) AS "c3", (YEAR("x"."d") - YEAR("x"."d")) AS "c4", CAST("x"."m" AS DATE) AS "c5" FROM "x" WHERE "x"."m" < "x"."d""#
     );
+    // date_trunc is a TIMESTAMP on DuckDB ('2020-01-01 00:00:00' as text), a DATE on HANA.
+    for sql in [
+        "select date_trunc('year', measurement_date::date) from h.cdm.measurement",
+        "select CAST(date_trunc('year', measurement_date::date) AS VARCHAR) from h.cdm.measurement",
+        "with x as (select date_trunc('year', measurement_date::date) as m from h.cdm.measurement) \
+         select CAST(m AS VARCHAR) from x",
+        "with x as (select date_trunc('year', measurement_date::date) as m from h.cdm.measurement) \
+         select m from x",
+        "select max(date_trunc('year', measurement_date::date)) from h.cdm.measurement",
+        "select coalesce(date_trunc('year', measurement_date::date), DATE '2020-01-01') from h.cdm.measurement",
+    ] {
+        unsupported(sql);
+    }
     for sql in [
         // A HANA DATE column is text on DuckDB: year(VARCHAR) does not bind.
         "select year(measurement_date) from h.cdm.measurement",
-        "select date_trunc('week', measurement_date::date) from h.cdm.measurement",
-        "select date_trunc('hour', measurement_date::date) from h.cdm.measurement",
+        "select year(date_trunc('week', measurement_date::date)) from h.cdm.measurement",
+        "select year(date_trunc('hour', measurement_date::date)) from h.cdm.measurement",
         "select date_diff('hour', measurement_date::date, measurement_date::date) from h.cdm.measurement",
-        "select date_trunc(unit_source_value, measurement_date::date) from h.cdm.measurement",
+        "select year(date_trunc(unit_source_value, measurement_date::date)) from h.cdm.measurement",
         // DuckDB's date is the session's time zone's.
         "select current_date from h.cdm.measurement",
         "select measurement_id from h.cdm.measurement where measurement_date::date = current_date",
@@ -587,7 +615,13 @@ fn temporal_columns_compare_only_with_their_own_type() {
     );
     for sql in [
         "select measurement_id from h.cdm.measurement where measurement_time = measurement_date",
+        // Ruling K: text on DuckDB, chronological on HANA.
         "select measurement_id from h.cdm.measurement where measurement_datetime > measurement_date",
+        "select measurement_id from h.cdm.measurement where measurement_date < measurement_datetime",
+        "select measurement_id from h.cdm.measurement where measurement_date = '2020-01-15'",
+        "select measurement_id from h.cdm.measurement where measurement_datetime = '2020-01-15 10:00:00'",
+        "select measurement_id from h.cdm.measurement where measurement_date in ('2020-01-15')",
+        "select measurement_id from h.cdm.measurement where measurement_date between '2020-01-01' and '2020-12-31'",
         "select measurement_id from h.cdm.measurement where measurement_date = measurement_date::date",
         "select measurement_id from h.cdm.measurement where measurement_time = '10:00:00'",
         "select measurement_id from h.cdm.measurement where measurement_date = DATE '2020-01-01'",
@@ -651,6 +685,9 @@ fn subqueries() {
         "select person_id from h.cdm.person where person_id in (select concept_code from h.cdm.concept)",
         "select person_id from h.cdm.person where person_id in (select person_id from h.cdm.person order by 1)",
         "select person_id from h.cdm.person where exists (select count(*) from h.cdm.concept)",
+        // DuckDB binds the select list of EXISTS.
+        "select person_id from h.cdm.person where exists (select no_such_column from h.cdm.concept)",
+        "select person_id from h.cdm.person where exists (select person_id from h.cdm.person p2, h.cdm.observation_period)",
         // HANA would read "c" as the subquery's table.
         "select person_id from h.cdm.person c where exists (select 1 from h.cdm.concept c where year_of_birth = concept_id)",
         "select (select max(person_id) from h.cdm.person) from h.cdm.person",

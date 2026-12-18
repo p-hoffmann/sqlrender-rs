@@ -30,8 +30,12 @@
 //! - text (`VARCHAR`, `NVARCHAR`) with text; `CHAR`, `NCHAR`, `ALPHANUM`, `SHORTTEXT`, LOBs and
 //!   other types are unknown: selected as they are, never compared, grouped or computed;
 //! - a HANA `DATE`, `TIME`, `SECONDDATE` or `TIMESTAMP` column only with a column of the same
-//!   type: DuckDB compares their ISO text, which orders as the values do, HANA the values;
-//! - a DuckDB `DATE` (`CAST(… AS DATE)`, `DATE '…'`, `date_trunc`) with a `DATE`;
+//!   type: DuckDB compares their ISO text, which orders as the values do, HANA the values. A
+//!   `DATE` column against a `TIMESTAMP` column or against a string literal is a text
+//!   comparison on DuckDB and a chronological one on HANA: unsupported;
+//! - a DuckDB `DATE` (`CAST(… AS DATE)`, `DATE '…'`) with a `DATE` and with `date_trunc` of a
+//!   `DATE`, a `TIMESTAMP` at midnight on DuckDB and a `DATE` on HANA (the same value; its
+//!   text differs, so it is neither cast to `VARCHAR` nor an output column of the statement);
 //! - `BOOLEAN` with `BOOLEAN`; `NULL` with any known class.
 //!
 //! A predicate (a comparison, `LIKE`, `IN`, `EXISTS`, `IS NULL`, …) is a condition only:
@@ -46,13 +50,15 @@
 //! - Select items: `*`, `t.*`, columns and expressions of a known class other than a
 //!   predicate or a decimal; not a bare literal or `NULL`. A `WITH` query names each computed
 //!   item with an alias.
-//! - Operands: columns; string literals; integer literals within `INTEGER`; decimal literals
+//! - Operands: columns; ASCII string literals (HANA reads a quoted literal as `VARCHAR`; no
+//!   `N'…'`); integer literals within `INTEGER`; decimal literals
 //!   of at most 18 digits; `DATE 'yyyy-mm-dd'`; `NULL`; parentheses.
 //! - `+`, `-`, `*` and unary `-` on integers (an integer result) or on `DOUBLE` and 32-bit
 //!   integers (a `DOUBLE`); `/` on integers and `DOUBLE`s (a `DOUBLE`, both sides cast to
-//!   `DOUBLE`); `||` on text.
+//!   `DOUBLE`).
 //! - `=`, `<>`, `<`, `<=`, `>`, `>=`, `[NOT] BETWEEN`, `[NOT] IN (list | subquery)`,
-//!   `[NOT] EXISTS (subquery)`, `[NOT] LIKE` and `[NOT] ILIKE` on text (no `ESCAPE`),
+//!   `[NOT] EXISTS (subquery)`, text `[NOT] LIKE` a literal pattern without `_` (no
+//!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA),
 //!   `IS [NOT] NULL` (not of a predicate), `AND`, `OR`, `NOT`.
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
@@ -64,20 +70,29 @@
 //!   (it averages `BIGINT` in `long double`, and sums floating point in an order of its own, so
 //!   those are unsupported).
 //! - `row_number() OVER ([PARTITION BY …] [ORDER BY …])`.
-//! - On text: `lower`, `upper`, `length` (a `BIGINT`), `trim(s)`, `substring(s, start[,
-//!   length])` with integer literals, `start` ≥ 1, `replace(s, 'non-empty literal', r)`.
+//! - On text: `trim(s)` (spaces).
 //! - On a DuckDB `DATE`: `year`, `month`, `day` (a `BIGINT`), `date_trunc('year' | 'month' |
-//!   'day', d)` (a `DATE`; a `TIMESTAMP` at midnight on DuckDB, the same value),
+//!   'day', d)` (see above),
 //!   `date_diff('day' | 'month' | 'year', a, b)` (a `BIGINT`).
-//! - `CAST` / `::` to `VARCHAR` from text, integers, a DuckDB `DATE` and HANA `DATE`, `TIME`
-//!   and `SECONDDATE` columns (`NVARCHAR(5000)` on HANA); to `SMALLINT`, `INTEGER`, `BIGINT`
+//! - `CAST` / `::` to `VARCHAR`: of text and of HANA temporal columns (already `VARCHAR` on
+//!   DuckDB) no cast is written; of integers and a DuckDB `DATE` (short text)
+//!   `NVARCHAR(5000)`; to `SMALLINT`, `INTEGER`, `BIGINT`
 //!   from integers; to `DOUBLE` from integers, `DOUBLE` and `REAL`; to `DATE` from a HANA
 //!   `DATE`, `SECONDDATE` or `TIMESTAMP` column, a DuckDB `DATE` or a `'yyyy-mm-dd'` literal.
 //!
-//! Not on it, among others: `current_date` (DuckDB's is in the session's time zone), list,
+//! Not on it, among others: `lower`, `upper`, `ILIKE` (DuckDB's `upper('ß')` is `'ẞ'`),
+//! `length` and `substring` (characters outside the BMP may count differently), `||` and
+//! `replace` (HANA's behaviour past 5000 characters is unverified), `current_date` (DuckDB's
+//! is in the session's time zone), list,
 //! struct and map values, `regexp_*`, `strftime`, `QUALIFY`, `USING SAMPLE`, table functions
 //! such as `read_csv`, set operations, window functions other than `row_number`, aggregates
 //! with `FILTER` or `DISTINCT` (other than `count`), parameters.
+//!
+//! ## Errors
+//!
+//! A statement that fails on HANA falls back to DuckDB. The reverse is an accepted
+//! difference: where DuckDB fails at run time (`INTEGER` overflow of `+`, `-`, `*`, a `SUM`
+//! past `HUGEINT`), HANA may return a value (it may widen the type).
 //!
 //! ## Names
 //!
@@ -117,8 +132,8 @@ use crate::error::TranslateError;
 use polyglot_sql::expressions::{
     AggFunc, Alias, Between, BinaryOp, Case, Cast, Column, CountFunc, Cte, DataType, Exists, From,
     GroupBy, Having, Identifier, In, IsNull, Join, JoinKind, LikeOp, Limit, Literal, Null, Offset,
-    OrderBy, Ordered, Over, Paren, Select, Star, SubstringFunc, TableRef, TrimFunc, TrimPosition,
-    UnaryFunc, UnaryOp, VarArgFunc, Where, WindowFunction, With,
+    OrderBy, Ordered, Over, Paren, Select, Star, TableRef, TrimFunc, TrimPosition, UnaryFunc,
+    UnaryOp, VarArgFunc, Where, WindowFunction, With,
 };
 use polyglot_sql::{Dialect, DialectType, Expression};
 use std::collections::HashSet;
@@ -204,13 +219,17 @@ enum Class {
     Text,
     /// A DuckDB `DATE`.
     Date,
+    /// A DuckDB `TIMESTAMP` at midnight (`date_trunc` of a `DATE`), a `DATE` on HANA: the same
+    /// value, compared as one, but its text and its output type differ.
+    Midnight,
     /// A HANA `DATE` column: ISO text on DuckDB.
     DateText,
     /// A HANA `TIME` column: ISO text on DuckDB.
     TimeText,
     /// A HANA `SECONDDATE` column: ISO text on DuckDB.
     SecondDateText,
-    /// A HANA `TIMESTAMP` column: ISO text on DuckDB, every fractional digit kept.
+    /// A HANA `TIMESTAMP` column: ISO text on DuckDB, with HANA's seven fractional digits
+    /// less trailing zeros (and the point when none are left).
     TimestampText,
     Boolean,
     /// A predicate (a comparison, `IS NULL`, `AND`, …): a condition, never an operand.
@@ -252,6 +271,8 @@ fn comparable(a: Class, b: Class) -> bool {
         (Class::Null, c) | (c, Class::Null) => known(c),
         (Int(_), Int(_)) | (Int(_), Decimal) | (Decimal, Int(_)) | (Decimal, Decimal) => true,
         (Double, Double) | (Double, Int(Width::Narrow)) | (Int(Width::Narrow), Double) => true,
+        // DuckDB compares a DATE with a TIMESTAMP as the TIMESTAMP of its midnight.
+        (Class::Date | Class::Midnight, Class::Date | Class::Midnight) => true,
         _ => a == b && known(a),
     }
 }
@@ -270,6 +291,7 @@ fn unify(classes: &[Class]) -> Option<Class> {
             (Class::Null, c) if known(c) => c,
             (Class::Int(a), Class::Int(b)) => Class::Int(a.max(b)),
             (o, c) if o == c => o,
+            (Class::Date | Class::Midnight, Class::Date | Class::Midnight) => Class::Midnight,
             _ => return None,
         };
     }
@@ -716,10 +738,14 @@ impl Translator<'_> {
         if mode == Mode::Exists {
             // EXISTS reads whether there is a row, not the select list; only items that cannot
             // change the number of rows (no aggregate) are accepted.
+            // The columns must still resolve, as DuckDB binds them.
             for item in &p.expressions {
                 match item {
                     Expression::Star(star) if plain_star(star) && star.table.is_none() => {}
-                    Expression::Literal(_) | Expression::Column(_) => {}
+                    Expression::Literal(_) => {}
+                    Expression::Column(c) => {
+                        scope.column((**c).clone(), Clause::Other)?;
+                    }
                     _ => {
                         return unsupported(
                             "DuckDB EXISTS select list other than *, a literal or columns",
@@ -1008,7 +1034,10 @@ impl Scope<'_, '_> {
         }
         let bare_column = matches!(this, Expression::Column(_));
         let (e, class) = self.expr(this, Clause::Other)?;
-        if !outputs(class) || (class == Class::Unknown && !bare_column) {
+        if !outputs(class)
+            || (class == Class::Unknown && !bare_column)
+            || (class == Class::Midnight && mode == Mode::Top)
+        {
             return unsupported(format!("DuckDB select-list item of {class:?}"));
         }
         let name = match (name, mode) {
@@ -1199,7 +1228,11 @@ impl Scope<'_, '_> {
     }
 
     fn date(&self, e: Expression, clause: Clause, what: &str) -> Result<Expression> {
-        Ok(self.arg(e, clause, what, |c| c == Class::Date)?.0)
+        Ok(self
+            .arg(e, clause, what, |c| {
+                matches!(c, Class::Date | Class::Midnight)
+            })?
+            .0)
     }
 
     /// A subquery (`IN`, `EXISTS`), seeing this scope's tables.
@@ -1216,7 +1249,10 @@ impl Scope<'_, '_> {
         match e {
             E::Column(c) => self.column(*c, clause),
             E::Literal(l) => match *l {
-                Literal::String(s) => Ok((E::Literal(Box::new(Literal::String(s))), Class::Text)),
+                // HANA reads a quoted literal as VARCHAR: ASCII only.
+                Literal::String(s) if s.is_ascii() => {
+                    Ok((E::Literal(Box::new(Literal::String(s))), Class::Text))
+                }
                 Literal::Number(n) if is_number(&n) => {
                     let class = if n.contains('.') {
                         Class::Decimal
@@ -1321,7 +1357,6 @@ impl Scope<'_, '_> {
                 predicate(E::Exists(Box::new(Exists { this, not: x.not })))
             }
             E::Like(l) => predicate(E::Like(self.like(*l, clause)?)),
-            E::ILike(l) => predicate(E::ILike(self.like(*l, clause)?)),
             E::Add(op) => {
                 let (op, class) = self.arithmetic(*op, clause)?;
                 Ok((E::Add(op), class))
@@ -1351,11 +1386,6 @@ impl Scope<'_, '_> {
                     })),
                     class,
                 ))
-            }
-            E::Concat(op) => {
-                let left = self.text(op.left, clause, "||")?;
-                let right = self.text(op.right, clause, "||")?;
-                Ok((E::Concat(Box::new(BinaryOp::new(left, right))), Class::Text))
             }
             E::Case(c) => self.case(*c, clause),
             E::Coalesce(f) => {
@@ -1421,18 +1451,6 @@ impl Scope<'_, '_> {
                 Ok((E::Max(Box::new(agg(this))), class))
             }
             E::WindowFunction(w) => self.window(*w, clause),
-            E::Lower(f) => Ok((
-                E::Lower(unary(self.text(f.this, clause, "lower")?)),
-                Class::Text,
-            )),
-            E::Upper(f) => Ok((
-                E::Upper(unary(self.text(f.this, clause, "upper")?)),
-                Class::Text,
-            )),
-            E::Length(f) => Ok((
-                E::Length(unary(self.text(f.this, clause, "length")?)),
-                Class::Int(Width::Wide),
-            )),
             E::Trim(t) => {
                 if t.characters.is_some()
                     || t.position != TrimPosition::Both
@@ -1450,26 +1468,6 @@ impl Scope<'_, '_> {
                         sql_standard_syntax: false,
                         position_explicit: false,
                         inferred_type: None,
-                    })),
-                    Class::Text,
-                ))
-            }
-            E::Substring(s) => {
-                // The polyglot rewrite takes integer literals only (start ≥ 1, length ≥ 0).
-                let s = *s;
-                let this = self.text(s.this, clause, "substring")?;
-                let int = |c| c == Class::Int(Width::Narrow);
-                let (start, _) = self.arg(s.start, clause, "substring start", int)?;
-                let length = match s.length {
-                    Some(l) => Some(self.arg(l, clause, "substring length", int)?.0),
-                    None => None,
-                };
-                Ok((
-                    E::Substring(Box::new(SubstringFunc {
-                        this,
-                        start,
-                        length,
-                        from_for_syntax: s.from_for_syntax,
                     })),
                     Class::Text,
                 ))
@@ -1498,6 +1496,12 @@ impl Scope<'_, '_> {
     fn like(&self, l: LikeOp, clause: Clause) -> Result<Box<LikeOp>> {
         if l.escape.is_some() || l.quantifier.is_some() {
             return unsupported("DuckDB LIKE with ESCAPE or a quantifier");
+        }
+        // `_` is one character: a code point on DuckDB, possibly a UTF-16 unit on HANA.
+        let pattern_ok = matches!(&l.right, Expression::Literal(p)
+            if matches!(p.as_ref(), Literal::String(s) if !s.contains('_')));
+        if !pattern_ok {
+            return unsupported("DuckDB LIKE pattern other than a literal without _");
         }
         Ok(Box::new(LikeOp {
             left: self.text(l.left, clause, "LIKE")?,
@@ -1567,17 +1571,33 @@ impl Scope<'_, '_> {
         }
         let (this, from) = self.operand(c.this, clause)?;
         use Class::{
-            Date, DateText, Double, Int, Real, SecondDateText, Text, TimeText, TimestampText,
+            Date, DateText, Double, Int, Midnight, Real, SecondDateText, Text, TimeText,
+            TimestampText,
         };
+        let to_text = matches!(
+            c.to,
+            DataType::VarChar { .. } | DataType::Text | DataType::String { .. }
+        );
+        if to_text
+            && matches!(
+                from,
+                Text | DateText | TimeText | SecondDateText | TimestampText
+            )
+        {
+            // Already VARCHAR on DuckDB (HANA temporals as ISO text): no cast, and the class
+            // stays, as HANA still holds the column's own type.
+            return Ok((this, from));
+        }
         let to = match (&c.to, from) {
+            // An integer's or a DATE's text is short: NVARCHAR(5000) holds it.
             (
                 DataType::VarChar { .. } | DataType::Text | DataType::String { .. },
-                Text | Int(_) | Date | DateText | TimeText | SecondDateText,
+                Int(_) | Date,
             ) => Text,
             (DataType::SmallInt { .. } | DataType::Int { .. }, Int(_)) => Int(Width::Narrow),
             (DataType::BigInt { .. }, Int(_)) => Int(Width::Wide),
             (DataType::Double { .. }, Int(_) | Double | Real) => Double,
-            (DataType::Date, Date | DateText | SecondDateText | TimestampText) => Date,
+            (DataType::Date, Date | Midnight | DateText | SecondDateText | TimestampText) => Date,
             _ => {
                 return unsupported(format!(
                     "DuckDB CAST of {from:?} to {:?} (conversions differ)",
@@ -1684,17 +1704,10 @@ impl Scope<'_, '_> {
         let mut args = f.args.into_iter();
         let mut next = || args.next().expect("argument count checked");
         let (args, class) = match (name.as_str(), count) {
-            ("replace", 3) => {
-                let s = self.text(next(), clause, "replace")?;
-                // The polyglot rewrite takes a non-empty literal `from` only.
-                let from = self.text(next(), clause, "replace")?;
-                let to = self.text(next(), clause, "replace")?;
-                (vec![s, from, to], Class::Text)
-            }
             ("date_trunc" | "datetrunc", 2) => {
                 let unit = unit_literal(next())?;
                 let d = self.date(next(), clause, "date_trunc")?;
-                (vec![unit, d], Class::Date)
+                (vec![unit, d], Class::Midnight)
             }
             ("date_diff" | "datediff", 3) => {
                 let unit = unit_literal(next())?;
@@ -1857,5 +1870,13 @@ mod tests {
         );
         assert_eq!(unify(&[Class::Int(Width::Narrow), Class::Decimal]), None);
         assert_eq!(unify(&[Class::Null]), Some(Class::Null));
+        assert!(comparable(Class::Midnight, Class::Date));
+        assert!(comparable(Class::Midnight, Class::Midnight));
+        assert!(!comparable(Class::Midnight, Class::DateText));
+        assert_eq!(unify(&[Class::Date, Class::Date]), Some(Class::Date));
+        assert_eq!(
+            unify(&[Class::Date, Class::Midnight]),
+            Some(Class::Midnight)
+        );
     }
 }
