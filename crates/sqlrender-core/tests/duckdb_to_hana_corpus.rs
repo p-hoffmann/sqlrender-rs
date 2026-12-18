@@ -15,7 +15,8 @@
 //! The corpus statements have parameters; the pushdown takes none. Each `$n` is inlined as a
 //! typed literal of the value `fixtures/hana/expected_rows/_meta.json` records for its type
 //! (the value HANA ran the original with): text `'1'`, integer `10`, time
-//! `TIMESTAMP '2000-01-01 00:00:00'`. The original runs with those values bound.
+//! `TIMESTAMP '2000-01-01 00:00:00'` (DuckDB writes `CAST('2000-01-01 00:00:00' AS TIMESTAMP)`).
+//! The original runs with those values bound.
 //!
 //! ## The catalog
 //!
@@ -642,7 +643,7 @@ fn round_trip_input_qualifies_tables_and_inlines_parameters() {
         "FROM h.\"cdm\".person AS p",
         "JOIN h.vocab.\"CONCEPT\" AS c",
         "c.concept_name = '1'",
-        "TIMESTAMP '2000-01-01 00:00:00'",
+        "CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)",
         "FROM w LIMIT 10",
     ] {
         assert!(got.contains(part), "{part:?} not in {got}");
