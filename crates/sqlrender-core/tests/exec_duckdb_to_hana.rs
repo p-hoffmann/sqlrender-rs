@@ -229,6 +229,8 @@ fn duckdb_seeded() -> duckdb::Connection {
 /// printed (it holds the password).
 fn hana_seeded() -> hdbconnect::Connection {
     let url = std::env::var("HANA_TEST_URL").expect("HANA_TEST_URL must be set");
+    // ring and aws-lc-rs are both enabled in this test binary, so rustls cannot pick one itself.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let conn = hdbconnect::Connection::new(url.as_str())
         .unwrap_or_else(|e| panic!("connect to HANA_TEST_URL: {e}"));
     // A schema left by an earlier run.
