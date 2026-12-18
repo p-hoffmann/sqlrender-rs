@@ -689,6 +689,24 @@ fn ambiguity_report(
             let _ = writeln!(out, "- {}: {verdict}; names {}", row.id, a.names.join(", "));
         }
     }
+    let mut tables = BTreeMap::<&str, usize>::new();
+    for (_, a) in &found {
+        for n in a.names.iter().filter(|n| n.matches('.').count() == 1) {
+            *tables.entry(n.as_str()).or_default() += 1;
+        }
+    }
+    if !tables.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nCase-ambiguous table names the {} statements use:\n\n| statements | table |\n|---:|---|",
+            found.len()
+        );
+        let mut rows: Vec<_> = tables.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        for (name, n) in rows {
+            let _ = writeln!(out, "| {n} | `{name}` |");
+        }
+    }
     let mut after = BTreeMap::<&str, usize>::new();
     for (_, a) in found.iter().filter(|(_, a)| a.resolved.is_err()) {
         *after.entry(outcome_key(&a.resolved)).or_default() += 1;
