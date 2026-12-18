@@ -46,9 +46,13 @@
 //! ## Allow-list
 //!
 //! - One `SELECT` [`DISTINCT`], with a `WITH` (not recursive) at the top: `FROM` with catalog
-//!   tables and `WITH` names, either a comma list or a chain of `CROSS`, `INNER` and `LEFT`
-//!   joins, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, and at the top `LIMIT n [OFFSET m]`
-//!   (integer literals). `WITH` queries and subqueries: no `ORDER BY` or `LIMIT`.
+//!   tables, `WITH` names and subqueries with an alias (derived tables), either a comma list
+//!   or a chain of `CROSS`, `INNER` and `LEFT` joins, `WHERE`, `GROUP BY`, `HAVING`,
+//!   `ORDER BY`, and at the top `LIMIT n [OFFSET m]` (integer literals). `WITH` queries and
+//!   subqueries: no `ORDER BY` or `LIMIT`.
+//! - A derived table is read as a `WITH` query is (its computed columns aliased, the classes
+//!   of its columns kept), in a scope of its own: DuckDB lets it read the tables to its left
+//!   (a lateral join), and a name it does not find among its own tables is unsupported.
 //! - Select items: `*`, `t.*`, columns and expressions of a known class other than a
 //!   predicate or a decimal; not a bare literal or `NULL`. A `WITH` query names each computed
 //!   item with an alias.
@@ -171,9 +175,9 @@ use crate::error::TranslateError;
 use polyglot_sql::expressions::{
     AggFunc, Alias, Between, BinaryOp, Case, Cast, Column, CountFunc, Cte, DataType, Exists, From,
     GroupBy, Having, Identifier, In, IsNull, Join, JoinKind, LikeOp, Limit, Literal, Null, Offset,
-    OrderBy, Ordered, Over, Paren, Select, Star, TableRef, TrimFunc, TrimPosition, UnaryFunc,
-    UnaryOp, VarArgFunc, Where, WindowFrame, WindowFrameBound, WindowFrameKind, WindowFunction,
-    With,
+    OrderBy, Ordered, Over, Paren, Select, Star, Subquery, TableRef, TrimFunc, TrimPosition,
+    UnaryFunc, UnaryOp, VarArgFunc, Where, WindowFrame, WindowFrameBound, WindowFrameKind,
+    WindowFunction, With,
 };
 use polyglot_sql::{Dialect, DialectType, Expression};
 use std::collections::HashSet;
@@ -951,8 +955,10 @@ impl Translator<'_> {
         ctes: &[CteDef],
         sources: &mut Vec<Source>,
     ) -> Result<Expression> {
-        let Expression::Table(t) = e else {
-            return unsupported(format!("DuckDB {} in FROM", e.variant_name()));
+        let t = match e {
+            Expression::Table(t) => t,
+            Expression::Subquery(s) => return self.derived(*s, ctes, sources),
+            e => return unsupported(format!("DuckDB {} in FROM", e.variant_name())),
         };
         let mut rest = (*t).clone();
         let mut base = TableRef::new("");
@@ -1031,6 +1037,75 @@ impl Translator<'_> {
         }
         sources.push(source);
         Ok(Expression::Table(Box::new(out)))
+    }
+
+    /// A subquery in `FROM` (a derived table), written for HANA, its [`Source`] added to
+    /// `sources`. It is read as a `WITH` query is (its columns named, their classes kept), in
+    /// a scope of its own: DuckDB would let it read the tables around it (a lateral join), and a
+    /// name it does not find among its own tables is unsupported.
+    fn derived(
+        &self,
+        s: Subquery,
+        ctes: &[CteDef],
+        sources: &mut Vec<Source>,
+    ) -> Result<Expression> {
+        let Subquery {
+            this,
+            alias,
+            column_aliases,
+            order_by,
+            limit,
+            offset,
+            distribute_by,
+            sort_by,
+            cluster_by,
+            lateral,
+            ..
+        } = s;
+        if !column_aliases.is_empty()
+            || order_by.is_some()
+            || limit.is_some()
+            || offset.is_some()
+            || distribute_by.is_some()
+            || sort_by.is_some()
+            || cluster_by.is_some()
+            || lateral
+        {
+            return unsupported("DuckDB subquery in FROM with a column list, LATERAL or options");
+        }
+        let Some(alias) = alias else {
+            return unsupported("DuckDB subquery in FROM without an alias");
+        };
+        let Expression::Select(body) = this else {
+            return unsupported("DuckDB subquery in FROM other than SELECT");
+        };
+        let (body, columns) = self.select(parts(*body)?, ctes, Mode::Cte, None)?;
+        let name = key(&alias.name);
+        if sources.iter().any(|s| s.key == name) {
+            return unsupported("DuckDB FROM with a table name used twice");
+        }
+        sources.push(Source {
+            key: name.clone(),
+            qualifier: name.clone(),
+            columns,
+        });
+        Ok(Expression::Subquery(Box::new(Subquery {
+            this: Expression::Select(Box::new(body)),
+            alias: Some(quoted(&name)),
+            column_aliases: Vec::new(),
+            alias_explicit_as: true,
+            alias_keyword: None,
+            order_by: None,
+            limit: None,
+            offset: None,
+            distribute_by: None,
+            sort_by: None,
+            cluster_by: None,
+            lateral: false,
+            modifiers_inside: false,
+            trailing_comments: Vec::new(),
+            inferred_type: None,
+        })))
     }
 
     /// The schema and name, as DuckDB wrote them, of a table that is not a `WITH` name, if it

@@ -695,7 +695,36 @@ fn subqueries() {
         // HANA would read "c" as the subquery's table.
         "select person_id from h.cdm.person c where exists (select 1 from h.cdm.concept c where year_of_birth = concept_id)",
         "select (select max(person_id) from h.cdm.person) from h.cdm.person",
-        "select x from (select person_id as x from h.cdm.person) t",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn derived_tables() {
+    assert_eq!(
+        hana("select t.x, y from (select person_id as x, year_of_birth + 1 as y from h.cdm.person where gender_concept_id = 8507) t \
+              where t.x > 1"),
+        r#"SELECT "t"."x" AS "c1", "t"."y" AS "c2" FROM (SELECT "PERSON"."PERSON_ID" AS "x", "PERSON"."YEAR_OF_BIRTH" + 1 AS "y" FROM "CDM"."PERSON" WHERE "PERSON"."GENDER_CONCEPT_ID" = 8507) AS "t" WHERE "t"."x" > 1"#
+    );
+    assert_eq!(
+        hana("select p.person_id, c.n from h.cdm.person p join (select gender_concept_id as g, count(*) as n \
+              from h.cdm.person group by gender_concept_id) c on c.g = p.gender_concept_id"),
+        r#"SELECT "p"."PERSON_ID" AS "c1", "c"."n" AS "c2" FROM "CDM"."PERSON" AS "p" INNER JOIN (SELECT "PERSON"."GENDER_CONCEPT_ID" AS "g", COUNT(*) AS "n" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID") AS "c" ON "c"."g" = "p"."GENDER_CONCEPT_ID""#
+    );
+    // A HANA DECIMAL passed through a derived table reaches the output bare.
+    assert_eq!(
+        hana("select r from (select range_low as r from h.cdm.measurement) m"),
+        r#"SELECT "m"."r" AS "c1" FROM (SELECT "MEASUREMENT"."RANGE_LOW" AS "r" FROM "CDM"."MEASUREMENT") AS "m""#
+    );
+    for sql in [
+        "select x from (select person_id as x from h.cdm.person)",
+        // A scope of its own: no lateral reference to the tables around it.
+        "select p.person_id from h.cdm.person p, (select op.person_id from h.cdm.observation_period op where op.person_id = p.person_id) q",
+        "select * from (select count(*) from h.cdm.person) t",
+        "select * from (select person_id from h.cdm.person union select person_id from h.cdm.person) t",
+        "select * from (select person_id from h.cdm.person) t(a)",
+        "select * from (select person_id from h.cdm.person) p, h.cdm.person p",
     ] {
         unsupported(sql);
     }
