@@ -14,18 +14,18 @@
 {"id": "where-not-null-operand", "sql": "SELECT id FROM h.probe.nums WHERE NOT (i > 0 AND d > 0)", "expect": "agrees"}
 {"id": "where-int-col-vs-col", "sql": "SELECT id FROM h.probe.nums WHERE i > b", "expect": "agrees"}
 {"id": "where-bigint-vs-int-literal", "sql": "SELECT id FROM h.probe.nums WHERE b > 2", "expect": "agrees"}
-{"id": "where-decimal-vs-decimal-literal", "sql": "SELECT id FROM h.probe.nums WHERE d >= 1.5", "expect": "agrees"}
+{"id": "where-decimal-vs-decimal-literal", "sql": "SELECT id FROM h.probe.nums WHERE d >= 1.5", "expect": "unsupported", "note": "Task 2 declines it: a HANA DECIMAL column (DOUBLE in trex) vs a decimal literal"}
 {"id": "where-decimal-vs-int-literal", "sql": "SELECT id FROM h.probe.nums WHERE d = 0", "expect": "agrees"}
-{"id": "where-double-vs-decimal-literal-eq", "sql": "SELECT id FROM h.probe.nums WHERE f = 0.1", "expect": "agrees"}
-{"id": "where-double-vs-decimal-literal-lt", "sql": "SELECT id FROM h.probe.nums WHERE f < 2.5", "expect": "agrees"}
+{"id": "where-double-vs-decimal-literal-eq", "sql": "SELECT id FROM h.probe.nums WHERE f = 0.1", "expect": "unsupported", "note": "Task 2 declines it: DOUBLE vs a decimal literal"}
+{"id": "where-double-vs-decimal-literal-lt", "sql": "SELECT id FROM h.probe.nums WHERE f < 2.5", "expect": "unsupported", "note": "Task 2 declines it: DOUBLE vs a decimal literal"}
 {"id": "where-double-vs-int-literal", "sql": "SELECT id FROM h.probe.nums WHERE f = 3", "expect": "agrees"}
 {"id": "where-double-vs-negative-decimal", "sql": "SELECT id FROM h.probe.nums WHERE f > -2.5", "expect": "unsupported", "note": "Task 1 has no negative literals (a Neg expression); agrees once a mapping translates it"}
 {"id": "where-double-vs-decimal-col", "sql": "SELECT id FROM h.probe.nums WHERE f > d", "expect": "agrees"}
 {"id": "where-null-literal", "sql": "SELECT id FROM h.probe.nums WHERE i = NULL", "expect": "agrees", "rows": "empty", "note": "= NULL is never true"}
 {"id": "str-eq-literal", "sql": "SELECT id FROM h.probe.texts WHERE s = 'apple'", "expect": "agrees"}
 {"id": "str-eq-is-case-sensitive", "sql": "SELECT id FROM h.probe.texts WHERE s = 'Apple'", "expect": "agrees", "rows": "empty", "note": "case-sensitive: no 'Apple' in s"}
-{"id": "str-eq-unicode", "sql": "SELECT id FROM h.probe.texts WHERE s = 'Straße'", "expect": "agrees"}
-{"id": "str-eq-cjk", "sql": "SELECT id FROM h.probe.texts WHERE s = '日本'", "expect": "agrees"}
+{"id": "str-eq-unicode", "sql": "SELECT id FROM h.probe.texts WHERE s = 'Straße'", "expect": "unsupported", "note": "Task 2 declines it: non-ASCII string literal"}
+{"id": "str-eq-cjk", "sql": "SELECT id FROM h.probe.texts WHERE s = '日本'", "expect": "unsupported", "note": "Task 2 declines it: non-ASCII string literal"}
 {"id": "str-eq-trailing-space", "sql": "SELECT id FROM h.probe.texts WHERE s = 'zebra'", "expect": "agrees", "rows": "empty", "note": "'zebra ' is not 'zebra'"}
 {"id": "str-eq-with-trailing-space", "sql": "SELECT id FROM h.probe.texts WHERE s = 'zebra '", "expect": "agrees"}
 {"id": "str-eq-empty", "sql": "SELECT id FROM h.probe.texts WHERE s = ''", "expect": "agrees"}
@@ -50,7 +50,7 @@
 {"id": "order-timestamp-desc", "sql": "SELECT id, ts FROM h.probe.events ORDER BY ts DESC, id", "expect": "agrees", "ordered": true}
 {"id": "inner-join", "sql": "SELECT p.name, e.id FROM h.probe.persons AS p INNER JOIN h.probe.events AS e ON p.person_id = e.person_id", "expect": "agrees"}
 {"id": "left-join", "sql": "SELECT p.person_id, e.id, e.d FROM h.probe.persons AS p LEFT JOIN h.probe.events AS e ON p.person_id = e.person_id", "expect": "agrees"}
-{"id": "left-join-condition-on-right", "sql": "SELECT p.person_id, e.id FROM h.probe.persons AS p LEFT JOIN h.probe.events AS e ON p.person_id = e.person_id AND e.d > e.ts", "expect": "agrees"}
+{"id": "left-join-condition-on-right", "sql": "SELECT p.person_id, e.id FROM h.probe.persons AS p LEFT JOIN h.probe.events AS e ON p.person_id = e.person_id AND e.d > e.ts", "expect": "unsupported", "note": "Task 2 declines it: DATE vs TIMESTAMP column (Ruling L)"}
 {"id": "cross-join-empty", "sql": "SELECT p.person_id, x.id FROM h.probe.persons AS p CROSS JOIN h.probe.empty_t AS x", "expect": "agrees", "rows": "empty", "note": "cross join with the empty table"}
 {"id": "cross-join", "sql": "SELECT p.person_id, m.id FROM h.probe.persons AS p CROSS JOIN h.probe.nums AS m WHERE m.i = 7", "expect": "agrees"}
 {"id": "comma-join", "sql": "SELECT p.name, e.d FROM h.probe.persons AS p, h.probe.events AS e WHERE p.person_id = e.person_id", "expect": "agrees"}
@@ -87,19 +87,19 @@
 {"id": "count-star-empty", "sql": "SELECT count(*) FROM h.probe.empty_t", "expect": "agrees"}
 {"id": "sum-int-type", "sql": "SELECT sum(i) FROM h.probe.nums", "expect": "agrees"}
 {"id": "sum-bigint", "sql": "SELECT sum(b) FROM h.probe.nums", "expect": "agrees"}
-{"id": "sum-decimal", "sql": "SELECT sum(d) FROM h.probe.nums", "expect": "agrees"}
+{"id": "sum-decimal", "sql": "SELECT sum(d) FROM h.probe.nums", "expect": "unsupported", "note": "Task 2 declines it: SUM of DOUBLE (a HANA DECIMAL column)"}
 {"id": "sum-empty", "sql": "SELECT sum(id) FROM h.probe.empty_t", "expect": "agrees"}
 {"id": "avg-int", "sql": "SELECT avg(i) FROM h.probe.nums", "expect": "agrees"}
-{"id": "avg-decimal", "sql": "SELECT avg(d) FROM h.probe.nums", "expect": "agrees"}
+{"id": "avg-decimal", "sql": "SELECT avg(d) FROM h.probe.nums", "expect": "unsupported", "note": "Task 2 declines it: AVG of DOUBLE (a HANA DECIMAL column)"}
 {"id": "min-max-int", "sql": "SELECT min(i), max(i) FROM h.probe.nums", "expect": "agrees"}
 {"id": "min-max-text", "sql": "SELECT min(s), max(s) FROM h.probe.texts", "expect": "agrees"}
 {"id": "min-max-date", "sql": "SELECT min(d), max(ts) FROM h.probe.events", "expect": "agrees"}
 {"id": "group-by-count", "sql": "SELECT gender_concept_id, count(*) FROM h.probe.persons GROUP BY gender_concept_id", "expect": "agrees"}
 {"id": "cast-int-to-varchar", "sql": "SELECT id, CAST(i AS VARCHAR) FROM h.probe.nums", "expect": "agrees"}
-{"id": "cast-decimal-to-integer", "sql": "SELECT id, d::INTEGER FROM h.probe.nums", "expect": "agrees"}
-{"id": "cast-double-to-integer", "sql": "SELECT id, CAST(f AS INTEGER) FROM h.probe.nums", "expect": "agrees"}
-{"id": "cast-decimal-to-varchar", "sql": "SELECT id, CAST(d AS VARCHAR) FROM h.probe.nums", "expect": "agrees"}
-{"id": "cast-double-to-varchar", "sql": "SELECT id, CAST(f AS VARCHAR) FROM h.probe.nums", "expect": "agrees"}
+{"id": "cast-decimal-to-integer", "sql": "SELECT id, d::INTEGER FROM h.probe.nums", "expect": "unsupported", "note": "Task 2 declines it: CAST of DOUBLE to INTEGER (conversions differ)"}
+{"id": "cast-double-to-integer", "sql": "SELECT id, CAST(f AS INTEGER) FROM h.probe.nums", "expect": "unsupported", "note": "Task 2 declines it: CAST of DOUBLE to INTEGER (conversions differ)"}
+{"id": "cast-decimal-to-varchar", "sql": "SELECT id, CAST(d AS VARCHAR) FROM h.probe.nums", "expect": "unsupported", "note": "Task 2 declines it: CAST of DOUBLE to VARCHAR (conversions differ)"}
+{"id": "cast-double-to-varchar", "sql": "SELECT id, CAST(f AS VARCHAR) FROM h.probe.nums", "expect": "unsupported", "note": "Task 2 declines it: CAST of DOUBLE to VARCHAR (conversions differ)"}
 {"id": "cast-date-to-varchar", "sql": "SELECT id, CAST(d AS VARCHAR) FROM h.probe.events", "expect": "agrees"}
 {"id": "cast-timestamp-to-varchar", "sql": "SELECT id, CAST(ts AS VARCHAR) FROM h.probe.events", "expect": "agrees"}
 {"id": "concat", "sql": "SELECT id, s || s2 FROM h.probe.texts", "expect": "unsupported", "note": "Task 2 declines it: || (HANA past 5000 characters; see hana_behaviour)"}
@@ -128,7 +128,7 @@
 {"id": "window-row-number", "sql": "SELECT id, row_number() OVER (PARTITION BY person_id ORDER BY d, id) FROM h.probe.events ORDER BY id", "expect": "agrees", "ordered": true}
 {"id": "window-row-number-desc", "sql": "SELECT id, row_number() OVER (PARTITION BY person_id ORDER BY d DESC, id) FROM h.probe.events ORDER BY id", "expect": "agrees", "ordered": true}
 {"id": "int-division", "sql": "SELECT id, i / 2 FROM h.probe.nums", "expect": "agrees"}
-{"id": "int-division-by-zero", "sql": "SELECT id, i / 0 FROM h.probe.nums", "expect": "agrees"}
+{"id": "int-division-by-zero", "sql": "SELECT id, i / 0 FROM h.probe.nums", "expect": "hana-error", "note": "DuckDB returns inf, HANA raises division by zero; trex falls back to the DuckDB path on a HANA error (Task 2 concern 4)"}
 {"id": "decimal-division", "sql": "SELECT id, d / 4 FROM h.probe.nums", "expect": "agrees"}
 {"id": "integer-arithmetic", "sql": "SELECT id, i + 1, i * 2, i - b FROM h.probe.nums", "expect": "agrees"}
 {"id": "concat-over-5000", "sql": "SELECT id, a || b FROM h.probe.wide", "expect": "unsupported", "note": "Task 2 declines it: ||; HANA's own result past 5000 characters is in hana_behaviour"}
@@ -145,5 +145,5 @@
 {"id": "date-trunc-where", "sql": "SELECT id FROM h.probe.old_dates WHERE date_trunc('year', CAST(d AS DATE)) = CAST(d AS DATE)", "expect": "agrees", "note": "date_trunc inside a condition, compared with a DuckDB DATE"}
 {"id": "cast-varchar-int-date", "sql": "SELECT id, CAST(id - 3 AS VARCHAR), CAST(CAST(d AS DATE) AS VARCHAR) FROM h.probe.old_dates", "expect": "agrees", "note": "negative integers and years below 1000 as text"}
 {"id": "decimal-as-double", "sql": "SELECT id, x FROM h.probe.decs", "expect": "agrees", "note": "long DECIMAL(38,20) output as DOUBLE (13 significant digits here; bit equality in hana_behaviour)"}
-{"id": "decimal-as-double-where", "sql": "SELECT id FROM h.probe.decs WHERE x > 0.33333333333333333", "expect": "agrees", "note": "long DECIMAL compared as DOUBLE"}
+{"id": "decimal-as-double-where", "sql": "SELECT id FROM h.probe.decs WHERE x > 0.33333333333333333", "expect": "unsupported", "note": "Task 2 declines it: a HANA DECIMAL column (DOUBLE in trex) vs a decimal literal"}
 {"id": "order-text-non-bmp", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s DESC, id", "expect": "agrees", "ordered": true, "note": "UTF-8 byte order vs HANA's order with an emoji and a combining sequence"}

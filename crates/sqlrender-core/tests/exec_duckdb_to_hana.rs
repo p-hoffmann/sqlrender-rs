@@ -98,6 +98,10 @@ enum Emptiness {
 enum Expect {
     Agrees,
     Unsupported,
+    /// Translated, DuckDB returns rows, HANA raises an error: trex falls back to the DuckDB
+    /// path on a HANA error (`on` mode), so the result is still DuckDB's. Reported as a finding.
+    #[serde(rename = "hana-error")]
+    HanaError,
 }
 
 fn fixture(name: &str) -> PathBuf {
@@ -729,6 +733,8 @@ enum Outcome {
     Unsupported,
     /// Unsupported, waiting for the tagged mapping.
     Pending(String),
+    /// A HANA error, as the probe expects.
+    HanaError(String),
     Failed(String),
 }
 
@@ -766,15 +772,17 @@ fn translation(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, Outcome>
                 Err(Outcome::Pending(format!("Unsupported: {construct}")))
             }
         }
-        (Expect::Agrees, Err(e)) => Err(Outcome::Failed(format!("not translated: {e:?}"))),
-        (Expect::Agrees, Ok(pushdown)) => Ok(pushdown),
+        (Expect::Agrees | Expect::HanaError, Err(e)) => {
+            Err(Outcome::Failed(format!("not translated: {e:?}")))
+        }
+        (Expect::Agrees | Expect::HanaError, Ok(pushdown)) => Ok(pushdown),
     }
 }
 
 /// Without HANA: every `agrees` probe runs on DuckDB, every `unsupported` one is Unsupported,
 /// and every untagged `agrees` one translates to as many columns as DuckDB returns.
 fn check_on_duckdb(probe: &Probe, duck: &duckdb::Connection, catalog: &Catalog) -> Outcome {
-    let duck_result = (probe.expect == Expect::Agrees).then(|| duckdb_rows(duck, &probe.sql));
+    let duck_result = (probe.expect != Expect::Unsupported).then(|| duckdb_rows(duck, &probe.sql));
     let pushdown = match translation(probe, catalog) {
         Ok(p) => p,
         Err(outcome) => {
@@ -856,9 +864,19 @@ fn check_on_hana(
     let hana = match hana_rows(hana, &pushdown.sql) {
         Ok(r) => r,
         Err(e) => {
-            return Outcome::Failed(format!("HANA: {e}\n    HANA SQL: {}", pushdown.sql));
+            return if probe.expect == Expect::HanaError {
+                Outcome::HanaError(e)
+            } else {
+                Outcome::Failed(format!("HANA: {e}\n    HANA SQL: {}", pushdown.sql))
+            };
         }
     };
+    if probe.expect == Expect::HanaError {
+        return Outcome::Failed(format!(
+            "expected a HANA error, HANA returned {} rows",
+            hana.rows.len()
+        ));
+    }
     // trex names the columns c1 … cN by DuckDB's DESCRIBE, by position.
     let positional: Vec<String> = (1..=pushdown.columns).map(|i| format!("c{i}")).collect();
     if hana.names != positional || duck.names.len() != pushdown.columns {
@@ -936,9 +954,10 @@ fn report(title: &str, outcomes: &[(&Probe, Outcome)]) {
     let unsupported = count(|o| matches!(o, Outcome::Unsupported));
     let pending = count(|o| matches!(o, Outcome::Pending(_)));
     let failed = count(|o| matches!(o, Outcome::Failed(_)));
+    let hana_errors = count(|o| matches!(o, Outcome::HanaError(_)));
     let headline = format!(
         "{title}: {} probes, {agrees} agree, {unsupported} unsupported as expected, \
-         {pending} pending (Task 2), {failed} failed",
+         {hana_errors} HANA error as expected, {pending} pending (Task 2), {failed} failed",
         outcomes.len()
     );
     let mut text = format!("{headline}\n");
@@ -950,6 +969,7 @@ fn report(title: &str, outcomes: &[(&Probe, Outcome)]) {
             }
             Outcome::Agrees => ("agrees", ""),
             Outcome::Unsupported => ("unsupported", ""),
+            Outcome::HanaError(why) => ("hana-error", why.as_str()),
             Outcome::Pending(why) => ("pending", why.as_str()),
             Outcome::Failed(why) => ("FAILED", why.as_str()),
         };
