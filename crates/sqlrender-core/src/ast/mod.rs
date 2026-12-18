@@ -140,6 +140,7 @@
 //! `alter_table_include_column_keyword` off for DuckDB and SQLite
 //! (`ohdsi_dialect::writer_settings`).
 
+pub(crate) mod duckdb_to_hana;
 pub(crate) mod hana_dialect;
 mod ohdsi_dialect;
 pub(crate) mod profile;

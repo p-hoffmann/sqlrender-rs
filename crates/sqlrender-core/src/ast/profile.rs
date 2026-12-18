@@ -617,7 +617,7 @@ pub(crate) static PROFILES: [&TargetProfile; 13] = [
     &IRIS,
 ];
 
-/// The profile for `t`: every SqlRender dialect has one.
+/// The profile for `t`: every SqlRender dialect has one ([`TargetDialect::Hana`] is not one).
 pub(crate) fn profile(t: TargetDialect) -> &'static TargetProfile {
     use TargetDialect as T;
     match t {
@@ -634,6 +634,8 @@ pub(crate) fn profile(t: TargetDialect) -> &'static TargetProfile {
         T::Impala => &IMPALA,
         T::Netezza => &NETEZZA,
         T::Iris => &IRIS,
+        // Not a SqlRender dialect: `translate::context` rejects it before any profile is used.
+        T::Hana => unreachable!("HANA is a target of DuckDB input only"),
     }
 }
 
