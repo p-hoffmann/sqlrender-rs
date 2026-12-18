@@ -1627,7 +1627,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 [[package]]
 name = "polyglot-sql"
 version = "0.14.4"
-source = "git+https://github.com/p-hoffmann/polyglot?rev=da7b7d934760ee8ae63f2363aadffdf5d272d92b#da7b7d934760ee8ae63f2363aadffdf5d272d92b"
+source = "git+https://github.com/p-hoffmann/polyglot?rev=995a3cbeb9a606886b2e5c9a0230ddf595cd09ef#995a3cbeb9a606886b2e5c9a0230ddf595cd09ef"
 dependencies = [
  "polyglot-sql-ast-derive",
  "serde",
@@ -1640,7 +1640,7 @@ dependencies = [
 [[package]]
 name = "polyglot-sql-ast-derive"
 version = "0.14.4"
-source = "git+https://github.com/p-hoffmann/polyglot?rev=da7b7d934760ee8ae63f2363aadffdf5d272d92b#da7b7d934760ee8ae63f2363aadffdf5d272d92b"
+source = "git+https://github.com/p-hoffmann/polyglot?rev=995a3cbeb9a606886b2e5c9a0230ddf595cd09ef#995a3cbeb9a606886b2e5c9a0230ddf595cd09ef"
 dependencies = [
  "proc-macro2",
  "quote",

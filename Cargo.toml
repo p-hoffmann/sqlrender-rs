@@ -5,7 +5,7 @@ members = ["crates/sqlrender-core", "crates/sqlrender-cli", "crates/sqlrender-jn
 exclude = ["bindings/r/src/rust"]
 
 [patch.crates-io]
-polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "da7b7d934760ee8ae63f2363aadffdf5d272d92b" }
+polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "995a3cbeb9a606886b2e5c9a0230ddf595cd09ef" }
 
 # Never use polyglot's own `release` profile (whole-program LTO, opt-level z): it gets OOM-killed.
 [profile.release]
