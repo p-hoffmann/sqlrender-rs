@@ -703,16 +703,73 @@ fn subqueries() {
 
 #[test]
 fn row_number_window() {
+    // Grouped by the partition and order keys: the order is total.
     assert_eq!(
-        hana("select person_id, row_number() over (partition by gender_concept_id order by year_of_birth desc, person_id) \
-              from h.cdm.person"),
-        r#"SELECT "PERSON"."PERSON_ID" AS "c1", ROW_NUMBER() OVER (PARTITION BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY "PERSON"."YEAR_OF_BIRTH" DESC NULLS LAST, "PERSON"."PERSON_ID" NULLS LAST) AS "c2" FROM "CDM"."PERSON""#
+        hana("select gender_concept_id, year_of_birth, row_number() over (partition by gender_concept_id order by year_of_birth desc) \
+              from h.cdm.person group by gender_concept_id, year_of_birth"),
+        r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", "PERSON"."YEAR_OF_BIRTH" AS "c2", ROW_NUMBER() OVER (PARTITION BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY "PERSON"."YEAR_OF_BIRTH" DESC NULLS LAST) AS "c3" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID", "PERSON"."YEAR_OF_BIRTH""#
     );
     for sql in [
-        "select rank() over (order by person_id) from h.cdm.person",
-        "select sum(person_id) over () from h.cdm.person",
+        // Ties may be numbered either way.
+        "select person_id, row_number() over (partition by gender_concept_id order by year_of_birth desc, person_id) from h.cdm.person",
+        "select row_number() over () from h.cdm.person",
+        "select gender_concept_id, row_number() over (order by gender_concept_id) from h.cdm.person group by gender_concept_id, year_of_birth",
         "select row_number() over (order by person_id rows between unbounded preceding and current row) from h.cdm.person",
         "select person_id from h.cdm.person qualify row_number() over (order by person_id) = 1",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn aggregate_and_rank_windows() {
+    assert_eq!(
+        hana("select person_id, count(*) over (partition by gender_concept_id), count(1) over (partition by current_user) \
+              from h.cdm.person"),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1", COUNT(*) OVER (PARTITION BY "PERSON"."GENDER_CONCEPT_ID") AS "c2", COUNT(1) OVER () AS "c3" FROM "CDM"."PERSON""#
+    );
+    assert_eq!(
+        hana("select sum(year_of_birth) over (order by person_id), avg(year_of_birth) over (partition by gender_concept_id) \
+              from h.cdm.person"),
+        r#"SELECT CAST(SUM("PERSON"."YEAR_OF_BIRTH") OVER (ORDER BY "PERSON"."PERSON_ID" NULLS LAST) AS BIGINT) AS "c1", (CAST(SUM("PERSON"."YEAR_OF_BIRTH") OVER (PARTITION BY "PERSON"."GENDER_CONCEPT_ID") AS DOUBLE) / CAST(COUNT("PERSON"."YEAR_OF_BIRTH") OVER (PARTITION BY "PERSON"."GENDER_CONCEPT_ID") AS DOUBLE)) AS "c2" FROM "CDM"."PERSON""#
+    );
+    // The whole partition: the order changes nothing.
+    assert_eq!(
+        hana("select max(year_of_birth) over (order by person_id rows between unbounded preceding and unbounded following) \
+              from h.cdm.person"),
+        r#"SELECT MAX("PERSON"."YEAR_OF_BIRTH") OVER () AS "c1" FROM "CDM"."PERSON""#
+    );
+    // DuckDB's default frame, written out.
+    assert_eq!(
+        hana("select min(year_of_birth) over (order by person_id range between unbounded preceding and current row) \
+              from h.cdm.person"),
+        r#"SELECT MIN("PERSON"."YEAR_OF_BIRTH") OVER (ORDER BY "PERSON"."PERSON_ID" NULLS LAST) AS "c1" FROM "CDM"."PERSON""#
+    );
+    assert_eq!(
+        hana("select rank() over (order by year_of_birth), \
+              dense_rank() over (partition by gender_concept_id order by year_of_birth desc nulls first) from h.cdm.person"),
+        r#"SELECT RANK() OVER (ORDER BY "PERSON"."YEAR_OF_BIRTH" NULLS LAST) AS "c1", DENSE_RANK() OVER (PARTITION BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY "PERSON"."YEAR_OF_BIRTH" DESC NULLS FIRST) AS "c2" FROM "CDM"."PERSON""#
+    );
+    // A HANA DECIMAL reaching the output through a window's max stays a DECIMAL.
+    assert_eq!(
+        hana("select max(range_low) over (partition by measurement_id) from h.cdm.measurement"),
+        r#"SELECT MAX("MEASUREMENT"."RANGE_LOW") OVER (PARTITION BY "MEASUREMENT"."MEASUREMENT_ID") AS "c1" FROM "CDM"."MEASUREMENT""#
+    );
+    // A window over a grouped query.
+    assert_eq!(
+        hana("select gender_concept_id, count(*), count(1) over () from h.cdm.person group by gender_concept_id"),
+        r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2", COUNT(1) OVER () AS "c3" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID""#
+    );
+    for sql in [
+        "select rank() over () from h.cdm.person",
+        "select count(distinct person_id) over () from h.cdm.person",
+        "select sum(range_low) over () from h.cdm.measurement",
+        "select avg(person_id) over () from h.cdm.person",
+        "select ntile(2) over (order by person_id) from h.cdm.person",
+        "select sum(year_of_birth) over (order by person_id rows between unbounded preceding and current row) from h.cdm.person",
+        "select sum(year_of_birth) over (order by person_id rows between 1 preceding and 1 following) from h.cdm.person",
+        "select rank() over (order by person_id range between unbounded preceding and unbounded following) from h.cdm.person",
+        "select count(*) over w from h.cdm.person window w as (order by person_id)",
     ] {
         unsupported(sql);
     }

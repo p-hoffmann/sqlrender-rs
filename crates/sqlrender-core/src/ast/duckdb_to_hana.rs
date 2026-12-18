@@ -71,7 +71,7 @@
 //!   `(CAST(SUM(x) AS DOUBLE) / CAST(COUNT(x) AS DOUBLE))`, which is how DuckDB computes it
 //!   (it averages `BIGINT` in `long double`, and sums floating point in an order of its own, so
 //!   those are unsupported).
-//! - `row_number() OVER ([PARTITION BY …] [ORDER BY …])`.
+//! - Window functions: see "Windows".
 //! - On text: `trim(s)` (spaces).
 //! - On a DuckDB `DATE`: `year`, `month`, `day` (a `BIGINT`), `date_trunc('year' | 'month' |
 //!   'day', d)` (see above),
@@ -87,8 +87,31 @@
 //! `replace` (HANA's behaviour past 5000 characters is unverified), `current_date` (DuckDB's
 //! is in the session's time zone), list,
 //! struct and map values, `regexp_*`, `strftime`, `QUALIFY`, `USING SAMPLE`, table functions
-//! such as `read_csv`, set operations, window functions other than `row_number`, aggregates
-//! with `FILTER` or `DISTINCT` (other than `count`), parameters.
+//! such as `read_csv`, set operations, window functions other than those under "Windows",
+//! aggregates with `FILTER` or `DISTINCT` (other than `count`), parameters.
+//!
+//! ## Windows
+//!
+//! `f OVER ([PARTITION BY …] [ORDER BY …] [frame])`, partition keys of a class that groups
+//! alike, the order written as any `ORDER BY` (see "Order"), for these `f`:
+//!
+//! - `count(*)`, `count(x)`, and `sum`, `avg`, `min`, `max` of the classes they take as plain
+//!   aggregates, written as those are (`CAST(SUM(x) OVER (…) AS BIGINT)`, `avg` as the `DOUBLE`
+//!   quotient of a windowed `SUM` and `COUNT`); not `count(DISTINCT …)`.
+//! - `rank()` and `dense_rank()` with an `ORDER BY`: peers share a rank on both engines.
+//! - `row_number()` only where its order is total: in a grouped `SELECT` whose `GROUP BY`
+//!   expressions all appear among the partition and order keys. Elsewhere rows equal in the
+//!   order may be numbered either way, differently by DuckDB and HANA: unsupported.
+//!
+//! The frame is DuckDB's default (with an `ORDER BY`, `RANGE BETWEEN UNBOUNDED PRECEDING AND
+//! CURRENT ROW`, the current row's peers included; without, the whole partition), written
+//! without a frame clause, as HANA's default is the same; or, for an aggregate, the whole
+//! partition (`ROWS` or `RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`), written
+//! without the `ORDER BY`, which then changes nothing. Any other frame is unsupported (a
+//! `ROWS` frame ending at the current row depends on the order of peers).
+//!
+//! A partition key of one value for the whole statement (`current_user`) is dropped: one
+//! partition either way.
 //!
 //! ## Errors
 //!
@@ -149,7 +172,8 @@ use polyglot_sql::expressions::{
     AggFunc, Alias, Between, BinaryOp, Case, Cast, Column, CountFunc, Cte, DataType, Exists, From,
     GroupBy, Having, Identifier, In, IsNull, Join, JoinKind, LikeOp, Limit, Literal, Null, Offset,
     OrderBy, Ordered, Over, Paren, Select, Star, TableRef, TrimFunc, TrimPosition, UnaryFunc,
-    UnaryOp, VarArgFunc, Where, WindowFunction, With,
+    UnaryOp, VarArgFunc, Where, WindowFrame, WindowFrameBound, WindowFrameKind, WindowFunction,
+    With,
 };
 use polyglot_sql::{Dialect, DialectType, Expression};
 use std::collections::HashSet;
@@ -426,6 +450,9 @@ struct Scope<'s, 't> {
     sources: &'s [Source],
     /// The select list's aliases ([`key`]) that are not a column's alias of its own name.
     aliases: &'s HashSet<String>,
+    /// The `GROUP BY` expressions, as written for HANA: no two rows of the `SELECT` share
+    /// their values (see [`Scope::total`]).
+    keys: Option<&'s [Expression]>,
     outer: Option<&'s Scope<'s, 't>>,
 }
 
@@ -722,6 +749,7 @@ impl Translator<'_> {
                     ctes,
                     sources: &sources,
                     aliases: &no_aliases,
+                    keys: None,
                     outer,
                 };
                 join.on = Some(scope.condition(on)?);
@@ -743,11 +771,27 @@ impl Translator<'_> {
                 _ => None,
             })
             .collect();
+        // GROUP BY first: its expressions tell which orders are total (see `Scope::total`).
+        let group_by = match p.group_by {
+            None => None,
+            Some(g) => {
+                let pre = Scope {
+                    tr: self,
+                    ctes,
+                    sources: &sources,
+                    aliases: &aliases,
+                    keys: None,
+                    outer,
+                };
+                Some(pre.group_by(g)?)
+            }
+        };
         let scope = Scope {
             tr: self,
             ctes,
             sources: &sources,
             aliases: &aliases,
+            keys: group_by.as_deref(),
             outer,
         };
 
@@ -785,7 +829,7 @@ impl Translator<'_> {
             // apart decimals DuckDB reads as one DOUBLE), nor a grouped column outside an
             // aggregate (it must stay as `GROUP BY` writes it), nor in an `IN` subquery (compared).
             let bare_ok = matches!(mode, Mode::Top | Mode::Cte) && !p.distinct;
-            let grouped = p.group_by.is_some();
+            let grouped = group_by.is_some();
             for (i, (e, col)) in items.into_iter().enumerate() {
                 let (e, bare) = match bare_ok.then(|| scope.bare_decimal(&e, grouped)).flatten() {
                     Some(bare) => (bare, true),
@@ -828,23 +872,9 @@ impl Translator<'_> {
                 this: scope.condition(w.this)?,
             });
         }
-        if let Some(g) = p.group_by {
-            if g.all.is_some() || g.totals {
-                return unsupported("DuckDB GROUP BY ALL");
-            }
-            let mut exprs = Vec::with_capacity(g.expressions.len());
-            for e in g.expressions {
-                if matches!(unparen(&e), Expression::Literal(_)) {
-                    return unsupported("DuckDB GROUP BY position");
-                }
-                let (e, class) = scope.expr(e, Clause::AliasVisible)?;
-                if !orderable(class) {
-                    return unsupported(format!("DuckDB GROUP BY {class:?}"));
-                }
-                exprs.push(e);
-            }
+        if let Some(exprs) = &group_by {
             out.group_by = Some(GroupBy {
-                expressions: exprs,
+                expressions: exprs.clone(),
                 all: None,
                 totals: false,
                 comments: Vec::new(),
@@ -1104,6 +1134,19 @@ impl Scope<'_, '_> {
             E::Paren(p) => self.bare_decimal(&p.this, grouped).map(paren),
             E::Min(a) => Some(E::Min(Box::new(agg(self.bare_decimal(&a.this, false)?)))),
             E::Max(a) => Some(E::Max(Box::new(agg(self.bare_decimal(&a.this, false)?)))),
+            // A window's min or max: its argument as for min and max; not in a grouped query,
+            // where the argument must be written as GROUP BY writes it.
+            E::WindowFunction(w) if !grouped => {
+                let this = match &w.this {
+                    E::Min(a) => E::Min(Box::new(agg(self.bare_decimal(&a.this, false)?))),
+                    E::Max(a) => E::Max(Box::new(agg(self.bare_decimal(&a.this, false)?))),
+                    _ => return None,
+                };
+                Some(E::WindowFunction(Box::new(WindowFunction {
+                    this,
+                    ..(**w).clone()
+                })))
+            }
             E::Coalesce(f) => Some(E::Coalesce(Box::new(VarArgFunc {
                 expressions: self.same_bare(f.expressions.iter(), grouped)?,
                 original_name: None,
@@ -1246,6 +1289,32 @@ impl Scope<'_, '_> {
             (e, Class::Predicate) => Ok(e),
             _ => unsupported("DuckDB condition that is not a predicate"),
         }
+    }
+
+    /// The expressions of a `GROUP BY`, as written for HANA.
+    fn group_by(&self, g: GroupBy) -> Result<Vec<Expression>> {
+        if g.all.is_some() || g.totals {
+            return unsupported("DuckDB GROUP BY ALL");
+        }
+        let mut exprs = Vec::with_capacity(g.expressions.len());
+        for e in g.expressions {
+            if matches!(unparen(&e), Expression::Literal(_)) {
+                return unsupported("DuckDB GROUP BY position");
+            }
+            let (e, class) = self.expr(e, Clause::AliasVisible)?;
+            if !orderable(class) {
+                return unsupported(format!("DuckDB GROUP BY {class:?}"));
+            }
+            exprs.push(e);
+        }
+        Ok(exprs)
+    }
+
+    /// Whether `by` (expressions as written for HANA) holds every `GROUP BY` expression of this
+    /// `SELECT`: no two of its rows are then equal in `by`, so an order by `by` is total.
+    fn total(&self, by: &[&Expression]) -> bool {
+        self.keys
+            .is_some_and(|keys| keys.iter().all(|k| by.iter().any(|b| *b == k)))
     }
 
     /// An `ORDER BY` item, with DuckDB's `NULL` order written out.
@@ -1533,18 +1602,7 @@ impl Scope<'_, '_> {
                     self.aggregate(*a, clause, "avg", |c| c == Class::Int(Width::Narrow))?;
                 // DuckDB: the integer sum as a DOUBLE over the count as a DOUBLE.
                 let sum = cast(E::Sum(Box::new(agg(this.clone()))), double_type());
-                let count = cast(
-                    E::Count(Box::new(CountFunc {
-                        this: Some(this),
-                        star: false,
-                        distinct: false,
-                        filter: None,
-                        ignore_nulls: None,
-                        original_name: None,
-                        inferred_type: None,
-                    })),
-                    double_type(),
-                );
+                let count = cast(count_of(this), double_type());
                 Ok((
                     paren(E::Div(Box::new(BinaryOp::new(sum, count)))),
                     Class::Double,
@@ -1759,43 +1817,117 @@ impl Scope<'_, '_> {
         self.arg(a.this, clause, what, ok)
     }
 
+    /// A window function (see "Windows" in the module documentation).
     fn window(&self, w: WindowFunction, clause: Clause) -> Result<(Expression, Class)> {
-        let o = w.over;
-        if !matches!(w.this, Expression::RowNumber(_))
-            || w.keep.is_some()
-            || o.window_name.is_some()
-            || o.frame.is_some()
-            || o.alias.is_some()
-        {
-            return unsupported("DuckDB window function other than row_number() OVER (…)");
+        use Expression as E;
+        let Over {
+            window_name,
+            partition_by,
+            order_by,
+            frame,
+            alias,
+        } = w.over;
+        if w.keep.is_some() || window_name.is_some() || alias.is_some() {
+            return unsupported("DuckDB window function with a named window or KEEP");
         }
-        let mut partition_by = Vec::with_capacity(o.partition_by.len());
-        for e in o.partition_by {
+        let mut partition = Vec::with_capacity(partition_by.len());
+        for e in partition_by {
+            // One value for the whole statement: one partition, as without it.
+            if statement_constant(&e) {
+                continue;
+            }
             let (e, class) = self.expr(e, clause)?;
             if !orderable(class) {
                 return unsupported(format!("DuckDB PARTITION BY {class:?}"));
             }
-            partition_by.push(e);
+            partition.push(e);
         }
-        let mut order_by = Vec::with_capacity(o.order_by.len());
-        for ord in o.order_by {
-            order_by.push(self.ordered(ord, clause)?);
+        let mut order = Vec::with_capacity(order_by.len());
+        for ord in order_by {
+            order.push(self.ordered(ord, clause)?);
         }
-        Ok((
-            Expression::WindowFunction(Box::new(WindowFunction {
-                this: w.this,
-                over: Over {
-                    window_name: None,
-                    partition_by,
-                    order_by,
-                    frame: None,
-                    alias: None,
-                },
-                keep: None,
-                inferred_type: None,
-            })),
-            Class::Int(Width::Wide),
-        ))
+        let whole = match &frame {
+            None => false,
+            Some(f) => match frame_kind(f) {
+                Some(whole) => whole,
+                None => {
+                    return unsupported(
+                        "DuckDB window frame other than the default or the whole partition",
+                    )
+                }
+            },
+        };
+        let ranking = matches!(w.this, E::RowNumber(_) | E::Rank(_) | E::DenseRank(_));
+        if ranking && frame.is_some() {
+            return unsupported("DuckDB window frame of a ranking function");
+        }
+        // An aggregate over the whole partition does not depend on the order.
+        if whole {
+            order.clear();
+        }
+        let over = |this: Expression| window_of(this, &partition, &order);
+        let wide = Class::Int(Width::Wide);
+        match w.this {
+            E::RowNumber(r) => {
+                let by: Vec<&Expression> = partition
+                    .iter()
+                    .chain(order.iter().map(|o| &o.this))
+                    .collect();
+                if !self.total(&by) {
+                    // Rows equal in the order are numbered in any order, on either engine.
+                    return unsupported(
+                        "DuckDB row_number() whose order is not total (ties numbered in any order)",
+                    );
+                }
+                Ok((over(E::RowNumber(r)), wide))
+            }
+            E::Rank(r) if r.order_by.is_none() && r.args.is_empty() && !order.is_empty() => {
+                Ok((over(E::Rank(r)), wide))
+            }
+            E::DenseRank(d) if d.args.is_empty() && !order.is_empty() => {
+                Ok((over(E::DenseRank(d)), wide))
+            }
+            E::Rank(_) | E::DenseRank(_) => {
+                unsupported("DuckDB rank() or dense_rank() without ORDER BY or with arguments")
+            }
+            E::Count(c) => {
+                if c.distinct {
+                    return unsupported("DuckDB count(DISTINCT …) OVER (…)");
+                }
+                let (count, class) = self.count(*c, clause)?;
+                Ok((over(count), class))
+            }
+            E::Sum(a) => {
+                let (this, _) =
+                    self.aggregate(*a, clause, "sum", |c| matches!(c, Class::Int(_)))?;
+                // DuckDB sums integers into a HUGEINT; HANA fails past BIGINT.
+                let sum = over(E::Sum(Box::new(agg(this))));
+                Ok((cast(sum, DataType::BigInt { length: None }), wide))
+            }
+            E::Avg(a) => {
+                let (this, _) =
+                    self.aggregate(*a, clause, "avg", |c| c == Class::Int(Width::Narrow))?;
+                // DuckDB: the integer sum as a DOUBLE over the count as a DOUBLE.
+                let sum = cast(over(E::Sum(Box::new(agg(this.clone())))), double_type());
+                let count = cast(over(count_of(this)), double_type());
+                Ok((
+                    paren(E::Div(Box::new(BinaryOp::new(sum, count)))),
+                    Class::Double,
+                ))
+            }
+            E::Min(a) => {
+                let (this, class) = self.aggregate(*a, clause, "min", orderable)?;
+                Ok((over(E::Min(Box::new(agg(this)))), class))
+            }
+            E::Max(a) => {
+                let (this, class) = self.aggregate(*a, clause, "max", orderable)?;
+                Ok((over(E::Max(Box::new(agg(this)))), class))
+            }
+            _ => unsupported(
+                "DuckDB window function other than count, sum, avg, min, max, row_number, rank \
+                 and dense_rank",
+            ),
+        }
     }
 
     /// A call polyglot reads as a plain function: `replace`, `date_trunc`, `date_diff`.
@@ -1861,6 +1993,66 @@ fn agg(this: Expression) -> AggFunc {
         having_max: None,
         limit: None,
         inferred_type: None,
+    }
+}
+
+/// `count(this)`.
+fn count_of(this: Expression) -> Expression {
+    Expression::Count(Box::new(CountFunc {
+        this: Some(this),
+        star: false,
+        distinct: false,
+        filter: None,
+        ignore_nulls: None,
+        original_name: None,
+        inferred_type: None,
+    }))
+}
+
+/// `this OVER (PARTITION BY partition ORDER BY order)`, with the default frame.
+fn window_of(this: Expression, partition: &[Expression], order: &[Ordered]) -> Expression {
+    Expression::WindowFunction(Box::new(WindowFunction {
+        this,
+        over: Over {
+            window_name: None,
+            partition_by: partition.to_vec(),
+            order_by: order.to_vec(),
+            frame: None,
+            alias: None,
+        },
+        keep: None,
+        inferred_type: None,
+    }))
+}
+
+/// A window frame DuckDB and HANA read alike: `Some(false)` for the default frame (`RANGE
+/// BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`: the rows up to the last of the current row's
+/// peers), `Some(true)` for the whole partition (`ROWS` or `RANGE BETWEEN UNBOUNDED PRECEDING
+/// AND UNBOUNDED FOLLOWING`), else None. A `ROWS` frame ending at the current row depends on
+/// the order of peers, which neither engine defines.
+fn frame_kind(f: &WindowFrame) -> Option<bool> {
+    use WindowFrameBound::{CurrentRow, UnboundedFollowing, UnboundedPreceding};
+    if f.exclude.is_some() || f.start != UnboundedPreceding {
+        return None;
+    }
+    match (f.kind, &f.end) {
+        (WindowFrameKind::Rows | WindowFrameKind::Range, Some(UnboundedFollowing)) => Some(true),
+        (WindowFrameKind::Range, None | Some(CurrentRow)) => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether `e` has one value for the whole statement (`current_user`), on DuckDB.
+fn statement_constant(e: &Expression) -> bool {
+    match e {
+        Expression::CurrentUser(u) => u.this.is_none(),
+        Expression::Function(f) => {
+            f.args.is_empty()
+                && f.qualified_name.is_empty()
+                && !f.quoted
+                && f.name.eq_ignore_ascii_case("current_user")
+        }
+        _ => false,
     }
 }
 
