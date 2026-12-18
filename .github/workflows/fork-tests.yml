@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  FORK_REF: da7b7d934760ee8ae63f2363aadffdf5d272d92b
+  FORK_REF: 995a3cbeb9a606886b2e5c9a0230ddf595cd09ef
 
 jobs:
   # Every test of polyglot-sql (default features), with the sqlglot and ClickHouse fixtures
