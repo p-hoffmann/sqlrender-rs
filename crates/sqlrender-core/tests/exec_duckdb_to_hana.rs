@@ -271,7 +271,7 @@ fn trex_column(name: &str, data_type: &str) -> String {
         "TINYINT" | "SMALLINT" => format!("CAST({c} AS SMALLINT)"),
         "FLOAT" | "REAL" => format!("CAST({c} AS FLOAT)"),
         t if t.starts_with("DECIMAL") => format!("CAST({c} AS DOUBLE)"),
-        "DATE" => format!("strftime({c}, '%Y-%m-%d')"),
+        "DATE" => format!("CAST({c} AS VARCHAR)"),
         "TIME" => format!("strftime({c}, '%H:%M:%S')"),
         "TIMESTAMP" => {
             let base = format!("strftime({c}, '%Y-%m-%d %H:%M:%S')");
@@ -335,14 +335,7 @@ fn duckdb_seeded() -> duckdb::Connection {
 /// The HANA database of `HANA_TEST_URL` with the seed in a new schema `PROBE`. The URL is never
 /// printed (it holds the password).
 fn hana_seeded() -> hdbconnect::Connection {
-    let url = std::env::var("HANA_TEST_URL").expect("HANA_TEST_URL must be set");
-    // ring and aws-lc-rs are both enabled in this test binary, so rustls cannot pick one itself.
-    // Deprecated for lacking post-quantum key exchange, which a CI test against HANA Express does
-    // not need; ring is the provider hdbconnect is built for.
-    #[allow(deprecated)]
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let conn = hdbconnect::Connection::new(url.as_str())
-        .unwrap_or_else(|e| panic!("connect to HANA_TEST_URL: {e}"));
+    let conn = hana_connect();
     // A schema left by an earlier run.
     let _ = conn.statement(format!("DROP SCHEMA {HANA_SCHEMA} CASCADE"));
     for s in [
@@ -356,6 +349,18 @@ fn hana_seeded() -> hdbconnect::Connection {
             .unwrap_or_else(|e| panic!("HANA seed: {e}\n{s}"));
     }
     conn
+}
+
+/// A connection to the HANA database of `HANA_TEST_URL` (never printed: it holds the password).
+fn hana_connect() -> hdbconnect::Connection {
+    let url = std::env::var("HANA_TEST_URL").expect("HANA_TEST_URL must be set");
+    // ring and aws-lc-rs are both enabled in this test binary, so rustls cannot pick one itself.
+    // Deprecated for lacking post-quantum key exchange, which a CI test against HANA Express does
+    // not need; ring is the provider hdbconnect is built for.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    hdbconnect::Connection::new(url.as_str())
+        .unwrap_or_else(|e| panic!("connect to HANA_TEST_URL: {e}"))
 }
 
 /// A result: its column names and types, and its rows.
@@ -462,7 +467,8 @@ fn trex_value(v: &HdbValue<'static>, t: TypeId) -> HdbValue<'static> {
         (TypeId::DAYDATE | TypeId::SECONDTIME | TypeId::LONGDATE | TypeId::SECONDDATE, _) => {
             HdbValue::STRING(normalize_hana_timestamp(&v.to_string()))
         }
-        (_, HdbValue::DECIMAL(d)) => match d.to_plain_string().parse::<f64>() {
+        // trex: `try_into::<Option<f64>>()`, hdbconnect's DECIMAL to f64 (BigDecimal::to_f64).
+        (_, HdbValue::DECIMAL(_)) => match v.clone().try_into::<f64>() {
             Ok(x) => HdbValue::DOUBLE(x),
             Err(_) => v.clone(),
         },
@@ -1015,6 +1021,147 @@ fn probes_agree_on_hana_express() {
         .map(|p| (p, check_on_hana(p, &duck, &hana, &catalog)))
         .collect();
     report("DuckDB → HANA probes on HANA Express", &outcomes);
+}
+
+/// The schema of [`hana_behaviour`], apart from the probes' (the tests run in parallel).
+const FINDINGS_SCHEMA: &str = "PROBE_FINDINGS";
+
+/// Long DECIMAL(38,20) values (more than 17 significant digits) for [`hana_behaviour`].
+const LONG_DECIMALS: &[&str] = &[
+    "1.23456789012345678901",
+    "0.10000000000000000001",
+    "0.33333333333333333333",
+    "0.66666666666666666667",
+    "-3.14159265358979323846",
+    "2.71828182845904523536",
+    "123456789012345678.9",
+    "999999999999999999.99999999999999999999",
+    "0.00000000000000000001",
+    "9007199254740993.00000000000000000001",
+    "1.00000000000000011102",
+    "1.00000000000000011103",
+    "-0.12345678901234567890",
+    "42.42424242424242424242",
+];
+
+/// The text of a HANA value for a finding: its length for a string, else its form.
+fn finding_value(v: &HdbValue<'static>) -> String {
+    match v {
+        HdbValue::STRING(s) => format!("a string of {} characters", s.chars().count()),
+        other => {
+            let t = format!("{other:?}");
+            t.chars().take(80).collect()
+        }
+    }
+}
+
+/// HANA's own behaviour on questions Task 2 left open, reported (to the output and
+/// `DUCKDB_TO_HANA_SUMMARY`), never failed:
+///
+/// - `||` and `REPLACE` with results longer than 5000 characters, from `NVARCHAR(5000)`
+///   columns: an error or a (truncated or longer) string;
+/// - `CAST(DECIMAL AS DOUBLE)` on HANA against hdbconnect's own DECIMAL to f64 (trex's scan
+///   path) and a correctly rounded parse of the decimal text, bit for bit.
+#[test]
+#[ignore = "needs HANA_TEST_URL; run with --include-ignored"]
+fn hana_behaviour() {
+    let hana = hana_connect();
+    let run = |sql: &str| {
+        hana.statement(sql)
+            .unwrap_or_else(|e| panic!("HANA: {e}\n{sql}"));
+    };
+    let _ = hana.statement(format!("DROP SCHEMA {FINDINGS_SCHEMA} CASCADE"));
+    run(&format!("CREATE SCHEMA {FINDINGS_SCHEMA}"));
+    run(&format!("SET SCHEMA {FINDINGS_SCHEMA}"));
+    let mut out = String::from("## HANA behaviour (findings, not failures)\n\n");
+
+    run("CREATE COLUMN TABLE LONGTEXT (A NVARCHAR(5000), B NVARCHAR(5000))");
+    run(&format!(
+        "INSERT INTO LONGTEXT VALUES ('{}', '{}')",
+        "a".repeat(3000),
+        "b".repeat(3000)
+    ));
+    for (what, sql) in [
+        (
+            "`A || B`, two NVARCHAR(5000) of 3000 characters",
+            "SELECT A || B FROM LONGTEXT",
+        ),
+        (
+            "`REPLACE(A, 'a', 'aaaa')`, NVARCHAR(5000) of 3000 characters",
+            "SELECT REPLACE(A, 'a', 'aaaa') FROM LONGTEXT",
+        ),
+    ] {
+        let result = match hana.query(sql) {
+            Err(e) => format!("error: {e}"),
+            Ok(rs) => {
+                let t = rs
+                    .metadata()
+                    .first()
+                    .map(|f| format!("{:?}({})", f.type_id(), f.precision()))
+                    .unwrap_or_default();
+                match rs.into_iter().next() {
+                    Some(Ok(mut row)) => match row.next_value() {
+                        Some(v) => format!("{} (result column {t})", finding_value(&v)),
+                        None => "no value".to_string(),
+                    },
+                    Some(Err(e)) => format!("error while fetching: {e}"),
+                    None => "no row".to_string(),
+                }
+            }
+        };
+        let _ = writeln!(out, "- {what}: {result}");
+    }
+
+    run("CREATE COLUMN TABLE DECS (ID INTEGER, X DECIMAL(38,20))");
+    for (i, x) in LONG_DECIMALS.iter().enumerate() {
+        run(&format!("INSERT INTO DECS VALUES ({i}, {x})"));
+    }
+    let rs = hana
+        .query("SELECT X, CAST(X AS DOUBLE) FROM DECS ORDER BY ID")
+        .unwrap_or_else(|e| panic!("HANA: {e}"));
+    let (mut same, mut differ) = (0, Vec::new());
+    for row in rs {
+        let mut row = row.unwrap_or_else(|e| panic!("HANA: {e}"));
+        let (Some(x), Some(cast)) = (row.next_value(), row.next_value()) else {
+            panic!("DECS: two columns expected");
+        };
+        let HdbValue::DOUBLE(cast) = cast else {
+            panic!("CAST(X AS DOUBLE) is {cast:?}");
+        };
+        let HdbValue::DECIMAL(ref d) = x else {
+            panic!("X is {x:?}");
+        };
+        let text = d.to_plain_string();
+        let parsed: f64 = text.parse().unwrap();
+        let hdb: f64 = x.clone().try_into().unwrap();
+        if cast.to_bits() == hdb.to_bits() && cast.to_bits() == parsed.to_bits() {
+            same += 1;
+        } else {
+            differ.push(format!(
+                "{text}: HANA CAST {cast:e}, hdbconnect {hdb:e}, correctly rounded {parsed:e}"
+            ));
+        }
+    }
+    let _ = writeln!(
+        out,
+        "- `CAST(DECIMAL(38,20) AS DOUBLE)`: {same} of {} values bit-identical to hdbconnect's \
+         DECIMAL to f64 and to the correctly rounded value",
+        LONG_DECIMALS.len()
+    );
+    for d in &differ {
+        let _ = writeln!(out, "  - differs: {d}");
+    }
+    let _ = hana.statement(format!("DROP SCHEMA {FINDINGS_SCHEMA} CASCADE"));
+    println!("{out}");
+    if let Ok(path) = std::env::var("DUCKDB_TO_HANA_SUMMARY") {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap_or_else(|e| panic!("{path}: {e}"));
+        f.write_all(out.as_bytes()).unwrap();
+    }
 }
 
 #[test]
