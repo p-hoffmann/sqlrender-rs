@@ -19,7 +19,7 @@
 {"id": "where-double-vs-decimal-literal-eq", "sql": "SELECT id FROM h.probe.nums WHERE f = 0.1", "expect": "unsupported", "note": "Task 2 declines it: DOUBLE vs a decimal literal"}
 {"id": "where-double-vs-decimal-literal-lt", "sql": "SELECT id FROM h.probe.nums WHERE f < 2.5", "expect": "unsupported", "note": "Task 2 declines it: DOUBLE vs a decimal literal"}
 {"id": "where-double-vs-int-literal", "sql": "SELECT id FROM h.probe.nums WHERE f = 3", "expect": "agrees"}
-{"id": "where-double-vs-negative-decimal", "sql": "SELECT id FROM h.probe.nums WHERE f > -2.5", "expect": "unsupported", "note": "Task 1 has no negative literals (a Neg expression); agrees once a mapping translates it"}
+{"id": "where-double-vs-negative-decimal", "sql": "SELECT id FROM h.probe.nums WHERE f > -2.5", "expect": "unsupported", "note": "declined as a DOUBLE column compared with a decimal literal"}
 {"id": "where-double-vs-decimal-col", "sql": "SELECT id FROM h.probe.nums WHERE f > d", "expect": "agrees"}
 {"id": "where-null-literal", "sql": "SELECT id FROM h.probe.nums WHERE i = NULL", "expect": "agrees", "rows": "empty", "note": "= NULL is never true"}
 {"id": "str-eq-literal", "sql": "SELECT id FROM h.probe.texts WHERE s = 'apple'", "expect": "agrees"}
@@ -128,7 +128,7 @@
 {"id": "window-row-number", "sql": "SELECT id, row_number() OVER (PARTITION BY person_id ORDER BY d, id) FROM h.probe.events ORDER BY id", "expect": "agrees", "ordered": true}
 {"id": "window-row-number-desc", "sql": "SELECT id, row_number() OVER (PARTITION BY person_id ORDER BY d DESC, id) FROM h.probe.events ORDER BY id", "expect": "agrees", "ordered": true}
 {"id": "int-division", "sql": "SELECT id, i / 2 FROM h.probe.nums", "expect": "agrees"}
-{"id": "int-division-by-zero", "sql": "SELECT id, i / 0 FROM h.probe.nums", "expect": "hana-error", "note": "DuckDB returns inf, HANA raises division by zero; trex falls back to the DuckDB path on a HANA error (Task 2 concern 4)"}
+{"id": "int-division-by-zero", "sql": "SELECT id, i / 0 FROM h.probe.nums", "expect": "hana-error", "note": "DuckDB returns inf, HANA raises division by zero; trex falls back to the DuckDB path on a HANA error (Task 2 concern 4)", "error": "division by zero"}
 {"id": "decimal-division", "sql": "SELECT id, d / 4 FROM h.probe.nums", "expect": "agrees"}
 {"id": "integer-arithmetic", "sql": "SELECT id, i + 1, i * 2, i - b FROM h.probe.nums", "expect": "agrees"}
 {"id": "concat-over-5000", "sql": "SELECT id, a || b FROM h.probe.wide", "expect": "unsupported", "note": "Task 2 declines it: ||; HANA's own result past 5000 characters is in hana_behaviour"}
@@ -144,6 +144,6 @@
 {"id": "date-trunc-output", "sql": "SELECT id, date_trunc('year', CAST(d AS DATE)) AS y FROM h.probe.events", "expect": "unsupported", "note": "Task 2 declines it: date_trunc (a DATE on HANA, a TIMESTAMP on DuckDB) as an output column"}
 {"id": "date-trunc-where", "sql": "SELECT id FROM h.probe.old_dates WHERE date_trunc('year', CAST(d AS DATE)) = CAST(d AS DATE)", "expect": "agrees", "note": "date_trunc inside a condition, compared with a DuckDB DATE"}
 {"id": "cast-varchar-int-date", "sql": "SELECT id, CAST(id - 3 AS VARCHAR), CAST(CAST(d AS DATE) AS VARCHAR) FROM h.probe.old_dates", "expect": "agrees", "note": "negative integers and years below 1000 as text"}
-{"id": "decimal-as-double", "sql": "SELECT id, x FROM h.probe.decs", "expect": "agrees", "note": "long DECIMAL(38,20) output as DOUBLE (13 significant digits here; bit equality in hana_behaviour)"}
+{"id": "decimal-as-double", "sql": "SELECT id, x FROM h.probe.decs", "expect": "agrees", "note": "long DECIMAL(38,20) output, compared bit for bit with hdbconnect's DECIMAL to f64 (trex's scan)"}
 {"id": "decimal-as-double-where", "sql": "SELECT id FROM h.probe.decs WHERE x > 0.33333333333333333", "expect": "unsupported", "note": "Task 2 declines it: a HANA DECIMAL column (DOUBLE in trex) vs a decimal literal"}
 {"id": "order-text-non-bmp", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s DESC, id", "expect": "agrees", "ordered": true, "note": "UTF-8 byte order vs HANA's order with an emoji and a combining sequence"}

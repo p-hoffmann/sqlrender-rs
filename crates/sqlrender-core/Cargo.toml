@@ -21,6 +21,8 @@ duckdb = { version = "1", features = ["bundled"] }
 hdbconnect = "0.31"
 # Both rustls providers are in the graph (oracle-rs brings aws-lc-rs): the HANA test installs ring.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+# hdbconnect's DECIMAL to f64 (trex's scan), for the DuckDB truth of HANA DECIMAL columns.
+bigdecimal = "0.4"
 rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 postgres = "0.19"
 csv = "1"

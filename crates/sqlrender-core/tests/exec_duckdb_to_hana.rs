@@ -34,11 +34,23 @@
 //! Each probe says whether the DuckDB truth has rows (`"rows": "nonempty"`, the default, or
 //! `"empty"`), so a probe cannot pass by comparing two empty results unintentionally.
 //!
-//! A probe says `"expect": "agrees"` (translated, and equal) or `"unsupported"` (the translation
-//! is [`TranslateError::Unsupported`]). A probe tagged `"needs": "task2"` uses a construct whose
-//! mapping is not there yet: while it is Unsupported it is reported as pending, with the
-//! construct, not failed. A pending probe declined by a Task 1 rule (a type-class comparison, an
-//! unknown name) fails: it is mis-tagged. `"note"` says why a probe is as it is.
+//! ## Expectations
+//!
+//! - `"expect": "agrees"`: translated, and equal. `DOUBLE`/`FLOAT` values compare bit for bit,
+//!   unless the probe says `"approx": true` (13 significant digits; it must say why in `"note"`).
+//!   A probe that agrees only approximately fails with both values shown.
+//! - `"expect": "unsupported"`: the translation is [`TranslateError::Unsupported`] with a
+//!   construct containing the probe's `"declines"` text.
+//! - `"expect": "hana-error"`: translated, DuckDB returns its rows, and HANA raises an error whose
+//!   code and text contain the probe's `"error"` text (trex then falls back to the DuckDB path).
+//!
+//! `"note"` says why a probe is as it is.
+//!
+//! ## The DuckDB truth of a HANA DECIMAL
+//!
+//! trex's scan turns a HANA `DECIMAL` into a `DOUBLE` by hdbconnect's `BigDecimal::to_f64`. The
+//! truth's `DOUBLE` for each seeded decimal is that same conversion of its text, computed here
+//! ([`decimal_f64`]) and looked up by the probe table, not DuckDB's own `CAST`.
 //!
 //! On DuckDB the probe tables are in schema `probe` of an in-memory database attached as `h`, and
 //! probes name them `h.probe.<table>`, as a DuckDB session names the tables of an attached HANA
@@ -62,8 +74,6 @@ use std::path::PathBuf;
 /// The DuckDB catalog alias the probes use, and the HANA schema of the seeded tables.
 const ALIAS: &str = "h";
 const HANA_SCHEMA: &str = "PROBE";
-/// The tag of probes whose mapping comes with Task 2.
-const PENDING_TAG: &str = "task2";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -74,14 +84,20 @@ struct Probe {
     /// The probe's `ORDER BY` determines the order of every row: compare row sequences.
     #[serde(default)]
     ordered: bool,
+    /// For `unsupported`: text the decline's construct contains.
     #[serde(default)]
-    needs: Option<String>,
+    declines: Option<String>,
+    /// For `hana-error`: text HANA's error (`[code] text`) contains.
+    #[serde(default)]
+    error: Option<String>,
+    /// Compare `DOUBLE`/`FLOAT` values to 13 significant digits instead of bit for bit.
+    #[serde(default)]
+    approx: bool,
     /// Whether the DuckDB truth has rows.
     #[serde(default)]
     rows: Emptiness,
-    /// Why the probe is as it is (not read).
+    /// Why the probe is as it is.
     #[serde(default)]
-    #[allow(dead_code)]
     note: Option<String>,
 }
 
@@ -127,15 +143,22 @@ fn probes() -> Vec<Probe> {
         assert_ne!(pair[0], pair[1], "probe id used twice");
     }
     for p in &probes {
-        if let Some(tag) = &p.needs {
-            assert_eq!(tag, PENDING_TAG, "{}: unknown `needs`", p.id);
-            assert_eq!(
-                p.expect,
-                Expect::Agrees,
-                "{}: `needs` on an unsupported probe",
-                p.id
-            );
-        }
+        assert_eq!(
+            p.error.is_some(),
+            p.expect == Expect::HanaError,
+            "{}: `error` goes with, and only with, `hana-error`",
+            p.id
+        );
+        assert!(
+            p.declines.is_none() || p.expect == Expect::Unsupported,
+            "{}: `declines` on a probe that is not `unsupported`",
+            p.id
+        );
+        assert!(
+            !p.approx || p.note.is_some(),
+            "{}: `approx` needs a `note` saying why",
+            p.id
+        );
     }
     probes
 }
@@ -274,7 +297,10 @@ fn trex_column(name: &str, data_type: &str) -> String {
     let e = match data_type {
         "TINYINT" | "SMALLINT" => format!("CAST({c} AS SMALLINT)"),
         "FLOAT" | "REAL" => format!("CAST({c} AS FLOAT)"),
-        t if t.starts_with("DECIMAL") => format!("CAST({c} AS DOUBLE)"),
+        // hdbconnect's DECIMAL to f64, looked up (see `decimal_f64`).
+        t if t.starts_with("DECIMAL") => {
+            format!("(SELECT m.v FROM {DECIMAL_F64} AS m WHERE m.text = CAST({c} AS VARCHAR))")
+        }
         "DATE" => format!("CAST({c} AS VARCHAR)"),
         "TIME" => format!("strftime({c}, '%H:%M:%S')"),
         "TIMESTAMP" => {
@@ -289,6 +315,20 @@ fn trex_column(name: &str, data_type: &str) -> String {
         other => panic!("seed column {name}: no trex mapping modelled for DuckDB {other}"),
     };
     format!("{e} AS {c}")
+}
+
+/// The DuckDB table holding, for each seeded decimal's text, the `DOUBLE` trex's scan makes of it.
+const DECIMAL_F64: &str = "h.main.decimal_f64";
+
+/// A decimal's `DOUBLE` as trex's scan makes it: hdbconnect hands a HANA `DECIMAL` over as a
+/// `BigDecimal`, and `try_into::<f64>()` is `BigDecimal::to_f64`.
+fn decimal_f64(text: &str) -> f64 {
+    use bigdecimal::ToPrimitive as _;
+    let d: bigdecimal::BigDecimal = text
+        .parse()
+        .unwrap_or_else(|e| panic!("decimal {text}: {e}"));
+    d.to_f64()
+        .unwrap_or_else(|| panic!("decimal {text}: no f64"))
 }
 
 /// An in-memory DuckDB database with the seed in `h.seed` (native types) and the probe tables
@@ -316,6 +356,33 @@ fn duckdb_seeded() -> duckdb::Connection {
         .map(|r| r.unwrap())
         .collect();
     drop(stmt);
+    conn.execute_batch(&format!(
+        "CREATE TABLE {DECIMAL_F64} (text VARCHAR, v DOUBLE)"
+    ))
+    .unwrap();
+    for (table, column, data_type) in &columns {
+        if !data_type.starts_with("DECIMAL") {
+            continue;
+        }
+        let (t, c) = (quote(table), quote(column));
+        let mut stmt = conn
+            .prepare(&format!(
+                "SELECT DISTINCT CAST({c} AS VARCHAR) FROM h.seed.{t} WHERE {c} IS NOT NULL"
+            ))
+            .unwrap();
+        let texts: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        for text in texts {
+            conn.execute(
+                &format!("INSERT INTO {DECIMAL_F64} VALUES (?, ?)"),
+                duckdb::params![text, decimal_f64(&text)],
+            )
+            .unwrap();
+        }
+    }
     let mut tables: Vec<(String, Vec<String>)> = Vec::new();
     for (table, column, data_type) in columns {
         if tables.last().is_none_or(|(t, _)| *t != table) {
@@ -408,7 +475,7 @@ fn hana_rows(
     conn: &hdbconnect::Connection,
     sql: &str,
 ) -> Result<Rows<HdbValue<'static>, TypeId>, String> {
-    let rs = conn.query(sql).map_err(|e| e.to_string())?;
+    let rs = conn.query(sql).map_err(|e| hana_error(&e))?;
     let metadata = rs.metadata();
     let names = metadata
         .iter()
@@ -417,13 +484,21 @@ fn hana_rows(
     let types = metadata.iter().map(|f| f.type_id()).collect();
     let mut out: Vec<Vec<HdbValue<'static>>> = Vec::new();
     for row in rs {
-        out.push(row.map_err(|e| e.to_string())?.collect());
+        out.push(row.map_err(|e| hana_error(&e))?.collect());
     }
     Ok(Rows {
         names,
         types,
         rows: out,
     })
+}
+
+/// A HANA error as `[code] text` when the server sent one.
+fn hana_error(e: &hdbconnect::HdbError) -> String {
+    match e.server_error() {
+        Some(se) => format!("[{}] {}", se.code(), se.text()),
+        None => e.to_string(),
+    }
 }
 
 /// DuckDB's type of a HANA result column in trex: `map_hana_type`.
@@ -567,6 +642,16 @@ fn exact(s: &str) -> String {
     }
 }
 
+/// A float's normal form: bit for bit (Rust's shortest round-trip text, `-0.0` kept), or to 13
+/// significant digits.
+fn float(x: f64, approximate: bool) -> String {
+    if approximate {
+        approx(x)
+    } else {
+        format!("{x:?}")
+    }
+}
+
 fn approx(x: f64) -> String {
     if x == 0.0 {
         // Also -0.0.
@@ -612,7 +697,7 @@ fn timestamp(micros: i64) -> String {
 }
 
 /// A DuckDB value, normalised, and its kind (None for NULL).
-fn duck_cell(v: &Value) -> (Option<Kind>, Cell) {
+fn duck_cell(v: &Value, approximate: bool) -> (Option<Kind>, Cell) {
     let (kind, cell) = match v {
         Value::Null => return (None, Cell::Null),
         Value::Boolean(b) => (Kind::Bool, Cell::Bool(*b)),
@@ -626,8 +711,11 @@ fn duck_cell(v: &Value) -> (Option<Kind>, Cell) {
         Value::UInt(n) => (Kind::Exact, Cell::Exact(n.to_string())),
         Value::UBigInt(n) => (Kind::Exact, Cell::Exact(n.to_string())),
         Value::Decimal(d) => (Kind::Exact, Cell::Exact(exact(&d.to_string()))),
-        Value::Float(x) => (Kind::Approx, Cell::Approx(approx(f64::from(*x)))),
-        Value::Double(x) => (Kind::Approx, Cell::Approx(approx(*x))),
+        Value::Float(x) => (
+            Kind::Approx,
+            Cell::Approx(float(f64::from(*x), approximate)),
+        ),
+        Value::Double(x) => (Kind::Approx, Cell::Approx(float(*x, approximate))),
         Value::Text(s) => (Kind::Text, Cell::Text(s.clone())),
         Value::Date32(days) => (Kind::Date, Cell::Date(date(i64::from(*days)))),
         Value::Timestamp(unit, t) => {
@@ -658,7 +746,7 @@ fn hana_timestamp(s: &str) -> String {
 }
 
 /// A HANA value normalised to the kind of its DuckDB column.
-fn hana_cell(v: &HdbValue<'static>, kind: Option<Kind>) -> Cell {
+fn hana_cell(v: &HdbValue<'static>, kind: Option<Kind>, approximate: bool) -> Cell {
     use HdbValue as H;
     if matches!(v, H::NULL) {
         return Cell::Null;
@@ -679,11 +767,11 @@ fn hana_cell(v: &HdbValue<'static>, kind: Option<Kind>) -> Cell {
     match kind {
         Some(Kind::Exact) => number().map_or_else(other, |n| Cell::Exact(exact(&n))),
         Some(Kind::Approx) => match v {
-            H::DOUBLE(x) => Cell::Approx(approx(*x)),
-            H::REAL(x) => Cell::Approx(approx(f64::from(*x))),
+            H::DOUBLE(x) => Cell::Approx(float(*x, approximate)),
+            H::REAL(x) => Cell::Approx(float(f64::from(*x), approximate)),
             _ => number()
                 .and_then(|n| n.parse::<f64>().ok())
-                .map_or_else(other, |x| Cell::Approx(approx(x))),
+                .map_or_else(other, |x| Cell::Approx(float(x, approximate))),
         },
         Some(Kind::Bool) => match v {
             H::BOOLEAN(b) => Cell::Bool(*b),
@@ -731,24 +819,10 @@ enum Outcome {
     Agrees,
     /// Unsupported, as the probe expects.
     Unsupported,
-    /// Unsupported, waiting for the tagged mapping.
-    Pending(String),
     /// A HANA error, as the probe expects.
     HanaError(String),
     Failed(String),
 }
-
-/// Declines that are Task 1 verdicts, not missing mappings: a pending probe declined so is
-/// mis-tagged (it should say `unsupported`, or has a broken name).
-const TASK1_RULES: &[&str] = &[
-    "comparison of",
-    "unknown to HANA",
-    "ambiguous",
-    "outside the HANA catalog",
-    "not in scope",
-    "used twice",
-    "condition that is not a predicate",
-];
 
 fn translate(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, TranslateError> {
     translate_duckdb_to_hana(&probe.sql, ALIAS, None, catalog)
@@ -757,21 +831,20 @@ fn translate(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, TranslateE
 /// The probe's translation, or its outcome when there is nothing to run.
 fn translation(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, Outcome> {
     match (probe.expect, translate(probe, catalog)) {
-        (Expect::Unsupported, Err(TranslateError::Unsupported { .. })) => Err(Outcome::Unsupported),
+        (Expect::Unsupported, Err(TranslateError::Unsupported { construct, .. })) => {
+            match &probe.declines {
+                Some(d) if construct.contains(d.as_str()) => Err(Outcome::Unsupported),
+                Some(d) => Err(Outcome::Failed(format!(
+                    "declined as {construct:?}, not as the probe's {d:?}"
+                ))),
+                None => Err(Outcome::Failed(format!(
+                    "no `declines`; this probe is declined as {construct:?}"
+                ))),
+            }
+        }
         (Expect::Unsupported, other) => Err(Outcome::Failed(format!(
             "expected Unsupported, got {other:?}"
         ))),
-        (Expect::Agrees, Err(TranslateError::Unsupported { construct, .. }))
-            if probe.needs.is_some() =>
-        {
-            if TASK1_RULES.iter().any(|r| construct.contains(r)) {
-                Err(Outcome::Failed(format!(
-                    "tagged `needs`, but declined by a Task 1 rule: {construct}"
-                )))
-            } else {
-                Err(Outcome::Pending(format!("Unsupported: {construct}")))
-            }
-        }
         (Expect::Agrees | Expect::HanaError, Err(e)) => {
             Err(Outcome::Failed(format!("not translated: {e:?}")))
         }
@@ -828,22 +901,6 @@ fn emptiness<T, Ty>(probe: &Probe, duck: &Rows<T, Ty>) -> Option<Outcome> {
     })
 }
 
-fn show(rows: &[Vec<Cell>]) -> String {
-    const MAX: usize = 12;
-    let mut out = String::new();
-    for row in rows.iter().take(MAX) {
-        let cells: Vec<String> = row.iter().map(Cell::to_string).collect();
-        let _ = writeln!(out, "      ({})", cells.join(", "));
-    }
-    if rows.len() > MAX {
-        let _ = writeln!(out, "      … {} more", rows.len() - MAX);
-    }
-    if rows.is_empty() {
-        out.push_str("      (no rows)\n");
-    }
-    out
-}
-
 fn check_on_hana(
     probe: &Probe,
     duck: &duckdb::Connection,
@@ -864,10 +921,12 @@ fn check_on_hana(
     let hana = match hana_rows(hana, &pushdown.sql) {
         Ok(r) => r,
         Err(e) => {
-            return if probe.expect == Expect::HanaError {
-                Outcome::HanaError(e)
-            } else {
-                Outcome::Failed(format!("HANA: {e}\n    HANA SQL: {}", pushdown.sql))
+            return match &probe.error {
+                Some(expected) if e.contains(expected.as_str()) => Outcome::HanaError(e),
+                Some(expected) => {
+                    Outcome::Failed(format!("HANA error {e:?}, not the probe's {expected:?}"))
+                }
+                None => Outcome::Failed(format!("HANA: {e}\n    HANA SQL: {}", pushdown.sql)),
             };
         }
     };
@@ -900,50 +959,88 @@ fn check_on_hana(
             pushdown.sql
         ));
     }
-    let duck_columns = duck.names.len();
-    let mut kinds: Vec<Option<Kind>> = vec![None; duck_columns];
-    let mut duck_cells: Vec<Vec<Cell>> = duck
-        .rows
-        .iter()
-        .map(|row| {
-            row.iter()
-                .enumerate()
-                .map(|(i, v)| {
-                    let (kind, cell) = duck_cell(v);
-                    if kinds[i].is_none() {
-                        kinds[i] = kind;
-                    }
-                    cell
-                })
-                .collect()
-        })
-        .collect();
-    let mut hana_cells: Vec<Vec<Cell>> = hana
-        .rows
-        .iter()
-        .map(|row| {
-            row.iter()
-                .zip(&hana.types)
-                .zip(&kinds)
-                .map(|((v, t), kind)| hana_cell(&trex_value(v, *t), *kind))
-                .collect()
-        })
-        .collect();
-    if !probe.ordered {
-        duck_cells.sort();
-        hana_cells.sort();
-    }
+    let cells = |approximate: bool| {
+        let mut kinds: Vec<Option<Kind>> = vec![None; duck.names.len()];
+        let mut duck_cells: Vec<Vec<Cell>> = duck
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let (kind, cell) = duck_cell(v, approximate);
+                        if kinds[i].is_none() {
+                            kinds[i] = kind;
+                        }
+                        cell
+                    })
+                    .collect()
+            })
+            .collect();
+        let mut hana_cells: Vec<Vec<Cell>> = hana
+            .rows
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .zip(&hana.types)
+                    .zip(&kinds)
+                    .map(|((v, t), kind)| hana_cell(&trex_value(v, *t), *kind, approximate))
+                    .collect()
+            })
+            .collect();
+        if !probe.ordered {
+            duck_cells.sort();
+            hana_cells.sort();
+        }
+        (duck_cells, hana_cells)
+    };
+    let (duck_cells, hana_cells) = cells(probe.approx);
     if duck_cells == hana_cells {
-        Outcome::Agrees
-    } else {
-        Outcome::Failed(format!(
-            "rows differ{}\n    HANA SQL: {}\n    DuckDB:\n{}    HANA:\n{}",
-            if probe.ordered { " (in order)" } else { "" },
-            pushdown.sql,
-            show(&duck_cells),
-            show(&hana_cells)
-        ))
+        return Outcome::Agrees;
     }
+    let approximately = !probe.approx && {
+        let (d, h) = cells(true);
+        d == h
+    };
+    let what = if probe.approx {
+        "rows differ even to 13 significant digits"
+    } else if approximately {
+        "rows agree only to 13 significant digits (bit-exact by default; `approx` is a ruling)"
+    } else {
+        "rows differ"
+    };
+    Outcome::Failed(format!(
+        "{what}{}\n    HANA SQL: {}\n    differing rows (DuckDB | HANA):\n{}",
+        if probe.ordered { " (in order)" } else { "" },
+        pushdown.sql,
+        differing(&duck_cells, &hana_cells)
+    ))
+}
+
+/// The rows that differ, side by side (by position), at most a dozen.
+fn differing(duck: &[Vec<Cell>], hana: &[Vec<Cell>]) -> String {
+    const MAX: usize = 12;
+    let row = |r: Option<&Vec<Cell>>| match r {
+        Some(r) => format!(
+            "({})",
+            r.iter().map(Cell::to_string).collect::<Vec<_>>().join(", ")
+        ),
+        None => "(no row)".to_string(),
+    };
+    let mut out = String::new();
+    let mut shown = 0;
+    for i in 0..duck.len().max(hana.len()) {
+        let (d, h) = (duck.get(i), hana.get(i));
+        if d != h {
+            if shown == MAX {
+                out.push_str("      …\n");
+                break;
+            }
+            let _ = writeln!(out, "      {} | {}", row(d), row(h));
+            shown += 1;
+        }
+    }
+    out
 }
 
 /// Prints every outcome (and appends a table to `DUCKDB_TO_HANA_SUMMARY`), then fails on any
@@ -952,52 +1049,25 @@ fn report(title: &str, outcomes: &[(&Probe, Outcome)]) {
     let count = |f: fn(&Outcome) -> bool| outcomes.iter().filter(|(_, o)| f(o)).count();
     let agrees = count(|o| matches!(o, Outcome::Agrees));
     let unsupported = count(|o| matches!(o, Outcome::Unsupported));
-    let pending = count(|o| matches!(o, Outcome::Pending(_)));
     let failed = count(|o| matches!(o, Outcome::Failed(_)));
     let hana_errors = count(|o| matches!(o, Outcome::HanaError(_)));
     let headline = format!(
         "{title}: {} probes, {agrees} agree, {unsupported} unsupported as expected, \
-         {hana_errors} HANA error as expected, {pending} pending (Task 2), {failed} failed",
+         {hana_errors} HANA error as expected, {failed} failed",
         outcomes.len()
     );
     let mut text = format!("{headline}\n");
     let mut summary = format!("## {headline}\n\n| probe | outcome |\n|---|---|\n");
     for (probe, outcome) in outcomes {
         let (word, detail) = match outcome {
-            Outcome::Agrees if probe.needs.is_some() => {
-                ("agrees", "translated and equal: remove its `needs` tag")
-            }
             Outcome::Agrees => ("agrees", ""),
             Outcome::Unsupported => ("unsupported", ""),
             Outcome::HanaError(why) => ("hana-error", why.as_str()),
-            Outcome::Pending(why) => ("pending", why.as_str()),
             Outcome::Failed(why) => ("FAILED", why.as_str()),
         };
         let _ = writeln!(text, "  {word:<11} {}  {detail}", probe.id);
         let first = detail.lines().next().unwrap_or("").replace('|', "\\|");
         let _ = writeln!(summary, "| `{}` | {word} {first} |", probe.id);
-    }
-    let mut constructs: Vec<(&str, Vec<&str>)> = Vec::new();
-    for (probe, outcome) in outcomes {
-        if let Outcome::Pending(why) = outcome {
-            match constructs.iter_mut().find(|(c, _)| *c == why.as_str()) {
-                Some((_, ids)) => ids.push(&probe.id),
-                None => constructs.push((why, vec![&probe.id])),
-            }
-        }
-    }
-    if !constructs.is_empty() {
-        text.push_str("Pending constructs (each must be a Task 2 mapping, not a Task 1 gap):\n");
-        summary.push_str("\n### Pending constructs\n\n");
-        for (construct, ids) in &constructs {
-            let _ = writeln!(text, "  {construct}: {}", ids.join(", "));
-            let _ = writeln!(
-                summary,
-                "- {}: {}",
-                construct.replace('|', "\\|"),
-                ids.join(", ")
-            );
-        }
     }
     println!("{text}");
     if let Ok(path) = std::env::var("DUCKDB_TO_HANA_SUMMARY") {
@@ -1076,31 +1146,53 @@ fn finding_value(v: &HdbValue<'static>) -> String {
 }
 
 /// HANA's own behaviour on questions Task 2 left open, reported (to the output and
-/// `DUCKDB_TO_HANA_SUMMARY`), never failed:
+/// `DUCKDB_TO_HANA_SUMMARY`) as findings: a result is never a failure, and a failing step is
+/// reported in place of its result. Only a missing connection fails the test.
 ///
 /// - `||` and `REPLACE` with results longer than 5000 characters, from `NVARCHAR(5000)`
 ///   columns: an error or a (truncated or longer) string;
-/// - `CAST(DECIMAL AS DOUBLE)` on HANA against hdbconnect's own DECIMAL to f64 (trex's scan
-///   path) and a correctly rounded parse of the decimal text, bit for bit.
+/// - `CAST(DECIMAL AS DOUBLE)` on HANA and DuckDB's own `CAST(DECIMAL(38,20) AS DOUBLE)`, against
+///   hdbconnect's DECIMAL to f64 (trex's scan path) and a correctly rounded parse of the decimal
+///   text, bit for bit.
 #[test]
 #[ignore = "needs HANA_TEST_URL; run with --include-ignored"]
 fn hana_behaviour() {
     let hana = hana_connect();
-    let run = |sql: &str| {
+    let mut out = String::from("## HANA behaviour (findings, not failures)\n\n");
+    if let Err(e) = hana_findings(&hana, &mut out) {
+        let _ = writeln!(out, "- stopped: {e}");
+    }
+    let _ = hana.statement(format!("DROP SCHEMA {FINDINGS_SCHEMA} CASCADE"));
+    println!("{out}");
+    if let Ok(path) = std::env::var("DUCKDB_TO_HANA_SUMMARY") {
+        use std::io::Write as _;
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+        {
+            let _ = f.write_all(out.as_bytes());
+        }
+    }
+}
+
+/// The findings of [`hana_behaviour`], appended to `out`; an error stops them.
+fn hana_findings(hana: &hdbconnect::Connection, out: &mut String) -> Result<(), String> {
+    let run = |sql: &str| -> Result<(), String> {
         hana.statement(sql)
-            .unwrap_or_else(|e| panic!("HANA: {e}\n{sql}"));
+            .map(|_| ())
+            .map_err(|e| format!("{}: {sql:.80}", hana_error(&e)))
     };
     let _ = hana.statement(format!("DROP SCHEMA {FINDINGS_SCHEMA} CASCADE"));
-    run(&format!("CREATE SCHEMA {FINDINGS_SCHEMA}"));
-    run(&format!("SET SCHEMA {FINDINGS_SCHEMA}"));
-    let mut out = String::from("## HANA behaviour (findings, not failures)\n\n");
+    run(&format!("CREATE SCHEMA {FINDINGS_SCHEMA}"))?;
+    run(&format!("SET SCHEMA {FINDINGS_SCHEMA}"))?;
 
-    run("CREATE COLUMN TABLE LONGTEXT (A NVARCHAR(5000), B NVARCHAR(5000))");
+    run("CREATE COLUMN TABLE LONGTEXT (A NVARCHAR(5000), B NVARCHAR(5000))")?;
     run(&format!(
         "INSERT INTO LONGTEXT VALUES ('{}', '{}')",
         "a".repeat(3000),
         "b".repeat(3000)
-    ));
+    ))?;
     for (what, sql) in [
         (
             "`A || B`, two NVARCHAR(5000) of 3000 characters",
@@ -1112,7 +1204,7 @@ fn hana_behaviour() {
         ),
     ] {
         let result = match hana.query(sql) {
-            Err(e) => format!("error: {e}"),
+            Err(e) => format!("error: {}", hana_error(&e)),
             Ok(rs) => {
                 let t = rs
                     .metadata()
@@ -1124,7 +1216,7 @@ fn hana_behaviour() {
                         Some(v) => format!("{} (result column {t})", finding_value(&v)),
                         None => "no value".to_string(),
                     },
-                    Some(Err(e)) => format!("error while fetching: {e}"),
+                    Some(Err(e)) => format!("error while fetching: {}", hana_error(&e)),
                     None => "no row".to_string(),
                 }
             }
@@ -1132,56 +1224,54 @@ fn hana_behaviour() {
         let _ = writeln!(out, "- {what}: {result}");
     }
 
-    run("CREATE COLUMN TABLE DECS (ID INTEGER, X DECIMAL(38,20))");
+    run("CREATE COLUMN TABLE DECS (ID INTEGER, X DECIMAL(38,20))")?;
     for (i, x) in LONG_DECIMALS.iter().enumerate() {
-        run(&format!("INSERT INTO DECS VALUES ({i}, {x})"));
+        run(&format!("INSERT INTO DECS VALUES ({i}, {x})"))?;
     }
+    let duck = duckdb::Connection::open_in_memory().map_err(|e| e.to_string())?;
     let rs = hana
         .query("SELECT X, CAST(X AS DOUBLE) FROM DECS ORDER BY ID")
-        .unwrap_or_else(|e| panic!("HANA: {e}"));
+        .map_err(|e| hana_error(&e))?;
     let (mut same, mut differ) = (0, Vec::new());
     for row in rs {
-        let mut row = row.unwrap_or_else(|e| panic!("HANA: {e}"));
+        let mut row = row.map_err(|e| hana_error(&e))?;
         let (Some(x), Some(cast)) = (row.next_value(), row.next_value()) else {
-            panic!("DECS: two columns expected");
+            return Err("DECS: two columns expected".to_string());
         };
-        let HdbValue::DOUBLE(cast) = cast else {
-            panic!("CAST(X AS DOUBLE) is {cast:?}");
-        };
-        let HdbValue::DECIMAL(ref d) = x else {
-            panic!("X is {x:?}");
+        let (HdbValue::DECIMAL(d), HdbValue::DOUBLE(cast)) = (&x, &cast) else {
+            return Err(format!("DECS: {x:?}, {cast:?}"));
         };
         let text = d.to_plain_string();
-        let parsed: f64 = text.parse().unwrap();
-        let hdb: f64 = x.clone().try_into().unwrap();
-        if cast.to_bits() == hdb.to_bits() && cast.to_bits() == parsed.to_bits() {
+        let parsed: f64 = text.parse().map_err(|e| format!("{text}: {e}"))?;
+        let hdb: f64 = x.clone().try_into().map_err(|e| hana_error(&e))?;
+        let duck_cast: f64 = duck
+            .query_row(
+                &format!("SELECT CAST(CAST('{text}' AS DECIMAL(38,20)) AS DOUBLE)"),
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("DuckDB CAST of {text}: {e}"))?;
+        let bits = [cast, &hdb, &duck_cast].map(|x| x.to_bits());
+        if bits.iter().all(|b| *b == parsed.to_bits()) {
             same += 1;
         } else {
             differ.push(format!(
-                "{text}: HANA CAST {cast:e}, hdbconnect {hdb:e}, correctly rounded {parsed:e}"
+                "{text}: HANA CAST {cast:?}, DuckDB CAST {duck_cast:?}, hdbconnect {hdb:?}, \
+                 correctly rounded {parsed:?}"
             ));
         }
     }
     let _ = writeln!(
         out,
-        "- `CAST(DECIMAL(38,20) AS DOUBLE)`: {same} of {} values bit-identical to hdbconnect's \
-         DECIMAL to f64 and to the correctly rounded value",
+        "- `CAST(DECIMAL(38,20) AS DOUBLE)` on HANA and on DuckDB: {same} of {} values \
+         bit-identical to hdbconnect's DECIMAL to f64 (trex's scan) and to the correctly rounded \
+         value",
         LONG_DECIMALS.len()
     );
     for d in &differ {
         let _ = writeln!(out, "  - differs: {d}");
     }
-    let _ = hana.statement(format!("DROP SCHEMA {FINDINGS_SCHEMA} CASCADE"));
-    println!("{out}");
-    if let Ok(path) = std::env::var("DUCKDB_TO_HANA_SUMMARY") {
-        use std::io::Write as _;
-        let mut f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .unwrap_or_else(|e| panic!("{path}: {e}"));
-        f.write_all(out.as_bytes()).unwrap();
-    }
+    Ok(())
 }
 
 #[test]
