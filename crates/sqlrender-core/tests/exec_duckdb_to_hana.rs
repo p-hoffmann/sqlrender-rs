@@ -1,15 +1,46 @@
 //! DuckDB → HANA translations checked by value: each probe of
 //! `fixtures/duckdb_to_hana/probes.jsonl` runs on DuckDB (the truth) and, translated by
 //! [`translate_duckdb_to_hana`], on HANA Express, both seeded from
-//! `fixtures/duckdb_to_hana/seed.sql`. The results must be equal: the same number of columns and
-//! the same rows (as a multiset, or in order when the probe's `ORDER BY` determines it), each
-//! HANA value normalised to the DuckDB type of its column.
+//! `fixtures/duckdb_to_hana/seed.sql`. The results must be equal: the same columns and the same
+//! rows (as a multiset, or in order when the probe's `ORDER BY` determines it).
+//!
+//! ## The DuckDB truth is trex's view of the HANA tables
+//!
+//! trex's DuckDB path reads HANA tables through the hana extension's scan, whose column types
+//! are `map_hana_type` (trex `plugins/hana/src/hana_scan.rs`): `TINYINT`/`SMALLINT` →
+//! `SMALLINT`, `DECIMAL` → `DOUBLE`, `REAL` → `FLOAT`, and `DATE`, `TIME`, `SECONDDATE`,
+//! `TIMESTAMP` → `VARCHAR` text, a timestamp normalised by `normalize_hana_timestamp`
+//! (`YYYY-MM-DD hh:mm:ss[.fff]`, trailing fractional zeros and a bare `.` dropped). So the seed
+//! runs on DuckDB in schema `h.seed` with its native types, and the probes read `h.probe`: each
+//! table again, every column cast to that type and text form ([`trex_column`]). A probe such as
+//! `d = ts` compares `VARCHAR` with `VARCHAR` on DuckDB, as it does in trex.
+//!
+//! HANA's values go through the same mapping ([`trex_value`]), then are normalised to the DuckDB
+//! type of their column (the outer `CAST` trex applies to a pushed-down result).
+//!
+//! ## Columns
+//!
+//! - Names: trex reads the pushed-down result by position and names its columns as DuckDB's
+//!   `DESCRIBE` of the statement does. HANA's result must therefore be exactly `c1` … `cN`, as
+//!   many as DuckDB's.
+//! - Types: each HANA result column's type through `map_hana_type` must be DuckDB's type of that
+//!   column, or differ from it only in a way trex's outer `CAST` to DuckDB's type removes without
+//!   changing a value ([`cast_removes`]): a wider integer (`SMALLINT` → `INTEGER` → `BIGINT` →
+//!   `HUGEINT`), `SMALLINT`, `INTEGER`, `BIGINT` or `FLOAT` → `DOUBLE`, and the ISO text of a
+//!   HANA `DATE` → `DATE` or of a `TIMESTAMP`/`SECONDDATE` → `TIMESTAMP`.
+//!
+//! ## Rows
+//!
+//! Each probe says whether the DuckDB truth has rows (`"rows": "nonempty"`, the default, or
+//! `"empty"`), so a probe cannot pass by comparing two empty results unintentionally.
 //!
 //! A probe says `"expect": "agrees"` (translated, and equal) or `"unsupported"` (the translation
 //! is [`TranslateError::Unsupported`]). A probe tagged `"needs": "task2"` uses a construct whose
-//! mapping is not there yet: while it is Unsupported it is reported as pending, not failed.
+//! mapping is not there yet: while it is Unsupported it is reported as pending, with the
+//! construct, not failed. A pending probe declined by a Task 1 rule (a type-class comparison, an
+//! unknown name) fails: it is mis-tagged. `"note"` says why a probe is as it is.
 //!
-//! On DuckDB the tables are in schema `probe` of an in-memory database attached as `h`, and
+//! On DuckDB the probe tables are in schema `probe` of an in-memory database attached as `h`, and
 //! probes name them `h.probe.<table>`, as a DuckDB session names the tables of an attached HANA
 //! database. On HANA they are in schema `PROBE`; the [`HanaCatalog`] is read from
 //! `SYS.TABLE_COLUMNS`.
@@ -20,7 +51,7 @@
 //! workflow. With `DUCKDB_TO_HANA_SUMMARY` set, the outcome table is appended to that file.
 
 use duckdb::types::{TimeUnit, Value};
-use hdbconnect::HdbValue;
+use hdbconnect::{HdbValue, TypeId};
 use serde::Deserialize;
 use sqlrender_core::{
     translate_duckdb_to_hana, HanaCatalog, HanaColumn, HanaTable, PushdownSql, TranslateError,
@@ -45,6 +76,21 @@ struct Probe {
     ordered: bool,
     #[serde(default)]
     needs: Option<String>,
+    /// Whether the DuckDB truth has rows.
+    #[serde(default)]
+    rows: Emptiness,
+    /// Why the probe is as it is (not read).
+    #[serde(default)]
+    #[allow(dead_code)]
+    note: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+enum Emptiness {
+    #[default]
+    Nonempty,
+    Empty,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -170,13 +216,13 @@ impl Catalog {
         Self::from_rows(rows)
     }
 
-    /// What HANA's catalog would be after the seed, derived from DuckDB's: unquoted (lower
+    /// What HANA's catalog would be after the seed, derived from DuckDB's native seed: unquoted (lower
     /// case) names in upper case, DuckDB types as HANA names them. For the test without HANA.
     fn like_hana(duck: &duckdb::Connection) -> Self {
         let mut stmt = duck
             .prepare(
                 "SELECT table_name, column_name, data_type FROM information_schema.columns \
-                 WHERE table_catalog = 'h' AND table_schema = 'probe' \
+                 WHERE table_catalog = 'h' AND table_schema = 'seed' \
                  ORDER BY table_name, ordinal_position",
             )
             .unwrap();
@@ -213,14 +259,75 @@ impl Catalog {
 // ---------------------------------------------------------------------------------------------
 // Engines
 
-/// An in-memory DuckDB database with the seed in `h.probe`.
+fn quote(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// The select-list item giving column `name` of native DuckDB type `data_type` as trex's scan of
+/// the HANA column shows it (`map_hana_type`, `normalize_hana_timestamp`), named as before.
+fn trex_column(name: &str, data_type: &str) -> String {
+    let c = quote(name);
+    let e = match data_type {
+        "TINYINT" | "SMALLINT" => format!("CAST({c} AS SMALLINT)"),
+        "FLOAT" | "REAL" => format!("CAST({c} AS FLOAT)"),
+        t if t.starts_with("DECIMAL") => format!("CAST({c} AS DOUBLE)"),
+        "DATE" => format!("strftime({c}, '%Y-%m-%d')"),
+        "TIME" => format!("strftime({c}, '%H:%M:%S')"),
+        "TIMESTAMP" => {
+            let base = format!("strftime({c}, '%Y-%m-%d %H:%M:%S')");
+            let micros = format!("epoch_us({c}) % 1000000");
+            format!(
+                "CASE WHEN {micros} = 0 THEN {base} ELSE {base} || '.' || \
+                 rtrim(lpad(CAST({micros} AS VARCHAR), 6, '0'), '0') END"
+            )
+        }
+        "BOOLEAN" | "INTEGER" | "BIGINT" | "DOUBLE" | "VARCHAR" => c.clone(),
+        other => panic!("seed column {name}: no trex mapping modelled for DuckDB {other}"),
+    };
+    format!("{e} AS {c}")
+}
+
+/// An in-memory DuckDB database with the seed in `h.seed` (native types) and the probe tables
+/// in `h.probe` (trex's types, see the module documentation).
 fn duckdb_seeded() -> duckdb::Connection {
     let conn = duckdb::Connection::open_in_memory().unwrap();
-    conn.execute_batch("ATTACH ':memory:' AS h; CREATE SCHEMA h.probe; USE h.probe;")
-        .unwrap();
+    conn.execute_batch(
+        "ATTACH ':memory:' AS h; CREATE SCHEMA h.seed; CREATE SCHEMA h.probe; USE h.seed;",
+    )
+    .unwrap();
     for s in seed_statements() {
         conn.execute_batch(&s)
             .unwrap_or_else(|e| panic!("DuckDB seed: {e}\n{s}"));
+    }
+    let mut stmt = conn
+        .prepare(
+            "SELECT table_name, column_name, data_type FROM information_schema.columns \
+             WHERE table_catalog = 'h' AND table_schema = 'seed' \
+             ORDER BY table_name, ordinal_position",
+        )
+        .unwrap();
+    let columns: Vec<(String, String, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    drop(stmt);
+    let mut tables: Vec<(String, Vec<String>)> = Vec::new();
+    for (table, column, data_type) in columns {
+        if tables.last().is_none_or(|(t, _)| *t != table) {
+            tables.push((table.clone(), Vec::new()));
+        }
+        let items = &mut tables.last_mut().expect("pushed above").1;
+        items.push(trex_column(&column, &data_type));
+    }
+    for (table, items) in tables {
+        let t = quote(&table);
+        let s = format!(
+            "CREATE TABLE h.probe.{t} AS SELECT {} FROM h.seed.{t}",
+            items.join(", ")
+        );
+        conn.execute_batch(&s)
+            .unwrap_or_else(|e| panic!("DuckDB probe table: {e}\n{s}"));
     }
     conn
 }
@@ -251,10 +358,23 @@ fn hana_seeded() -> hdbconnect::Connection {
     conn
 }
 
-/// Rows of a result, and its number of columns.
-type Rows<T> = (usize, Vec<Vec<T>>);
+/// A result: its column names and types, and its rows.
+struct Rows<T, Ty> {
+    names: Vec<String>,
+    types: Vec<Ty>,
+    rows: Vec<Vec<T>>,
+}
 
-fn duckdb_rows(conn: &duckdb::Connection, sql: &str) -> Result<Rows<Value>, String> {
+/// The probe's result on DuckDB, its column names and types as `DESCRIBE` gives them.
+fn duckdb_rows(conn: &duckdb::Connection, sql: &str) -> Result<Rows<Value, String>, String> {
+    let mut describe = conn
+        .prepare(&format!("DESCRIBE {sql}"))
+        .map_err(|e| format!("DESCRIBE: {e}"))?;
+    let columns: Vec<(String, String)> = describe
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .and_then(|rows| rows.collect())
+        .map_err(|e| format!("DESCRIBE: {e}"))?;
+    let (names, types) = columns.into_iter().unzip();
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
     let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
     let mut out = Vec::new();
@@ -267,18 +387,107 @@ fn duckdb_rows(conn: &duckdb::Connection, sql: &str) -> Result<Rows<Value>, Stri
                 .map_err(|e| e.to_string())?,
         );
     }
-    drop(rows);
-    Ok((stmt.column_count(), out))
+    Ok(Rows {
+        names,
+        types,
+        rows: out,
+    })
 }
 
-fn hana_rows(conn: &hdbconnect::Connection, sql: &str) -> Result<Rows<HdbValue<'static>>, String> {
+/// The translation's result on HANA, its column names and HANA types.
+fn hana_rows(
+    conn: &hdbconnect::Connection,
+    sql: &str,
+) -> Result<Rows<HdbValue<'static>, TypeId>, String> {
     let rs = conn.query(sql).map_err(|e| e.to_string())?;
-    let columns = rs.metadata().len();
+    let metadata = rs.metadata();
+    let names = metadata
+        .iter()
+        .map(|f| f.displayname().to_string())
+        .collect();
+    let types = metadata.iter().map(|f| f.type_id()).collect();
     let mut out: Vec<Vec<HdbValue<'static>>> = Vec::new();
     for row in rs {
         out.push(row.map_err(|e| e.to_string())?.collect());
     }
-    Ok((columns, out))
+    Ok(Rows {
+        names,
+        types,
+        rows: out,
+    })
+}
+
+/// DuckDB's type of a HANA result column in trex: `map_hana_type`.
+fn trex_type(t: TypeId) -> &'static str {
+    match t {
+        TypeId::BOOLEAN => "BOOLEAN",
+        TypeId::TINYINT | TypeId::SMALLINT => "SMALLINT",
+        TypeId::INT => "INTEGER",
+        TypeId::BIGINT => "BIGINT",
+        TypeId::REAL => "FLOAT",
+        TypeId::DOUBLE | TypeId::DECIMAL | TypeId::FIXED8 | TypeId::FIXED12 | TypeId::FIXED16 => {
+            "DOUBLE"
+        }
+        TypeId::BINARY | TypeId::VARBINARY | TypeId::BLOB | TypeId::BLOCATOR | TypeId::BINTEXT => {
+            "BLOB"
+        }
+        _ => "VARCHAR",
+    }
+}
+
+/// Whether a HANA result column of type `hana`, through `map_hana_type`, has DuckDB's type
+/// `duck` up to a difference trex's outer `CAST` to `duck` removes without changing a value:
+///
+/// - a wider integer (`SMALLINT` → `INTEGER` → `BIGINT` → `HUGEINT`);
+/// - `SMALLINT`, `INTEGER`, `BIGINT` or `FLOAT` → `DOUBLE`;
+/// - the ISO text of a HANA `DATE` → `DATE`, of a `TIMESTAMP` or `SECONDDATE` → `TIMESTAMP`.
+///
+/// Nothing else: no narrowing, no other text to a number or date, no `DOUBLE` to `DECIMAL`.
+fn cast_removes(hana: TypeId, duck: &str) -> bool {
+    const INTEGERS: [&str; 4] = ["SMALLINT", "INTEGER", "BIGINT", "HUGEINT"];
+    let mapped = trex_type(hana);
+    let rank = |t: &str| INTEGERS.iter().position(|i| *i == t);
+    mapped == duck
+        || matches!((rank(mapped), rank(duck)), (Some(m), Some(d)) if m < d)
+        || (duck == "DOUBLE" && (rank(mapped).is_some() || mapped == "FLOAT"))
+        || (hana == TypeId::DAYDATE && duck == "DATE")
+        || (matches!(hana, TypeId::LONGDATE | TypeId::SECONDDATE) && duck == "TIMESTAMP")
+}
+
+/// A HANA value as trex's scan delivers it (`map_hana_type`, then `write_column`): date and
+/// time values as `normalize_hana_timestamp` text, decimals as `DOUBLE`.
+fn trex_value(v: &HdbValue<'static>, t: TypeId) -> HdbValue<'static> {
+    match (t, v) {
+        (_, HdbValue::NULL) => HdbValue::NULL,
+        (TypeId::DAYDATE | TypeId::SECONDTIME | TypeId::LONGDATE | TypeId::SECONDDATE, _) => {
+            HdbValue::STRING(normalize_hana_timestamp(&v.to_string()))
+        }
+        (_, HdbValue::DECIMAL(d)) => match d.to_plain_string().parse::<f64>() {
+            Ok(x) => HdbValue::DOUBLE(x),
+            Err(_) => v.clone(),
+        },
+        _ => v.clone(),
+    }
+}
+
+/// trex's `normalize_hana_timestamp`: `T` to a space, trailing fractional zeros and a bare `.`
+/// dropped.
+fn normalize_hana_timestamp(s: &str) -> String {
+    let mut out = if s.len() > 10 && s.as_bytes()[10] == b'T' {
+        let mut t = s.to_string();
+        t.replace_range(10..11, " ");
+        t
+    } else {
+        s.to_string()
+    };
+    if let Some(dot) = out.find('.') {
+        let trimmed_len = out[dot + 1..].trim_end_matches('0').len();
+        out.truncate(dot + 1 + trimmed_len);
+        if out.ends_with('.') {
+            out.truncate(dot);
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -475,7 +684,9 @@ fn hana_cell(v: &HdbValue<'static>, kind: Option<Kind>) -> Cell {
             H::STRING(s) => Cell::Text(s.clone()),
             _ => other(),
         },
+        // trex's text of a HANA date or timestamp, under DuckDB's outer CAST to DATE or TIMESTAMP.
         Some(Kind::Date) => match v {
+            H::STRING(s) if s.len() == 10 => Cell::Date(s.clone()),
             H::DAYDATE(d) => Cell::Date(d.to_string()),
             H::LONGDATE(_) | H::SECONDDATE(_) => {
                 let ts = hana_timestamp(&v.to_string());
@@ -487,6 +698,12 @@ fn hana_cell(v: &HdbValue<'static>, kind: Option<Kind>) -> Cell {
             _ => other(),
         },
         Some(Kind::Timestamp) => match v {
+            H::STRING(s) if s.len() == 10 => Cell::Timestamp(format!("{s} 00:00:00.000000")),
+            H::STRING(s) if s.len() >= 19 => Cell::Timestamp(match s.split_once('.') {
+                Some((head, frac)) if frac.len() <= 6 => format!("{head}.{frac:0<6}"),
+                Some(_) => s.clone(),
+                None => format!("{s}.000000"),
+            }),
             H::LONGDATE(_) | H::SECONDDATE(_) => Cell::Timestamp(hana_timestamp(&v.to_string())),
             H::DAYDATE(d) => Cell::Timestamp(format!("{d} 00:00:00.000000")),
             _ => other(),
@@ -509,6 +726,18 @@ enum Outcome {
     Failed(String),
 }
 
+/// Declines that are Task 1 verdicts, not missing mappings: a pending probe declined so is
+/// mis-tagged (it should say `unsupported`, or has a broken name).
+const TASK1_RULES: &[&str] = &[
+    "comparison of",
+    "unknown to HANA",
+    "ambiguous",
+    "outside the HANA catalog",
+    "not in scope",
+    "used twice",
+    "condition that is not a predicate",
+];
+
 fn translate(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, TranslateError> {
     translate_duckdb_to_hana(&probe.sql, ALIAS, None, catalog)
 }
@@ -523,7 +752,13 @@ fn translation(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, Outcome>
         (Expect::Agrees, Err(TranslateError::Unsupported { construct, .. }))
             if probe.needs.is_some() =>
         {
-            Err(Outcome::Pending(format!("Unsupported: {construct}")))
+            if TASK1_RULES.iter().any(|r| construct.contains(r)) {
+                Err(Outcome::Failed(format!(
+                    "tagged `needs`, but declined by a Task 1 rule: {construct}"
+                )))
+            } else {
+                Err(Outcome::Pending(format!("Unsupported: {construct}")))
+            }
         }
         (Expect::Agrees, Err(e)) => Err(Outcome::Failed(format!("not translated: {e:?}"))),
         (Expect::Agrees, Ok(pushdown)) => Ok(pushdown),
@@ -537,21 +772,46 @@ fn check_on_duckdb(probe: &Probe, duck: &duckdb::Connection, catalog: &Catalog) 
     let pushdown = match translation(probe, catalog) {
         Ok(p) => p,
         Err(outcome) => {
-            if let Some(Err(e)) = duck_result {
-                return Outcome::Failed(format!("DuckDB: {e}"));
+            match &duck_result {
+                Some(Err(e)) => return Outcome::Failed(format!("DuckDB: {e}")),
+                Some(Ok(d)) => {
+                    if let Some(failed) = emptiness(probe, d) {
+                        return failed;
+                    }
+                }
+                None => {}
             }
             return outcome;
         }
     };
     match duck_result {
-        Some(Ok((columns, _))) if columns == pushdown.columns => Outcome::Agrees,
-        Some(Ok((columns, _))) => Outcome::Failed(format!(
-            "DuckDB returns {columns} columns, the translation {}",
-            pushdown.columns
-        )),
+        Some(Ok(duck)) => match emptiness(probe, &duck) {
+            Some(failed) => failed,
+            None if duck.names.len() == pushdown.columns => Outcome::Agrees,
+            None => Outcome::Failed(format!(
+                "DuckDB returns {} columns, the translation {}",
+                duck.names.len(),
+                pushdown.columns
+            )),
+        },
         Some(Err(e)) => Outcome::Failed(format!("DuckDB: {e}")),
         None => unreachable!("only agrees probes are translated"),
     }
+}
+
+/// A failure when the DuckDB truth's emptiness is not the probe's `rows`.
+fn emptiness<T, Ty>(probe: &Probe, duck: &Rows<T, Ty>) -> Option<Outcome> {
+    let actual = if duck.rows.is_empty() {
+        Emptiness::Empty
+    } else {
+        Emptiness::Nonempty
+    };
+    (actual != probe.rows).then(|| {
+        Outcome::Failed(format!(
+            "the DuckDB truth is {actual:?}, the probe says {:?}",
+            probe.rows
+        ))
+    })
 }
 
 fn show(rows: &[Vec<Cell>]) -> String {
@@ -580,24 +840,46 @@ fn check_on_hana(
         Ok(p) => p,
         Err(outcome) => return outcome,
     };
-    let (duck_columns, duck_rows) = match duckdb_rows(duck, &probe.sql) {
+    let duck = match duckdb_rows(duck, &probe.sql) {
         Ok(r) => r,
         Err(e) => return Outcome::Failed(format!("DuckDB: {e}")),
     };
-    let (hana_columns, hana_rows) = match hana_rows(hana, &pushdown.sql) {
+    if let Some(failed) = emptiness(probe, &duck) {
+        return failed;
+    }
+    let hana = match hana_rows(hana, &pushdown.sql) {
         Ok(r) => r,
         Err(e) => {
             return Outcome::Failed(format!("HANA: {e}\n    HANA SQL: {}", pushdown.sql));
         }
     };
-    if duck_columns != hana_columns || duck_columns != pushdown.columns {
+    // trex names the columns c1 … cN by DuckDB's DESCRIBE, by position.
+    let positional: Vec<String> = (1..=pushdown.columns).map(|i| format!("c{i}")).collect();
+    if hana.names != positional || duck.names.len() != pushdown.columns {
         return Outcome::Failed(format!(
-            "columns: DuckDB {duck_columns}, HANA {hana_columns}, translation {}\n    HANA SQL: {}",
-            pushdown.columns, pushdown.sql
+            "columns: DuckDB {:?}, HANA {:?}, translation {}\n    HANA SQL: {}",
+            duck.names, hana.names, pushdown.columns, pushdown.sql
         ));
     }
+    let types: Vec<String> = duck
+        .types
+        .iter()
+        .zip(&hana.types)
+        .zip(&duck.names)
+        .filter(|((d, h), _)| !cast_removes(**h, d))
+        .map(|((d, h), n)| format!("{n}: DuckDB {d}, HANA {h:?} as {}", trex_type(*h)))
+        .collect();
+    if !types.is_empty() {
+        return Outcome::Failed(format!(
+            "column types: {}\n    HANA SQL: {}",
+            types.join("; "),
+            pushdown.sql
+        ));
+    }
+    let duck_columns = duck.names.len();
     let mut kinds: Vec<Option<Kind>> = vec![None; duck_columns];
-    let mut duck_cells: Vec<Vec<Cell>> = duck_rows
+    let mut duck_cells: Vec<Vec<Cell>> = duck
+        .rows
         .iter()
         .map(|row| {
             row.iter()
@@ -612,12 +894,14 @@ fn check_on_hana(
                 .collect()
         })
         .collect();
-    let mut hana_cells: Vec<Vec<Cell>> = hana_rows
+    let mut hana_cells: Vec<Vec<Cell>> = hana
+        .rows
         .iter()
         .map(|row| {
             row.iter()
+                .zip(&hana.types)
                 .zip(&kinds)
-                .map(|(v, kind)| hana_cell(v, *kind))
+                .map(|((v, t), kind)| hana_cell(&trex_value(v, *t), *kind))
                 .collect()
         })
         .collect();
@@ -667,6 +951,28 @@ fn report(title: &str, outcomes: &[(&Probe, Outcome)]) {
         let first = detail.lines().next().unwrap_or("").replace('|', "\\|");
         let _ = writeln!(summary, "| `{}` | {word} {first} |", probe.id);
     }
+    let mut constructs: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (probe, outcome) in outcomes {
+        if let Outcome::Pending(why) = outcome {
+            match constructs.iter_mut().find(|(c, _)| *c == why.as_str()) {
+                Some((_, ids)) => ids.push(&probe.id),
+                None => constructs.push((why, vec![&probe.id])),
+            }
+        }
+    }
+    if !constructs.is_empty() {
+        text.push_str("Pending constructs (each must be a Task 2 mapping, not a Task 1 gap):\n");
+        summary.push_str("\n### Pending constructs\n\n");
+        for (construct, ids) in &constructs {
+            let _ = writeln!(text, "  {construct}: {}", ids.join(", "));
+            let _ = writeln!(
+                summary,
+                "- {}: {}",
+                construct.replace('|', "\\|"),
+                ids.join(", ")
+            );
+        }
+    }
     println!("{text}");
     if let Ok(path) = std::env::var("DUCKDB_TO_HANA_SUMMARY") {
         use std::io::Write as _;
@@ -713,6 +1019,21 @@ fn probes_agree_on_hana_express() {
 
 #[test]
 fn normal_forms() {
+    assert_eq!(
+        normalize_hana_timestamp("2024-01-15T12:34:56.7890000"),
+        "2024-01-15 12:34:56.789"
+    );
+    assert_eq!(
+        normalize_hana_timestamp("2024-01-15T12:34:56.0000000"),
+        "2024-01-15 12:34:56"
+    );
+    assert_eq!(normalize_hana_timestamp("2024-01-15"), "2024-01-15");
+    assert!(cast_removes(TypeId::INT, "HUGEINT"));
+    assert!(cast_removes(TypeId::FIXED8, "DOUBLE"));
+    assert!(cast_removes(TypeId::DAYDATE, "VARCHAR"));
+    assert!(cast_removes(TypeId::DAYDATE, "DATE"));
+    assert!(!cast_removes(TypeId::DOUBLE, "BIGINT"));
+    assert!(!cast_removes(TypeId::NVARCHAR, "DATE"));
     assert_eq!(exact("1.50"), "1.5");
     assert_eq!(exact("-0.00"), "0");
     assert_eq!(exact("007"), "7");

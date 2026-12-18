@@ -243,29 +243,49 @@ jobs:
       HANA_TEST_URL: hdbsqls://SYSTEM:Toor1234@localhost:39041/HDB?insecure_omit_server_certificate_check
     steps:
       - uses: actions/checkout@v4
+      # The container command, in a file so the wait step can start it again.
       - name: Start HANA Express
         run: |
+          cat > "$RUNNER_TEMP/start-hana.sh" <<'EOF'
+          docker rm -f hana >/dev/null 2>&1 || true
+          docker volume rm hana-data >/dev/null 2>&1 || true
           docker run -d --name hana --hostname hana -p 39041:39041 -v hana-data:/hana/mounts \
             --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             saplabs/hanaexpress:2.00.089.06.20261109.1 \
             --agree-to-sap-license --dont-check-system --dont-check-mount-points \
             --master-password Toor1234
+          EOF
+          bash "$RUNNER_TEMP/start-hana.sh"
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.93.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p sqlrender-core --test exec_duckdb_to_hana --no-run
+      # Up to 10 minutes for "Startup finished!"; a container that has not started by then (or
+      # has stopped) is started once more, with another 10 minutes.
       - name: Wait for HANA Express
         run: |
-          for i in $(seq 1 120); do
-            if docker logs hana 2>&1 | grep -q "Startup finished!"; then
-              echo "HANA startup finished after ~$((i * 5))s"
+          wait_hana() {
+            for i in $(seq 1 120); do
+              if docker logs hana 2>&1 | grep -q "Startup finished!"; then
+                echo "HANA startup finished after ~$((i * 5))s of this wait"
+                sleep 5
+                return 0
+              fi
+              if [ "$(docker inspect -f '{{.State.Running}}' hana 2>/dev/null)" != true ]; then
+                echo "HANA container is not running"
+                return 1
+              fi
               sleep 5
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "Timeout waiting for HANA (10 min)"
+            done
+            echo "Timeout waiting for HANA (10 min)"
+            return 1
+          }
+          wait_hana && exit 0
+          docker logs hana 2>&1 | tail -20
+          echo "Starting HANA Express again"
+          bash "$RUNNER_TEMP/start-hana.sh"
+          wait_hana && exit 0
           docker logs hana 2>&1 | tail -20
           exit 1
       # `--include-ignored` runs the probes on HANA; `--nocapture` prints every probe's outcome.
