@@ -568,11 +568,11 @@ fn arithmetic_and_division() {
               from h.cdm.person where year_of_birth - 1 > 1900"),
         r#"SELECT CAST("PERSON"."YEAR_OF_BIRTH" AS DOUBLE) / CAST("PERSON"."GENDER_CONCEPT_ID" AS DOUBLE) AS "c1", ("PERSON"."YEAR_OF_BIRTH" + 1) * 2 - "PERSON"."PERSON_ID" AS "c2", -"PERSON"."YEAR_OF_BIRTH" AS "c3" FROM "CDM"."PERSON" WHERE "PERSON"."YEAR_OF_BIRTH" - 1 > 1900"#
     );
-    // A HANA DECIMAL is DOUBLE on DuckDB.
+    // A HANA DECIMAL is DOUBLE on DuckDB: cast where computed or compared, bare as an output.
     assert_eq!(
         hana("select value_as_number * operator_concept_id, range_low / 2, range_low from h.cdm.measurement \
               where value_as_number > 0 and range_low <= value_as_number"),
-        r#"SELECT "MEASUREMENT"."VALUE_AS_NUMBER" * "MEASUREMENT"."OPERATOR_CONCEPT_ID" AS "c1", CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2", CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) AS "c3" FROM "CDM"."MEASUREMENT" WHERE "MEASUREMENT"."VALUE_AS_NUMBER" > 0 AND CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) <= "MEASUREMENT"."VALUE_AS_NUMBER""#
+        r#"SELECT "MEASUREMENT"."VALUE_AS_NUMBER" * "MEASUREMENT"."OPERATOR_CONCEPT_ID" AS "c1", CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2", "MEASUREMENT"."RANGE_LOW" AS "c3" FROM "CDM"."MEASUREMENT" WHERE "MEASUREMENT"."VALUE_AS_NUMBER" > 0 AND CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) <= "MEASUREMENT"."VALUE_AS_NUMBER""#
     );
     for sql in [
         "select year_of_birth // 2 from h.cdm.person",
@@ -763,5 +763,87 @@ fn unsupported_duckdb_features() {
         "select person_id from h.cdm.person where person_id = 2147483648",
     ] {
         unsupported(sql);
+    }
+}
+
+/// Ruling N: a HANA DECIMAL reaching an output column unchanged is written without its
+/// `CAST(… AS DOUBLE)`, so trex's scan converts HANA's DECIMAL as on the DuckDB path.
+#[test]
+fn bare_decimal_output_is_not_cast() {
+    const D: &str = r#""MEASUREMENT"."RANGE_LOW""#;
+    const CD: &str = r#"CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE)"#;
+    const FROM: &str = r#"FROM "CDM"."MEASUREMENT""#;
+    for (sql, expected) in [
+        (
+            "select range_low from h.cdm.measurement",
+            format!(r#"SELECT {D} AS "c1" {FROM}"#),
+        ),
+        (
+            "select min(range_low), max(m.range_low) from h.cdm.measurement as m",
+            r#"SELECT MIN("m"."RANGE_LOW") AS "c1", MAX("m"."RANGE_LOW") AS "c2" FROM "CDM"."MEASUREMENT" AS "m""#
+                .to_string(),
+        ),
+        (
+            "select coalesce(range_low, null), case when measurement_id > 1 then range_low end \
+             from h.cdm.measurement",
+            format!(
+                r#"SELECT COALESCE({D}, NULL) AS "c1", CASE WHEN "MEASUREMENT"."MEASUREMENT_ID" > 1 THEN {D} END AS "c2" {FROM}"#
+            ),
+        ),
+        // Grouped: bare inside min/max only; the grouped column stays as GROUP BY writes it.
+        (
+            "select range_low, max(range_low) from h.cdm.measurement group by range_low",
+            format!(r#"SELECT {CD} AS "c1", MAX({D}) AS "c2" {FROM} GROUP BY {CD}"#),
+        ),
+        // DISTINCT, computed, compared, ordered: cast.
+        (
+            "select distinct range_low from h.cdm.measurement",
+            format!(r#"SELECT DISTINCT {CD} AS "c1" {FROM}"#),
+        ),
+        (
+            "select -range_low from h.cdm.measurement where range_low > 1 \
+             order by range_low",
+            format!(
+                r#"SELECT -{CD} AS "c1" {FROM} WHERE {CD} > 1 ORDER BY {CD} NULLS LAST"#
+            ),
+        ),
+        // Two DECIMAL columns may differ in precision and scale: cast.
+        (
+            "select coalesce(a.range_low, b.range_low) from h.cdm.measurement as a, \
+             h.cdm.measurement as b",
+            r#"SELECT COALESCE(CAST("a"."RANGE_LOW" AS DOUBLE), CAST("b"."RANGE_LOW" AS DOUBLE)) AS "c1" FROM "CDM"."MEASUREMENT" AS "a", "CDM"."MEASUREMENT" AS "b""#
+                .to_string(),
+        ),
+        // A WITH query's bare DECIMAL column is cast where it is read, and bare again as an output.
+        (
+            "with w as (select range_low from h.cdm.measurement) \
+             select range_low, range_low * 2 from w",
+            format!(
+                r#"WITH "w" AS (SELECT {D} AS "range_low" {FROM}) SELECT "w"."range_low" AS "c1", CAST("w"."range_low" AS DOUBLE) * 2 AS "c2" FROM "w""#
+            ),
+        ),
+        // An IN subquery compares: cast.
+        (
+            "select measurement_id from h.cdm.measurement \
+             where value_as_number in (select range_low from h.cdm.measurement)",
+            format!(
+                r#"SELECT "MEASUREMENT"."MEASUREMENT_ID" AS "c1" {FROM} WHERE "MEASUREMENT"."VALUE_AS_NUMBER" IN (SELECT {CD} AS "range_low" {FROM})"#
+            ),
+        ),
+    ] {
+        assert_eq!(hana(sql), expected, "{sql}");
+    }
+    // Through `*` and `t.*`.
+    for (sql, q) in [
+        ("select * from h.cdm.measurement", r#""MEASUREMENT""#),
+        ("select m.* from h.cdm.measurement as m", r#""m""#),
+    ] {
+        let p = ok(sql);
+        assert!(
+            p.sql.contains(&format!(r#"{q}."RANGE_LOW" AS "c3""#)),
+            "{sql}: {}",
+            p.sql
+        );
+        assert!(!p.sql.contains("AS DOUBLE"), "{sql}: {}", p.sql);
     }
 }

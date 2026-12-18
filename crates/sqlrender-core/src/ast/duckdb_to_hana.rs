@@ -25,7 +25,9 @@
 //!
 //! - integers with integers and with decimal literals (exact on both);
 //! - `DOUBLE` with `DOUBLE` and with integers of up to 32 bits (converted exactly); a HANA
-//!   `DECIMAL` column, `DOUBLE` on DuckDB, is written `CAST(c AS DOUBLE)` everywhere;
+//!   `DECIMAL` column, `DOUBLE` on DuckDB, is written `CAST(c AS DOUBLE)` wherever it is
+//!   computed or compared, and without the cast where it reaches an output column unchanged
+//!   (see "Errors");
 //! - `REAL` only with `REAL` (DuckDB compares `FLOAT` with a literal as `FLOAT`);
 //! - text (`VARCHAR`, `NVARCHAR`) with text; `CHAR`, `NCHAR`, `ALPHANUM`, `SHORTTEXT`, LOBs and
 //!   other types are unknown: selected as they are, never compared, grouped or computed;
@@ -93,6 +95,20 @@
 //! A statement that fails on HANA falls back to DuckDB. The reverse is an accepted
 //! difference: where DuckDB fails at run time (`INTEGER` overflow of `+`, `-`, `*`, a `SUM`
 //! past `HUGEINT`), HANA may return a value (it may widen the type).
+//!
+//! HANA's `CAST(DECIMAL AS DOUBLE)` is not correctly rounded: for a decimal of more than 17
+//! significant digits it may differ by one unit in the last place from trex's scan, which
+//! converts a `DECIMAL` as hdbconnect does (correctly rounded; for example
+//! `9007199254740993.00000000000000000001` is `9007199254740992` on HANA and
+//! `9007199254740994` in the scan). So a `DECIMAL` column that reaches an output column
+//! unchanged (the column itself, through `*` or `t.*`, `min` or `max` of it, or a `coalesce` or
+//! `CASE` whose every result is that same column or `NULL`) is written without the cast: HANA
+//! returns the `DECIMAL`, and the scan converts it as on the DuckDB path, bit for bit. Not so
+//! under `DISTINCT` (HANA would keep apart decimals that are one `DOUBLE` on DuckDB), for a
+//! grouped column outside `min`/`max`, or in an `IN` subquery. Everywhere else (arithmetic,
+//! comparisons, `GROUP BY`, `ORDER BY`, `DISTINCT`, a `coalesce` or `CASE` of different
+//! columns) the cast stays, and with it an accepted difference of one unit in the last place
+//! on such decimals. A `WITH` query's bare `DECIMAL` column is cast again where it is read.
 //!
 //! ## Names
 //!
@@ -764,7 +780,17 @@ impl Translator<'_> {
             if mode == Mode::In && items.len() != 1 {
                 return unsupported("DuckDB IN subquery of other than one column");
             }
+            // A HANA DECIMAL value reaching an output column unchanged is written without its
+            // `CAST(… AS DOUBLE)` (see "Errors" above). Not under DISTINCT (HANA would tell
+            // apart decimals DuckDB reads as one DOUBLE), nor a grouped column outside an
+            // aggregate (it must stay as `GROUP BY` writes it), nor in an `IN` subquery (compared).
+            let bare_ok = matches!(mode, Mode::Top | Mode::Cte) && !p.distinct;
+            let grouped = p.group_by.is_some();
             for (i, (e, col)) in items.into_iter().enumerate() {
+                let (e, bare) = match bare_ok.then(|| scope.bare_decimal(&e, grouped)).flatten() {
+                    Some(bare) => (bare, true),
+                    None => (e, false),
+                };
                 // Every output column passes here, `*` and `t.*` expanded included.
                 if mode == Mode::Top && col.class == Class::Midnight {
                     return unsupported(
@@ -788,8 +814,9 @@ impl Translator<'_> {
                     e,
                     quoted(&col.name),
                 ))));
+                // A WITH query's bare DECIMAL column is cast again where it is read.
                 names.push(Col {
-                    as_double: false,
+                    as_double: bare,
                     ..col
                 });
             }
@@ -1059,6 +1086,84 @@ impl Scope<'_, '_> {
             },
         ));
         Ok(())
+    }
+
+    /// `e`, an output column, with the `CAST(… AS DOUBLE)` of a HANA `DECIMAL` column removed
+    /// where the output is that column's value unchanged: the column itself, `min` or `max` of
+    /// it, and `coalesce` or `CASE` whose every result is that same value or `NULL` (HANA's
+    /// result is then of the column's own type). HANA then returns the `DECIMAL`, which trex's
+    /// scan converts to `DOUBLE` as it converts the column on the DuckDB path. With `grouped`,
+    /// only inside `min` or `max`.
+    fn bare_decimal(&self, e: &Expression, grouped: bool) -> Option<Expression> {
+        use Expression as E;
+        match e {
+            E::Cast(c) if !grouped && matches!(c.to, DataType::Double { .. }) => match &c.this {
+                E::Column(col) if self.decimal_column(col) => Some(c.this.clone()),
+                _ => None,
+            },
+            E::Paren(p) => self.bare_decimal(&p.this, grouped).map(paren),
+            E::Min(a) => Some(E::Min(Box::new(agg(self.bare_decimal(&a.this, false)?)))),
+            E::Max(a) => Some(E::Max(Box::new(agg(self.bare_decimal(&a.this, false)?)))),
+            E::Coalesce(f) => Some(E::Coalesce(Box::new(VarArgFunc {
+                expressions: self.same_bare(f.expressions.iter(), grouped)?,
+                original_name: None,
+                inferred_type: None,
+            }))),
+            E::Case(c) => {
+                let results = c.whens.iter().map(|(_, then)| then).chain(c.else_.as_ref());
+                let mut bare = self.same_bare(results, grouped)?.into_iter();
+                let mut out = (**c).clone();
+                for (_, then) in &mut out.whens {
+                    *then = bare.next()?;
+                }
+                if let Some(else_) = &mut out.else_ {
+                    *else_ = bare.next()?;
+                }
+                Some(E::Case(Box::new(out)))
+            }
+            _ => None,
+        }
+    }
+
+    /// `results` through [`Self::bare_decimal`], if each is `NULL` or one and the same bare
+    /// value (at least once). Two different DECIMAL columns may be of different precision and
+    /// scale, which HANA's result type may not hold.
+    fn same_bare<'e>(
+        &self,
+        results: impl Iterator<Item = &'e Expression>,
+        grouped: bool,
+    ) -> Option<Vec<Expression>> {
+        let mut value: Option<Expression> = None;
+        let mut out = Vec::new();
+        for r in results {
+            if matches!(r, Expression::Null(_)) {
+                out.push(r.clone());
+                continue;
+            }
+            let bare = self.bare_decimal(r, grouped)?;
+            match &value {
+                None => value = Some(bare.clone()),
+                Some(v) if *v == bare => {}
+                Some(_) => return None,
+            }
+            out.push(bare);
+        }
+        value.map(|_| out)
+    }
+
+    /// Whether `c` is a HANA `DECIMAL` column (written `CAST(… AS DOUBLE)`, see [`class_of`])
+    /// of this scope's tables or of those around it.
+    fn decimal_column(&self, c: &Column) -> bool {
+        let Some(t) = &c.table else {
+            return false;
+        };
+        match self.sources.iter().find(|s| s.qualifier == t.name) {
+            Some(s) => s
+                .columns
+                .iter()
+                .any(|col| col.as_double && col.name == c.name.name),
+            None => self.outer.is_some_and(|o| o.decimal_column(c)),
+        }
     }
 
     fn source(&self, qualifier: &str) -> Option<&Source> {
