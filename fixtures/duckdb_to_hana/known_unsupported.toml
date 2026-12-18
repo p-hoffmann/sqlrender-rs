@@ -1,0 +1,12 @@
+# HANA corpus SELECTs (fixtures/hana/corpus.jsonl, the statements HANA runs) that do not round-trip
+# HANA -> DuckDB -> HANA, per stage and construct (the construct named by the translator's
+# Unsupported error). A ratchet: `corpus_round_trips_on_hana_express`
+# (tests/duckdb_to_hana_corpus.rs) fails when a listed statement round-trips (remove it) or an
+# unlisted one does not. Most of [duckdb_to_hana] is by design: trex reads HANA DATE and
+# TIMESTAMP columns as text and DECIMAL as DOUBLE, so date arithmetic and date functions on
+# them stay on DuckDB.
+
+[hana_to_duckdb]
+"Regular-expression source semantics have no verified target mapping" = [
+  "hana-0680", "hana-0703",
+]
