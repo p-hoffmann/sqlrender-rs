@@ -1303,7 +1303,7 @@ impl Scope<'_, '_> {
                         Some(q)
                     }
                 };
-                if query.is_some() == !expressions.is_empty() {
+                if query.is_some() != expressions.is_empty() {
                     return unsupported("DuckDB IN of a list and a query");
                 }
                 predicate(E::In(Box::new(In {
