@@ -765,6 +765,12 @@ impl Translator<'_> {
                 return unsupported("DuckDB IN subquery of other than one column");
             }
             for (i, (e, col)) in items.into_iter().enumerate() {
+                // Every output column passes here, `*` and `t.*` expanded included.
+                if mode == Mode::Top && col.class == Class::Midnight {
+                    return unsupported(
+                        "DuckDB TIMESTAMP of date_trunc as an output column (a DATE on HANA)",
+                    );
+                }
                 if p.distinct && !orderable(col.class) {
                     return unsupported(format!("DuckDB DISTINCT on {:?}", col.class));
                 }
@@ -1034,10 +1040,7 @@ impl Scope<'_, '_> {
         }
         let bare_column = matches!(this, Expression::Column(_));
         let (e, class) = self.expr(this, Clause::Other)?;
-        if !outputs(class)
-            || (class == Class::Unknown && !bare_column)
-            || (class == Class::Midnight && mode == Mode::Top)
-        {
+        if !outputs(class) || (class == Class::Unknown && !bare_column) {
             return unsupported(format!("DuckDB select-list item of {class:?}"));
         }
         let name = match (name, mode) {

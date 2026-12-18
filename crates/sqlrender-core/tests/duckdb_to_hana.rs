@@ -534,6 +534,10 @@ fn date_functions() {
          select CAST(m AS VARCHAR) from x",
         "with x as (select date_trunc('year', measurement_date::date) as m from h.cdm.measurement) \
          select m from x",
+        "with x as (select date_trunc('year', measurement_date::date) as m from h.cdm.measurement) \
+         select * from x",
+        "with x as (select date_trunc('year', measurement_date::date) as m from h.cdm.measurement) \
+         select x.* from x",
         "select max(date_trunc('year', measurement_date::date)) from h.cdm.measurement",
         "select coalesce(date_trunc('year', measurement_date::date), DATE '2020-01-01') from h.cdm.measurement",
     ] {
