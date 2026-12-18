@@ -1,6 +1,12 @@
 name: db-exec
 on:
   pull_request:
+  workflow_dispatch:
+  # The DuckDB → HANA work branches, which have no pull request of their own: only the `hana`
+  # probe job runs there (every other job has `if: github.event_name != 'push'`).
+  push:
+    branches:
+      - "duckdb-to-hana-t*"
 
 env:
   CARGO_BUILD_JOBS: 4
@@ -11,6 +17,7 @@ env:
 # run in ci.yml's `cargo test --workspace`.
 jobs:
   postgres:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -38,6 +45,7 @@ jobs:
       - run: cargo test -p sqlrender-core --test exec_postgres -- --include-ignored --skip datediff_month_boundary --skip datediff_time_units
 
   mssql:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     services:
       mssql:
@@ -67,6 +75,7 @@ jobs:
       - run: cargo test -p sqlrender-core --test exec_mssql -- --include-ignored
 
   oracle:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     services:
       oracle:
@@ -98,6 +107,7 @@ jobs:
       - run: cargo test -p sqlrender-core --test exec_oracle -- --include-ignored --skip datediff_month_boundary --skip dateadd_month_end
 
   bigquery:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     services:
       bigquery:
@@ -131,6 +141,7 @@ jobs:
       - run: cargo test -p sqlrender-core --test exec_bigquery -- --include-ignored --skip datediff_month_boundary --skip datediff_time_units
 
   iris:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -158,6 +169,7 @@ jobs:
   # PostgreSQL and DuckDB, compared with the rows HANA returned (fixtures/hana/expected_rows).
   # The data and DDL are the ones D2E's HANA ground-truth workflow loaded into HANA.
   hana-eunomia:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -217,3 +229,66 @@ jobs:
           name: hana-eunomia
           path: ${{ runner.temp }}/hana-eunomia/
           if-no-files-found: ignore
+
+  # DuckDB → HANA probes (fixtures/duckdb_to_hana): each probe on DuckDB and, translated, on
+  # HANA Express, compared by value. HANA Express takes several minutes to start, so the test
+  # builds meanwhile; the wait for "Startup finished!" is the one trex's integration tests use.
+  # The image is newer than trex's 2.00.082.00.20250528.1, which Docker Hub no longer has.
+  hana:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # The master password of trex's CI HANA Express (integration-tests/docker-compose.hana.yml),
+      # for a throwaway container; not a secret.
+      HANA_TEST_URL: hdbsqls://SYSTEM:Toor1234@localhost:39041/HDB?insecure_omit_server_certificate_check
+    steps:
+      - uses: actions/checkout@v4
+      # The container command, in a file so the wait step can start it again.
+      - name: Start HANA Express
+        run: |
+          cat > "$RUNNER_TEMP/start-hana.sh" <<'EOF'
+          docker rm -f hana >/dev/null 2>&1 || true
+          docker volume rm hana-data >/dev/null 2>&1 || true
+          docker run -d --name hana --hostname hana -p 39041:39041 -v hana-data:/hana/mounts \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            saplabs/hanaexpress:2.00.089.06.20261109.1 \
+            --agree-to-sap-license --dont-check-system --dont-check-mount-points \
+            --master-password Toor1234
+          EOF
+          bash "$RUNNER_TEMP/start-hana.sh"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p sqlrender-core --test exec_duckdb_to_hana --no-run
+      # Up to 10 minutes for "Startup finished!"; a container that has not started by then (or
+      # has stopped) is started once more, with another 10 minutes.
+      - name: Wait for HANA Express
+        run: |
+          wait_hana() {
+            for i in $(seq 1 120); do
+              if docker logs hana 2>&1 | grep -q "Startup finished!"; then
+                echo "HANA startup finished after ~$((i * 5))s of this wait"
+                sleep 5
+                return 0
+              fi
+              if [ "$(docker inspect -f '{{.State.Running}}' hana 2>/dev/null)" != true ]; then
+                echo "HANA container is not running"
+                return 1
+              fi
+              sleep 5
+            done
+            echo "Timeout waiting for HANA (10 min)"
+            return 1
+          }
+          wait_hana && exit 0
+          docker logs hana 2>&1 | tail -20
+          echo "Starting HANA Express again"
+          bash "$RUNNER_TEMP/start-hana.sh"
+          wait_hana && exit 0
+          docker logs hana 2>&1 | tail -20
+          exit 1
+      # `--include-ignored` runs the probes on HANA; `--nocapture` prints every probe's outcome.
+      - run: |
+          export DUCKDB_TO_HANA_SUMMARY="$GITHUB_STEP_SUMMARY"
+          cargo test -p sqlrender-core --test exec_duckdb_to_hana -- --include-ignored --nocapture
