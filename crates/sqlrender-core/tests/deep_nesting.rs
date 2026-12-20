@@ -16,6 +16,13 @@ const MAX_CASE: usize = 510;
 /// The deepest parenthesis nesting the guard accepts (512 gives `E_GUARD_…`).
 const MAX_PARENS: usize = 511;
 
+/// The deepest `CASE` nesting the guard accepts in [`nested_case_over_person`], which the
+/// guard counts one level deeper than [`nested_case`] (`MAX_CASE` gives
+/// `E_GUARD_AST_DEPTH_EXCEEDED: value 513`).
+const MAX_PUSHDOWN_CASE: usize = MAX_CASE - 1;
+/// The deepest parenthesis nesting the guard accepts in [`nested_parens_over_person`].
+const MAX_PUSHDOWN_PARENS: usize = MAX_PARENS - 1;
+
 const SMALL_STACK: usize = 256 * 1024;
 /// Just more than the red zone: the core does not switch stacks when it enters polyglot, so
 /// only polyglot's own growth keeps the translation on this thread from overflowing.
@@ -328,9 +335,9 @@ fn assert_pushdown_on(stack: usize, sql: &str, marker: &str, depth: usize) {
 fn deepest_nested_case_pushes_down_to_hana_on_a_small_stack() {
     assert_pushdown_on(
         SMALL_STACK,
-        &nested_case_over_person(MAX_CASE),
+        &nested_case_over_person(MAX_PUSHDOWN_CASE),
         "CASE",
-        MAX_CASE,
+        MAX_PUSHDOWN_CASE,
     );
 }
 
@@ -338,9 +345,9 @@ fn deepest_nested_case_pushes_down_to_hana_on_a_small_stack() {
 fn deepest_nested_parentheses_push_down_to_hana_on_a_small_stack() {
     assert_pushdown_on(
         SMALL_STACK,
-        &nested_parens_over_person(MAX_PARENS),
+        &nested_parens_over_person(MAX_PUSHDOWN_PARENS),
         "(",
-        MAX_PARENS,
+        MAX_PUSHDOWN_PARENS,
     );
 }
 
@@ -348,9 +355,9 @@ fn deepest_nested_parentheses_push_down_to_hana_on_a_small_stack() {
 fn deepest_nested_case_pushes_down_to_hana_on_the_red_zone_plus_1_mib() {
     assert_pushdown_on(
         RED_ZONE_PLUS_1_MIB,
-        &nested_case_over_person(MAX_CASE),
+        &nested_case_over_person(MAX_PUSHDOWN_CASE),
         "CASE",
-        MAX_CASE,
+        MAX_PUSHDOWN_CASE,
     );
 }
 
@@ -358,17 +365,17 @@ fn deepest_nested_case_pushes_down_to_hana_on_the_red_zone_plus_1_mib() {
 fn deepest_nested_parentheses_push_down_to_hana_on_the_red_zone_plus_1_mib() {
     assert_pushdown_on(
         RED_ZONE_PLUS_1_MIB,
-        &nested_parens_over_person(MAX_PARENS),
+        &nested_parens_over_person(MAX_PUSHDOWN_PARENS),
         "(",
-        MAX_PARENS,
+        MAX_PUSHDOWN_PARENS,
     );
 }
 
 #[test]
 fn one_level_deeper_is_declined_by_the_pushdown_guard() {
     for sql in [
-        nested_case_over_person(MAX_CASE + 1),
-        nested_parens_over_person(MAX_PARENS + 1),
+        nested_case_over_person(MAX_PUSHDOWN_CASE + 1),
+        nested_parens_over_person(MAX_PUSHDOWN_PARENS + 1),
     ] {
         match pushdown_on(SMALL_STACK, &sql) {
             Err(TranslateError::Engine(m)) => assert!(m.contains("E_GUARD_"), "{m}"),
