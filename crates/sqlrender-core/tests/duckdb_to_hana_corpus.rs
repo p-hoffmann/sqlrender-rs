@@ -28,9 +28,11 @@
 //! as on D2E's HANA; DuckDB matches names ignoring case, so these names are ambiguous.
 //!
 //! The report measures what that costs ([`ambiguity`]): for each statement that declines at a
-//! case-ambiguous name, whether it translates with every twin collapsed to its upper-case member
-//! (the twins hold the same rows and values), and which names it needs resolved. Those
-//! statements are compared on HANA too, outside the gate.
+//! case-ambiguous name, whether it translates with every twin collapsed as trex resolves case
+//! twins (the first match ignoring case in the catalog's listing order: the upper-case twin; the
+//! twins hold the same rows and values), and which names it needs resolved. Those statements are
+//! compared on HANA too, and gated: `[twins_collapsed]` of `known_unsupported.toml` lists the
+//! ones that round-trip so ([`collapsed_gate`]).
 //!
 //! DuckDB's types follow trex's `map_hana_type`: a HANA `DATE` or `TIMESTAMP` column is text
 //! on DuckDB, a `DECIMAL` is `DOUBLE`. A statement that computes with dates (most of the
@@ -78,6 +80,10 @@ const SCHEMAS: [&str; 3] = ["CDM", "VOCAB", "RESULTS"];
 /// The stages of the round trip, as `known_unsupported.toml` names them.
 const HANA_TO_DUCKDB: &str = "hana_to_duckdb";
 const DUCKDB_TO_HANA: &str = "duckdb_to_hana";
+/// The `known_unsupported.toml` section of statements that round-trip with the case twins
+/// collapsed, and its one key.
+const TWINS_COLLAPSED: &str = "twins_collapsed";
+const COLLAPSED_KEY: &str = "round-trip";
 
 fn known_unsupported_path() -> std::path::PathBuf {
     common::fixtures_dir().join("duckdb_to_hana/known_unsupported.toml")
@@ -219,10 +225,13 @@ impl Base {
 /// decline). The seed has such case twins everywhere (`"PERSON"` and `"person"`, `"PERSON_ID"`
 /// and `"person_id"`, see the module documentation).
 ///
-/// To measure what that costs, `resolve` names twins to collapse to their upper-case member (the
-/// seed's twins hold the same rows and values), as `schema.table` or `schema.table.column` in
-/// lower case; `all_columns` collapses every column twin. [`Catalog::strict`] collapses none.
-/// The lookups are recorded.
+/// To measure what that costs, `resolve` names twins to collapse (the seed's twins hold the same
+/// rows and values), as `schema.table` or `schema.table.column` in lower case; `all_columns`
+/// collapses every column twin. [`Catalog::strict`] collapses none. A collapsed name resolves
+/// as trex resolves case twins, the way its DuckDB path binds them: to the first match ignoring
+/// case in the catalog's listing order (tables by name, columns by position), which in the
+/// seed is the upper-case twin (`"PERSON"` sorts before `"person"`, and each view lists
+/// `"PERSON_ID"` before `"person_id"`). The lookups are recorded.
 struct Catalog<'a> {
     base: &'a Base,
     resolve: BTreeSet<String>,
@@ -282,9 +291,8 @@ impl HanaCatalog for Catalog<'_> {
                 self.ambiguous.borrow_mut().insert(table_key);
                 return None;
             }
-            many => *many
-                .iter()
-                .find(|t| t.name == t.name.to_ascii_uppercase())?,
+            // The first in listing order, as trex resolves it.
+            many => many[0],
         };
         let mut count = BTreeMap::<String, usize>::new();
         for c in &table.columns {
@@ -634,14 +642,16 @@ fn ambiguity(input: &str, base: &Base) -> Option<Ambiguity> {
     Some(Ambiguity { resolved, names })
 }
 
-/// The report section on case-ambiguous names; the statements that decline only because of
-/// them are also compared on HANA with the twins collapsed (not gated).
-fn ambiguity_report(
-    rows: &[Row],
+/// The report section on case-ambiguous names, and the outcome of each statement that declines
+/// at one with every twin collapsed: those that then translate are compared on HANA, gated by
+/// `[twins_collapsed]` of `known_unsupported.toml` (see [`collapsed_gate`]).
+fn ambiguity_report<'r>(
+    rows: &'r [Row],
     inputs: &BTreeMap<&str, String>,
     base: &Base,
     hana: &hdbconnect::Connection,
-) -> String {
+) -> (String, BTreeMap<&'r str, Outcome>) {
+    let mut outcomes = BTreeMap::new();
     let mut found: Vec<(&Row, Ambiguity)> = Vec::new();
     for row in rows {
         if let Some(input) = inputs.get(row.id.as_str()) {
@@ -681,12 +691,14 @@ fn ambiguity_report(
         let _ = writeln!(out, "\nWith the twins collapsed, on HANA:\n");
         for (row, a) in &only {
             let push = a.resolved.as_ref().expect("filtered on is_ok");
-            let verdict = match compare_on_hana(row, push, hana) {
+            let outcome = compare_on_hana(row, push, hana);
+            let verdict = match &outcome {
                 Outcome::Agrees(n) => format!("agrees ({n} rows)"),
                 Outcome::Failed(why) => format!("FAILED: {why}"),
                 Outcome::Unsupported(..) => unreachable!("compare_on_hana does not decline"),
             };
             let _ = writeln!(out, "- {}: {verdict}; names {}", row.id, a.names.join(", "));
+            outcomes.insert(row.id.as_str(), outcome);
         }
     }
     let mut tables = BTreeMap::<&str, usize>::new();
@@ -708,8 +720,12 @@ fn ambiguity_report(
         }
     }
     let mut after = BTreeMap::<&str, usize>::new();
-    for (_, a) in found.iter().filter(|(_, a)| a.resolved.is_err()) {
+    for (row, a) in found.iter().filter(|(_, a)| a.resolved.is_err()) {
         *after.entry(outcome_key(&a.resolved)).or_default() += 1;
+        outcomes.insert(
+            row.id.as_str(),
+            Outcome::Unsupported(DUCKDB_TO_HANA, outcome_key(&a.resolved).to_string()),
+        );
     }
     if !after.is_empty() {
         let _ = writeln!(
@@ -722,7 +738,7 @@ fn ambiguity_report(
             let _ = writeln!(out, "| {n} | {} |", construct.replace('|', "\\|"));
         }
     }
-    out
+    (out, outcomes)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -735,6 +751,9 @@ fn known_unsupported() -> BTreeMap<String, BTreeMap<String, String>> {
     let table: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
     let mut out = BTreeMap::new();
     for (stage, constructs) in table {
+        if stage == TWINS_COLLAPSED {
+            continue;
+        }
         assert!(
             stage == HANA_TO_DUCKDB || stage == DUCKDB_TO_HANA,
             "{path:?}: unknown section [{stage}]"
@@ -759,6 +778,94 @@ fn known_unsupported() -> BTreeMap<String, BTreeMap<String, String>> {
         }
     }
     out
+}
+
+/// `[twins_collapsed]` of `known_unsupported.toml`: the statements the strict catalog declines
+/// at a case-ambiguous name that, with every twin collapsed as trex resolves them, translate and
+/// return HANA's rows.
+fn known_collapsed() -> BTreeSet<String> {
+    let path = known_unsupported_path();
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    let table: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    let Some(section) = table.get(TWINS_COLLAPSED) else {
+        return BTreeSet::new();
+    };
+    let section = section
+        .as_table()
+        .unwrap_or_else(|| panic!("{path:?}: [{TWINS_COLLAPSED}] is not a table"));
+    let mut out = BTreeSet::new();
+    for (key, list) in section {
+        assert_eq!(
+            key, COLLAPSED_KEY,
+            "{path:?}: [{TWINS_COLLAPSED}] has only {COLLAPSED_KEY:?}"
+        );
+        for id in list
+            .as_array()
+            .unwrap_or_else(|| panic!("{path:?}: [{TWINS_COLLAPSED}] {key:?} is not a list"))
+        {
+            let id = id
+                .as_str()
+                .unwrap_or_else(|| panic!("{path:?}: [{TWINS_COLLAPSED}] {key:?}: not a string"));
+            assert!(
+                out.insert(id.to_string()),
+                "{path:?}: [{TWINS_COLLAPSED}] lists {id} twice"
+            );
+        }
+    }
+    out
+}
+
+/// The twins-collapsed outcomes ([`ambiguity_report`]) against `[twins_collapsed]`: a listed
+/// statement must still decline strictly at a case-ambiguous name, translate with the twins
+/// collapsed and agree on HANA; an unlisted one that does is to be added; any that translates
+/// and does not agree fails. The problems, and the section that would hold.
+fn collapsed_gate(outcomes: &BTreeMap<&str, Outcome>) -> (Vec<String>, String) {
+    let known = known_collapsed();
+    let mut problems = Vec::new();
+    for id in &known {
+        match outcomes.get(id.as_str()) {
+            Some(Outcome::Agrees(_)) => {}
+            Some(Outcome::Unsupported(_, c)) => problems.push(format!(
+                "[{TWINS_COLLAPSED}] {id} no longer translates with the twins collapsed: {c}"
+            )),
+            Some(Outcome::Failed(_)) => {} // reported below
+            None => problems.push(format!(
+                "[{TWINS_COLLAPSED}] {id} no longer declines at a case-ambiguous name only: \
+                 remove it (and see its strict outcome)"
+            )),
+        }
+    }
+    let mut agrees = Vec::new();
+    for (id, outcome) in outcomes {
+        match outcome {
+            Outcome::Agrees(_) => {
+                agrees.push(*id);
+                if !known.contains(*id) {
+                    problems.push(format!(
+                        "{id} round-trips with the twins collapsed: add it to [{TWINS_COLLAPSED}]"
+                    ));
+                }
+            }
+            Outcome::Failed(why) => {
+                problems.push(format!("{id} FAILED with the twins collapsed: {why}"));
+            }
+            Outcome::Unsupported(..) => {}
+        }
+    }
+    let mut section = format!(
+        "\n# The statements above that decline only at a case-ambiguous name (the seed's\n\
+         # \"PERSON\"/\"person\" twins): with every twin resolved as trex resolves it (the first\n\
+         # match ignoring case in listing order, the upper-case twin), they translate and return\n\
+         # HANA's rows. Gated like the rest: one that stops translating or agreeing fails.\n\
+         [{TWINS_COLLAPSED}]\n"
+    );
+    let _ = writeln!(
+        section,
+        "{} = {}",
+        toml_str(COLLAPSED_KEY),
+        toml_ids(&agrees)
+    );
+    (problems, section)
 }
 
 fn toml_str(s: &str) -> String {
@@ -998,6 +1105,12 @@ fn case_twins_decline_unless_resolved() {
     let a = ambiguity(input, &base).expect("declines at a case-ambiguous name");
     assert!(a.resolved.is_ok());
     assert_eq!(a.names, ["cdm.person", "cdm.person.person_id"]);
+    // Collapsed as trex resolves twins: the first in listing order, the upper-case twin.
+    let collapsed = Catalog::new(&base, BTreeSet::from(["cdm.person".to_string()]), true);
+    let t = collapsed.table("CDM", "person").expect("collapsed");
+    assert_eq!(t.name, "PERSON");
+    let names: Vec<&str> = t.columns.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["PERSON_ID", "YEAR_OF_BIRTH"]);
     // A statement without ambiguous names has no Ambiguity.
     assert!(ambiguity("SELECT d.person_id FROM h.cdm.death AS d", &base).is_none());
 }
@@ -1012,6 +1125,14 @@ fn known_unsupported_is_well_formed() {
             assert!(ids.contains(id), "[{stage}] {id} is not a SELECT HANA runs");
             assert!(seen.insert(id.clone()), "{id} is listed in two stages");
         }
+    }
+    // A statement that round-trips with the twins collapsed declines strictly.
+    let strict = &known_unsupported()[DUCKDB_TO_HANA];
+    for id in known_collapsed() {
+        assert!(
+            strict.contains_key(&id),
+            "[{TWINS_COLLAPSED}] {id} is not listed under [{DUCKDB_TO_HANA}]"
+        );
     }
 }
 
@@ -1045,8 +1166,12 @@ fn corpus_round_trips_on_hana_express() {
             Outcome::Failed(why) => println!("  FAILED      {}  {why}", row.id),
         }
     }
-    let (problems, proposal, mut report) = gate(&outcomes);
-    report.push_str(&ambiguity_report(&rows, &inputs, &base, &hana));
+    let (mut problems, mut proposal, mut report) = gate(&outcomes);
+    let (ambiguity, collapsed) = ambiguity_report(&rows, &inputs, &base, &hana);
+    report.push_str(&ambiguity);
+    let (collapsed_problems, collapsed_section) = collapsed_gate(&collapsed);
+    problems.extend(collapsed_problems);
+    proposal.push_str(&collapsed_section);
     println!("{report}");
     if let Ok(path) = std::env::var("DUCKDB_TO_HANA_SUMMARY") {
         use std::io::Write as _;

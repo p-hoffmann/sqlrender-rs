@@ -121,3 +121,21 @@
   "hana-0769", "hana-0770", "hana-0771", "hana-0772", "hana-0777", "hana-0779", "hana-0784", "hana-0785",
   "hana-0788",
 ]
+
+# The statements above that decline only at a case-ambiguous name (the seed's
+# "PERSON"/"person" twins): with every twin resolved as trex resolves it (the first
+# match ignoring case in listing order, the upper-case twin), they translate and return
+# HANA's rows. Gated like the rest: one that stops translating or agreeing fails.
+[twins_collapsed]
+"round-trip" = [
+  "hana-0118", "hana-0120", "hana-0123", "hana-0132", "hana-0168", "hana-0177", "hana-0194", "hana-0197",
+  "hana-0199", "hana-0202", "hana-0204", "hana-0211", "hana-0241", "hana-0243", "hana-0257", "hana-0263",
+  "hana-0265", "hana-0279", "hana-0282", "hana-0285", "hana-0290", "hana-0320", "hana-0323", "hana-0325",
+  "hana-0327", "hana-0332", "hana-0341", "hana-0343", "hana-0346", "hana-0349", "hana-0374", "hana-0377",
+  "hana-0379", "hana-0381", "hana-0384", "hana-0386", "hana-0407", "hana-0424", "hana-0427", "hana-0433",
+  "hana-0435", "hana-0459", "hana-0468", "hana-0470", "hana-0472", "hana-0474", "hana-0476", "hana-0493",
+  "hana-0495", "hana-0539", "hana-0594", "hana-0599", "hana-0602", "hana-0604", "hana-0606", "hana-0608",
+  "hana-0610", "hana-0612", "hana-0652", "hana-0666", "hana-0675", "hana-0704", "hana-0712", "hana-0717",
+  "hana-0731", "hana-0739", "hana-0745", "hana-0759", "hana-0761", "hana-0763", "hana-0765", "hana-0767",
+  "hana-0769", "hana-0771",
+]
