@@ -1095,6 +1095,30 @@ fn probes_on_duckdb() {
     report("DuckDB → HANA probes, DuckDB only", &outcomes);
 }
 
+/// trex reads HANA `DATE`, `SECONDDATE` and `TIMESTAMP` columns as `VARCHAR` text. A
+/// `TIMESTAMP` literal compared with such a column (the corpus's inlined `time` parameter,
+/// `d >= CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)`) is not converted by DuckDB:
+/// it fails to bind. There is no DuckDB result for a pushdown to equal, so the translation keeps
+/// declining the `TIMESTAMP` literal (probes `timestamp-literal-*`).
+#[test]
+fn duckdb_does_not_compare_temporal_text_with_a_timestamp() {
+    let duck = duckdb_seeded();
+    for sql in [
+        "SELECT id FROM h.probe.events WHERE ts >= CAST('2000-01-01 00:00:00' AS TIMESTAMP)",
+        "SELECT id FROM h.probe.events WHERE ts >= TIMESTAMP '2000-01-01 00:00:00'",
+        "SELECT id FROM h.probe.events WHERE d >= CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)",
+        "SELECT id FROM h.probe.events WHERE d >= DATE '2000-01-01'",
+    ] {
+        match duckdb_rows(&duck, sql) {
+            Ok(rows) => panic!("{sql}: DuckDB returned {} rows", rows.rows.len()),
+            Err(e) => assert!(
+                e.contains("Binder Error") && e.contains("VARCHAR"),
+                "{sql}: {e}"
+            ),
+        }
+    }
+}
+
 #[test]
 #[ignore = "needs HANA_TEST_URL; run with --include-ignored"]
 fn probes_agree_on_hana_express() {
