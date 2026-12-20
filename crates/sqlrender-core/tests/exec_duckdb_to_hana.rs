@@ -15,6 +15,10 @@
 //! table again, every column cast to that type and text form ([`trex_column`]). A probe such as
 //! `d = ts` compares `VARCHAR` with `VARCHAR` on DuckDB, as it does in trex.
 //!
+//! The seed is written for HANA. DuckDB reads it with HANA's own types spelled as DuckDB's
+//! nearest ([`duckdb_spelling`]): `CREATE COLUMN TABLE` as `CREATE TABLE`, `TINYINT` (0 to 255)
+//! as `UTINYINT`, `SECONDDATE` as `TIMESTAMP_S`, `SMALLDECIMAL` as `DECIMAL(16,6)`.
+//!
 //! HANA's values go through the same mapping ([`trex_value`]), then are normalised to the DuckDB
 //! type of their column (the outer `CAST` trex applies to a pushed-down result).
 //!
@@ -25,9 +29,9 @@
 //!   many as DuckDB's.
 //! - Types: each HANA result column's type through `map_hana_type` must be DuckDB's type of that
 //!   column, or differ from it only in a way trex's outer `CAST` to DuckDB's type removes without
-//!   changing a value ([`cast_removes`]): a wider integer (`SMALLINT` → `INTEGER` → `BIGINT` →
-//!   `HUGEINT`), `SMALLINT`, `INTEGER`, `BIGINT` or `FLOAT` → `DOUBLE`, and the ISO text of a
-//!   HANA `DATE` → `DATE` or of a `TIMESTAMP`/`SECONDDATE` → `TIMESTAMP`.
+//!   changing a value ([`cast_removes`]): another integer type (see there), `SMALLINT`,
+//!   `INTEGER`, `BIGINT` or `FLOAT` → `DOUBLE`, and the ISO text of a HANA `DATE` → `DATE` or of
+//!   a `TIMESTAMP`/`SECONDDATE` → `TIMESTAMP`.
 //!
 //! ## Rows
 //!
@@ -163,6 +167,44 @@ fn probes() -> Vec<Probe> {
     probes
 }
 
+/// HANA's types of the seed as DuckDB's nearest, for DuckDB (see the module documentation):
+/// whole words outside quotes, in `CREATE` statements only.
+fn duckdb_spelling(statement: &str) -> String {
+    if !statement
+        .trim_start()
+        .to_ascii_uppercase()
+        .starts_with("CREATE")
+    {
+        return statement.to_string();
+    }
+    let statement = statement.replacen("CREATE COLUMN TABLE", "CREATE TABLE", 1);
+    let mut out = String::with_capacity(statement.len());
+    let mut word = String::new();
+    let mut quoted = false;
+    let flush = |word: &mut String, out: &mut String| {
+        out.push_str(match word.as_str() {
+            "TINYINT" => "UTINYINT",
+            "SECONDDATE" => "TIMESTAMP_S",
+            "SMALLDECIMAL" => "DECIMAL(16,6)",
+            w => w,
+        });
+        word.clear();
+    };
+    for c in statement.chars() {
+        if !quoted && (c.is_ascii_alphanumeric() || c == '_') {
+            word.push(c);
+            continue;
+        }
+        flush(&mut word, &mut out);
+        if c == '"' || c == '\'' {
+            quoted = !quoted;
+        }
+        out.push(c);
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
 /// The seed's statements: `--` comment lines dropped, split at `;`.
 fn seed_statements() -> Vec<String> {
     let path = fixture("seed.sql");
@@ -271,8 +313,12 @@ impl Catalog {
                         n
                     }
                 };
+                // The seed's HANA type (see `duckdb_spelling`).
                 let data_type = match data_type.as_str() {
                     "VARCHAR" => "NVARCHAR".to_string(),
+                    "UTINYINT" => "TINYINT".to_string(),
+                    "TIMESTAMP_S" => "SECONDDATE".to_string(),
+                    "FLOAT" => "REAL".to_string(),
                     t if t.starts_with("DECIMAL") => "DECIMAL".to_string(),
                     t => t.to_string(),
                 };
@@ -295,14 +341,18 @@ fn quote(name: &str) -> String {
 fn trex_column(name: &str, data_type: &str) -> String {
     let c = quote(name);
     let e = match data_type {
-        "TINYINT" | "SMALLINT" => format!("CAST({c} AS SMALLINT)"),
+        // HANA's TINYINT is DuckDB's UTINYINT here (see `duckdb_spelling`).
+        "UTINYINT" | "SMALLINT" => format!("CAST({c} AS SMALLINT)"),
         "FLOAT" | "REAL" => format!("CAST({c} AS FLOAT)"),
         // hdbconnect's DECIMAL to f64, looked up (see `decimal_f64`).
         t if t.starts_with("DECIMAL") => {
             format!("(SELECT m.v FROM {DECIMAL_F64} AS m WHERE m.text = CAST({c} AS VARCHAR))")
         }
         "DATE" => format!("CAST({c} AS VARCHAR)"),
-        "TIME" => format!("strftime({c}, '%H:%M:%S')"),
+        // HANA's TIME has no fraction: `hh:mm:ss`.
+        "TIME" => format!("CAST({c} AS VARCHAR)"),
+        // HANA's SECONDDATE (see `duckdb_spelling`): no fraction.
+        "TIMESTAMP_S" => format!("strftime({c}, '%Y-%m-%d %H:%M:%S')"),
         "TIMESTAMP" => {
             let base = format!("strftime({c}, '%Y-%m-%d %H:%M:%S')");
             let micros = format!("epoch_us({c}) % 1000000");
@@ -340,6 +390,7 @@ fn duckdb_seeded() -> duckdb::Connection {
     )
     .unwrap();
     for s in seed_statements() {
+        let s = duckdb_spelling(&s);
         conn.execute_batch(&s)
             .unwrap_or_else(|e| panic!("DuckDB seed: {e}\n{s}"));
     }
@@ -522,17 +573,20 @@ fn trex_type(t: TypeId) -> &'static str {
 /// Whether a HANA result column of type `hana`, through `map_hana_type`, has DuckDB's type
 /// `duck` up to a difference trex's outer `CAST` to `duck` removes without changing a value:
 ///
-/// - a wider integer (`SMALLINT` → `INTEGER` → `BIGINT` → `HUGEINT`);
+/// - another integer type: a wider one (`SMALLINT` → `INTEGER` → `BIGINT` → `HUGEINT`), or a
+///   narrower one, which HANA may return where DuckDB keeps `SMALLINT` (`s + 1`, `INTEGER` on
+///   HANA): the values are compared as numbers, and a value outside DuckDB's type fails trex's
+///   cast where DuckDB fails too (it overflows);
 /// - `SMALLINT`, `INTEGER`, `BIGINT` or `FLOAT` → `DOUBLE`;
 /// - the ISO text of a HANA `DATE` → `DATE`, of a `TIMESTAMP` or `SECONDDATE` → `TIMESTAMP`.
 ///
-/// Nothing else: no narrowing, no other text to a number or date, no `DOUBLE` to `DECIMAL`.
+/// Nothing else: no text to a number or date, no `DOUBLE` to an integer or `DECIMAL`.
 fn cast_removes(hana: TypeId, duck: &str) -> bool {
     const INTEGERS: [&str; 4] = ["SMALLINT", "INTEGER", "BIGINT", "HUGEINT"];
     let mapped = trex_type(hana);
     let rank = |t: &str| INTEGERS.iter().position(|i| *i == t);
     mapped == duck
-        || matches!((rank(mapped), rank(duck)), (Some(m), Some(d)) if m < d)
+        || (rank(mapped).is_some() && rank(duck).is_some())
         || (duck == "DOUBLE" && (rank(mapped).is_some() || mapped == "FLOAT"))
         || (hana == TypeId::DAYDATE && duck == "DATE")
         || (matches!(hana, TypeId::LONGDATE | TypeId::SECONDDATE) && duck == "TIMESTAMP")
@@ -1434,6 +1488,19 @@ fn normal_forms() {
     assert!(cast_removes(TypeId::DAYDATE, "VARCHAR"));
     assert!(cast_removes(TypeId::DAYDATE, "DATE"));
     assert!(!cast_removes(TypeId::DOUBLE, "BIGINT"));
+    assert!(cast_removes(TypeId::INT, "SMALLINT"));
+    assert!(cast_removes(TypeId::TINYINT, "SMALLINT"));
+    assert!(!cast_removes(TypeId::REAL, "INTEGER"));
+    assert_eq!(
+        duckdb_spelling(
+            "CREATE COLUMN TABLE t (a TINYINT, b SECONDDATE, c SMALLDECIMAL, \"TINYINT\" INTEGER)"
+        ),
+        "CREATE TABLE t (a UTINYINT, b TIMESTAMP_S, c DECIMAL(16,6), \"TINYINT\" INTEGER)"
+    );
+    assert_eq!(
+        duckdb_spelling("INSERT INTO t VALUES ('TINYINT')"),
+        "INSERT INTO t VALUES ('TINYINT')"
+    );
     assert!(!cast_removes(TypeId::NVARCHAR, "DATE"));
     assert_eq!(exact("1.50"), "1.5");
     assert_eq!(exact("-0.00"), "0");

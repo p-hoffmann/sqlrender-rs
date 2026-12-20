@@ -202,3 +202,64 @@
 {"id": "str-between-column", "sql": "SELECT id FROM h.probe.texts WHERE s BETWEEN s2 AND 'z'", "expect": "unsupported", "declines": "of two texts", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
 {"id": "text-rank-order", "sql": "SELECT id, rank() OVER (ORDER BY s) FROM h.probe.texts", "expect": "unsupported", "declines": "ORDER BY Text", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
 {"id": "text-max-window", "sql": "SELECT id, max(s2) OVER (PARTITION BY id) FROM h.probe.texts", "expect": "unsupported", "declines": "max of Text", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "tinyint-select", "sql": "SELECT id, ti FROM h.probe.types", "expect": "agrees", "note": "HANA TINYINT 0 to 255, SMALLINT in trex"}
+{"id": "tinyint-compare-literals", "sql": "SELECT id FROM h.probe.types WHERE ti > 100 OR ti = -1 OR ti < 300", "expect": "agrees", "note": "literals outside 0 to 255"}
+{"id": "tinyint-compare-columns", "sql": "SELECT id FROM h.probe.types WHERE ti > si OR ti = id", "expect": "agrees", "note": "TINYINT against SMALLINT and INTEGER columns"}
+{"id": "tinyint-order", "sql": "SELECT id, ti FROM h.probe.types ORDER BY ti DESC, id", "expect": "agrees", "ordered": true}
+{"id": "tinyint-aggregates", "sql": "SELECT min(ti), max(ti), count(ti), count(DISTINCT ti) FROM h.probe.types", "expect": "agrees"}
+{"id": "tinyint-group-by", "sql": "SELECT ti, count(*) FROM h.probe.types GROUP BY ti", "expect": "agrees"}
+{"id": "tinyint-cast", "sql": "SELECT id, CAST(ti AS INTEGER) - 300, -CAST(ti AS SMALLINT), CAST(ti AS VARCHAR), CAST(ti AS DOUBLE) FROM h.probe.types", "expect": "agrees", "note": "cast to a signed type, then computed"}
+{"id": "tinyint-divide", "sql": "SELECT id, ti / 2, ti / ti FROM h.probe.types WHERE ti > 0", "expect": "agrees", "note": "/ casts both sides to DOUBLE"}
+{"id": "tinyint-window", "sql": "SELECT id, max(ti) OVER (PARTITION BY ti), rank() OVER (ORDER BY ti) FROM h.probe.types", "expect": "agrees"}
+{"id": "tinyint-negate", "sql": "SELECT id, -ti FROM h.probe.types", "expect": "unsupported", "declines": "computation on a HANA TINYINT", "note": "HANA may keep -ti within 0 to 255"}
+{"id": "tinyint-subtract", "sql": "SELECT id, ti - 1 FROM h.probe.types", "expect": "unsupported", "declines": "computation on a HANA TINYINT"}
+{"id": "tinyint-add-columns", "sql": "SELECT a.id, a.ti + b.ti FROM h.probe.types AS a INNER JOIN h.probe.types AS b ON a.id = b.id", "expect": "unsupported", "declines": "computation on a HANA TINYINT"}
+{"id": "tinyint-multiply", "sql": "SELECT id, ti * 2 FROM h.probe.types", "expect": "unsupported", "declines": "computation on a HANA TINYINT"}
+{"id": "tinyint-sum", "sql": "SELECT sum(ti) FROM h.probe.types", "expect": "unsupported", "declines": "sum of Int(Tiny)"}
+{"id": "tinyint-avg", "sql": "SELECT avg(ti) FROM h.probe.types", "expect": "unsupported", "declines": "avg of Int(Tiny)"}
+{"id": "tinyint-coalesce-int", "sql": "SELECT id, coalesce(ti, -1) FROM h.probe.types", "expect": "unsupported", "declines": "coalesce of [Int(Tiny), Int(Narrow)]"}
+{"id": "smallint-select", "sql": "SELECT id, si FROM h.probe.types", "expect": "agrees", "note": "the SMALLINT bounds"}
+{"id": "smallint-arithmetic", "sql": "SELECT id, si + 1, si - si, si * 2, -si, si / 2 FROM h.probe.types WHERE si BETWEEN -1000 AND 1000", "expect": "agrees", "note": "SMALLINT on DuckDB (an overflow fails there); HANA may return INTEGER"}
+{"id": "smallint-order-aggregates", "sql": "SELECT si, count(*), min(id) FROM h.probe.types GROUP BY si ORDER BY si NULLS FIRST", "expect": "agrees", "ordered": true}
+{"id": "smallint-compare", "sql": "SELECT id FROM h.probe.types WHERE si < -100 OR si = 3", "expect": "agrees"}
+{"id": "real-select", "sql": "SELECT id, r, r2 FROM h.probe.types", "expect": "agrees", "note": "REAL, FLOAT in trex, bit for bit"}
+{"id": "real-compare-columns", "sql": "SELECT id FROM h.probe.types WHERE r < r2 OR r = r2", "expect": "agrees"}
+{"id": "real-order", "sql": "SELECT id, r FROM h.probe.types ORDER BY r, id", "expect": "agrees", "ordered": true}
+{"id": "real-aggregates", "sql": "SELECT min(r), max(r2), count(DISTINCT r) FROM h.probe.types", "expect": "agrees"}
+{"id": "real-group-by", "sql": "SELECT r, count(*) FROM h.probe.types GROUP BY r", "expect": "agrees"}
+{"id": "real-cast-double", "sql": "SELECT id, CAST(r AS DOUBLE) FROM h.probe.types", "expect": "agrees", "note": "exact on both"}
+{"id": "real-vs-literal", "sql": "SELECT id FROM h.probe.types WHERE r > 1", "expect": "unsupported", "declines": "comparison of Real and Int(Narrow)"}
+{"id": "real-arithmetic", "sql": "SELECT id, r + r2 FROM h.probe.types", "expect": "unsupported", "declines": "arithmetic on Real and Real"}
+{"id": "smalldecimal-select", "sql": "SELECT id, sd FROM h.probe.types", "expect": "agrees", "note": "returned as it is, converted as trex's scan converts a DECIMAL"}
+{"id": "smalldecimal-compare", "sql": "SELECT id FROM h.probe.types WHERE sd > 0 OR sd = 0", "expect": "agrees"}
+{"id": "smalldecimal-arithmetic", "sql": "SELECT id, sd * 2, sd + id, sd / 4, -sd FROM h.probe.types", "expect": "agrees", "note": "CAST(sd AS DOUBLE) on HANA"}
+{"id": "smalldecimal-order", "sql": "SELECT id, sd FROM h.probe.types ORDER BY sd DESC, id", "expect": "agrees", "ordered": true}
+{"id": "smalldecimal-min-max", "sql": "SELECT min(sd), max(sd) FROM h.probe.types", "expect": "agrees"}
+{"id": "varchar-select", "sql": "SELECT id, vc FROM h.probe.types", "expect": "agrees", "note": "HANA VARCHAR beside NVARCHAR"}
+{"id": "varchar-compare", "sql": "SELECT id FROM h.probe.types WHERE vc = 'apple' OR vc < 'B' OR vc = nvc", "expect": "agrees"}
+{"id": "varchar-group-by", "sql": "SELECT vc, count(*) FROM h.probe.types GROUP BY vc", "expect": "agrees"}
+{"id": "varchar-trim-like", "sql": "SELECT id, trim(vc) FROM h.probe.types WHERE vc LIKE '%a%'", "expect": "agrees"}
+{"id": "varchar-cast", "sql": "SELECT id, CAST(vc AS VARCHAR) FROM h.probe.types", "expect": "agrees"}
+{"id": "varchar-order", "sql": "SELECT id, vc FROM h.probe.types ORDER BY vc, id", "expect": "unsupported", "declines": "ORDER BY Text"}
+{"id": "time-select", "sql": "SELECT id, t FROM h.probe.types", "expect": "agrees", "note": "HANA TIME as hh:mm:ss text in trex"}
+{"id": "time-order", "sql": "SELECT id, t FROM h.probe.types ORDER BY t DESC, id", "expect": "agrees", "ordered": true}
+{"id": "time-aggregates", "sql": "SELECT min(t), max(t), count(DISTINCT t) FROM h.probe.types", "expect": "agrees"}
+{"id": "time-compare-columns", "sql": "SELECT a.id, b.id FROM h.probe.types AS a INNER JOIN h.probe.types AS b ON a.t < b.t", "expect": "agrees"}
+{"id": "time-group-by", "sql": "SELECT t, count(*) FROM h.probe.types GROUP BY t", "expect": "agrees"}
+{"id": "time-cast-varchar", "sql": "SELECT id, CAST(t AS VARCHAR) FROM h.probe.types", "expect": "agrees"}
+{"id": "time-vs-literal", "sql": "SELECT id FROM h.probe.types WHERE t > '10:00:00'", "expect": "unsupported", "declines": "comparison of TimeText and Text"}
+{"id": "seconddate-select", "sql": "SELECT id, sdt FROM h.probe.types", "expect": "agrees", "note": "HANA SECONDDATE as text in trex"}
+{"id": "seconddate-order", "sql": "SELECT id, sdt FROM h.probe.types ORDER BY sdt, id", "expect": "agrees", "ordered": true}
+{"id": "seconddate-aggregates", "sql": "SELECT min(sdt), max(sdt) FROM h.probe.types", "expect": "agrees"}
+{"id": "seconddate-compare-columns", "sql": "SELECT a.id, b.id FROM h.probe.types AS a INNER JOIN h.probe.types AS b ON a.sdt >= b.sdt", "expect": "agrees"}
+{"id": "seconddate-group-by", "sql": "SELECT sdt, count(*) FROM h.probe.types GROUP BY sdt", "expect": "agrees"}
+{"id": "seconddate-cast-date", "sql": "SELECT id, CAST(sdt AS DATE), year(CAST(sdt AS DATE)) FROM h.probe.types", "expect": "agrees", "note": "DuckDB casts the text's date part"}
+{"id": "seconddate-date-compare", "sql": "SELECT id FROM h.probe.types WHERE CAST(sdt AS DATE) >= DATE '2000-01-01'", "expect": "agrees"}
+{"id": "seconddate-vs-timestamp", "sql": "SELECT a.id FROM h.probe.types AS a INNER JOIN h.probe.events AS e ON a.sdt = e.ts", "expect": "unsupported", "declines": "comparison of SecondDateText and TimestampText"}
+{"id": "timestamp-cast-date", "sql": "SELECT id, CAST(ts AS DATE) FROM h.probe.events", "expect": "agrees", "note": "DuckDB casts a timestamp's text (to 6 fractional digits) to its date"}
+{"id": "timestamp-cast-date-compare", "sql": "SELECT id FROM h.probe.events WHERE CAST(ts AS DATE) = CAST(d AS DATE)", "expect": "agrees"}
+{"id": "timestamp-cast-date-diff", "sql": "SELECT id, date_diff('day', CAST(d AS DATE), CAST(ts AS DATE)) FROM h.probe.events", "expect": "agrees"}
+{"id": "boolean-order", "sql": "SELECT id, flag FROM h.probe.nums ORDER BY flag DESC, id", "expect": "agrees", "ordered": true}
+{"id": "boolean-aggregates", "sql": "SELECT min(flag), max(flag), count(DISTINCT flag) FROM h.probe.nums", "expect": "agrees"}
+{"id": "boolean-distinct-group", "sql": "SELECT DISTINCT flag FROM h.probe.nums", "expect": "agrees"}
+{"id": "boolean-compare-columns", "sql": "SELECT a.id, b.id FROM h.probe.nums AS a INNER JOIN h.probe.nums AS b ON a.flag < b.flag", "expect": "agrees"}

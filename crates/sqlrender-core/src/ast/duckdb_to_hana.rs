@@ -23,7 +23,11 @@
 //! a literal's from its kind, a call's from its result. Two operands compare (and mix in a
 //! `CASE`, `COALESCE` or `IN`) only when DuckDB and HANA convert them alike:
 //!
-//! - integers with integers and with decimal literals (exact on both);
+//! - integers with integers and with decimal literals (exact on both). A HANA `TINYINT` is
+//!   unsigned (0 to 255), a `SMALLINT` on DuckDB: it is compared, ordered, grouped, returned,
+//!   divided and cast, but never computed with in its own type (`+`, `-`, `*`, unary `-`,
+//!   `sum`, `avg`, a `CASE` or `coalesce` mixing it with other integers), where HANA may keep
+//!   the result within 0 to 255;
 //! - `DOUBLE` with `DOUBLE` and with integers of up to 32 bits (converted exactly); a HANA
 //!   `DECIMAL` column, `DOUBLE` on DuckDB, is written `CAST(c AS DOUBLE)` wherever it is
 //!   computed or compared, and without the cast where it reaches an output column unchanged
@@ -269,12 +273,27 @@ fn key(name: &str) -> String {
 }
 
 /// Whether DuckDB holds an integer in at most 32 bits (`SMALLINT`, `INTEGER`) or may hold it
-/// wider (`BIGINT`, `HUGEINT`).
+/// wider (`BIGINT`, `HUGEINT`); and a HANA `TINYINT` column, a `SMALLINT` on DuckDB but unsigned
+/// (0 to 255) on HANA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Width {
+    /// A HANA `TINYINT` column: compared, ordered, grouped and returned as it is, cast to a
+    /// signed type (`CAST(t AS INTEGER)`), divided (`/` casts both sides to `DOUBLE`), but never
+    /// computed with in its own type (`+`, `-`, `*`, unary `-`, `sum`, `avg`, or mixed with other
+    /// integers in a `CASE` or `coalesce`): HANA may compute in `TINYINT`, which cannot leave 0
+    /// to 255, where DuckDB computes in `SMALLINT`.
+    Tiny,
     Narrow,
     Wide,
 }
+
+/// Whether integers of `w` compute alike on DuckDB and HANA (see [`Width::Tiny`]).
+fn computes(w: Width) -> bool {
+    w != Width::Tiny
+}
+
+/// The construct of a computation on a HANA `TINYINT` column (see [`Width::Tiny`]).
+const TINYINT: &str = "DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)";
 
 /// What an operand is, as DuckDB computes with it (see the module documentation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -314,7 +333,8 @@ enum Class {
 /// `CAST(… AS DOUBLE)` (a `DECIMAL`, which DuckDB reads as `DOUBLE`).
 fn class_of(data_type: &str) -> (Class, bool) {
     let class = match data_type.trim().to_ascii_uppercase().as_str() {
-        "TINYINT" | "SMALLINT" | "INTEGER" => Class::Int(Width::Narrow),
+        "TINYINT" => Class::Int(Width::Tiny),
+        "SMALLINT" | "INTEGER" => Class::Int(Width::Narrow),
         "BIGINT" => Class::Int(Width::Wide),
         "DECIMAL" | "SMALLDECIMAL" => return (Class::Double, true),
         "DOUBLE" => Class::Double,
@@ -340,7 +360,8 @@ fn comparable(a: Class, b: Class) -> bool {
     match (a, b) {
         (Class::Null, c) | (c, Class::Null) => known(c),
         (Int(_), Int(_)) | (Int(_), Decimal) | (Decimal, Int(_)) | (Decimal, Decimal) => true,
-        (Double, Double) | (Double, Int(Width::Narrow)) | (Int(Width::Narrow), Double) => true,
+        (Double, Double) => true,
+        (Double, Int(w)) | (Int(w), Double) => w <= Width::Narrow,
         // DuckDB compares a DATE with a TIMESTAMP as the TIMESTAMP of its midnight.
         (Class::Date | Class::Midnight, Class::Date | Class::Midnight) => true,
         _ => a == b && known(a),
@@ -387,7 +408,9 @@ fn unify(classes: &[Class]) -> Option<Class> {
         out = match (out, c) {
             (o, Class::Null) => o,
             (Class::Null, c) if known(c) => c,
-            (Class::Int(a), Class::Int(b)) => Class::Int(a.max(b)),
+            (Class::Int(a), Class::Int(b)) if a == b || (computes(a) && computes(b)) => {
+                Class::Int(a.max(b))
+            }
             (o, c) if o == c => o,
             (Class::Date | Class::Midnight, Class::Date | Class::Midnight) => Class::Midnight,
             _ => return None,
@@ -1585,8 +1608,13 @@ impl Scope<'_, '_> {
     fn arithmetic(&self, op: BinaryOp, clause: Clause) -> Result<(Box<BinaryOp>, Class)> {
         let (left, l) = self.operand(op.left, clause)?;
         let (right, r) = self.operand(op.right, clause)?;
+        if [l, r].contains(&Class::Int(Width::Tiny)) {
+            return unsupported(TINYINT);
+        }
         let class = match (l, r) {
-            (Class::Int(a), Class::Int(b)) => Class::Int(a.max(b)),
+            (Class::Int(a), Class::Int(b)) if a == b || (computes(a) && computes(b)) => {
+                Class::Int(a.max(b))
+            }
             (Class::Double, Class::Double)
             | (Class::Double, Class::Int(Width::Narrow))
             | (Class::Int(Width::Narrow), Class::Double) => Class::Double,
@@ -1773,9 +1801,13 @@ impl Scope<'_, '_> {
                 Ok((E::Div(Box::new(BinaryOp::new(left, right))), Class::Double))
             }
             E::Neg(op) => {
-                let (this, class) = self.arg(op.this, clause, "unary -", |c| {
-                    matches!(c, Class::Int(_) | Class::Double | Class::Decimal)
-                })?;
+                let (this, class) = self.operand(op.this, clause)?;
+                if class == Class::Int(Width::Tiny) {
+                    return unsupported(TINYINT);
+                }
+                if !matches!(class, Class::Int(_) | Class::Double | Class::Decimal) {
+                    return unsupported(format!("DuckDB unary - of {class:?}"));
+                }
                 Ok((
                     E::Neg(Box::new(UnaryOp {
                         this,
@@ -1808,8 +1840,12 @@ impl Scope<'_, '_> {
             E::Cast(c) => self.cast(*c, clause),
             E::Count(c) => self.count(*c, clause),
             E::Sum(a) => {
-                let (this, _) =
-                    self.aggregate(*a, clause, "sum", |c| matches!(c, Class::Int(_)))?;
+                let (this, _) = self.aggregate(
+                    *a,
+                    clause,
+                    "sum",
+                    |c| matches!(c, Class::Int(w) if computes(w)),
+                )?;
                 // DuckDB sums integers into a HUGEINT; HANA fails past BIGINT.
                 let sum = E::Sum(Box::new(agg(this)));
                 Ok((
@@ -2123,8 +2159,12 @@ impl Scope<'_, '_> {
                 Ok((over(count), class))
             }
             E::Sum(a) => {
-                let (this, _) =
-                    self.aggregate(*a, clause, "sum", |c| matches!(c, Class::Int(_)))?;
+                let (this, _) = self.aggregate(
+                    *a,
+                    clause,
+                    "sum",
+                    |c| matches!(c, Class::Int(w) if computes(w)),
+                )?;
                 // DuckDB sums integers into a HUGEINT; HANA fails past BIGINT.
                 let sum = over(E::Sum(Box::new(agg(this))));
                 Ok((cast(sum, DataType::BigInt { length: None }), wide))
@@ -2363,6 +2403,25 @@ mod tests {
     fn classes() {
         assert_eq!(class_of("NVARCHAR"), (Class::Text, false));
         assert_eq!(class_of("integer"), (Class::Int(Width::Narrow), false));
+        assert_eq!(class_of("TINYINT"), (Class::Int(Width::Tiny), false));
+        assert_eq!(class_of("SMALLINT"), (Class::Int(Width::Narrow), false));
+        assert!(comparable(
+            Class::Int(Width::Tiny),
+            Class::Int(Width::Narrow)
+        ));
+        assert!(comparable(Class::Double, Class::Int(Width::Tiny)));
+        assert_eq!(
+            unify(&[Class::Int(Width::Tiny), Class::Int(Width::Narrow)]),
+            None
+        );
+        assert_eq!(
+            unify(&[
+                Class::Int(Width::Tiny),
+                Class::Null,
+                Class::Int(Width::Tiny)
+            ]),
+            Some(Class::Int(Width::Tiny))
+        );
         assert_eq!(class_of("BIGINT"), (Class::Int(Width::Wide), false));
         assert_eq!(class_of("DECIMAL"), (Class::Double, true));
         assert_eq!(class_of("REAL"), (Class::Real, false));
