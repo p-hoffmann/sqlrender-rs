@@ -151,8 +151,9 @@
 {"id": "window-count-distinct", "sql": "SELECT id, count(DISTINCT i) OVER () FROM h.probe.nums", "expect": "unsupported", "declines": "count(DISTINCT …) OVER (…)"}
 {"id": "window-ntile", "sql": "SELECT id, ntile(2) OVER (ORDER BY id) FROM h.probe.nums", "expect": "unsupported", "declines": "window function other than count, sum, avg, min, max"}
 {"id": "int-division", "sql": "SELECT id, i / 2 FROM h.probe.nums", "expect": "agrees"}
-{"id": "int-division-by-zero", "sql": "SELECT id, i / 0 FROM h.probe.nums", "expect": "hana-error", "error": "division by zero", "note": "DuckDB returns inf, HANA raises division by zero; trex falls back to the DuckDB path on a HANA error (Task 2 concern 4)"}
-{"id": "decimal-division", "sql": "SELECT id, d / 4 FROM h.probe.nums", "expect": "agrees"}
+{"id": "int-division-by-zero", "sql": "SELECT id, i / 0 FROM h.probe.nums", "expect": "unsupported", "declines": "/ other than of an integer by a positive integer literal", "note": "DuckDB returns NULL or inf, HANA raises division by zero"}
+{"id": "decimal-times-integer", "sql": "SELECT id, d * 4, 2 * d FROM h.probe.nums", "expect": "agrees", "note": "CAST(d AS DOUBLE) on HANA"}
+{"id": "decimal-division", "sql": "SELECT id, d / 4 FROM h.probe.nums", "expect": "unsupported", "declines": "/ other than of an integer by a positive integer literal", "note": "a zero product or quotient may be -0.0 on DuckDB, 0.0 on HANA"}
 {"id": "integer-arithmetic", "sql": "SELECT id, i + 1, i * 2, i - b FROM h.probe.nums", "expect": "agrees"}
 {"id": "concat-over-5000", "sql": "SELECT id, a || b FROM h.probe.wide", "expect": "unsupported", "declines": "concat expression (no verified HANA mapping)", "note": "Task 2 declines it: ||; HANA's own result past 5000 characters is in hana_behaviour"}
 {"id": "replace-over-5000", "sql": "SELECT id, replace(a, 'a', 'aaaa') FROM h.probe.wide", "expect": "unsupported", "declines": "function replace (no verified HANA mapping)", "note": "Task 2 declines it: replace; HANA's own result past 5000 characters is in hana_behaviour"}
@@ -209,7 +210,8 @@
 {"id": "tinyint-aggregates", "sql": "SELECT min(ti), max(ti), count(ti), count(DISTINCT ti) FROM h.probe.types", "expect": "agrees"}
 {"id": "tinyint-group-by", "sql": "SELECT ti, count(*) FROM h.probe.types GROUP BY ti", "expect": "agrees"}
 {"id": "tinyint-cast", "sql": "SELECT id, CAST(ti AS INTEGER) - 300, -CAST(ti AS SMALLINT), CAST(ti AS VARCHAR), CAST(ti AS DOUBLE) FROM h.probe.types", "expect": "agrees", "note": "cast to a signed type, then computed"}
-{"id": "tinyint-divide", "sql": "SELECT id, ti / 2, ti / ti FROM h.probe.types WHERE ti > 0", "expect": "agrees", "note": "/ casts both sides to DOUBLE"}
+{"id": "tinyint-divide", "sql": "SELECT id, ti / 2 FROM h.probe.types WHERE ti > 0", "expect": "agrees"}
+{"id": "tinyint-divide-by-column", "sql": "SELECT id, ti / ti FROM h.probe.types WHERE ti > 0", "expect": "unsupported", "declines": "/ other than of an integer by a positive integer literal"}
 {"id": "tinyint-window", "sql": "SELECT id, max(ti) OVER (PARTITION BY ti), rank() OVER (ORDER BY ti) FROM h.probe.types", "expect": "agrees"}
 {"id": "tinyint-negate", "sql": "SELECT id, -ti FROM h.probe.types", "expect": "unsupported", "declines": "computation on a HANA TINYINT", "note": "HANA may keep -ti within 0 to 255"}
 {"id": "tinyint-subtract", "sql": "SELECT id, ti - 1 FROM h.probe.types", "expect": "unsupported", "declines": "computation on a HANA TINYINT"}
@@ -232,7 +234,8 @@
 {"id": "real-arithmetic", "sql": "SELECT id, r + r2 FROM h.probe.types", "expect": "unsupported", "declines": "arithmetic on Real and Real"}
 {"id": "smalldecimal-select", "sql": "SELECT id, sd FROM h.probe.types", "expect": "agrees", "note": "returned as it is, converted as trex's scan converts a DECIMAL"}
 {"id": "smalldecimal-compare", "sql": "SELECT id FROM h.probe.types WHERE sd > 0 OR sd = 0", "expect": "agrees"}
-{"id": "smalldecimal-arithmetic", "sql": "SELECT id, sd * 2, sd + id, sd / 4 FROM h.probe.types", "expect": "agrees", "note": "CAST(sd AS DOUBLE) on HANA"}
+{"id": "smalldecimal-arithmetic", "sql": "SELECT id, sd * 2, sd + id FROM h.probe.types", "expect": "agrees", "note": "CAST(sd AS DOUBLE) on HANA"}
+{"id": "smalldecimal-divide", "sql": "SELECT id, sd / 4 FROM h.probe.types", "expect": "unsupported", "declines": "/ other than of an integer by a positive integer literal"}
 {"id": "smalldecimal-negate", "sql": "SELECT id, -sd FROM h.probe.types", "expect": "unsupported", "declines": "unary - of a DOUBLE", "note": "sd = 0 gives -0.0 on DuckDB, 0.0 on HANA"}
 {"id": "smalldecimal-order", "sql": "SELECT id, sd FROM h.probe.types ORDER BY sd DESC, id", "expect": "agrees", "ordered": true}
 {"id": "smalldecimal-min-max", "sql": "SELECT min(sd), max(sd) FROM h.probe.types", "expect": "agrees"}
@@ -270,6 +273,9 @@
 {"id": "signed-zero-group-by", "sql": "SELECT f, count(*) FROM h.probe.zeros GROUP BY f", "expect": "agrees"}
 {"id": "signed-zero-distinct", "sql": "SELECT DISTINCT f FROM h.probe.zeros", "expect": "agrees"}
 {"id": "signed-zero-min-max", "sql": "SELECT min(f), max(f) FROM h.probe.zeros WHERE f < 1", "expect": "agrees"}
-{"id": "signed-zero-multiply", "sql": "SELECT a.id, b.id, a.f * b.f, a.f * -2 FROM h.probe.zeros AS a, h.probe.zeros AS b", "expect": "agrees", "note": "0.0 times a negative is -0.0 on DuckDB"}
-{"id": "signed-zero-divide", "sql": "SELECT a.id, b.id, a.f / b.f FROM h.probe.zeros AS a, h.probe.zeros AS b WHERE b.f <> 0", "expect": "agrees", "note": "0.0 over a negative is -0.0 on DuckDB"}
-{"id": "signed-zero-integer-divide", "sql": "SELECT id, (id - 1) / (id - 3) FROM h.probe.zeros WHERE id <> 3", "expect": "agrees", "note": "0 / -2 is -0.0 on DuckDB (DOUBLE division)"}
+{"id": "signed-zero-times-integer", "sql": "SELECT id, f * 2, 3 * f FROM h.probe.zeros", "expect": "agrees", "note": "0.0 times an integer literal of at least 1 is 0.0"}
+{"id": "signed-zero-multiply", "sql": "SELECT a.id, b.id, a.f * b.f FROM h.probe.zeros AS a, h.probe.zeros AS b", "expect": "unsupported", "declines": "* of a DOUBLE other than by a positive integer literal", "note": "0.0 times -2.0: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
+{"id": "signed-zero-times-negative", "sql": "SELECT id, f * -2 FROM h.probe.zeros", "expect": "unsupported", "declines": "* of a DOUBLE other than by a positive integer literal", "note": "0.0 times -2: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
+{"id": "signed-zero-divide", "sql": "SELECT a.id, b.id, a.f / b.f FROM h.probe.zeros AS a, h.probe.zeros AS b WHERE b.f <> 0", "expect": "unsupported", "declines": "/ other than of an integer by a positive integer literal", "note": "0.0 over -2.0: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
+{"id": "signed-zero-integer-by-literal", "sql": "SELECT id, (id - 1) / 2 FROM h.probe.zeros", "expect": "agrees", "note": "0 / 2 is 0.0"}
+{"id": "signed-zero-integer-divide", "sql": "SELECT id, (id - 1) / (id - 3) FROM h.probe.zeros WHERE id <> 3", "expect": "unsupported", "declines": "/ other than of an integer by a positive integer literal", "note": "0 / -2: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}

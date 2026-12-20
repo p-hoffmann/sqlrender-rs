@@ -75,8 +75,11 @@
 //!   `N'…'`); integer literals within `INTEGER`; decimal literals
 //!   of at most 18 digits; `DATE 'yyyy-mm-dd'`; `NULL`; parentheses.
 //! - `+`, `-`, `*` on integers (an integer result) or on `DOUBLE` and 32-bit integers (a
-//!   `DOUBLE`); unary `-` on integers only (DuckDB negates 0.0 to -0.0, HANA to 0.0); `/` on
-//!   integers and `DOUBLE`s (a `DOUBLE`, both sides cast to `DOUBLE`).
+//!   `DOUBLE`); unary `-` on integers and numeric literals; `/` of an integer by an integer
+//!   literal of at least 1 (a `DOUBLE`, both sides cast to `DOUBLE`). HANA returns no -0.0: it
+//!   gives 0.0 where DuckDB gives -0.0 (`-x`, `x * y` and `x / y` of a zero and a negative), so
+//!   a `DOUBLE` is negated, multiplied (but by an integer literal of at least 1) or divided
+//!   only where its result cannot be -0.0 on DuckDB.
 //! - `=`, `<>`, `<`, `<=`, `>`, `>=`, `[NOT] BETWEEN`, `[NOT] IN (list | subquery)`,
 //!   `[NOT] EXISTS (subquery)`, text `[NOT] LIKE` a literal pattern without `_` or `\` (no
 //!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA; whether either
@@ -295,6 +298,12 @@ fn computes(w: Width) -> bool {
 /// The construct of a computation on a HANA `TINYINT` column (see [`Width::Tiny`]).
 const NEGATIVE_ZERO: &str = "DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, HANA to 0.0)";
 
+const MULTIPLY: &str = "DuckDB * of a DOUBLE other than by a positive integer literal (a zero \
+    product may be -0.0 on DuckDB, 0.0 on HANA)";
+
+const DIVIDE: &str = "DuckDB / other than of an integer by a positive integer literal (a zero \
+    quotient may be -0.0 on DuckDB, 0.0 on HANA)";
+
 const TINYINT: &str = "DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)";
 
 /// What an operand is, as DuckDB computes with it (see the module documentation).
@@ -371,11 +380,11 @@ fn comparable(a: Class, b: Class) -> bool {
 }
 
 /// Whether values of class `c` that are equal are the same bits: not `DOUBLE` or `REAL`, where
-/// -0.0 equals 0.0 (rows equal in such a key may still differ in output). HANA stores and
-/// returns no -0.0 (`hana_behaviour` in `tests/exec_duckdb_to_hana.rs`), and the translation
-/// declines the one DuckDB computation shown to make one (unary `-`), so a group, a `DISTINCT`
-/// row, `min` and `max` of a zero show 0.0 on both engines (the probes `signed-zero-*`,
-/// `fixtures/duckdb_to_hana/probes.jsonl`).
+/// -0.0 equals 0.0 (rows equal in such a key may still differ in output). HANA gives 0.0
+/// where DuckDB gives -0.0, and the translation declines every DuckDB computation that can
+/// make -0.0 of values without it (unary `-`, `*` and `/`: see "Allow-list"), so a group, a
+/// `DISTINCT` row, `min` and `max` of a zero show 0.0 on both engines (the probes
+/// `signed-zero-*`, `fixtures/duckdb_to_hana/probes.jsonl`).
 fn exact(c: Class) -> bool {
     !matches!(c, Class::Double | Class::Real)
 }
@@ -750,6 +759,18 @@ fn plain_agg(agg: &AggFunc) -> bool {
 /// A non-negative integer literal within `INTEGER` (`LIMIT`, `OFFSET`).
 fn row_count(e: &Expression) -> bool {
     matches!(e, Expression::Literal(l) if matches!(l.as_ref(), Literal::Number(n) if is_number(n) && !n.contains('.')))
+}
+
+/// A numeric literal (in parentheses or not).
+fn numeric_literal(e: &Expression) -> bool {
+    matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::Number(_)))
+}
+
+/// An integer literal of at least 1 (in parentheses or not): a `DOUBLE` times it is zero only
+/// when the `DOUBLE` is (no underflow), and an integer over it is zero only when the integer is.
+fn positive_integer(e: &Expression) -> bool {
+    matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::Number(n)
+        if is_number(n) && !n.contains('.') && n.bytes().any(|b| b != b'0')))
 }
 
 /// The integer literal 0.
@@ -1804,12 +1825,21 @@ impl Scope<'_, '_> {
             }
             E::Mul(op) => {
                 let (op, class) = self.arithmetic(*op, clause)?;
+                if class == Class::Double
+                    && !positive_integer(&op.left)
+                    && !positive_integer(&op.right)
+                {
+                    return unsupported(MULTIPLY);
+                }
                 Ok((E::Mul(op), class))
             }
             E::Div(op) => {
                 let numeric = |c| matches!(c, Class::Int(_) | Class::Double);
-                let (left, _) = self.arg(op.left, clause, "/", numeric)?;
+                let (left, l) = self.arg(op.left, clause, "/", numeric)?;
                 let (right, _) = self.arg(op.right, clause, "/", numeric)?;
+                if !matches!(l, Class::Int(_)) || !positive_integer(&right) {
+                    return unsupported(DIVIDE);
+                }
                 Ok((E::Div(Box::new(BinaryOp::new(left, right))), Class::Double))
             }
             E::Neg(op) => {
@@ -1817,7 +1847,8 @@ impl Scope<'_, '_> {
                 if class == Class::Int(Width::Tiny) {
                     return unsupported(TINYINT);
                 }
-                if matches!(class, Class::Double | Class::Decimal) {
+                // A literal is a DuckDB `DECIMAL` or integer: no -0.0.
+                if matches!(class, Class::Double | Class::Decimal) && !numeric_literal(&this) {
                     return unsupported(NEGATIVE_ZERO);
                 }
                 if !matches!(class, Class::Int(_)) {
