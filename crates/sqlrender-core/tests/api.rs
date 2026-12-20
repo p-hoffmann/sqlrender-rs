@@ -555,10 +555,17 @@ fn translate_from_rejects_unknown_dialects() {
         translate_from("SELECT 1", "mysql", "duckdb", &opts),
         Err(TranslateError::UnknownDialect(_))
     ));
-    for source in ["sql server", "hana"] {
+    for source in ["sql server", "hana", "duckdb"] {
         assert!(matches!(
             translate_from("SELECT 1", source, "nosuchdb", &opts),
             Err(TranslateError::UnknownDialect(_))
+        ));
+    }
+    // DuckDB input translates to HANA only, through translate_duckdb_to_hana.
+    for target in ["hana", "HANA", "postgresql"] {
+        assert!(matches!(
+            translate_from("SELECT 1", "duckdb", target, &opts),
+            Err(TranslateError::Unsupported { .. })
         ));
     }
 }

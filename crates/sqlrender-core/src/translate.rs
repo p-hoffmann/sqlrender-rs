@@ -31,8 +31,9 @@ pub fn translate(
 /// HANA SQL: statements are split and joined as [`translate`] does it, and each is read by the
 /// HANA dialect and written for the target without SqlRender's rules. A HANA construct without
 /// a verified translation for the target is [`TranslateError::Unsupported`]; it is never passed
-/// through. `"duckdb"` input is [`TranslateError::Unsupported`] here: it translates to HANA
-/// only, through [`crate::translate_duckdb_to_hana()`].
+/// through. `"duckdb"` input is [`TranslateError::Unsupported`] here for `"hana"` and every
+/// known target: it translates to HANA only, through [`crate::translate_duckdb_to_hana()`]. An
+/// unknown target is [`TranslateError::UnknownDialect`], whatever the source.
 pub fn translate_from(
     sql: &str,
     source: &str,
@@ -41,7 +42,11 @@ pub fn translate_from(
 ) -> Result<String, TranslateError> {
     let source: SourceDialect = source.parse()?;
     if source == SourceDialect::DuckDb {
-        // Its one target needs the HANA catalog to resolve names.
+        // Its one target, HANA (not a target here), needs the HANA catalog to resolve names. Any
+        // other target name must still be a known one.
+        if !target.trim().eq_ignore_ascii_case("hana") {
+            TargetDialect::from_name(target)?;
+        }
         return Err(TranslateError::Unsupported {
             construct: "DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"
                 .to_string(),
