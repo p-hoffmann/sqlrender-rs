@@ -1158,50 +1158,144 @@ const LONG_DECIMALS: &[&str] = &[
     "42.42424242424242424242",
 ];
 
-/// The text of a HANA value for a finding: its length for a string, else its form.
-fn finding_value(v: &HdbValue<'static>) -> String {
-    match v {
-        HdbValue::STRING(s) => format!("a string of {} characters", s.chars().count()),
-        other => {
-            let t = format!("{other:?}");
-            t.chars().take(80).collect()
-        }
-    }
+/// The value of the documented example (`duckdb_to_hana.rs`, "Errors") among [`LONG_DECIMALS`]:
+/// `9007199254740992` by HANA's `CAST(… AS DOUBLE)`, `9007199254740994` by hdbconnect (trex's
+/// scan).
+const DECIMAL_EXAMPLE: &str = "9007199254740993.00000000000000000001";
+
+/// A `DECIMAL(38,20)` value of [`LONG_DECIMALS`] as HANA's `CAST(… AS DOUBLE)`, hdbconnect's
+/// DECIMAL to f64 (trex's scan), DuckDB's own `CAST(DECIMAL(38,20) AS DOUBLE)`, and a correctly
+/// rounded parse of its text give it.
+struct DecimalAsDouble {
+    text: String,
+    hana_cast: f64,
+    hdbconnect: f64,
+    duckdb_cast: f64,
+    correctly_rounded: f64,
 }
 
-/// HANA's own behaviour on questions Task 2 left open, reported (to the output and
-/// `DUCKDB_TO_HANA_SUMMARY`) as findings: a result is never a failure, and a failing step is
-/// reported in place of its result. Only a missing connection fails the test.
+/// What [`hana_behaviour`] asserts.
+struct Behaviour {
+    /// The length of `A || B`, two NVARCHAR(5000) of 3000 characters.
+    concat_chars: usize,
+    /// The length of `REPLACE(A, 'a', 'aaaa')`, an NVARCHAR(5000) of 3000 `a`.
+    replace_chars: usize,
+    decimals: Vec<DecimalAsDouble>,
+}
+
+/// HANA's behaviour that rulings rest on, asserted: a change fails the test, so the ruling is
+/// looked at again.
 ///
-/// - `||` and `REPLACE` with results longer than 5000 characters, from `NVARCHAR(5000)`
-///   columns: an error or a (truncated or longer) string;
-/// - `CAST(DECIMAL AS DOUBLE)` on HANA and DuckDB's own `CAST(DECIMAL(38,20) AS DOUBLE)`, against
-///   hdbconnect's DECIMAL to f64 (trex's scan path) and a correctly rounded parse of the decimal
-///   text, bit for bit.
+/// - Ruling N: HANA's `CAST(DECIMAL AS DOUBLE)` is not hdbconnect's DECIMAL to f64, which trex's
+///   scan uses: they differ on at least one of [`LONG_DECIMALS`], on [`DECIMAL_EXAMPLE`] as
+///   documented, where hdbconnect is correctly rounded. So a `DECIMAL` that reaches an output
+///   column unchanged is returned uncast, for trex's scan to convert.
+/// - Ruling O: `||` and `REPLACE` with results past 5000 characters, from `NVARCHAR(5000)`
+///   columns, neither fail nor truncate on HANA: the whole string comes back. Both stay declined
+///   until trex's handling of such values is checked; a change here changes that question.
+///
+/// Every step must succeed; the schema is dropped either way.
 #[test]
 #[ignore = "needs HANA_TEST_URL; run with --include-ignored"]
 fn hana_behaviour() {
     let hana = hana_connect();
-    let mut out = String::from("## HANA behaviour (findings, not failures)\n\n");
-    if let Err(e) = hana_findings(&hana, &mut out) {
-        let _ = writeln!(out, "- stopped: {e}");
-    }
+    let found = hana_findings(&hana);
     let _ = hana.statement(format!("DROP SCHEMA {FINDINGS_SCHEMA} CASCADE"));
+    let found = found.unwrap_or_else(|e| panic!("HANA behaviour: {e}"));
+
+    let mut out = String::from("## HANA behaviour (asserted)\n\n");
+    let _ = writeln!(
+        out,
+        "- `A || B`, two NVARCHAR(5000) of 3000 characters: {} characters",
+        found.concat_chars
+    );
+    let _ = writeln!(
+        out,
+        "- `REPLACE(A, 'a', 'aaaa')`, NVARCHAR(5000) of 3000 characters: {} characters",
+        found.replace_chars
+    );
+    let differ: Vec<&DecimalAsDouble> = found
+        .decimals
+        .iter()
+        .filter(|d| d.hana_cast.to_bits() != d.hdbconnect.to_bits())
+        .collect();
+    let _ = writeln!(
+        out,
+        "- `CAST(DECIMAL(38,20) AS DOUBLE)` on HANA differs from hdbconnect's DECIMAL to f64 on \
+         {} of {} values",
+        differ.len(),
+        found.decimals.len()
+    );
+    for d in &found.decimals {
+        let _ = writeln!(
+            out,
+            "  - {}: HANA CAST {:?}, hdbconnect {:?}, DuckDB CAST {:?}, correctly rounded {:?}",
+            d.text, d.hana_cast, d.hdbconnect, d.duckdb_cast, d.correctly_rounded
+        );
+    }
     println!("{out}");
     if let Ok(path) = std::env::var("DUCKDB_TO_HANA_SUMMARY") {
         use std::io::Write as _;
-        if let Ok(mut f) = std::fs::OpenOptions::new()
+        let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&path)
-        {
-            let _ = f.write_all(out.as_bytes());
-        }
+            .unwrap_or_else(|e| panic!("{path}: {e}"));
+        f.write_all(out.as_bytes()).unwrap();
+        f.write_all(b"\n").unwrap();
+    }
+
+    assert_eq!(
+        found.concat_chars, 6000,
+        "Ruling O: `||` past 5000 characters"
+    );
+    assert_eq!(
+        found.replace_chars, 12000,
+        "Ruling O: REPLACE past 5000 characters"
+    );
+    assert_eq!(found.decimals.len(), LONG_DECIMALS.len());
+    assert!(
+        !differ.is_empty(),
+        "Ruling N: HANA's CAST(DECIMAL AS DOUBLE) now equals hdbconnect's on every value"
+    );
+    let example = found
+        .decimals
+        .iter()
+        .find(|d| d.text == DECIMAL_EXAMPLE)
+        .unwrap_or_else(|| panic!("{DECIMAL_EXAMPLE} not read back"));
+    let two_53 = 2f64.powi(53);
+    assert_eq!(
+        (example.hana_cast.to_bits(), example.hdbconnect.to_bits()),
+        (two_53.to_bits(), (two_53 + 2.0).to_bits()),
+        "Ruling N: the documented example (HANA {:?}, hdbconnect {:?})",
+        example.hana_cast,
+        example.hdbconnect
+    );
+    assert_eq!(
+        example.hdbconnect.to_bits(),
+        example.correctly_rounded.to_bits(),
+        "hdbconnect's DECIMAL to f64 is correctly rounded on the documented example"
+    );
+}
+
+/// The length in characters of the one value of HANA `sql`.
+fn hana_text_length(hana: &hdbconnect::Connection, sql: &str) -> Result<usize, String> {
+    let rs = hana
+        .query(sql)
+        .map_err(|e| format!("{sql}: {}", hana_error(&e)))?;
+    let mut row = match rs.into_iter().next() {
+        Some(Ok(row)) => row,
+        Some(Err(e)) => return Err(format!("{sql}: {}", hana_error(&e))),
+        None => return Err(format!("{sql}: no row")),
+    };
+    match row.next_value() {
+        Some(HdbValue::STRING(s)) => Ok(s.chars().count()),
+        other => Err(format!("{sql}: {other:?}, not a string")),
     }
 }
 
-/// The findings of [`hana_behaviour`], appended to `out`; an error stops them.
-fn hana_findings(hana: &hdbconnect::Connection, out: &mut String) -> Result<(), String> {
+/// The values [`hana_behaviour`] asserts; an error stops it.
+fn hana_findings(hana: &hdbconnect::Connection) -> Result<Behaviour, String> {
     let run = |sql: &str| -> Result<(), String> {
         hana.statement(sql)
             .map(|_| ())
@@ -1217,36 +1311,8 @@ fn hana_findings(hana: &hdbconnect::Connection, out: &mut String) -> Result<(), 
         "a".repeat(3000),
         "b".repeat(3000)
     ))?;
-    for (what, sql) in [
-        (
-            "`A || B`, two NVARCHAR(5000) of 3000 characters",
-            "SELECT A || B FROM LONGTEXT",
-        ),
-        (
-            "`REPLACE(A, 'a', 'aaaa')`, NVARCHAR(5000) of 3000 characters",
-            "SELECT REPLACE(A, 'a', 'aaaa') FROM LONGTEXT",
-        ),
-    ] {
-        let result = match hana.query(sql) {
-            Err(e) => format!("error: {}", hana_error(&e)),
-            Ok(rs) => {
-                let t = rs
-                    .metadata()
-                    .first()
-                    .map(|f| format!("{:?}({})", f.type_id(), f.precision()))
-                    .unwrap_or_default();
-                match rs.into_iter().next() {
-                    Some(Ok(mut row)) => match row.next_value() {
-                        Some(v) => format!("{} (result column {t})", finding_value(&v)),
-                        None => "no value".to_string(),
-                    },
-                    Some(Err(e)) => format!("error while fetching: {}", hana_error(&e)),
-                    None => "no row".to_string(),
-                }
-            }
-        };
-        let _ = writeln!(out, "- {what}: {result}");
-    }
+    let concat_chars = hana_text_length(hana, "SELECT A || B FROM LONGTEXT")?;
+    let replace_chars = hana_text_length(hana, "SELECT REPLACE(A, 'a', 'aaaa') FROM LONGTEXT")?;
 
     run("CREATE COLUMN TABLE DECS (ID INTEGER, X DECIMAL(38,20))")?;
     for (i, x) in LONG_DECIMALS.iter().enumerate() {
@@ -1256,46 +1322,38 @@ fn hana_findings(hana: &hdbconnect::Connection, out: &mut String) -> Result<(), 
     let rs = hana
         .query("SELECT X, CAST(X AS DOUBLE) FROM DECS ORDER BY ID")
         .map_err(|e| hana_error(&e))?;
-    let (mut same, mut differ) = (0, Vec::new());
+    let mut decimals = Vec::new();
     for row in rs {
         let mut row = row.map_err(|e| hana_error(&e))?;
         let (Some(x), Some(cast)) = (row.next_value(), row.next_value()) else {
             return Err("DECS: two columns expected".to_string());
         };
-        let (HdbValue::DECIMAL(d), HdbValue::DOUBLE(cast)) = (&x, &cast) else {
+        let (HdbValue::DECIMAL(d), HdbValue::DOUBLE(hana_cast)) = (&x, &cast) else {
             return Err(format!("DECS: {x:?}, {cast:?}"));
         };
         let text = d.to_plain_string();
-        let parsed: f64 = text.parse().map_err(|e| format!("{text}: {e}"))?;
-        let hdb: f64 = x.clone().try_into().map_err(|e| hana_error(&e))?;
-        let duck_cast: f64 = duck
+        let correctly_rounded: f64 = text.parse().map_err(|e| format!("{text}: {e}"))?;
+        let hdbconnect: f64 = x.clone().try_into().map_err(|e| hana_error(&e))?;
+        let duckdb_cast: f64 = duck
             .query_row(
                 &format!("SELECT CAST(CAST('{text}' AS DECIMAL(38,20)) AS DOUBLE)"),
                 [],
                 |r| r.get(0),
             )
             .map_err(|e| format!("DuckDB CAST of {text}: {e}"))?;
-        let bits = [cast, &hdb, &duck_cast].map(|x| x.to_bits());
-        if bits.iter().all(|b| *b == parsed.to_bits()) {
-            same += 1;
-        } else {
-            differ.push(format!(
-                "{text}: HANA CAST {cast:?}, DuckDB CAST {duck_cast:?}, hdbconnect {hdb:?}, \
-                 correctly rounded {parsed:?}"
-            ));
-        }
+        decimals.push(DecimalAsDouble {
+            text: exact(&text),
+            hana_cast: *hana_cast,
+            hdbconnect,
+            duckdb_cast,
+            correctly_rounded,
+        });
     }
-    let _ = writeln!(
-        out,
-        "- `CAST(DECIMAL(38,20) AS DOUBLE)` on HANA and on DuckDB: {same} of {} values \
-         bit-identical to hdbconnect's DECIMAL to f64 (trex's scan) and to the correctly rounded \
-         value",
-        LONG_DECIMALS.len()
-    );
-    for d in &differ {
-        let _ = writeln!(out, "  - differs: {d}");
-    }
-    Ok(())
+    Ok(Behaviour {
+        concat_chars,
+        replace_chars,
+        decimals,
+    })
 }
 
 #[test]
