@@ -905,6 +905,9 @@ fn unsupported_duckdb_features() {
         "select list_value(person_id) from h.cdm.person",
         "select regexp_full_match(concept_code, 'a') from h.cdm.concept",
         "select person_id from h.cdm.person where person_id = 2147483648",
+        // DuckDB negates 0.0 to -0.0, HANA to 0.0.
+        "select -value_as_number from h.cdm.measurement",
+        "select -range_low from h.cdm.measurement",
     ] {
         unsupported(sql);
     }
@@ -945,10 +948,10 @@ fn bare_decimal_output_is_not_cast() {
             format!(r#"SELECT DISTINCT {CD} AS "c1" {FROM}"#),
         ),
         (
-            "select -range_low from h.cdm.measurement where range_low > 1 \
+            "select range_low * 2 from h.cdm.measurement where range_low > 1 \
              order by range_low",
             format!(
-                r#"SELECT -{CD} AS "c1" {FROM} WHERE {CD} > 1 ORDER BY {CD} NULLS LAST"#
+                r#"SELECT {CD} * 2 AS "c1" {FROM} WHERE {CD} > 1 ORDER BY {CD} NULLS LAST"#
             ),
         ),
         // Two DECIMAL columns may differ in precision and scale: cast.

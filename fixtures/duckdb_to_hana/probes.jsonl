@@ -232,7 +232,8 @@
 {"id": "real-arithmetic", "sql": "SELECT id, r + r2 FROM h.probe.types", "expect": "unsupported", "declines": "arithmetic on Real and Real"}
 {"id": "smalldecimal-select", "sql": "SELECT id, sd FROM h.probe.types", "expect": "agrees", "note": "returned as it is, converted as trex's scan converts a DECIMAL"}
 {"id": "smalldecimal-compare", "sql": "SELECT id FROM h.probe.types WHERE sd > 0 OR sd = 0", "expect": "agrees"}
-{"id": "smalldecimal-arithmetic", "sql": "SELECT id, sd * 2, sd + id, sd / 4, -sd FROM h.probe.types", "expect": "agrees", "note": "CAST(sd AS DOUBLE) on HANA"}
+{"id": "smalldecimal-arithmetic", "sql": "SELECT id, sd * 2, sd + id, sd / 4 FROM h.probe.types", "expect": "agrees", "note": "CAST(sd AS DOUBLE) on HANA"}
+{"id": "smalldecimal-negate", "sql": "SELECT id, -sd FROM h.probe.types", "expect": "unsupported", "declines": "unary - of a DOUBLE", "note": "sd = 0 gives -0.0 on DuckDB, 0.0 on HANA"}
 {"id": "smalldecimal-order", "sql": "SELECT id, sd FROM h.probe.types ORDER BY sd DESC, id", "expect": "agrees", "ordered": true}
 {"id": "smalldecimal-min-max", "sql": "SELECT min(sd), max(sd) FROM h.probe.types", "expect": "agrees"}
 {"id": "varchar-select", "sql": "SELECT id, vc FROM h.probe.types", "expect": "agrees", "note": "HANA VARCHAR beside NVARCHAR"}
@@ -260,11 +261,15 @@
 {"id": "timestamp-cast-date-compare", "sql": "SELECT id FROM h.probe.events WHERE CAST(ts AS DATE) = CAST(d AS DATE)", "expect": "agrees"}
 {"id": "timestamp-cast-date-diff", "sql": "SELECT id, date_diff('day', CAST(d AS DATE), CAST(ts AS DATE)) FROM h.probe.events", "expect": "agrees"}
 {"id": "boolean-order", "sql": "SELECT id, flag FROM h.probe.nums ORDER BY flag DESC, id", "expect": "agrees", "ordered": true}
-{"id": "boolean-aggregates", "sql": "SELECT min(flag), max(flag), count(DISTINCT flag) FROM h.probe.nums", "expect": "agrees"}
+{"id": "boolean-min-max", "sql": "SELECT min(flag), max(flag) FROM h.probe.nums", "expect": "unsupported", "declines": "min of Boolean", "note": "HANA: [266] boolean type is not supported for MIN/MAX function"}
+{"id": "boolean-count-distinct", "sql": "SELECT count(DISTINCT flag) FROM h.probe.nums", "expect": "agrees"}
 {"id": "boolean-distinct-group", "sql": "SELECT DISTINCT flag FROM h.probe.nums", "expect": "agrees"}
 {"id": "boolean-compare-columns", "sql": "SELECT a.id, b.id FROM h.probe.nums AS a INNER JOIN h.probe.nums AS b ON a.flag < b.flag", "expect": "agrees"}
-{"id": "signed-zero-select", "sql": "SELECT id, f FROM h.probe.zeros", "expect": "agrees", "note": "0.0 and -0.0 stored and returned, bit for bit"}
-{"id": "signed-zero-negate", "sql": "SELECT id, -f FROM h.probe.zeros", "expect": "agrees"}
-{"id": "signed-zero-group-by", "sql": "SELECT f, count(*) FROM h.probe.zeros GROUP BY f", "expect": "agrees", "note": "which zero a group of 0.0 and -0.0 shows"}
+{"id": "signed-zero-select", "sql": "SELECT id, f FROM h.probe.zeros", "expect": "agrees", "note": "no row holds -0.0: HANA negates 0.0 to 0.0"}
+{"id": "signed-zero-negate", "sql": "SELECT id, -f FROM h.probe.zeros", "expect": "unsupported", "declines": "unary - of a DOUBLE", "note": "DuckDB negates 0.0 to -0.0, HANA to 0.0"}
+{"id": "signed-zero-group-by", "sql": "SELECT f, count(*) FROM h.probe.zeros GROUP BY f", "expect": "agrees"}
 {"id": "signed-zero-distinct", "sql": "SELECT DISTINCT f FROM h.probe.zeros", "expect": "agrees"}
 {"id": "signed-zero-min-max", "sql": "SELECT min(f), max(f) FROM h.probe.zeros WHERE f < 1", "expect": "agrees"}
+{"id": "signed-zero-multiply", "sql": "SELECT a.id, b.id, a.f * b.f, a.f * -2 FROM h.probe.zeros AS a, h.probe.zeros AS b", "expect": "agrees", "note": "0.0 times a negative is -0.0 on DuckDB"}
+{"id": "signed-zero-divide", "sql": "SELECT a.id, b.id, a.f / b.f FROM h.probe.zeros AS a, h.probe.zeros AS b WHERE b.f <> 0", "expect": "agrees", "note": "0.0 over a negative is -0.0 on DuckDB"}
+{"id": "signed-zero-integer-divide", "sql": "SELECT id, (id - 1) / (id - 3) FROM h.probe.zeros WHERE id <> 3", "expect": "agrees", "note": "0 / -2 is -0.0 on DuckDB (DOUBLE division)"}

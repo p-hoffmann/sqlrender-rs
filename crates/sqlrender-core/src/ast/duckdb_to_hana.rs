@@ -74,9 +74,9 @@
 //! - Operands: columns; ASCII string literals (HANA reads a quoted literal as `VARCHAR`; no
 //!   `N'…'`); integer literals within `INTEGER`; decimal literals
 //!   of at most 18 digits; `DATE 'yyyy-mm-dd'`; `NULL`; parentheses.
-//! - `+`, `-`, `*` and unary `-` on integers (an integer result) or on `DOUBLE` and 32-bit
-//!   integers (a `DOUBLE`); `/` on integers and `DOUBLE`s (a `DOUBLE`, both sides cast to
-//!   `DOUBLE`).
+//! - `+`, `-`, `*` on integers (an integer result) or on `DOUBLE` and 32-bit integers (a
+//!   `DOUBLE`); unary `-` on integers only (DuckDB negates 0.0 to -0.0, HANA to 0.0); `/` on
+//!   integers and `DOUBLE`s (a `DOUBLE`, both sides cast to `DOUBLE`).
 //! - `=`, `<>`, `<`, `<=`, `>`, `>=`, `[NOT] BETWEEN`, `[NOT] IN (list | subquery)`,
 //!   `[NOT] EXISTS (subquery)`, text `[NOT] LIKE` a literal pattern without `_` or `\` (no
 //!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA; whether either
@@ -86,7 +86,7 @@
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
 //! - `count(*)`, `count(x)`, `count(DISTINCT x)` (a `BIGINT`); `min`, `max` of a comparable
-//!   class other than text; `sum` of integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's
+//!   class other than text or `BOOLEAN` (HANA has no `MIN` or `MAX` of a `BOOLEAN`); `sum` of integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's
 //!   `HUGEINT`; HANA fails beyond `BIGINT` where DuckDB does not); `avg` of 32-bit integers,
 //!   written `(CAST(SUM(x) AS DOUBLE) / CAST(COUNT(x) AS DOUBLE))`, which is how DuckDB computes
 //!   it (it averages `BIGINT` in `long double`, and sums floating point in an order of its own,
@@ -293,6 +293,8 @@ fn computes(w: Width) -> bool {
 }
 
 /// The construct of a computation on a HANA `TINYINT` column (see [`Width::Tiny`]).
+const NEGATIVE_ZERO: &str = "DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, HANA to 0.0)";
+
 const TINYINT: &str = "DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)";
 
 /// What an operand is, as DuckDB computes with it (see the module documentation).
@@ -369,10 +371,11 @@ fn comparable(a: Class, b: Class) -> bool {
 }
 
 /// Whether values of class `c` that are equal are the same bits: not `DOUBLE` or `REAL`, where
-/// -0.0 equals 0.0 (rows equal in such a key may still differ in output). A group, a `DISTINCT`
-/// row, `min` and `max` of 0.0 and -0.0 show one of them on each engine; the probes
-/// `signed-zero-*` (`fixtures/duckdb_to_hana/probes.jsonl`) check that DuckDB and HANA show the
-/// same one.
+/// -0.0 equals 0.0 (rows equal in such a key may still differ in output). HANA stores and
+/// returns no -0.0 (`hana_behaviour` in `tests/exec_duckdb_to_hana.rs`), and the translation
+/// declines the one DuckDB computation shown to make one (unary `-`), so a group, a `DISTINCT`
+/// row, `min` and `max` of a zero show 0.0 on both engines (the probes `signed-zero-*`,
+/// `fixtures/duckdb_to_hana/probes.jsonl`).
 fn exact(c: Class) -> bool {
     !matches!(c, Class::Double | Class::Real)
 }
@@ -389,6 +392,12 @@ fn orderable(c: Class) -> bool {
 /// after `'😀'`). Two texts compare alike only when one is an ASCII literal ([`ascii_text`]).
 fn sortable(c: Class) -> bool {
     orderable(c) && c != Class::Text
+}
+
+/// Whether `min` and `max` of class `c` agree: [`sortable`], and not `BOOLEAN`, of which HANA
+/// has no `MIN` or `MAX` (`[266] inconsistent datatype`).
+fn extremum(c: Class) -> bool {
+    sortable(c) && c != Class::Boolean
 }
 
 /// Whether `e`, as written for HANA, is a string literal: ASCII (see "Allow-list"), so it
@@ -1808,7 +1817,10 @@ impl Scope<'_, '_> {
                 if class == Class::Int(Width::Tiny) {
                     return unsupported(TINYINT);
                 }
-                if !matches!(class, Class::Int(_) | Class::Double | Class::Decimal) {
+                if matches!(class, Class::Double | Class::Decimal) {
+                    return unsupported(NEGATIVE_ZERO);
+                }
+                if !matches!(class, Class::Int(_)) {
                     return unsupported(format!("DuckDB unary - of {class:?}"));
                 }
                 Ok((
@@ -1868,11 +1880,11 @@ impl Scope<'_, '_> {
                 ))
             }
             E::Min(a) => {
-                let (this, class) = self.aggregate(*a, clause, "min", sortable)?;
+                let (this, class) = self.aggregate(*a, clause, "min", extremum)?;
                 Ok((E::Min(Box::new(agg(this))), class))
             }
             E::Max(a) => {
-                let (this, class) = self.aggregate(*a, clause, "max", sortable)?;
+                let (this, class) = self.aggregate(*a, clause, "max", extremum)?;
                 Ok((E::Max(Box::new(agg(this))), class))
             }
             E::WindowFunction(w) => self.window(*w, clause),
@@ -2184,11 +2196,11 @@ impl Scope<'_, '_> {
                 ))
             }
             E::Min(a) => {
-                let (this, class) = self.aggregate(*a, clause, "min", sortable)?;
+                let (this, class) = self.aggregate(*a, clause, "min", extremum)?;
                 Ok((over(E::Min(Box::new(agg(this)))), class))
             }
             E::Max(a) => {
-                let (this, class) = self.aggregate(*a, clause, "max", sortable)?;
+                let (this, class) = self.aggregate(*a, clause, "max", extremum)?;
                 Ok((over(E::Max(Box::new(agg(this)))), class))
             }
             _ => unsupported(
