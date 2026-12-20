@@ -601,6 +601,17 @@ fn arithmetic_and_division() {
         ),
         r#"SELECT "MEASUREMENT"."VALUE_AS_NUMBER" * 2 AS "c1", 3 * CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) AS "c2", "MEASUREMENT"."RANGE_LOW" AS "c3" FROM "CDM"."MEASUREMENT" WHERE "MEASUREMENT"."VALUE_AS_NUMBER" > 0 AND CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) <= "MEASUREMENT"."VALUE_AS_NUMBER""#
     );
+    // A negated numeric literal is a literal (never -0.0); a negated DOUBLE or DECIMAL is not.
+    for sql in [
+        "select person_id from h.cdm.person where year_of_birth > -2.5",
+        "select person_id from h.cdm.person where year_of_birth > -(2.5)",
+        "select person_id from h.cdm.person where year_of_birth > -2",
+    ] {
+        let p = ok(sql);
+        assert!(p.sql.contains("-"), "{sql}: {}", p.sql);
+    }
+    // Not a negation's doing: a literal with an exponent is outside the literals translated.
+    unsupported("select person_id from h.cdm.person where year_of_birth > -2.5e0");
     // A zero product or quotient may be -0.0 on DuckDB, 0.0 on HANA.
     for sql in [
         "select year_of_birth / gender_concept_id from h.cdm.person",

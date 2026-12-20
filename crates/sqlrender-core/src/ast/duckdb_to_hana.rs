@@ -1847,11 +1847,12 @@ impl Scope<'_, '_> {
                 if class == Class::Int(Width::Tiny) {
                     return unsupported(TINYINT);
                 }
-                // A literal is a DuckDB `DECIMAL` or integer: no -0.0.
-                if matches!(class, Class::Double | Class::Decimal) && !numeric_literal(&this) {
+                // A numeric literal is a DuckDB integer or `DECIMAL`: never -0.0.
+                let literal = numeric_literal(&this);
+                if matches!(class, Class::Double | Class::Decimal) && !literal {
                     return unsupported(NEGATIVE_ZERO);
                 }
-                if !matches!(class, Class::Int(_)) {
+                if !matches!(class, Class::Int(_)) && !literal {
                     return unsupported(format!("DuckDB unary - of {class:?}"));
                 }
                 Ok((

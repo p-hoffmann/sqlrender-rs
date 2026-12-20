@@ -20,6 +20,7 @@
 {"id": "where-double-vs-decimal-literal-lt", "sql": "SELECT id FROM h.probe.nums WHERE f < 2.5", "expect": "unsupported", "declines": "comparison of Double and Decimal (DuckDB and HANA convert differently)", "note": "Task 2 declines it: DOUBLE vs a decimal literal"}
 {"id": "where-double-vs-int-literal", "sql": "SELECT id FROM h.probe.nums WHERE f = 3", "expect": "agrees"}
 {"id": "where-double-vs-negative-decimal", "sql": "SELECT id FROM h.probe.nums WHERE f > -2.5", "expect": "unsupported", "declines": "comparison of Double and Decimal (DuckDB and HANA convert differently)", "note": "declined as a DOUBLE column compared with a decimal literal"}
+{"id": "where-int-vs-negative-decimal", "sql": "SELECT id FROM h.probe.nums WHERE i > -2.5", "expect": "agrees", "note": "a negated decimal literal is a literal"}
 {"id": "where-double-vs-decimal-col", "sql": "SELECT id FROM h.probe.nums WHERE f > d", "expect": "agrees"}
 {"id": "where-null-literal", "sql": "SELECT id FROM h.probe.nums WHERE i = NULL", "expect": "agrees", "rows": "empty", "note": "= NULL is never true"}
 {"id": "str-eq-literal", "sql": "SELECT id FROM h.probe.texts WHERE s = 'apple'", "expect": "agrees"}
