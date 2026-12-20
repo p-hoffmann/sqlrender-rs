@@ -31,7 +31,9 @@ pub fn translate(
 /// HANA SQL: statements are split and joined as [`translate`] does it, and each is read by the
 /// HANA dialect and written for the target without SqlRender's rules. A HANA construct without
 /// a verified translation for the target is [`TranslateError::Unsupported`]; it is never passed
-/// through.
+/// through. `"duckdb"` input is [`TranslateError::Unsupported`] here for `"hana"` and every
+/// known target: it translates to HANA only, through [`crate::translate_duckdb_to_hana()`]. An
+/// unknown target is [`TranslateError::UnknownDialect`], whatever the source.
 pub fn translate_from(
     sql: &str,
     source: &str,
@@ -39,6 +41,18 @@ pub fn translate_from(
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
     let source: SourceDialect = source.parse()?;
+    if source == SourceDialect::DuckDb {
+        // Its one target, HANA (not a target here), needs the HANA catalog to resolve names. Any
+        // other target name must still be a known one.
+        if !target.trim().eq_ignore_ascii_case("hana") {
+            TargetDialect::from_name(target)?;
+        }
+        return Err(TranslateError::Unsupported {
+            construct: "DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"
+                .to_string(),
+            target: target.to_string(),
+        });
+    }
     let target = TargetDialect::from_name(target)?;
     match source {
         SourceDialect::SqlServer => translate(sql, target, opts),
@@ -47,7 +61,60 @@ pub fn translate_from(
             let out: Vec<Translated> = out.into_iter().map(Some).collect();
             Ok(join(&out, terminated))
         }
+        SourceDialect::DuckDb => unreachable!("returned above"),
     }
+}
+
+/// Translates one DuckDB query into SAP HANA SQL that returns the same rows, for running the
+/// query on HANA instead of on DuckDB.
+///
+/// `catalog_alias` is the name the HANA database is attached under in DuckDB (`h` in
+/// `h.cdm.person`); every table must be in it, as `<catalog_alias>.<schema>.<table>`, or, with
+/// a `default_schema` (the DuckDB session's default is that catalog and schema), as
+/// `<schema>.<table>` or `<table>`. A `WITH` query's own names are its own. `catalog` gives
+/// HANA's spelling of each schema, table and column, and each column's type; DuckDB matches
+/// names ignoring case.
+///
+/// With a `default_schema`, a one- or two-part name is taken to be a HANA table, but DuckDB
+/// may resolve it otherwise: a temporary table of the session with that name comes first, and
+/// `x.t` may be table `t` of a DuckDB catalog `x` (`temp`, `system`, `memory`, or another
+/// attached database). The caller must rule both out (or pass no `default_schema`); this
+/// function cannot see DuckDB's session.
+///
+/// The result's select list is exactly [`crate::PushdownSql::columns`] items, aliased `"c1"` …
+/// `"cN"` in order; `*` and `t.*` are expanded from `catalog`. Anything without a translation
+/// known to give DuckDB's result (another statement kind, another catalog, a parameter, a
+/// function, a comparison of operands DuckDB and HANA convert differently, …) is
+/// [`TranslateError::Unsupported`], with `target` `"hana"`.
+///
+/// # The caller's part
+///
+/// "The same rows" holds only when the caller does all of this (trex's pushdown does):
+///
+/// - DuckDB sees each HANA column with the type trex's HANA scan gives it (`map_hana_type`:
+///   `TINYINT` and `SMALLINT` as `SMALLINT`, `REAL` as `FLOAT`, `DECIMAL` and `SMALLDECIMAL` as
+///   `DOUBLE`, `DATE`, `TIME`, `SECONDDATE` and `TIMESTAMP` as ISO text). The translation
+///   computes what DuckDB computes on those types.
+/// - DuckDB binds the statement first (trex: `DESCRIBE`), and a statement it rejects is not
+///   pushed down. The translation does not repeat DuckDB's binder: it may translate a statement
+///   DuckDB would reject (the select list of an `EXISTS` subquery, for one, is written
+///   `SELECT 1`).
+/// - Each result column is cast to DuckDB's type of it, from that `DESCRIBE`. HANA's result
+///   type may differ where every value converts exactly: HANA's `INTEGER` for DuckDB's `BIGINT`
+///   or `HUGEINT`, and a HANA `DECIMAL` returned as it is, which must be converted to `DOUBLE`
+///   as trex's scan converts a `DECIMAL` column (hdbconnect's `BigDecimal` to `f64`).
+/// - A statement that fails on HANA (a division by zero, for one) is run on DuckDB instead.
+/// - The reverse is an accepted difference: where DuckDB fails at run time (an `INTEGER`
+///   overflow, a `SUM` past `HUGEINT`), HANA may return a value.
+pub fn translate_duckdb_to_hana(
+    sql: &str,
+    catalog_alias: &str,
+    default_schema: Option<&str>,
+    catalog: &dyn crate::HanaCatalog,
+) -> Result<crate::PushdownSql, TranslateError> {
+    guarded(std::panic::AssertUnwindSafe(|| {
+        ast::duckdb_to_hana::translate(sql, catalog_alias, default_schema, catalog)
+    }))?
 }
 
 /// The translation of each statement of HANA `sql` (split as [`translate`] splits), and
@@ -169,6 +236,13 @@ pub fn translate_single_statement(
 }
 
 fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCtx, TranslateError> {
+    if target == TargetDialect::Hana {
+        return Err(TranslateError::Unsupported {
+            construct: "OHDSI SQL or HANA input (HANA is a target of DuckDB input only)"
+                .to_string(),
+            target: target.name().to_string(),
+        });
+    }
     let session_id = match &opts.session_id {
         Some(id) => {
             validate_session_id(id)?;

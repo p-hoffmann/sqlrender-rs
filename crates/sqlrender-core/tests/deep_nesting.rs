@@ -1,10 +1,12 @@
 //! The deepest statements polyglot's complexity guard accepts translate on a thread with a
-//! small stack, for every supported target: the core and polyglot grow the stack
+//! small stack, for every supported target and for the DuckDB → HANA pushdown
+//! (`translate_duckdb_to_hana`): the core and polyglot grow the stack
 //! (`src/stack.rs`), so a caller's thread size (a JVM thread, R's main thread) cannot turn deep
 //! SQL into a stack overflow, which would abort the process.
 
 use sqlrender_core::{
-    supported_dialects, translate, TranslateError, TranslateOptions, __STACK_RED_ZONE,
+    supported_dialects, translate, translate_duckdb_to_hana, HanaCatalog, HanaColumn, HanaTable,
+    TranslateError, TranslateOptions, __STACK_RED_ZONE,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -13,6 +15,13 @@ use std::sync::{Arc, Mutex, OnceLock};
 const MAX_CASE: usize = 510;
 /// The deepest parenthesis nesting the guard accepts (512 gives `E_GUARD_…`).
 const MAX_PARENS: usize = 511;
+
+/// The deepest `CASE` nesting the guard accepts in [`nested_case_over_person`], which the
+/// guard counts one level deeper than [`nested_case`] (`MAX_CASE` gives
+/// `E_GUARD_AST_DEPTH_EXCEEDED: value 513`).
+const MAX_PUSHDOWN_CASE: usize = MAX_CASE - 1;
+/// The deepest parenthesis nesting the guard accepts in [`nested_parens_over_person`].
+const MAX_PUSHDOWN_PARENS: usize = MAX_PARENS - 1;
 
 const SMALL_STACK: usize = 256 * 1024;
 /// Just more than the red zone: the core does not switch stacks when it enters polyglot, so
@@ -258,4 +267,119 @@ fn deepest_spark_insert_values_rewrite_on_the_red_zone_plus_1_mib() {
 fn deepest_spark_insert_query_rewrite_on_the_red_zone_plus_1_mib() {
     assert_spark_insert_on_small_stack(false, MAX_CASE, case_value);
     assert_spark_insert_on_small_stack(false, MAX_PARENS, paren_value);
+}
+
+/// The one HANA table of the DuckDB → HANA cases: `CDM.PERSON (PERSON_ID INTEGER)`.
+struct PersonCatalog;
+
+impl HanaCatalog for PersonCatalog {
+    fn schema(&self, name: &str) -> Option<String> {
+        name.eq_ignore_ascii_case("cdm").then(|| "CDM".to_string())
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<HanaTable> {
+        (schema == "CDM" && name.eq_ignore_ascii_case("person")).then(|| HanaTable {
+            name: "PERSON".to_string(),
+            columns: vec![HanaColumn {
+                name: "PERSON_ID".to_string(),
+                data_type: "INTEGER".to_string(),
+            }],
+        })
+    }
+}
+
+/// `SELECT <value(depth)> FROM h.cdm.person`, over the column `person_id`.
+fn duckdb_select(value: String) -> String {
+    format!("SELECT {value} FROM h.cdm.person")
+}
+
+fn nested_case_over_person(depth: usize) -> String {
+    let mut s = String::from("person_id");
+    for _ in 0..depth {
+        s = format!("CASE WHEN person_id = 1 THEN {s} ELSE 0 END");
+    }
+    duckdb_select(s)
+}
+
+fn nested_parens_over_person(depth: usize) -> String {
+    duckdb_select(format!(
+        "{}person_id{}",
+        "(".repeat(depth),
+        ")".repeat(depth)
+    ))
+}
+
+/// The DuckDB → HANA pushdown of `sql` on a thread of `stack` bytes.
+fn pushdown_on(stack: usize, sql: &str) -> Result<String, TranslateError> {
+    let sql = sql.to_string();
+    on_thread(stack, move || {
+        translate_duckdb_to_hana(&sql, "h", None, &PersonCatalog).map(|p| p.sql)
+    })
+}
+
+/// `sql` is pushed down on a thread of `stack` bytes as on [`LARGE_STACK`]: translated, all
+/// `depth` levels of `marker` kept (never a stack overflow, which would abort the process).
+fn assert_pushdown_on(stack: usize, sql: &str, marker: &str, depth: usize) {
+    let out = pushdown_on(stack, sql);
+    assert_eq!(
+        out,
+        pushdown_on(LARGE_STACK, sql),
+        "differs from the large stack's"
+    );
+    let out = out.unwrap_or_else(|e| panic!("not translated at the guard's maximum depth: {e}"));
+    let count = out.to_ascii_uppercase().matches(marker).count();
+    assert!(count >= depth, "{count} of {depth} levels kept");
+}
+
+#[test]
+fn deepest_nested_case_pushes_down_to_hana_on_a_small_stack() {
+    assert_pushdown_on(
+        SMALL_STACK,
+        &nested_case_over_person(MAX_PUSHDOWN_CASE),
+        "CASE",
+        MAX_PUSHDOWN_CASE,
+    );
+}
+
+#[test]
+fn deepest_nested_parentheses_push_down_to_hana_on_a_small_stack() {
+    assert_pushdown_on(
+        SMALL_STACK,
+        &nested_parens_over_person(MAX_PUSHDOWN_PARENS),
+        "(",
+        MAX_PUSHDOWN_PARENS,
+    );
+}
+
+#[test]
+fn deepest_nested_case_pushes_down_to_hana_on_the_red_zone_plus_1_mib() {
+    assert_pushdown_on(
+        RED_ZONE_PLUS_1_MIB,
+        &nested_case_over_person(MAX_PUSHDOWN_CASE),
+        "CASE",
+        MAX_PUSHDOWN_CASE,
+    );
+}
+
+#[test]
+fn deepest_nested_parentheses_push_down_to_hana_on_the_red_zone_plus_1_mib() {
+    assert_pushdown_on(
+        RED_ZONE_PLUS_1_MIB,
+        &nested_parens_over_person(MAX_PUSHDOWN_PARENS),
+        "(",
+        MAX_PUSHDOWN_PARENS,
+    );
+}
+
+#[test]
+fn one_level_deeper_is_declined_by_the_pushdown_guard() {
+    for sql in [
+        nested_case_over_person(MAX_PUSHDOWN_CASE + 1),
+        nested_parens_over_person(MAX_PUSHDOWN_PARENS + 1),
+    ] {
+        match pushdown_on(SMALL_STACK, &sql) {
+            Err(TranslateError::Engine(m)) => assert!(m.contains("E_GUARD_"), "{m}"),
+            other => panic!("expected the depth guard's error, got {other:?}"),
+        }
+    }
 }
