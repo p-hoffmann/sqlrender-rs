@@ -393,8 +393,10 @@ fn limit_and_offset() {
     );
     // Ordered by every GROUP BY expression: no two rows are equal in the order.
     assert_eq!(
-        hana("select gender_concept_id, count(*) from h.cdm.person group by gender_concept_id \
-              order by gender_concept_id limit 2"),
+        hana(
+            "select gender_concept_id, count(*) from h.cdm.person group by gender_concept_id \
+              order by gender_concept_id limit 2"
+        ),
         r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY "PERSON"."GENDER_CONCEPT_ID" NULLS LAST LIMIT 2"#
     );
     // In a WITH query: with a LIMIT the order is written, without it is not observable.

@@ -933,8 +933,8 @@ impl Translator<'_> {
                         e => e,
                     })
                 };
-                let total = !by.is_empty()
-                    && (scope.total(&by) || outputs().all(|e| by.contains(&e)));
+                let total =
+                    !by.is_empty() && (scope.total(&by) || outputs().all(|e| by.contains(&e)));
                 if !total && !is_zero(&limit.this) {
                     return unsupported(
                         "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row",
