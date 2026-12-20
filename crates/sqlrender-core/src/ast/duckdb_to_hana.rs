@@ -171,7 +171,10 @@
 //! The top-level select list is aliased `"c1"` … `"cN"`, `*` and `t.*` expanded from the
 //! catalog in table order, so the caller reads the result by position. The caller casts each
 //! column to DuckDB's type of it, so a result type may differ where every value converts
-//! exactly (HANA's `INTEGER` for DuckDB's `BIGINT`, a `DATE` for a `TIMESTAMP` at midnight).
+//! exactly (HANA's `INTEGER` for DuckDB's `BIGINT`, a bare `DECIMAL` the caller converts as
+//! trex's scan does). A `TIMESTAMP` at midnight (`date_trunc`) is not an output column: its
+//! text differs from HANA's `DATE`. The caller's part is in
+//! [`crate::translate_duckdb_to_hana()`]'s documentation.
 //!
 //! ## Order
 //!
@@ -334,13 +337,13 @@ fn comparable(a: Class, b: Class) -> bool {
     }
 }
 
-/// Whether DuckDB and HANA group, sort and tell apart values of class `c` alike.
 /// Whether values of class `c` that are equal are the same bits: not `DOUBLE` or `REAL`, where
 /// -0.0 equals 0.0 (rows equal in such a key may still differ in output).
 fn exact(c: Class) -> bool {
     !matches!(c, Class::Double | Class::Real)
 }
 
+/// Whether DuckDB and HANA group, sort and tell apart values of class `c` alike.
 fn orderable(c: Class) -> bool {
     c != Class::Null && comparable(c, c)
 }
@@ -1443,7 +1446,6 @@ impl Scope<'_, '_> {
         }
     }
 
-    /// The expressions of a `GROUP BY`, as written for HANA.
     /// The expressions of a `GROUP BY`, as written for HANA, and whether all are [`exact`].
     fn group_by(&self, g: GroupBy) -> Result<(Vec<Expression>, bool)> {
         if g.all.is_some() || g.totals {
