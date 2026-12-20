@@ -263,3 +263,8 @@
 {"id": "boolean-aggregates", "sql": "SELECT min(flag), max(flag), count(DISTINCT flag) FROM h.probe.nums", "expect": "agrees"}
 {"id": "boolean-distinct-group", "sql": "SELECT DISTINCT flag FROM h.probe.nums", "expect": "agrees"}
 {"id": "boolean-compare-columns", "sql": "SELECT a.id, b.id FROM h.probe.nums AS a INNER JOIN h.probe.nums AS b ON a.flag < b.flag", "expect": "agrees"}
+{"id": "signed-zero-select", "sql": "SELECT id, f FROM h.probe.zeros", "expect": "agrees", "note": "0.0 and -0.0 stored and returned, bit for bit"}
+{"id": "signed-zero-negate", "sql": "SELECT id, -f FROM h.probe.zeros", "expect": "agrees"}
+{"id": "signed-zero-group-by", "sql": "SELECT f, count(*) FROM h.probe.zeros GROUP BY f", "expect": "agrees", "note": "which zero a group of 0.0 and -0.0 shows"}
+{"id": "signed-zero-distinct", "sql": "SELECT DISTINCT f FROM h.probe.zeros", "expect": "agrees"}
+{"id": "signed-zero-min-max", "sql": "SELECT min(f), max(f) FROM h.probe.zeros WHERE f < 1", "expect": "agrees"}

@@ -82,3 +82,9 @@ INSERT INTO types VALUES (4, 7, -5, 3.0, -2.5, 0, '', '', '10:30:00', '2020-01-1
 INSERT INTO types VALUES (5, 200, 0, 16777217, 0.3, 123.456, 'zebra ', 'zebra', '09:05:01', '1999-12-31 23:59:59');
 INSERT INTO types VALUES (6, 7, 3, 0.3, NULL, 0.5, 'a~b', 'A~B', '10:30:00', '2020-01-15 10:30:00');
 
+-- 0.0 and -0.0 in a DOUBLE column: equal, different bits.
+CREATE TABLE zeros (id INTEGER, f DOUBLE);
+INSERT INTO zeros VALUES (1, CAST(0 AS DOUBLE));
+INSERT INTO zeros VALUES (2, -CAST(0 AS DOUBLE));
+INSERT INTO zeros VALUES (3, NULL);
+INSERT INTO zeros VALUES (4, CAST(1 AS DOUBLE));

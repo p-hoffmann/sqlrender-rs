@@ -369,7 +369,10 @@ fn comparable(a: Class, b: Class) -> bool {
 }
 
 /// Whether values of class `c` that are equal are the same bits: not `DOUBLE` or `REAL`, where
-/// -0.0 equals 0.0 (rows equal in such a key may still differ in output).
+/// -0.0 equals 0.0 (rows equal in such a key may still differ in output). A group, a `DISTINCT`
+/// row, `min` and `max` of 0.0 and -0.0 show one of them on each engine; the probes
+/// `signed-zero-*` (`fixtures/duckdb_to_hana/probes.jsonl`) check that DuckDB and HANA show the
+/// same one.
 fn exact(c: Class) -> bool {
     !matches!(c, Class::Double | Class::Real)
 }
