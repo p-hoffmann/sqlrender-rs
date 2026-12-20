@@ -40,6 +40,21 @@ jobs:
           path: ${{ runner.temp }}/hana-gate/
           if-no-files-found: ignore
 
+  # sqlrender-core with only the duckdb-to-hana feature (what a DuckDB → HANA-only consumer
+  # such as trex's HANA scan builds): it builds without warnings and its tests pass.
+  duckdb-to-hana-only:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --locked -p sqlrender-core --no-default-features --features duckdb-to-hana
+      - run: cargo clippy --locked -p sqlrender-core --no-default-features --features duckdb-to-hana -- -D warnings
+      - run: cargo test --locked -p sqlrender-core --no-default-features --features duckdb-to-hana --lib --test duckdb_to_hana
+
   # The stack tests in release too: frames and inlining differ from debug, and only the Java
   # tests would otherwise see a release build.
   deep-nesting-release:

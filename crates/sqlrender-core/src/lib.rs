@@ -24,37 +24,67 @@
 //! loudly it is kept. Every intentional difference, per target, with why and how it was
 //! checked, is listed in the README section
 //! ["Where output differs from SqlRender"](https://github.com/p-hoffmann/sqlrender-rs#where-output-differs-from-sqlrender).
+//!
+//! # Features
+//!
+//! - `sqlrender` (default): everything above: [`translate()`], [`render()`], [`split_sql`],
+//!   [`transpile()`] and the rest of the API.
+//! - `duckdb-to-hana` (default): [`translate_duckdb_to_hana()`]. With `default-features = false`
+//!   and this feature alone, only DuckDB → HANA is built (polyglot's DuckDB reader, its
+//!   DuckDB → HANA rewrites and its HANA writer), for consumers that need nothing else.
 
 pub(crate) mod ast;
+#[cfg(feature = "sqlrender")]
 pub mod bindings;
+#[cfg(feature = "sqlrender")]
 mod check;
+#[cfg(feature = "sqlrender")]
 pub mod dialect;
 pub mod error;
+#[cfg(feature = "sqlrender")]
 pub(crate) mod hints;
+#[cfg(feature = "sqlrender")]
 pub mod options;
+#[cfg(feature = "sqlrender")]
 pub mod render;
+#[cfg(feature = "sqlrender")]
 mod spark_insert;
+#[cfg(feature = "sqlrender")]
 pub mod split;
 mod stack;
+#[cfg(feature = "sqlrender")]
 pub(crate) mod tokenize;
 mod translate;
+#[cfg(feature = "sqlrender")]
 mod transpile;
 
+#[cfg(feature = "duckdb-to-hana")]
 pub use ast::duckdb_to_hana::{HanaCatalog, HanaColumn, HanaTable, PushdownSql};
+#[cfg(feature = "sqlrender")]
 pub use check::translate_check;
+#[cfg(feature = "sqlrender")]
 pub use dialect::{supported_dialects, temp_table_prefix, SourceDialect, TargetDialect};
 pub use error::{RenderError, TranslateError};
+#[cfg(feature = "sqlrender")]
 pub use options::{
     generate_session_id, global_session_id, ParamStyle, ParamType, TranslateOptions,
 };
+#[cfg(feature = "sqlrender")]
 pub use render::{render, render_check};
+#[cfg(feature = "sqlrender")]
 pub use spark_insert::{spark_handle_insert, spark_insert_targets};
+#[cfg(feature = "sqlrender")]
 pub use split::split_sql;
+#[cfg(feature = "sqlrender")]
 #[doc(hidden)]
-pub use translate::{__translate_statement_empty_pipeline, guarded};
-pub use translate::{
-    translate, translate_duckdb_to_hana, translate_from, translate_single_statement,
-};
+pub use translate::__translate_statement_empty_pipeline;
+#[doc(hidden)]
+pub use translate::guarded;
+#[cfg(feature = "duckdb-to-hana")]
+pub use translate::translate_duckdb_to_hana;
+#[cfg(feature = "sqlrender")]
+pub use translate::{translate, translate_from, translate_single_statement};
+#[cfg(feature = "sqlrender")]
 pub use transpile::transpile;
 
 /// The red zone of the core's stack growth (`stack.rs`): polyglot's. Not part of the API.
@@ -63,6 +93,7 @@ pub const __STACK_RED_ZONE: usize = stack::RED_ZONE;
 
 /// Every marker the translator puts into polyglot's tree while it works. None may appear in
 /// translated SQL; `tests/leak.rs` checks that. Not part of the API.
+#[cfg(feature = "sqlrender")]
 #[doc(hidden)]
 pub fn __internal_markers() -> &'static [&'static str] {
     ast::transforms::MARKERS

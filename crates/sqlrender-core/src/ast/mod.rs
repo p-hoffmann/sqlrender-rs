@@ -140,18 +140,27 @@
 //! `alter_table_include_column_keyword` off for DuckDB and SQLite
 //! (`ohdsi_dialect::writer_settings`).
 
+#[cfg(feature = "duckdb-to-hana")]
 pub(crate) mod duckdb_to_hana;
+#[cfg(feature = "sqlrender")]
 pub(crate) mod hana_dialect;
+#[cfg(feature = "sqlrender")]
 mod ohdsi_dialect;
+#[cfg(feature = "sqlrender")]
 pub(crate) mod profile;
+#[cfg(feature = "sqlrender")]
 pub(crate) mod spark_insert;
+#[cfg(feature = "sqlrender")]
 pub(crate) mod transforms;
 
+#[cfg(feature = "sqlrender")]
 use crate::dialect::TargetDialect;
 use crate::error::TranslateError;
 use polyglot_sql::Expression;
+#[cfg(feature = "sqlrender")]
 use std::cell::RefCell;
 
+#[cfg(feature = "sqlrender")]
 /// Per-call context for OHDSI transforms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TransformCtx {
@@ -171,12 +180,15 @@ pub(crate) struct TransformCtx {
     pub fragment: bool,
 }
 
+#[cfg(feature = "sqlrender")]
 /// One OHDSI rewrite over a whole statement tree.
 pub(crate) type Transform = fn(Expression, &TransformCtx) -> polyglot_sql::Result<Expression>;
 
+#[cfg(feature = "sqlrender")]
 /// One OHDSI rewrite of a statement's text, for input polyglot cannot parse. `None`: unchanged.
 pub(crate) type TextTransform = fn(&str, &TransformCtx) -> Option<String>;
 
+#[cfg(feature = "sqlrender")]
 /// Which OHDSI transforms run for one call, and through which write dialect.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pipeline {
@@ -195,6 +207,7 @@ pub(crate) struct Pipeline {
     pub ohdsi_writer: bool,
 }
 
+#[cfg(feature = "sqlrender")]
 impl Pipeline {
     /// No OHDSI transforms and polyglot's own write dialect: plain tsql → target.
     pub(crate) const EMPTY: Pipeline = Pipeline {
@@ -206,17 +219,20 @@ impl Pipeline {
     };
 }
 
+#[cfg(feature = "sqlrender")]
 /// Whether translated Oracle SQL ends in a PL/SQL block's `END` (see
 /// [`transforms::oracle::ends_in_block`]).
 pub(crate) fn ends_in_plsql_block(sql: &str) -> bool {
     transforms::oracle::ends_in_block(sql)
 }
 
+#[cfg(feature = "sqlrender")]
 /// The profile of a target that reached the AST layer.
 fn profile_of(t: TargetDialect) -> &'static profile::TargetProfile {
     profile::profile(t)
 }
 
+#[cfg(feature = "sqlrender")]
 /// The OHDSI pipeline for `target`, from its [`profile::TargetProfile`].
 pub(crate) fn pipeline(target: TargetDialect) -> Pipeline {
     let p = profile_of(target);
@@ -229,6 +245,7 @@ pub(crate) fn pipeline(target: TargetDialect) -> Pipeline {
     }
 }
 
+#[cfg(feature = "sqlrender")]
 /// The polyglot write dialect for `t`: OHDSI's own (`ohdsi == true`) or the built-in one.
 pub(crate) fn polyglot_target(t: TargetDialect, ohdsi: bool) -> &'static str {
     let p = profile_of(t);
@@ -239,18 +256,22 @@ pub(crate) fn polyglot_target(t: TargetDialect, ohdsi: bool) -> &'static str {
     }
 }
 
+#[cfg(feature = "sqlrender")]
 struct Active {
     ctx: TransformCtx,
     pipeline: Pipeline,
 }
 
+#[cfg(feature = "sqlrender")]
 thread_local! {
     static ACTIVE: RefCell<Option<Active>> = const { RefCell::new(None) };
 }
 
+#[cfg(feature = "sqlrender")]
 /// Clears the thread-local context on drop, including during unwinding.
 struct ActiveGuard(Option<Active>);
 
+#[cfg(feature = "sqlrender")]
 impl ActiveGuard {
     fn set(ctx: &TransformCtx, pipeline: Pipeline) -> Self {
         let prev = ACTIVE.with(|a| {
@@ -263,6 +284,7 @@ impl ActiveGuard {
     }
 }
 
+#[cfg(feature = "sqlrender")]
 impl Drop for ActiveGuard {
     fn drop(&mut self) {
         let prev = self.0.take();
@@ -270,6 +292,7 @@ impl Drop for ActiveGuard {
     }
 }
 
+#[cfg(feature = "sqlrender")]
 /// Which half of the active pipeline to run.
 #[derive(Debug, Clone, Copy)]
 enum Side {
@@ -278,11 +301,13 @@ enum Side {
     Target,
 }
 
+#[cfg(feature = "sqlrender")]
 /// The target of the active OHDSI call; `None` without one.
 fn active_target() -> Option<TargetDialect> {
     ACTIVE.with(|a| a.borrow().as_ref().map(|a| a.ctx.target))
 }
 
+#[cfg(feature = "sqlrender")]
 /// Runs one side of the active OHDSI pipeline on `expr`. Without an active call this is the
 /// identity.
 fn run_active(side: Side, expr: Expression) -> polyglot_sql::Result<Expression> {
@@ -298,6 +323,7 @@ fn run_active(side: Side, expr: Expression) -> polyglot_sql::Result<Expression> 
     transforms.iter().try_fold(expr, |e, t| t(e, &ctx))
 }
 
+#[cfg(feature = "sqlrender")]
 /// Translates one statement (no terminator, no hints) for `ctx.target`.
 /// `statement` is the 1-based statement number used in parse errors.
 pub(crate) fn translate_statement(
@@ -309,6 +335,7 @@ pub(crate) fn translate_statement(
         .map(transforms::date_guard::restore_date_calls)
 }
 
+#[cfg(feature = "sqlrender")]
 pub(crate) fn translate_statement_with(
     stmt: &str,
     ctx: &TransformCtx,
@@ -347,6 +374,7 @@ pub(crate) fn translate_statement_with(
     translate_unexpanded(stmt, ctx, pipeline, statement)
 }
 
+#[cfg(feature = "sqlrender")]
 /// [`translate_statement_with`] without the expansion step (an expansion part may be the
 /// statement itself).
 fn translate_unexpanded(
@@ -389,6 +417,7 @@ fn translate_unexpanded(
     })
 }
 
+#[cfg(feature = "sqlrender")]
 /// General sqlglot-style transpile between two polyglot dialect names (plus `"ohdsi"` as a
 /// read dialect). See [`crate::transpile()`] for the contract.
 pub(crate) fn transpile_general(
@@ -439,6 +468,7 @@ pub(crate) fn transpile_general(
     polyglot_sql::transpile_by_name(sql, read, write).map_err(engine)
 }
 
+#[cfg(feature = "sqlrender")]
 fn transpile(stmt: &str, target: &str) -> polyglot_sql::Result<String> {
     let out = transpile_ohdsi(stmt, target)?;
     Ok(out.join(";\n"))
@@ -471,6 +501,7 @@ fn complexity_guard() -> polyglot_sql::ComplexityGuardOptions {
     guard
 }
 
+#[cfg(feature = "sqlrender")]
 /// `polyglot_sql::transpile_by_name(sql, "ohdsi", target)` under [`complexity_guard`].
 fn transpile_ohdsi(sql: &str, target: &str) -> polyglot_sql::Result<Vec<String>> {
     ohdsi_dialect::ensure_registered()?;
@@ -478,11 +509,13 @@ fn transpile_ohdsi(sql: &str, target: &str) -> polyglot_sql::Result<Vec<String>>
     polyglot_sql::transpile_with_by_name(sql, ohdsi_dialect::NAME, target, &opts)
 }
 
+#[cfg(feature = "sqlrender")]
 /// One statement of OHDSI SQL parsed as the translator reads it, before any transform.
 pub(crate) fn parse_source(sql: &str) -> polyglot_sql::Result<Vec<Expression>> {
     parse(sql, ohdsi_dialect::NAME)
 }
 
+#[cfg(feature = "sqlrender")]
 /// `polyglot_sql::parse_by_name(sql, dialect)` under [`complexity_guard`].
 pub(crate) fn parse(sql: &str, dialect: &str) -> polyglot_sql::Result<Vec<Expression>> {
     ohdsi_dialect::ensure_registered()?;
@@ -490,6 +523,21 @@ pub(crate) fn parse(sql: &str, dialect: &str) -> polyglot_sql::Result<Vec<Expres
         polyglot_sql::Error::Internal(format!("dialect {dialect} is not registered"))
     })?;
     d.parse_with_options(
+        sql,
+        &polyglot_sql::ParseOptions {
+            complexity_guard: Some(complexity_guard()),
+        },
+    )
+}
+
+/// `sql` read by polyglot's built-in `dialect` under [`complexity_guard`], without the OHDSI
+/// dialects.
+#[cfg(feature = "duckdb-to-hana")]
+fn parse_builtin(
+    sql: &str,
+    dialect: polyglot_sql::DialectType,
+) -> polyglot_sql::Result<Vec<Expression>> {
+    polyglot_sql::Dialect::get(dialect).parse_with_options(
         sql,
         &polyglot_sql::ParseOptions {
             complexity_guard: Some(complexity_guard()),
@@ -526,6 +574,7 @@ fn engine_error(e: &polyglot_sql::Error) -> TranslateError {
     }
 }
 
+#[cfg(feature = "sqlrender")]
 /// Whether `wrapped` (`SELECT <stmt>`) reads as a single expression fragment: one projection
 /// that is not an alias written without `AS`, and no clause at all. Otherwise the `SELECT`
 /// retry would turn broken statements into confident garbage (`SELEC a FROM t` read as
@@ -557,11 +606,13 @@ fn is_fragment(wrapped: &str) -> bool {
         && !s.distinct
 }
 
+#[cfg(feature = "sqlrender")]
 fn strip_select(sql: &str) -> Option<&str> {
     let head = sql.get(..7)?;
     head.eq_ignore_ascii_case("SELECT ").then(|| &sql[7..])
 }
 
+#[cfg(feature = "sqlrender")]
 #[cfg(test)]
 mod tests {
     use super::*;
