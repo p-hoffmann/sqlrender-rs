@@ -24,6 +24,11 @@ INSERT INTO texts VALUES (9, 'Zebra', 'zebra');
 INSERT INTO texts VALUES (10, '日本', '日本');
 INSERT INTO texts VALUES (11, 'a😀b', 'İ');
 INSERT INTO texts VALUES (12, 'éte', 'ÉTE');
+-- Text that UTF-8 (DuckDB, code points) and CESU-8/UTF-16 (HANA) may order differently:
+-- U+E000 to U+FFFF against characters past U+FFFF.
+INSERT INTO texts VALUES (13, '～', '😀');
+INSERT INTO texts VALUES (14, '😀', '～');
+INSERT INTO texts VALUES (15, 'z', '𐀀z');
 
 CREATE TABLE persons (person_id INTEGER, name NVARCHAR(20), gender_concept_id INTEGER, year_of_birth INTEGER);
 INSERT INTO persons VALUES (1, 'Ann', 8532, 1980);

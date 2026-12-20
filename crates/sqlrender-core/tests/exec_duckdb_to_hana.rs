@@ -1174,12 +1174,20 @@ struct DecimalAsDouble {
     correctly_rounded: f64,
 }
 
+/// Texts that UTF-8 (code point) order and UTF-16 code unit order sort differently: U+E000 to
+/// U+FFFF against characters past U+FFFF (the probe seed's `texts` holds them too).
+const TEXT_ORDER: [&str; 4] = ["\u{FF5E}", "\u{1F600}", "\u{E000}z", "\u{10000}z"];
+
 /// What [`hana_behaviour`] asserts.
 struct Behaviour {
     /// The length of `A || B`, two NVARCHAR(5000) of 3000 characters.
     concat_chars: usize,
     /// The length of `REPLACE(A, 'a', 'aaaa')`, an NVARCHAR(5000) of 3000 `a`.
     replace_chars: usize,
+    /// [`TEXT_ORDER`] in HANA's `ORDER BY` of an `NVARCHAR` column.
+    hana_text_order: Vec<String>,
+    /// [`TEXT_ORDER`] in DuckDB's `ORDER BY` of a `VARCHAR` column.
+    duckdb_text_order: Vec<String>,
     decimals: Vec<DecimalAsDouble>,
 }
 
@@ -1190,6 +1198,10 @@ struct Behaviour {
 ///   scan uses: they differ on at least one of [`LONG_DECIMALS`], on [`DECIMAL_EXAMPLE`] as
 ///   documented, where hdbconnect is correctly rounded. So a `DECIMAL` that reaches an output
 ///   column unchanged is returned uncast, for trex's scan to convert.
+/// - Text order (I2): HANA orders `NVARCHAR` by UTF-16 code units, DuckDB `VARCHAR` by code
+///   points, so they sort [`TEXT_ORDER`] differently, and the translation never orders text
+///   (`sortable` in `duckdb_to_hana.rs`). Should HANA ever order as DuckDB does, text ordering
+///   can be pushed down again.
 /// - Ruling O: `||` and `REPLACE` with results past 5000 characters, from `NVARCHAR(5000)`
 ///   columns, neither fail nor truncate on HANA: the whole string comes back. Both stay declined
 ///   until trex's handling of such values is checked; a change here changes that question.
@@ -1213,6 +1225,15 @@ fn hana_behaviour() {
         out,
         "- `REPLACE(A, 'a', 'aaaa')`, NVARCHAR(5000) of 3000 characters: {} characters",
         found.replace_chars
+    );
+    let escaped = |v: &[String]| -> Vec<String> {
+        v.iter().map(|t| t.escape_unicode().to_string()).collect()
+    };
+    let _ = writeln!(
+        out,
+        "- `ORDER BY` of text: HANA {:?}, DuckDB {:?}",
+        escaped(&found.hana_text_order),
+        escaped(&found.duckdb_text_order)
     );
     let differ: Vec<&DecimalAsDouble> = found
         .decimals
@@ -1245,6 +1266,17 @@ fn hana_behaviour() {
         f.write_all(b"\n").unwrap();
     }
 
+    assert_eq!(
+        found.duckdb_text_order,
+        ["\u{E000}z", "\u{FF5E}", "\u{10000}z", "\u{1F600}"],
+        "DuckDB's text order (code points)"
+    );
+    assert_eq!(
+        found.hana_text_order,
+        ["\u{10000}z", "\u{1F600}", "\u{E000}z", "\u{FF5E}"],
+        "HANA's text order (UTF-16 code units): if HANA orders as DuckDB, text order may be \
+         pushed down again"
+    );
     assert_eq!(
         found.concat_chars, 6000,
         "Ruling O: `||` past 5000 characters"
@@ -1314,11 +1346,39 @@ fn hana_findings(hana: &hdbconnect::Connection) -> Result<Behaviour, String> {
     let concat_chars = hana_text_length(hana, "SELECT A || B FROM LONGTEXT")?;
     let replace_chars = hana_text_length(hana, "SELECT REPLACE(A, 'a', 'aaaa') FROM LONGTEXT")?;
 
+    run("CREATE COLUMN TABLE TEXTORDER (S NVARCHAR(10))")?;
+    for t in TEXT_ORDER {
+        run(&format!("INSERT INTO TEXTORDER VALUES ('{t}')"))?;
+    }
+    let rs = hana
+        .query("SELECT S FROM TEXTORDER ORDER BY S")
+        .map_err(|e| hana_error(&e))?;
+    let mut hana_text_order = Vec::new();
+    for row in rs {
+        let mut row = row.map_err(|e| hana_error(&e))?;
+        match row.next_value() {
+            Some(HdbValue::STRING(t)) => hana_text_order.push(t),
+            other => return Err(format!("TEXTORDER: {other:?}")),
+        }
+    }
+    let duck = duckdb::Connection::open_in_memory().map_err(|e| e.to_string())?;
+    let values: Vec<String> = TEXT_ORDER.iter().map(|t| format!("('{t}')")).collect();
+    let mut stmt = duck
+        .prepare(&format!(
+            "SELECT s FROM (VALUES {}) AS v(s) ORDER BY s",
+            values.join(", ")
+        ))
+        .map_err(|e| e.to_string())?;
+    let duckdb_text_order: Vec<String> = stmt
+        .query_map([], |r| r.get(0))
+        .and_then(|rows| rows.collect())
+        .map_err(|e| e.to_string())?;
+    drop(stmt);
+
     run("CREATE COLUMN TABLE DECS (ID INTEGER, X DECIMAL(38,20))")?;
     for (i, x) in LONG_DECIMALS.iter().enumerate() {
         run(&format!("INSERT INTO DECS VALUES ({i}, {x})"))?;
     }
-    let duck = duckdb::Connection::open_in_memory().map_err(|e| e.to_string())?;
     let rs = hana
         .query("SELECT X, CAST(X AS DOUBLE) FROM DECS ORDER BY ID")
         .map_err(|e| hana_error(&e))?;
@@ -1352,6 +1412,8 @@ fn hana_findings(hana: &hdbconnect::Connection) -> Result<Behaviour, String> {
     Ok(Behaviour {
         concat_chars,
         replace_chars,
+        hana_text_order,
+        duckdb_text_order,
         decimals,
     })
 }

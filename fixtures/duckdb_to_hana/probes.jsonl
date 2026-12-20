@@ -34,7 +34,7 @@
 {"id": "str-gt-literal-unicode", "sql": "SELECT id FROM h.probe.texts WHERE s > 'z'", "expect": "agrees"}
 {"id": "str-gte-uppercase", "sql": "SELECT id FROM h.probe.texts WHERE s >= 'Z'", "expect": "agrees"}
 {"id": "str-col-vs-col", "sql": "SELECT id FROM h.probe.texts WHERE s = s2", "expect": "agrees"}
-{"id": "str-col-lt-col", "sql": "SELECT id FROM h.probe.texts WHERE s < s2", "expect": "agrees"}
+{"id": "str-col-lt-col", "sql": "SELECT id FROM h.probe.texts WHERE s < s2", "expect": "unsupported", "declines": "of two texts", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2); a text compares in order only with an ASCII literal"}
 {"id": "date-eq-timestamp", "sql": "SELECT e.id FROM h.probe.events AS e WHERE e.d = e.ts", "expect": "unsupported", "declines": "comparison of DateText and TimestampText (DuckDB and HANA convert differently)", "note": "Ruling L: Task 2 declines comparisons across HANA temporal types (DATE vs TIMESTAMP text differs on trex's DuckDB path)"}
 {"id": "date-lt-timestamp", "sql": "SELECT e.id FROM h.probe.events AS e WHERE e.d < e.ts", "expect": "unsupported", "declines": "comparison of DateText and TimestampText (DuckDB and HANA convert differently)", "note": "Ruling L: Task 2 declines comparisons across HANA temporal types"}
 {"id": "date-gte-timestamp", "sql": "SELECT e.id FROM h.probe.events AS e WHERE e.d >= e.ts", "expect": "unsupported", "declines": "comparison of DateText and TimestampText (DuckDB and HANA convert differently)", "note": "Ruling L: Task 2 declines comparisons across HANA temporal types"}
@@ -44,8 +44,8 @@
 {"id": "order-nulls-last-desc-explicit", "sql": "SELECT id, i FROM h.probe.nums ORDER BY i DESC NULLS LAST, id", "expect": "agrees", "ordered": true}
 {"id": "order-decimal", "sql": "SELECT id, d FROM h.probe.nums ORDER BY d, id", "expect": "agrees", "ordered": true}
 {"id": "order-double-desc", "sql": "SELECT id, f FROM h.probe.nums ORDER BY f DESC, id", "expect": "agrees", "ordered": true}
-{"id": "order-text", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s, id", "expect": "agrees", "ordered": true}
-{"id": "order-text-desc", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s DESC, id", "expect": "agrees", "ordered": true}
+{"id": "order-text", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s, id", "expect": "unsupported", "declines": "ORDER BY Text", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "order-text-desc", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s DESC, id", "expect": "unsupported", "declines": "ORDER BY Text", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
 {"id": "order-date", "sql": "SELECT id, d FROM h.probe.events ORDER BY d, id", "expect": "agrees", "ordered": true}
 {"id": "order-timestamp-desc", "sql": "SELECT id, ts FROM h.probe.events ORDER BY ts DESC, id", "expect": "agrees", "ordered": true}
 {"id": "inner-join", "sql": "SELECT p.name, e.id FROM h.probe.persons AS p INNER JOIN h.probe.events AS e ON p.person_id = e.person_id", "expect": "agrees"}
@@ -92,7 +92,7 @@
 {"id": "avg-int", "sql": "SELECT avg(i) FROM h.probe.nums", "expect": "agrees"}
 {"id": "avg-decimal", "sql": "SELECT avg(d) FROM h.probe.nums", "expect": "unsupported", "declines": "avg of Double", "note": "Task 2 declines it: AVG of DOUBLE (a HANA DECIMAL column)"}
 {"id": "min-max-int", "sql": "SELECT min(i), max(i) FROM h.probe.nums", "expect": "agrees"}
-{"id": "min-max-text", "sql": "SELECT min(s), max(s) FROM h.probe.texts", "expect": "agrees"}
+{"id": "min-max-text", "sql": "SELECT min(s), max(s) FROM h.probe.texts", "expect": "unsupported", "declines": "min of Text", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
 {"id": "min-max-date", "sql": "SELECT min(d), max(ts) FROM h.probe.events", "expect": "agrees"}
 {"id": "group-by-count", "sql": "SELECT gender_concept_id, count(*) FROM h.probe.persons GROUP BY gender_concept_id", "expect": "agrees"}
 {"id": "cast-int-to-varchar", "sql": "SELECT id, CAST(i AS VARCHAR) FROM h.probe.nums", "expect": "agrees"}
@@ -137,7 +137,7 @@
 {"id": "window-whole-frame", "sql": "SELECT id, sum(i) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING), count(*) OVER (PARTITION BY flag ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM h.probe.nums", "expect": "agrees", "rows": "nonempty", "note": "the whole partition, sent without the ORDER BY"}
 {"id": "window-sum-running", "sql": "SELECT id, sum(i) OVER (PARTITION BY flag ORDER BY i DESC), sum(b) OVER (PARTITION BY flag) FROM h.probe.nums", "expect": "agrees", "rows": "nonempty", "note": "peers, a NULL partition (flag) whose sum is NULL"}
 {"id": "window-avg", "sql": "SELECT id, avg(i) OVER (PARTITION BY flag), avg(i) OVER (ORDER BY i) FROM h.probe.nums", "expect": "agrees", "rows": "nonempty", "note": "the DOUBLE quotient of windowed SUM and COUNT, bit for bit"}
-{"id": "window-min-max", "sql": "SELECT id, min(s) OVER (ORDER BY id), max(s) OVER () FROM h.probe.texts", "expect": "agrees", "rows": "nonempty"}
+{"id": "window-min-max", "sql": "SELECT id, min(s) OVER (ORDER BY id), max(s) OVER () FROM h.probe.texts", "expect": "unsupported", "declines": "min of Text", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
 {"id": "window-min-max-temporal", "sql": "SELECT id, max(d) OVER (PARTITION BY person_id), min(ts) OVER (PARTITION BY person_id ORDER BY d) FROM h.probe.events", "expect": "agrees", "rows": "nonempty", "note": "HANA DATE and TIMESTAMP columns (text on DuckDB) of one type each"}
 {"id": "window-max-decimal", "sql": "SELECT id, max(x) OVER (), min(x) OVER (ORDER BY id) FROM h.probe.decs", "expect": "agrees", "rows": "nonempty", "note": "a long DECIMAL(38,20) through a window's min or max, written bare (Ruling N)"}
 {"id": "window-rank", "sql": "SELECT id, rank() OVER (ORDER BY i), dense_rank() OVER (PARTITION BY flag ORDER BY i DESC NULLS FIRST) FROM h.probe.nums", "expect": "agrees", "rows": "nonempty", "note": "peers share a rank; NULLS LAST and NULLS FIRST inside OVER"}
@@ -171,7 +171,7 @@
 {"id": "decimal-min-max", "sql": "SELECT min(x), max(x), count(*) FROM h.probe.decs", "expect": "agrees", "note": "min/max of a long DECIMAL(38,20), written bare (Ruling N)"}
 {"id": "decimal-case-coalesce", "sql": "SELECT id, CASE WHEN id > 2 THEN x END, coalesce(x, NULL) FROM h.probe.decs", "expect": "agrees", "note": "CASE and coalesce keeping a long DECIMAL(38,20) bare (Ruling N)"}
 {"id": "decimal-as-double-where", "sql": "SELECT id FROM h.probe.decs WHERE x > 0.33333333333333333", "expect": "unsupported", "declines": "comparison of Double and Decimal (DuckDB and HANA convert differently)", "note": "Task 2 declines it: a HANA DECIMAL column (DOUBLE in trex) vs a decimal literal"}
-{"id": "order-text-non-bmp", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s DESC, id", "expect": "agrees", "ordered": true, "note": "UTF-8 byte order vs HANA's order with an emoji and a combining sequence"}
+{"id": "order-text-non-bmp", "sql": "SELECT id, s FROM h.probe.texts ORDER BY s DESC, id", "expect": "unsupported", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)", "declines": "ORDER BY Text"}
 {"id": "derived-grouped", "sql": "SELECT b.g, b.n FROM (SELECT gender_concept_id AS g, count(*) AS n FROM h.probe.persons GROUP BY gender_concept_id) AS b WHERE b.n >= 1", "expect": "agrees", "rows": "nonempty", "note": "a subquery in FROM with a NULL group"}
 {"id": "derived-distinct-basequery", "sql": "SELECT basequery.v FROM (SELECT DISTINCT (e.person_id) AS v, count(DISTINCT e.id) AS gr_cnt FROM h.probe.events AS e GROUP BY e.person_id) AS basequery WHERE basequery.gr_cnt >= 1", "expect": "agrees", "rows": "nonempty", "note": "D2E's BASEQUERY shape"}
 {"id": "derived-join", "sql": "SELECT p.name, e.cnt FROM h.probe.persons AS p LEFT JOIN (SELECT person_id AS pid, count(*) AS cnt FROM h.probe.events GROUP BY person_id) AS e ON e.pid = p.person_id", "expect": "agrees", "rows": "nonempty", "note": "a derived table joined; person 4 has no events"}
@@ -194,3 +194,11 @@
 {"id": "timestamp-literal-typed", "sql": "SELECT id FROM h.probe.events WHERE ts >= TIMESTAMP '2000-01-01 00:00:00'", "expect": "unsupported", "declines": "literal outside INTEGER, 18 decimal digits or a DATE", "note": "a binder error on DuckDB (VARCHAR vs TIMESTAMP)"}
 {"id": "timestamp-literal-as-date", "sql": "SELECT id FROM h.probe.events WHERE CAST(d AS DATE) >= CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)", "expect": "unsupported", "declines": "CAST of Text to Timestamp", "note": "binds on DuckDB, but the TIMESTAMP literal stays declined: the corpus compares the column itself, which DuckDB rejects"}
 {"id": "like-backslash", "sql": "SELECT id FROM h.probe.texts WHERE s LIKE 'a\\%'", "expect": "unsupported", "declines": "LIKE pattern other than a literal without _ or \\", "note": "whether DuckDB or HANA reads \\ as a default LIKE escape is unverified: declined"}
+{"id": "text-group-by-non-bmp", "sql": "SELECT s, count(*) FROM h.probe.texts GROUP BY s", "expect": "agrees", "note": "grouping is equality, alike on both, over U+FF5E, U+E000 and characters past U+FFFF"}
+{"id": "text-distinct-non-bmp", "sql": "SELECT DISTINCT s2 FROM h.probe.texts", "expect": "agrees", "note": "DISTINCT is equality, alike on both"}
+{"id": "text-partition-non-bmp", "sql": "SELECT id, count(*) OVER (PARTITION BY s2) FROM h.probe.texts", "expect": "agrees", "note": "partitions are equality, alike on both"}
+{"id": "str-between-literals-non-bmp", "sql": "SELECT id FROM h.probe.texts WHERE s BETWEEN 'a' AND 'z'", "expect": "agrees", "note": "against ASCII literals, UTF-8 and UTF-16 orders agree"}
+{"id": "str-gt-literal-non-bmp", "sql": "SELECT id FROM h.probe.texts WHERE s >= 'a'", "expect": "agrees", "note": "against an ASCII literal, UTF-8 and UTF-16 orders agree"}
+{"id": "str-between-column", "sql": "SELECT id FROM h.probe.texts WHERE s BETWEEN s2 AND 'z'", "expect": "unsupported", "declines": "of two texts", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "text-rank-order", "sql": "SELECT id, rank() OVER (ORDER BY s) FROM h.probe.texts", "expect": "unsupported", "declines": "ORDER BY Text", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "text-max-window", "sql": "SELECT id, max(s2) OVER (PARTITION BY id) FROM h.probe.texts", "expect": "unsupported", "declines": "max of Text", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}

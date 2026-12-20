@@ -30,7 +30,12 @@
 //!   (see "Errors");
 //! - `REAL` only with `REAL` (DuckDB compares `FLOAT` with a literal as `FLOAT`);
 //! - text (`VARCHAR`, `NVARCHAR`) with text; `CHAR`, `NCHAR`, `ALPHANUM`, `SHORTTEXT`, LOBs and
-//!   other types are unknown: selected as they are, never compared, grouped or computed;
+//!   other types are unknown: selected as they are, never compared, grouped or computed. Text
+//!   is equal alike on both, but ordered alike only against ASCII: DuckDB orders `VARCHAR` by
+//!   UTF-8 bytes (code points), HANA by CESU-8 (UTF-16 code units), which puts U+E000 to U+FFFF
+//!   after the characters past U+FFFF. So text is never ordered (`ORDER BY`, a window's
+//!   `ORDER BY`, `min`, `max`), and `<`, `<=`, `>`, `>=` and `BETWEEN` take two texts only when
+//!   one is a string literal (ASCII);
 //! - a HANA `DATE`, `TIME`, `SECONDDATE` or `TIMESTAMP` column only with a column of the same
 //!   type: DuckDB compares their ISO text, which orders as the values do, HANA the values. A
 //!   `DATE` column against a `TIMESTAMP` column or against a string literal is a text
@@ -77,11 +82,11 @@
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
 //! - `count(*)`, `count(x)`, `count(DISTINCT x)` (a `BIGINT`); `min`, `max` of a comparable
-//!   class; `sum` of integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's `HUGEINT`; HANA fails
-//!   beyond `BIGINT` where DuckDB does not); `avg` of 32-bit integers, written
-//!   `(CAST(SUM(x) AS DOUBLE) / CAST(COUNT(x) AS DOUBLE))`, which is how DuckDB computes it
-//!   (it averages `BIGINT` in `long double`, and sums floating point in an order of its own, so
-//!   those are unsupported).
+//!   class other than text; `sum` of integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's
+//!   `HUGEINT`; HANA fails beyond `BIGINT` where DuckDB does not); `avg` of 32-bit integers,
+//!   written `(CAST(SUM(x) AS DOUBLE) / CAST(COUNT(x) AS DOUBLE))`, which is how DuckDB computes
+//!   it (it averages `BIGINT` in `long double`, and sums floating point in an order of its own,
+//!   so those are unsupported).
 //! - Window functions: see "Windows".
 //! - On text: `trim(s)` (spaces).
 //! - On a DuckDB `DATE`: `year`, `month`, `day` (a `BIGINT`), `date_trunc('year' | 'month' |
@@ -245,6 +250,10 @@ pub struct PushdownSql {
 
 const TARGET: &str = "hana";
 
+/// The construct of an inequality between two texts (see [`sortable`]).
+const TEXT_ORDER: &str = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, \
+     HANA UTF-16 code units)";
+
 type Result<T> = std::result::Result<T, TranslateError>;
 
 fn unsupported<T>(construct: impl Into<String>) -> Result<T> {
@@ -344,9 +353,31 @@ fn exact(c: Class) -> bool {
     !matches!(c, Class::Double | Class::Real)
 }
 
-/// Whether DuckDB and HANA group, sort and tell apart values of class `c` alike.
+/// Whether DuckDB and HANA group, sort and tell apart values of class `c` alike. Text only
+/// groups and tells apart alike: see [`sortable`].
 fn orderable(c: Class) -> bool {
     c != Class::Null && comparable(c, c)
+}
+
+/// Whether DuckDB and HANA also order values of class `c` alike (`ORDER BY`, `min`, `max`): not
+/// text. DuckDB orders `VARCHAR` by its UTF-8 bytes (code points); HANA orders by CESU-8 (UTF-16
+/// code units), which puts the characters U+E000 to U+FFFF after those past U+FFFF (`'～'`
+/// after `'😀'`). Two texts compare alike only when one is an ASCII literal ([`ascii_text`]).
+fn sortable(c: Class) -> bool {
+    orderable(c) && c != Class::Text
+}
+
+/// Whether `e`, as written for HANA, is a string literal: ASCII (see "Allow-list"), so it
+/// orders against any text alike on both engines (an ASCII character sorts before every other
+/// character in UTF-8 and in UTF-16).
+fn ascii_text(e: &Expression) -> bool {
+    matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::String(_)))
+}
+
+/// Whether DuckDB and HANA order an `a` of class `l` against a `b` of class `r` alike, the two
+/// comparable: not two texts unless one is a string literal (see [`sortable`]).
+fn inequality_ok(a: &Expression, l: Class, b: &Expression, r: Class) -> bool {
+    !(l == Class::Text && r == Class::Text) || ascii_text(a) || ascii_text(b)
 }
 
 /// The class of a `CASE` or `coalesce` whose results are of `classes`, if they agree.
@@ -1485,7 +1516,7 @@ impl Scope<'_, '_> {
             return unsupported("DuckDB ORDER BY position");
         }
         let (this, class) = self.expr(ord.this, clause)?;
-        if !orderable(class) {
+        if !sortable(class) {
             return unsupported(format!("DuckDB ORDER BY {class:?}"));
         }
         let mut item = if ord.desc {
@@ -1500,6 +1531,16 @@ impl Scope<'_, '_> {
 
     /// Two operands that compare alike.
     fn pair(&self, left: Expression, right: Expression, clause: Clause) -> Result<BinaryOp> {
+        Ok(self.pair_classes(left, right, clause)?.0)
+    }
+
+    /// [`Self::pair`], and the operands' classes.
+    fn pair_classes(
+        &self,
+        left: Expression,
+        right: Expression,
+        clause: Clause,
+    ) -> Result<(BinaryOp, Class, Class)> {
         let (left, l) = self.expr(left, clause)?;
         let (right, r) = self.expr(right, clause)?;
         if !comparable(l, r) {
@@ -1507,11 +1548,21 @@ impl Scope<'_, '_> {
                 "DuckDB comparison of {l:?} and {r:?} (DuckDB and HANA convert differently)"
             ));
         }
-        Ok(BinaryOp::new(left, right))
+        Ok((BinaryOp::new(left, right), l, r))
     }
 
+    /// `=` or `<>`.
     fn comparison(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
         Ok(Box::new(self.pair(op.left, op.right, clause)?))
+    }
+
+    /// `<`, `<=`, `>` or `>=`: also ordered alike ([`inequality_ok`]).
+    fn inequality(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
+        let (op, l, r) = self.pair_classes(op.left, op.right, clause)?;
+        if !inequality_ok(&op.left, l, &op.right, r) {
+            return unsupported(TEXT_ORDER);
+        }
+        Ok(Box::new(op))
     }
 
     fn logical(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
@@ -1616,10 +1667,10 @@ impl Scope<'_, '_> {
             }
             E::Eq(op) => predicate(E::Eq(self.comparison(*op, clause)?)),
             E::Neq(op) => predicate(E::Neq(self.comparison(*op, clause)?)),
-            E::Lt(op) => predicate(E::Lt(self.comparison(*op, clause)?)),
-            E::Lte(op) => predicate(E::Lte(self.comparison(*op, clause)?)),
-            E::Gt(op) => predicate(E::Gt(self.comparison(*op, clause)?)),
-            E::Gte(op) => predicate(E::Gte(self.comparison(*op, clause)?)),
+            E::Lt(op) => predicate(E::Lt(self.inequality(*op, clause)?)),
+            E::Lte(op) => predicate(E::Lte(self.inequality(*op, clause)?)),
+            E::Gt(op) => predicate(E::Gt(self.inequality(*op, clause)?)),
+            E::Gte(op) => predicate(E::Gte(self.inequality(*op, clause)?)),
             E::And(op) => predicate(E::And(self.logical(*op, clause)?)),
             E::Or(op) => predicate(E::Or(self.logical(*op, clause)?)),
             E::Not(op) => predicate(E::Not(Box::new(UnaryOp {
@@ -1646,6 +1697,9 @@ impl Scope<'_, '_> {
                 let (high, h) = self.expr(b.high, clause)?;
                 if !comparable(class, l) || !comparable(class, h) {
                     return unsupported(format!("DuckDB BETWEEN of {class:?}, {l:?} and {h:?}"));
+                }
+                if !inequality_ok(&this, class, &low, l) || !inequality_ok(&this, class, &high, h) {
+                    return unsupported(TEXT_ORDER);
                 }
                 predicate(E::Between(Box::new(Between {
                     this,
@@ -1775,11 +1829,11 @@ impl Scope<'_, '_> {
                 ))
             }
             E::Min(a) => {
-                let (this, class) = self.aggregate(*a, clause, "min", orderable)?;
+                let (this, class) = self.aggregate(*a, clause, "min", sortable)?;
                 Ok((E::Min(Box::new(agg(this))), class))
             }
             E::Max(a) => {
-                let (this, class) = self.aggregate(*a, clause, "max", orderable)?;
+                let (this, class) = self.aggregate(*a, clause, "max", sortable)?;
                 Ok((E::Max(Box::new(agg(this))), class))
             }
             E::WindowFunction(w) => self.window(*w, clause),
@@ -2087,11 +2141,11 @@ impl Scope<'_, '_> {
                 ))
             }
             E::Min(a) => {
-                let (this, class) = self.aggregate(*a, clause, "min", orderable)?;
+                let (this, class) = self.aggregate(*a, clause, "min", sortable)?;
                 Ok((over(E::Min(Box::new(agg(this)))), class))
             }
             E::Max(a) => {
-                let (this, class) = self.aggregate(*a, clause, "max", orderable)?;
+                let (this, class) = self.aggregate(*a, clause, "max", sortable)?;
                 Ok((over(E::Max(Box::new(agg(this)))), class))
             }
             _ => unsupported(
