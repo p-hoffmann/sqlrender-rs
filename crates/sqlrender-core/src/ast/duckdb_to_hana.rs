@@ -69,8 +69,9 @@
 //!   integers (a `DOUBLE`); `/` on integers and `DOUBLE`s (a `DOUBLE`, both sides cast to
 //!   `DOUBLE`).
 //! - `=`, `<>`, `<`, `<=`, `>`, `>=`, `[NOT] BETWEEN`, `[NOT] IN (list | subquery)`,
-//!   `[NOT] EXISTS (subquery)`, text `[NOT] LIKE` a literal pattern without `_` (no
-//!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA),
+//!   `[NOT] EXISTS (subquery)`, text `[NOT] LIKE` a literal pattern without `_` or `\` (no
+//!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA; whether either
+//!   engine reads `\` as a default escape is unverified),
 //!   `IS [NOT] NULL` (not of a predicate), `AND`, `OR`, `NOT`.
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
@@ -1828,11 +1829,12 @@ impl Scope<'_, '_> {
         if l.escape.is_some() || l.quantifier.is_some() {
             return unsupported("DuckDB LIKE with ESCAPE or a quantifier");
         }
-        // `_` is one character: a code point on DuckDB, possibly a UTF-16 unit on HANA.
+        // `_` is one character: a code point on DuckDB, possibly a UTF-16 unit on HANA. Whether
+        // either engine reads `\` as an escape without `ESCAPE` is not verified.
         let pattern_ok = matches!(&l.right, Expression::Literal(p)
-            if matches!(p.as_ref(), Literal::String(s) if !s.contains('_')));
+            if matches!(p.as_ref(), Literal::String(s) if !s.contains(['_', '\\'])));
         if !pattern_ok {
-            return unsupported("DuckDB LIKE pattern other than a literal without _");
+            return unsupported("DuckDB LIKE pattern other than a literal without _ or \\");
         }
         Ok(Box::new(LikeOp {
             left: self.text(l.left, clause, "LIKE")?,
