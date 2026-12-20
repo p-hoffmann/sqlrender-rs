@@ -587,16 +587,45 @@ fn date_functions() {
 fn arithmetic_and_division() {
     // DuckDB's `/` is DOUBLE division, for integers too.
     assert_eq!(
-        hana("select year_of_birth / gender_concept_id, (year_of_birth + 1) * 2 - person_id, -year_of_birth \
-              from h.cdm.person where year_of_birth - 1 > 1900"),
-        r#"SELECT CAST("PERSON"."YEAR_OF_BIRTH" AS DOUBLE) / CAST("PERSON"."GENDER_CONCEPT_ID" AS DOUBLE) AS "c1", ("PERSON"."YEAR_OF_BIRTH" + 1) * 2 - "PERSON"."PERSON_ID" AS "c2", -"PERSON"."YEAR_OF_BIRTH" AS "c3" FROM "CDM"."PERSON" WHERE "PERSON"."YEAR_OF_BIRTH" - 1 > 1900"#
+        hana(
+            "select year_of_birth / 2, (year_of_birth + 1) * 2 - person_id, -year_of_birth \
+              from h.cdm.person where year_of_birth - 1 > 1900"
+        ),
+        r#"SELECT CAST("PERSON"."YEAR_OF_BIRTH" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c1", ("PERSON"."YEAR_OF_BIRTH" + 1) * 2 - "PERSON"."PERSON_ID" AS "c2", -"PERSON"."YEAR_OF_BIRTH" AS "c3" FROM "CDM"."PERSON" WHERE "PERSON"."YEAR_OF_BIRTH" - 1 > 1900"#
     );
     // A HANA DECIMAL is DOUBLE on DuckDB: cast where computed or compared, bare as an output.
     assert_eq!(
-        hana("select value_as_number * operator_concept_id, range_low / 2, range_low from h.cdm.measurement \
-              where value_as_number > 0 and range_low <= value_as_number"),
-        r#"SELECT "MEASUREMENT"."VALUE_AS_NUMBER" * "MEASUREMENT"."OPERATOR_CONCEPT_ID" AS "c1", CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2", "MEASUREMENT"."RANGE_LOW" AS "c3" FROM "CDM"."MEASUREMENT" WHERE "MEASUREMENT"."VALUE_AS_NUMBER" > 0 AND CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) <= "MEASUREMENT"."VALUE_AS_NUMBER""#
+        hana(
+            "select value_as_number * 2, 3 * range_low, range_low from h.cdm.measurement \
+              where value_as_number > 0 and range_low <= value_as_number"
+        ),
+        r#"SELECT "MEASUREMENT"."VALUE_AS_NUMBER" * 2 AS "c1", 3 * CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) AS "c2", "MEASUREMENT"."RANGE_LOW" AS "c3" FROM "CDM"."MEASUREMENT" WHERE "MEASUREMENT"."VALUE_AS_NUMBER" > 0 AND CAST("MEASUREMENT"."RANGE_LOW" AS DOUBLE) <= "MEASUREMENT"."VALUE_AS_NUMBER""#
     );
+    // A negated numeric literal is a literal (never -0.0); a negated DOUBLE or DECIMAL is not.
+    for sql in [
+        "select person_id from h.cdm.person where year_of_birth > -2.5",
+        "select person_id from h.cdm.person where year_of_birth > -(2.5)",
+        "select person_id from h.cdm.person where year_of_birth > -2",
+    ] {
+        let p = ok(sql);
+        assert!(p.sql.contains("-"), "{sql}: {}", p.sql);
+    }
+    // Not a negation's doing: a literal with an exponent is outside the literals translated.
+    unsupported("select person_id from h.cdm.person where year_of_birth > -2.5e0");
+    // A zero product or quotient may be -0.0 on DuckDB, 0.0 on HANA.
+    for sql in [
+        "select year_of_birth / gender_concept_id from h.cdm.person",
+        "select year_of_birth / 0 from h.cdm.person",
+        "select year_of_birth / -2 from h.cdm.person",
+        "select range_low / 2 from h.cdm.measurement",
+        "select value_as_number / 2 from h.cdm.measurement",
+        "select value_as_number * operator_concept_id from h.cdm.measurement",
+        "select value_as_number * value_as_number from h.cdm.measurement",
+        "select value_as_number * -2 from h.cdm.measurement",
+        "select value_as_number * 0 from h.cdm.measurement",
+    ] {
+        unsupported(sql);
+    }
     for sql in [
         "select year_of_birth // 2 from h.cdm.person",
         "select year_of_birth % 2 from h.cdm.person",
@@ -905,6 +934,9 @@ fn unsupported_duckdb_features() {
         "select list_value(person_id) from h.cdm.person",
         "select regexp_full_match(concept_code, 'a') from h.cdm.concept",
         "select person_id from h.cdm.person where person_id = 2147483648",
+        // DuckDB negates 0.0 to -0.0, HANA to 0.0.
+        "select -value_as_number from h.cdm.measurement",
+        "select -range_low from h.cdm.measurement",
     ] {
         unsupported(sql);
     }
@@ -945,10 +977,10 @@ fn bare_decimal_output_is_not_cast() {
             format!(r#"SELECT DISTINCT {CD} AS "c1" {FROM}"#),
         ),
         (
-            "select -range_low from h.cdm.measurement where range_low > 1 \
+            "select range_low * 2 from h.cdm.measurement where range_low > 1 \
              order by range_low",
             format!(
-                r#"SELECT -{CD} AS "c1" {FROM} WHERE {CD} > 1 ORDER BY {CD} NULLS LAST"#
+                r#"SELECT {CD} * 2 AS "c1" {FROM} WHERE {CD} > 1 ORDER BY {CD} NULLS LAST"#
             ),
         ),
         // Two DECIMAL columns may differ in precision and scale: cast.

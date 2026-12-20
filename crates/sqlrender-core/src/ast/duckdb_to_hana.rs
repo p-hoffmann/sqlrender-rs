@@ -23,14 +23,23 @@
 //! a literal's from its kind, a call's from its result. Two operands compare (and mix in a
 //! `CASE`, `COALESCE` or `IN`) only when DuckDB and HANA convert them alike:
 //!
-//! - integers with integers and with decimal literals (exact on both);
+//! - integers with integers and with decimal literals (exact on both). A HANA `TINYINT` is
+//!   unsigned (0 to 255), a `SMALLINT` on DuckDB: it is compared, ordered, grouped, returned,
+//!   divided and cast, but never computed with in its own type (`+`, `-`, `*`, unary `-`,
+//!   `sum`, `avg`, a `CASE` or `coalesce` mixing it with other integers), where HANA may keep
+//!   the result within 0 to 255;
 //! - `DOUBLE` with `DOUBLE` and with integers of up to 32 bits (converted exactly); a HANA
 //!   `DECIMAL` column, `DOUBLE` on DuckDB, is written `CAST(c AS DOUBLE)` wherever it is
 //!   computed or compared, and without the cast where it reaches an output column unchanged
 //!   (see "Errors");
 //! - `REAL` only with `REAL` (DuckDB compares `FLOAT` with a literal as `FLOAT`);
 //! - text (`VARCHAR`, `NVARCHAR`) with text; `CHAR`, `NCHAR`, `ALPHANUM`, `SHORTTEXT`, LOBs and
-//!   other types are unknown: selected as they are, never compared, grouped or computed;
+//!   other types are unknown: selected as they are, never compared, grouped or computed. Text
+//!   is equal alike on both, but ordered alike only against ASCII: DuckDB orders `VARCHAR` by
+//!   UTF-8 bytes (code points), HANA by CESU-8 (UTF-16 code units), which puts U+E000 to U+FFFF
+//!   after the characters past U+FFFF. So text is never ordered (`ORDER BY`, a window's
+//!   `ORDER BY`, `min`, `max`), and `<`, `<=`, `>`, `>=` and `BETWEEN` take two texts only when
+//!   one is a string literal (ASCII);
 //! - a HANA `DATE`, `TIME`, `SECONDDATE` or `TIMESTAMP` column only with a column of the same
 //!   type: DuckDB compares their ISO text, which orders as the values do, HANA the values. A
 //!   `DATE` column against a `TIMESTAMP` column or against a string literal is a text
@@ -65,22 +74,26 @@
 //! - Operands: columns; ASCII string literals (HANA reads a quoted literal as `VARCHAR`; no
 //!   `N'…'`); integer literals within `INTEGER`; decimal literals
 //!   of at most 18 digits; `DATE 'yyyy-mm-dd'`; `NULL`; parentheses.
-//! - `+`, `-`, `*` and unary `-` on integers (an integer result) or on `DOUBLE` and 32-bit
-//!   integers (a `DOUBLE`); `/` on integers and `DOUBLE`s (a `DOUBLE`, both sides cast to
-//!   `DOUBLE`).
+//! - `+`, `-`, `*` on integers (an integer result) or on `DOUBLE` and 32-bit integers (a
+//!   `DOUBLE`); unary `-` on integers and numeric literals; `/` of an integer by an integer
+//!   literal of at least 1 (a `DOUBLE`, both sides cast to `DOUBLE`). HANA returns no -0.0: it
+//!   gives 0.0 where DuckDB gives -0.0 (`-x`, `x * y` and `x / y` of a zero and a negative), so
+//!   a `DOUBLE` is negated, multiplied (but by an integer literal of at least 1) or divided
+//!   only where its result cannot be -0.0 on DuckDB.
 //! - `=`, `<>`, `<`, `<=`, `>`, `>=`, `[NOT] BETWEEN`, `[NOT] IN (list | subquery)`,
-//!   `[NOT] EXISTS (subquery)`, text `[NOT] LIKE` a literal pattern without `_` (no
-//!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA),
+//!   `[NOT] EXISTS (subquery)`, text `[NOT] LIKE` a literal pattern without `_` or `\` (no
+//!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA; whether either
+//!   engine reads `\` as a default escape is unverified),
 //!   `IS [NOT] NULL` (not of a predicate), `AND`, `OR`, `NOT`.
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
 //! - `count(*)`, `count(x)`, `count(DISTINCT x)` (a `BIGINT`); `min`, `max` of a comparable
-//!   class; `sum` of integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's `HUGEINT`; HANA fails
-//!   beyond `BIGINT` where DuckDB does not); `avg` of 32-bit integers, written
-//!   `(CAST(SUM(x) AS DOUBLE) / CAST(COUNT(x) AS DOUBLE))`, which is how DuckDB computes it
-//!   (it averages `BIGINT` in `long double`, and sums floating point in an order of its own, so
-//!   those are unsupported).
+//!   class other than text or `BOOLEAN` (HANA has no `MIN` or `MAX` of a `BOOLEAN`); `sum` of integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's
+//!   `HUGEINT`; HANA fails beyond `BIGINT` where DuckDB does not); `avg` of 32-bit integers,
+//!   written `(CAST(SUM(x) AS DOUBLE) / CAST(COUNT(x) AS DOUBLE))`, which is how DuckDB computes
+//!   it (it averages `BIGINT` in `long double`, and sums floating point in an order of its own,
+//!   so those are unsupported).
 //! - Window functions: see "Windows".
 //! - On text: `trim(s)` (spaces).
 //! - On a DuckDB `DATE`: `year`, `month`, `day` (a `BIGINT`), `date_trunc('year' | 'month' |
@@ -171,7 +184,10 @@
 //! The top-level select list is aliased `"c1"` … `"cN"`, `*` and `t.*` expanded from the
 //! catalog in table order, so the caller reads the result by position. The caller casts each
 //! column to DuckDB's type of it, so a result type may differ where every value converts
-//! exactly (HANA's `INTEGER` for DuckDB's `BIGINT`, a `DATE` for a `TIMESTAMP` at midnight).
+//! exactly (HANA's `INTEGER` for DuckDB's `BIGINT`, a bare `DECIMAL` the caller converts as
+//! trex's scan does). A `TIMESTAMP` at midnight (`date_trunc`) is not an output column: its
+//! text differs from HANA's `DATE`. The caller's part is in
+//! [`crate::translate_duckdb_to_hana()`]'s documentation.
 //!
 //! ## Order
 //!
@@ -241,6 +257,10 @@ pub struct PushdownSql {
 
 const TARGET: &str = "hana";
 
+/// The construct of an inequality between two texts (see [`sortable`]).
+const TEXT_ORDER: &str = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, \
+     HANA UTF-16 code units)";
+
 type Result<T> = std::result::Result<T, TranslateError>;
 
 fn unsupported<T>(construct: impl Into<String>) -> Result<T> {
@@ -256,12 +276,35 @@ fn key(name: &str) -> String {
 }
 
 /// Whether DuckDB holds an integer in at most 32 bits (`SMALLINT`, `INTEGER`) or may hold it
-/// wider (`BIGINT`, `HUGEINT`).
+/// wider (`BIGINT`, `HUGEINT`); and a HANA `TINYINT` column, a `SMALLINT` on DuckDB but unsigned
+/// (0 to 255) on HANA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Width {
+    /// A HANA `TINYINT` column: compared, ordered, grouped and returned as it is, cast to a
+    /// signed type (`CAST(t AS INTEGER)`), divided (`/` casts both sides to `DOUBLE`), but never
+    /// computed with in its own type (`+`, `-`, `*`, unary `-`, `sum`, `avg`, or mixed with other
+    /// integers in a `CASE` or `coalesce`): HANA may compute in `TINYINT`, which cannot leave 0
+    /// to 255, where DuckDB computes in `SMALLINT`.
+    Tiny,
     Narrow,
     Wide,
 }
+
+/// Whether integers of `w` compute alike on DuckDB and HANA (see [`Width::Tiny`]).
+fn computes(w: Width) -> bool {
+    w != Width::Tiny
+}
+
+/// The construct of a computation on a HANA `TINYINT` column (see [`Width::Tiny`]).
+const NEGATIVE_ZERO: &str = "DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, HANA to 0.0)";
+
+const MULTIPLY: &str = "DuckDB * of a DOUBLE other than by a positive integer literal (a zero \
+    product may be -0.0 on DuckDB, 0.0 on HANA)";
+
+const DIVIDE: &str = "DuckDB / other than of an integer by a positive integer literal (a zero \
+    quotient may be -0.0 on DuckDB, 0.0 on HANA)";
+
+const TINYINT: &str = "DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)";
 
 /// What an operand is, as DuckDB computes with it (see the module documentation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,7 +344,8 @@ enum Class {
 /// `CAST(… AS DOUBLE)` (a `DECIMAL`, which DuckDB reads as `DOUBLE`).
 fn class_of(data_type: &str) -> (Class, bool) {
     let class = match data_type.trim().to_ascii_uppercase().as_str() {
-        "TINYINT" | "SMALLINT" | "INTEGER" => Class::Int(Width::Narrow),
+        "TINYINT" => Class::Int(Width::Tiny),
+        "SMALLINT" | "INTEGER" => Class::Int(Width::Narrow),
         "BIGINT" => Class::Int(Width::Wide),
         "DECIMAL" | "SMALLDECIMAL" => return (Class::Double, true),
         "DOUBLE" => Class::Double,
@@ -327,22 +371,55 @@ fn comparable(a: Class, b: Class) -> bool {
     match (a, b) {
         (Class::Null, c) | (c, Class::Null) => known(c),
         (Int(_), Int(_)) | (Int(_), Decimal) | (Decimal, Int(_)) | (Decimal, Decimal) => true,
-        (Double, Double) | (Double, Int(Width::Narrow)) | (Int(Width::Narrow), Double) => true,
+        (Double, Double) => true,
+        (Double, Int(w)) | (Int(w), Double) => w <= Width::Narrow,
         // DuckDB compares a DATE with a TIMESTAMP as the TIMESTAMP of its midnight.
         (Class::Date | Class::Midnight, Class::Date | Class::Midnight) => true,
         _ => a == b && known(a),
     }
 }
 
-/// Whether DuckDB and HANA group, sort and tell apart values of class `c` alike.
 /// Whether values of class `c` that are equal are the same bits: not `DOUBLE` or `REAL`, where
-/// -0.0 equals 0.0 (rows equal in such a key may still differ in output).
+/// -0.0 equals 0.0 (rows equal in such a key may still differ in output). HANA gives 0.0
+/// where DuckDB gives -0.0, and the translation declines every DuckDB computation that can
+/// make -0.0 of values without it (unary `-`, `*` and `/`: see "Allow-list"), so a group, a
+/// `DISTINCT` row, `min` and `max` of a zero show 0.0 on both engines (the probes
+/// `signed-zero-*`, `fixtures/duckdb_to_hana/probes.jsonl`).
 fn exact(c: Class) -> bool {
     !matches!(c, Class::Double | Class::Real)
 }
 
+/// Whether DuckDB and HANA group, sort and tell apart values of class `c` alike. Text only
+/// groups and tells apart alike: see [`sortable`].
 fn orderable(c: Class) -> bool {
     c != Class::Null && comparable(c, c)
+}
+
+/// Whether DuckDB and HANA also order values of class `c` alike (`ORDER BY`, `min`, `max`): not
+/// text. DuckDB orders `VARCHAR` by its UTF-8 bytes (code points); HANA orders by CESU-8 (UTF-16
+/// code units), which puts the characters U+E000 to U+FFFF after those past U+FFFF (`'～'`
+/// after `'😀'`). Two texts compare alike only when one is an ASCII literal ([`ascii_text`]).
+fn sortable(c: Class) -> bool {
+    orderable(c) && c != Class::Text
+}
+
+/// Whether `min` and `max` of class `c` agree: [`sortable`], and not `BOOLEAN`, of which HANA
+/// has no `MIN` or `MAX` (`[266] inconsistent datatype`).
+fn extremum(c: Class) -> bool {
+    sortable(c) && c != Class::Boolean
+}
+
+/// Whether `e`, as written for HANA, is a string literal: ASCII (see "Allow-list"), so it
+/// orders against any text alike on both engines (an ASCII character sorts before every other
+/// character in UTF-8 and in UTF-16).
+fn ascii_text(e: &Expression) -> bool {
+    matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::String(_)))
+}
+
+/// Whether DuckDB and HANA order an `a` of class `l` against a `b` of class `r` alike, the two
+/// comparable: not two texts unless one is a string literal (see [`sortable`]).
+fn inequality_ok(a: &Expression, l: Class, b: &Expression, r: Class) -> bool {
+    !(l == Class::Text && r == Class::Text) || ascii_text(a) || ascii_text(b)
 }
 
 /// The class of a `CASE` or `coalesce` whose results are of `classes`, if they agree.
@@ -352,7 +429,9 @@ fn unify(classes: &[Class]) -> Option<Class> {
         out = match (out, c) {
             (o, Class::Null) => o,
             (Class::Null, c) if known(c) => c,
-            (Class::Int(a), Class::Int(b)) => Class::Int(a.max(b)),
+            (Class::Int(a), Class::Int(b)) if a == b || (computes(a) && computes(b)) => {
+                Class::Int(a.max(b))
+            }
             (o, c) if o == c => o,
             (Class::Date | Class::Midnight, Class::Date | Class::Midnight) => Class::Midnight,
             _ => return None,
@@ -576,11 +655,11 @@ fn take(e: &mut Expression) -> Expression {
 }
 
 /// `e` without the parentheses around it.
-fn unparen(e: &Expression) -> &Expression {
-    match e {
-        Expression::Paren(p) => unparen(&p.this),
-        e => e,
+fn unparen(mut e: &Expression) -> &Expression {
+    while let Expression::Paren(p) = e {
+        e = &p.this;
     }
+    e
 }
 
 /// A `WITH` as the translation reads it, without its queries: anything else is unsupported.
@@ -682,6 +761,18 @@ fn row_count(e: &Expression) -> bool {
     matches!(e, Expression::Literal(l) if matches!(l.as_ref(), Literal::Number(n) if is_number(n) && !n.contains('.')))
 }
 
+/// A numeric literal (in parentheses or not).
+fn numeric_literal(e: &Expression) -> bool {
+    matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::Number(_)))
+}
+
+/// An integer literal of at least 1 (in parentheses or not): a `DOUBLE` times it is zero only
+/// when the `DOUBLE` is (no underflow), and an integer over it is zero only when the integer is.
+fn positive_integer(e: &Expression) -> bool {
+    matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::Number(n)
+        if is_number(n) && !n.contains('.') && n.bytes().any(|b| b != b'0')))
+}
+
 /// The integer literal 0.
 fn is_zero(e: &Expression) -> bool {
     match e {
@@ -739,8 +830,19 @@ impl Translator<'_> {
     }
 
     /// One `SELECT` and its output columns: `c1` … at the top, else the names DuckDB gives
-    /// its columns, in lower case.
+    /// its columns, in lower case. One level of the recursion through subqueries: on a new
+    /// stack segment if little is left (see `stack.rs`).
     fn select(
+        &self,
+        p: Parts,
+        ctes: &[CteDef],
+        mode: Mode,
+        outer: Option<&Scope<'_, '_>>,
+    ) -> Result<(Select, Vec<Col>)> {
+        crate::stack::grow(|| self.select_at(p, ctes, mode, outer))
+    }
+
+    fn select_at(
         &self,
         p: Parts,
         ctes: &[CteDef],
@@ -1256,6 +1358,10 @@ impl Scope<'_, '_> {
     /// scan converts to `DOUBLE` as it converts the column on the DuckDB path. With `grouped`,
     /// only inside `min` or `max`.
     fn bare_decimal(&self, e: &Expression, grouped: bool) -> Option<Expression> {
+        crate::stack::grow(|| self.bare_decimal_at(e, grouped))
+    }
+
+    fn bare_decimal_at(&self, e: &Expression, grouped: bool) -> Option<Expression> {
         use Expression as E;
         match e {
             E::Cast(c) if !grouped && matches!(c.to, DataType::Double { .. }) => match &c.this {
@@ -1328,16 +1434,18 @@ impl Scope<'_, '_> {
     /// Whether `c` is a HANA `DECIMAL` column (written `CAST(… AS DOUBLE)`, see [`class_of`])
     /// of this scope's tables or of those around it.
     fn decimal_column(&self, c: &Column) -> bool {
-        let Some(t) = &c.table else {
-            return false;
-        };
-        match self.sources.iter().find(|s| s.qualifier == t.name) {
-            Some(s) => s
-                .columns
-                .iter()
-                .any(|col| col.as_double && col.name == c.name.name),
-            None => self.outer.is_some_and(|o| o.decimal_column(c)),
-        }
+        crate::stack::grow(|| {
+            let Some(t) = &c.table else {
+                return false;
+            };
+            match self.sources.iter().find(|s| s.qualifier == t.name) {
+                Some(s) => s
+                    .columns
+                    .iter()
+                    .any(|col| col.as_double && col.name == c.name.name),
+                None => self.outer.is_some_and(|o| o.decimal_column(c)),
+            }
+        })
     }
 
     fn source(&self, qualifier: &str) -> Option<&Source> {
@@ -1347,6 +1455,10 @@ impl Scope<'_, '_> {
 
     /// The column `name` of `table` (or of any table), in this scope or the ones around it.
     fn find(&self, table: Option<&str>, name: &str) -> Result<Option<Found>> {
+        crate::stack::grow(|| self.find_at(table, name))
+    }
+
+    fn find_at(&self, table: Option<&str>, name: &str) -> Result<Option<Found>> {
         let in_source = |s: &Source| -> Result<Option<Found>> {
             let mut found = s.columns.iter().filter(|col| key(&col.name) == name);
             match (found.next(), found.next()) {
@@ -1422,7 +1534,6 @@ impl Scope<'_, '_> {
         }
     }
 
-    /// The expressions of a `GROUP BY`, as written for HANA.
     /// The expressions of a `GROUP BY`, as written for HANA, and whether all are [`exact`].
     fn group_by(&self, g: GroupBy) -> Result<(Vec<Expression>, bool)> {
         if g.all.is_some() || g.totals {
@@ -1461,7 +1572,7 @@ impl Scope<'_, '_> {
             return unsupported("DuckDB ORDER BY position");
         }
         let (this, class) = self.expr(ord.this, clause)?;
-        if !orderable(class) {
+        if !sortable(class) {
             return unsupported(format!("DuckDB ORDER BY {class:?}"));
         }
         let mut item = if ord.desc {
@@ -1476,6 +1587,16 @@ impl Scope<'_, '_> {
 
     /// Two operands that compare alike.
     fn pair(&self, left: Expression, right: Expression, clause: Clause) -> Result<BinaryOp> {
+        Ok(self.pair_classes(left, right, clause)?.0)
+    }
+
+    /// [`Self::pair`], and the operands' classes.
+    fn pair_classes(
+        &self,
+        left: Expression,
+        right: Expression,
+        clause: Clause,
+    ) -> Result<(BinaryOp, Class, Class)> {
         let (left, l) = self.expr(left, clause)?;
         let (right, r) = self.expr(right, clause)?;
         if !comparable(l, r) {
@@ -1483,11 +1604,21 @@ impl Scope<'_, '_> {
                 "DuckDB comparison of {l:?} and {r:?} (DuckDB and HANA convert differently)"
             ));
         }
-        Ok(BinaryOp::new(left, right))
+        Ok((BinaryOp::new(left, right), l, r))
     }
 
+    /// `=` or `<>`.
     fn comparison(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
         Ok(Box::new(self.pair(op.left, op.right, clause)?))
+    }
+
+    /// `<`, `<=`, `>` or `>=`: also ordered alike ([`inequality_ok`]).
+    fn inequality(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
+        let (op, l, r) = self.pair_classes(op.left, op.right, clause)?;
+        if !inequality_ok(&op.left, l, &op.right, r) {
+            return unsupported(TEXT_ORDER);
+        }
+        Ok(Box::new(op))
     }
 
     fn logical(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
@@ -1510,8 +1641,13 @@ impl Scope<'_, '_> {
     fn arithmetic(&self, op: BinaryOp, clause: Clause) -> Result<(Box<BinaryOp>, Class)> {
         let (left, l) = self.operand(op.left, clause)?;
         let (right, r) = self.operand(op.right, clause)?;
+        if [l, r].contains(&Class::Int(Width::Tiny)) {
+            return unsupported(TINYINT);
+        }
         let class = match (l, r) {
-            (Class::Int(a), Class::Int(b)) => Class::Int(a.max(b)),
+            (Class::Int(a), Class::Int(b)) if a == b || (computes(a) && computes(b)) => {
+                Class::Int(a.max(b))
+            }
             (Class::Double, Class::Double)
             | (Class::Double, Class::Int(Width::Narrow))
             | (Class::Int(Width::Narrow), Class::Double) => Class::Double,
@@ -1556,7 +1692,14 @@ impl Scope<'_, '_> {
         Ok((Expression::Select(Box::new(s)), cols))
     }
 
+    /// An expression as written for HANA, and its class. One level of the translation's
+    /// recursion: on a new stack segment if little is left (see `stack.rs`), so the deepest
+    /// statement polyglot's guard accepts translates on any thread.
     fn expr(&self, e: Expression, clause: Clause) -> Result<(Expression, Class)> {
+        crate::stack::grow(|| self.expr_at(e, clause))
+    }
+
+    fn expr_at(&self, e: Expression, clause: Clause) -> Result<(Expression, Class)> {
         use Expression as E;
         match e {
             E::Column(c) => self.column(*c, clause),
@@ -1585,10 +1728,10 @@ impl Scope<'_, '_> {
             }
             E::Eq(op) => predicate(E::Eq(self.comparison(*op, clause)?)),
             E::Neq(op) => predicate(E::Neq(self.comparison(*op, clause)?)),
-            E::Lt(op) => predicate(E::Lt(self.comparison(*op, clause)?)),
-            E::Lte(op) => predicate(E::Lte(self.comparison(*op, clause)?)),
-            E::Gt(op) => predicate(E::Gt(self.comparison(*op, clause)?)),
-            E::Gte(op) => predicate(E::Gte(self.comparison(*op, clause)?)),
+            E::Lt(op) => predicate(E::Lt(self.inequality(*op, clause)?)),
+            E::Lte(op) => predicate(E::Lte(self.inequality(*op, clause)?)),
+            E::Gt(op) => predicate(E::Gt(self.inequality(*op, clause)?)),
+            E::Gte(op) => predicate(E::Gte(self.inequality(*op, clause)?)),
             E::And(op) => predicate(E::And(self.logical(*op, clause)?)),
             E::Or(op) => predicate(E::Or(self.logical(*op, clause)?)),
             E::Not(op) => predicate(E::Not(Box::new(UnaryOp {
@@ -1615,6 +1758,9 @@ impl Scope<'_, '_> {
                 let (high, h) = self.expr(b.high, clause)?;
                 if !comparable(class, l) || !comparable(class, h) {
                     return unsupported(format!("DuckDB BETWEEN of {class:?}, {l:?} and {h:?}"));
+                }
+                if !inequality_ok(&this, class, &low, l) || !inequality_ok(&this, class, &high, h) {
+                    return unsupported(TEXT_ORDER);
                 }
                 predicate(E::Between(Box::new(Between {
                     this,
@@ -1679,18 +1825,36 @@ impl Scope<'_, '_> {
             }
             E::Mul(op) => {
                 let (op, class) = self.arithmetic(*op, clause)?;
+                if class == Class::Double
+                    && !positive_integer(&op.left)
+                    && !positive_integer(&op.right)
+                {
+                    return unsupported(MULTIPLY);
+                }
                 Ok((E::Mul(op), class))
             }
             E::Div(op) => {
                 let numeric = |c| matches!(c, Class::Int(_) | Class::Double);
-                let (left, _) = self.arg(op.left, clause, "/", numeric)?;
+                let (left, l) = self.arg(op.left, clause, "/", numeric)?;
                 let (right, _) = self.arg(op.right, clause, "/", numeric)?;
+                if !matches!(l, Class::Int(_)) || !positive_integer(&right) {
+                    return unsupported(DIVIDE);
+                }
                 Ok((E::Div(Box::new(BinaryOp::new(left, right))), Class::Double))
             }
             E::Neg(op) => {
-                let (this, class) = self.arg(op.this, clause, "unary -", |c| {
-                    matches!(c, Class::Int(_) | Class::Double | Class::Decimal)
-                })?;
+                let (this, class) = self.operand(op.this, clause)?;
+                if class == Class::Int(Width::Tiny) {
+                    return unsupported(TINYINT);
+                }
+                // A numeric literal is a DuckDB integer or `DECIMAL`: never -0.0.
+                let literal = numeric_literal(&this);
+                if matches!(class, Class::Double | Class::Decimal) && !literal {
+                    return unsupported(NEGATIVE_ZERO);
+                }
+                if !matches!(class, Class::Int(_)) && !literal {
+                    return unsupported(format!("DuckDB unary - of {class:?}"));
+                }
                 Ok((
                     E::Neg(Box::new(UnaryOp {
                         this,
@@ -1723,8 +1887,12 @@ impl Scope<'_, '_> {
             E::Cast(c) => self.cast(*c, clause),
             E::Count(c) => self.count(*c, clause),
             E::Sum(a) => {
-                let (this, _) =
-                    self.aggregate(*a, clause, "sum", |c| matches!(c, Class::Int(_)))?;
+                let (this, _) = self.aggregate(
+                    *a,
+                    clause,
+                    "sum",
+                    |c| matches!(c, Class::Int(w) if computes(w)),
+                )?;
                 // DuckDB sums integers into a HUGEINT; HANA fails past BIGINT.
                 let sum = E::Sum(Box::new(agg(this)));
                 Ok((
@@ -1744,11 +1912,11 @@ impl Scope<'_, '_> {
                 ))
             }
             E::Min(a) => {
-                let (this, class) = self.aggregate(*a, clause, "min", orderable)?;
+                let (this, class) = self.aggregate(*a, clause, "min", extremum)?;
                 Ok((E::Min(Box::new(agg(this))), class))
             }
             E::Max(a) => {
-                let (this, class) = self.aggregate(*a, clause, "max", orderable)?;
+                let (this, class) = self.aggregate(*a, clause, "max", extremum)?;
                 Ok((E::Max(Box::new(agg(this))), class))
             }
             E::WindowFunction(w) => self.window(*w, clause),
@@ -1798,11 +1966,12 @@ impl Scope<'_, '_> {
         if l.escape.is_some() || l.quantifier.is_some() {
             return unsupported("DuckDB LIKE with ESCAPE or a quantifier");
         }
-        // `_` is one character: a code point on DuckDB, possibly a UTF-16 unit on HANA.
+        // `_` is one character: a code point on DuckDB, possibly a UTF-16 unit on HANA. Whether
+        // either engine reads `\` as an escape without `ESCAPE` is not verified.
         let pattern_ok = matches!(&l.right, Expression::Literal(p)
-            if matches!(p.as_ref(), Literal::String(s) if !s.contains('_')));
+            if matches!(p.as_ref(), Literal::String(s) if !s.contains(['_', '\\'])));
         if !pattern_ok {
-            return unsupported("DuckDB LIKE pattern other than a literal without _");
+            return unsupported("DuckDB LIKE pattern other than a literal without _ or \\");
         }
         Ok(Box::new(LikeOp {
             left: self.text(l.left, clause, "LIKE")?,
@@ -1814,6 +1983,10 @@ impl Scope<'_, '_> {
     }
 
     fn case(&self, c: Case, clause: Clause) -> Result<(Expression, Class)> {
+        crate::stack::grow(|| self.case_at(c, clause))
+    }
+
+    fn case_at(&self, c: Case, clause: Clause) -> Result<(Expression, Class)> {
         let operand = match c.operand {
             None => None,
             Some(o) => Some(self.expr(o, clause)?),
@@ -2033,8 +2206,12 @@ impl Scope<'_, '_> {
                 Ok((over(count), class))
             }
             E::Sum(a) => {
-                let (this, _) =
-                    self.aggregate(*a, clause, "sum", |c| matches!(c, Class::Int(_)))?;
+                let (this, _) = self.aggregate(
+                    *a,
+                    clause,
+                    "sum",
+                    |c| matches!(c, Class::Int(w) if computes(w)),
+                )?;
                 // DuckDB sums integers into a HUGEINT; HANA fails past BIGINT.
                 let sum = over(E::Sum(Box::new(agg(this))));
                 Ok((cast(sum, DataType::BigInt { length: None }), wide))
@@ -2051,11 +2228,11 @@ impl Scope<'_, '_> {
                 ))
             }
             E::Min(a) => {
-                let (this, class) = self.aggregate(*a, clause, "min", orderable)?;
+                let (this, class) = self.aggregate(*a, clause, "min", extremum)?;
                 Ok((over(E::Min(Box::new(agg(this)))), class))
             }
             E::Max(a) => {
-                let (this, class) = self.aggregate(*a, clause, "max", orderable)?;
+                let (this, class) = self.aggregate(*a, clause, "max", extremum)?;
                 Ok((over(E::Max(Box::new(agg(this)))), class))
             }
             _ => unsupported(
@@ -2273,6 +2450,25 @@ mod tests {
     fn classes() {
         assert_eq!(class_of("NVARCHAR"), (Class::Text, false));
         assert_eq!(class_of("integer"), (Class::Int(Width::Narrow), false));
+        assert_eq!(class_of("TINYINT"), (Class::Int(Width::Tiny), false));
+        assert_eq!(class_of("SMALLINT"), (Class::Int(Width::Narrow), false));
+        assert!(comparable(
+            Class::Int(Width::Tiny),
+            Class::Int(Width::Narrow)
+        ));
+        assert!(comparable(Class::Double, Class::Int(Width::Tiny)));
+        assert_eq!(
+            unify(&[Class::Int(Width::Tiny), Class::Int(Width::Narrow)]),
+            None
+        );
+        assert_eq!(
+            unify(&[
+                Class::Int(Width::Tiny),
+                Class::Null,
+                Class::Int(Width::Tiny)
+            ]),
+            Some(Class::Int(Width::Tiny))
+        );
         assert_eq!(class_of("BIGINT"), (Class::Int(Width::Wide), false));
         assert_eq!(class_of("DECIMAL"), (Class::Double, true));
         assert_eq!(class_of("REAL"), (Class::Real, false));
