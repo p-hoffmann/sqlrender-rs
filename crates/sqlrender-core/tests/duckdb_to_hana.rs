@@ -773,6 +773,41 @@ fn row_number_window() {
     }
 }
 
+/// The construct a statement declines with.
+fn declined(sql: &str) -> String {
+    match tr(sql) {
+        Err(TranslateError::Unsupported { construct, .. }) => construct,
+        other => panic!("{sql}: {other:?}"),
+    }
+}
+
+#[test]
+fn approximate_keys_are_not_total() {
+    // Exact keys: an order by every GROUP BY key, or by every output column, is total.
+    ok("select measurement_id from h.cdm.measurement group by measurement_id order by measurement_id limit 1");
+    ok("select operator_concept_id from h.cdm.measurement order by operator_concept_id limit 2");
+    ok("select measurement_id, row_number() over (order by measurement_id) from h.cdm.measurement \
+        group by measurement_id");
+    // DOUBLE and REAL: -0.0 and 0.0 are one group and peers, but not the same bits.
+    for sql in [
+        "select value_as_number from h.cdm.measurement group by value_as_number order by value_as_number limit 1",
+        "select distinct value_as_number from h.cdm.measurement order by value_as_number limit 1",
+        "select value_as_number from h.cdm.measurement order by value_as_number desc limit 2",
+        "select quantity from h.cdm.measurement order by quantity limit 2",
+        "with c as (select quantity from h.cdm.measurement group by quantity order by quantity limit 1) select quantity from c",
+    ] {
+        let c = declined(sql);
+        assert!(c.contains("LIMIT or OFFSET without an ORDER BY"), "{sql}: {c}");
+    }
+    let sql = "select value_as_number, row_number() over (order by value_as_number) \
+               from h.cdm.measurement group by value_as_number";
+    let c = declined(sql);
+    assert!(
+        c.contains("row_number() whose order is not total"),
+        "{sql}: {c}"
+    );
+}
+
 #[test]
 fn aggregate_and_rank_windows() {
     assert_eq!(

@@ -53,9 +53,9 @@
 //!   `EXISTS` subqueries: no `ORDER BY` or `LIMIT`.
 //! - `LIMIT` (other than `LIMIT 0`) only under an `ORDER BY` that leaves no choice of rows:
 //!   one that holds every `GROUP BY` expression (no two rows are equal in it), or every output
-//!   column (rows equal in it are equal). Otherwise rows equal in the order may be cut either
-//!   way by either engine: unsupported, as is a `LIMIT` without `ORDER BY`. Unique keys of a
-//!   table are not known.
+//!   column (rows equal in it are equal), neither of a `DOUBLE` or `REAL` (-0.0 equals 0.0 but
+//!   differs in bits). Otherwise rows equal in the order may be cut either way by either engine:
+//!   unsupported, as is a `LIMIT` without `ORDER BY`. Unique keys of a table are not known.
 //! - A derived table is read as a `WITH` query is (its computed columns aliased, the classes
 //!   of its columns kept), in a scope of its own: DuckDB lets it read the tables to its left
 //!   (a lateral join), and a name it does not find among its own tables is unsupported.
@@ -112,7 +112,8 @@
 //!   quotient of a windowed `SUM` and `COUNT`); not `count(DISTINCT …)`.
 //! - `rank()` and `dense_rank()` with an `ORDER BY`: peers share a rank on both engines.
 //! - `row_number()` only where its order is total: in a grouped `SELECT` whose `GROUP BY`
-//!   expressions all appear among the partition and order keys. Elsewhere rows equal in the
+//!   expressions, none a `DOUBLE` or `REAL` (a group of -0.0 and 0.0 may show either), all
+//!   appear among the partition and order keys. Elsewhere rows equal in the
 //!   order may be numbered either way, differently by DuckDB and HANA: unsupported.
 //!
 //! The frame is DuckDB's default (with an `ORDER BY`, `RANGE BETWEEN UNBOUNDED PRECEDING AND
@@ -199,10 +200,14 @@ use std::collections::HashSet;
 /// `system`, `memory`, another attached database). The caller must make sure that cannot
 /// happen, or pass no default schema.
 pub trait HanaCatalog {
-    /// Exact HANA spelling of a schema, or None if absent / ambiguous by case.
+    /// The exact HANA spelling of the schema the DuckDB side binds `name` to, or None if it
+    /// binds none. Where HANA has names equal ignoring case, it is the one the DuckDB side
+    /// resolves (trex: the first match ignoring case in the catalog's listing order).
     fn schema(&self, name: &str) -> Option<String>;
-    /// Exact HANA spelling of a table (in the schema as [`HanaCatalog::schema`] spells it)
-    /// and its columns in declared order, or None if absent / ambiguous by case.
+    /// The exact HANA spelling of the table the DuckDB side binds `name` to (in the schema as
+    /// [`HanaCatalog::schema`] spells it), resolved as for a schema, and its columns in
+    /// declared order as the DuckDB side sees them; None if it binds none. A column name that
+    /// still matches more than one of them ignoring case is declined by the translation.
     fn table(&self, schema: &str, name: &str) -> Option<HanaTable>;
 }
 
@@ -330,6 +335,12 @@ fn comparable(a: Class, b: Class) -> bool {
 }
 
 /// Whether DuckDB and HANA group, sort and tell apart values of class `c` alike.
+/// Whether values of class `c` that are equal are the same bits: not `DOUBLE` or `REAL`, where
+/// -0.0 equals 0.0 (rows equal in such a key may still differ in output).
+fn exact(c: Class) -> bool {
+    !matches!(c, Class::Double | Class::Real)
+}
+
 fn orderable(c: Class) -> bool {
     c != Class::Null && comparable(c, c)
 }
@@ -796,8 +807,8 @@ impl Translator<'_> {
             })
             .collect();
         // GROUP BY first: its expressions tell which orders are total (see `Scope::total`).
-        let group_by = match p.group_by {
-            None => None,
+        let (group_by, keys_exact) = match p.group_by {
+            None => (None, false),
             Some(g) => {
                 let pre = Scope {
                     tr: self,
@@ -807,7 +818,8 @@ impl Translator<'_> {
                     keys: None,
                     outer,
                 };
-                Some(pre.group_by(g)?)
+                let (exprs, exact) = pre.group_by(g)?;
+                (Some(exprs), exact)
             }
         };
         let scope = Scope {
@@ -815,7 +827,8 @@ impl Translator<'_> {
             ctes,
             sources: &sources,
             aliases: &aliases,
-            keys: group_by.as_deref(),
+            // Only keys equal in value exactly when equal in bits (see `Scope::total`).
+            keys: group_by.as_deref().filter(|_| keys_exact),
             outer,
         };
 
@@ -927,7 +940,8 @@ impl Translator<'_> {
                 }
                 // Rows equal in the order may be cut either way, by DuckDB and by HANA: the
                 // order must be total (see `Scope::total`), or rows equal in it must be equal in
-                // every output column. `LIMIT 0` returns no row either way.
+                // every output column, bit for bit: not a DOUBLE or REAL (-0.0 and 0.0 are
+                // equal). `LIMIT 0` returns no row either way.
                 let by: Vec<&Expression> = order.iter().map(|o| &o.this).collect();
                 let outputs = || {
                     out.expressions.iter().map(|e| match e {
@@ -935,8 +949,9 @@ impl Translator<'_> {
                         e => e,
                     })
                 };
-                let total =
-                    !by.is_empty() && (scope.total(&by) || outputs().all(|e| by.contains(&e)));
+                let identical =
+                    || names.iter().all(|c| exact(c.class)) && outputs().all(|e| by.contains(&e));
+                let total = !by.is_empty() && (scope.total(&by) || identical());
                 if !total && !is_zero(&limit.this) {
                     return unsupported(
                         "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row",
@@ -1408,11 +1423,13 @@ impl Scope<'_, '_> {
     }
 
     /// The expressions of a `GROUP BY`, as written for HANA.
-    fn group_by(&self, g: GroupBy) -> Result<Vec<Expression>> {
+    /// The expressions of a `GROUP BY`, as written for HANA, and whether all are [`exact`].
+    fn group_by(&self, g: GroupBy) -> Result<(Vec<Expression>, bool)> {
         if g.all.is_some() || g.totals {
             return unsupported("DuckDB GROUP BY ALL");
         }
         let mut exprs = Vec::with_capacity(g.expressions.len());
+        let mut all_exact = true;
         for e in g.expressions {
             if matches!(unparen(&e), Expression::Literal(_)) {
                 return unsupported("DuckDB GROUP BY position");
@@ -1421,13 +1438,15 @@ impl Scope<'_, '_> {
             if !orderable(class) {
                 return unsupported(format!("DuckDB GROUP BY {class:?}"));
             }
+            all_exact &= exact(class);
             exprs.push(e);
         }
-        Ok(exprs)
+        Ok((exprs, all_exact))
     }
 
     /// Whether `by` (expressions as written for HANA) holds every `GROUP BY` expression of this
-    /// `SELECT`: no two of its rows are then equal in `by`, so an order by `by` is total.
+    /// `SELECT`: no two of its rows are then equal in `by`, so an order by `by` is total. Not
+    /// when a key is a `DOUBLE` or `REAL` ([`exact`]): a group of -0.0 and 0.0 may show either.
     fn total(&self, by: &[&Expression]) -> bool {
         self.keys
             .is_some_and(|keys| keys.iter().all(|k| by.contains(&k)))
