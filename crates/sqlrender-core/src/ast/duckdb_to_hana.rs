@@ -576,11 +576,11 @@ fn take(e: &mut Expression) -> Expression {
 }
 
 /// `e` without the parentheses around it.
-fn unparen(e: &Expression) -> &Expression {
-    match e {
-        Expression::Paren(p) => unparen(&p.this),
-        e => e,
+fn unparen(mut e: &Expression) -> &Expression {
+    while let Expression::Paren(p) = e {
+        e = &p.this;
     }
+    e
 }
 
 /// A `WITH` as the translation reads it, without its queries: anything else is unsupported.
@@ -739,8 +739,19 @@ impl Translator<'_> {
     }
 
     /// One `SELECT` and its output columns: `c1` … at the top, else the names DuckDB gives
-    /// its columns, in lower case.
+    /// its columns, in lower case. One level of the recursion through subqueries: on a new
+    /// stack segment if little is left (see `stack.rs`).
     fn select(
+        &self,
+        p: Parts,
+        ctes: &[CteDef],
+        mode: Mode,
+        outer: Option<&Scope<'_, '_>>,
+    ) -> Result<(Select, Vec<Col>)> {
+        crate::stack::grow(|| self.select_at(p, ctes, mode, outer))
+    }
+
+    fn select_at(
         &self,
         p: Parts,
         ctes: &[CteDef],
@@ -1256,6 +1267,10 @@ impl Scope<'_, '_> {
     /// scan converts to `DOUBLE` as it converts the column on the DuckDB path. With `grouped`,
     /// only inside `min` or `max`.
     fn bare_decimal(&self, e: &Expression, grouped: bool) -> Option<Expression> {
+        crate::stack::grow(|| self.bare_decimal_at(e, grouped))
+    }
+
+    fn bare_decimal_at(&self, e: &Expression, grouped: bool) -> Option<Expression> {
         use Expression as E;
         match e {
             E::Cast(c) if !grouped && matches!(c.to, DataType::Double { .. }) => match &c.this {
@@ -1328,16 +1343,18 @@ impl Scope<'_, '_> {
     /// Whether `c` is a HANA `DECIMAL` column (written `CAST(… AS DOUBLE)`, see [`class_of`])
     /// of this scope's tables or of those around it.
     fn decimal_column(&self, c: &Column) -> bool {
-        let Some(t) = &c.table else {
-            return false;
-        };
-        match self.sources.iter().find(|s| s.qualifier == t.name) {
-            Some(s) => s
-                .columns
-                .iter()
-                .any(|col| col.as_double && col.name == c.name.name),
-            None => self.outer.is_some_and(|o| o.decimal_column(c)),
-        }
+        crate::stack::grow(|| {
+            let Some(t) = &c.table else {
+                return false;
+            };
+            match self.sources.iter().find(|s| s.qualifier == t.name) {
+                Some(s) => s
+                    .columns
+                    .iter()
+                    .any(|col| col.as_double && col.name == c.name.name),
+                None => self.outer.is_some_and(|o| o.decimal_column(c)),
+            }
+        })
     }
 
     fn source(&self, qualifier: &str) -> Option<&Source> {
@@ -1347,6 +1364,10 @@ impl Scope<'_, '_> {
 
     /// The column `name` of `table` (or of any table), in this scope or the ones around it.
     fn find(&self, table: Option<&str>, name: &str) -> Result<Option<Found>> {
+        crate::stack::grow(|| self.find_at(table, name))
+    }
+
+    fn find_at(&self, table: Option<&str>, name: &str) -> Result<Option<Found>> {
         let in_source = |s: &Source| -> Result<Option<Found>> {
             let mut found = s.columns.iter().filter(|col| key(&col.name) == name);
             match (found.next(), found.next()) {
@@ -1556,7 +1577,14 @@ impl Scope<'_, '_> {
         Ok((Expression::Select(Box::new(s)), cols))
     }
 
+    /// An expression as written for HANA, and its class. One level of the translation's
+    /// recursion: on a new stack segment if little is left (see `stack.rs`), so the deepest
+    /// statement polyglot's guard accepts translates on any thread.
     fn expr(&self, e: Expression, clause: Clause) -> Result<(Expression, Class)> {
+        crate::stack::grow(|| self.expr_at(e, clause))
+    }
+
+    fn expr_at(&self, e: Expression, clause: Clause) -> Result<(Expression, Class)> {
         use Expression as E;
         match e {
             E::Column(c) => self.column(*c, clause),
@@ -1814,6 +1842,10 @@ impl Scope<'_, '_> {
     }
 
     fn case(&self, c: Case, clause: Clause) -> Result<(Expression, Class)> {
+        crate::stack::grow(|| self.case_at(c, clause))
+    }
+
+    fn case_at(&self, c: Case, clause: Clause) -> Result<(Expression, Class)> {
         let operand = match c.operand {
             None => None,
             Some(o) => Some(self.expr(o, clause)?),
