@@ -1,15 +1,23 @@
 //! The public translate pipeline: validate, split, hints, per-statement AST translation.
 
-use crate::ast::{self, TransformCtx};
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+use crate::ast;
+#[cfg(feature = "sqlrender")]
+use crate::ast::TransformCtx;
+#[cfg(feature = "sqlrender")]
 use crate::dialect::{SourceDialect, TargetDialect};
 use crate::error::TranslateError;
+#[cfg(feature = "sqlrender")]
 use crate::hints;
+#[cfg(feature = "sqlrender")]
 use crate::options::{global_session_id, temp_prefix, validate_session_id, TranslateOptions};
+#[cfg(feature = "sqlrender")]
 use crate::split::split_sql_terminated;
 use std::cell::Cell;
 use std::panic::{self, UnwindSafe};
 use std::sync::Once;
 
+#[cfg(feature = "sqlrender")]
 /// Translates OHDSI SQL (T-SQL with `@params`) into `target`.
 ///
 /// Statements are split as SqlRender's `splitSql` does, translated one by one and joined with
@@ -24,6 +32,7 @@ pub fn translate(
     Ok(join(&out, terminated))
 }
 
+#[cfg(feature = "sqlrender")]
 /// Translates `sql`, written in the dialect named `source` (see [`SourceDialect`]), into the
 /// dialect named `target` (SqlRender's names, see [`TargetDialect`]).
 ///
@@ -60,6 +69,7 @@ pub fn translate_from(
     }
 }
 
+#[cfg(feature = "duckdb-to-hana")]
 /// Translates one DuckDB query into SAP HANA SQL that returns the same rows, for running the
 /// query on HANA instead of on DuckDB.
 ///
@@ -92,6 +102,7 @@ pub fn translate_duckdb_to_hana(
     }))?
 }
 
+#[cfg(feature = "sqlrender")]
 /// The translation of each statement of HANA `sql` (split as [`translate`] splits), and
 /// whether the last input statement ended in `;`. A blank statement is `""`. Used by
 /// [`translate_from`] and [`crate::transpile()`]`(sql, "hana", …)`.
@@ -120,12 +131,14 @@ pub(crate) fn hana_statements(
     Ok((out, terminated))
 }
 
+#[cfg(feature = "sqlrender")]
 /// One translated statement. `None`: a non-blank statement the target drops entirely (its
 /// translation is empty, such as Snowflake's `UPDATE STATISTICS`); SqlRender's pattern
 /// consumes such a statement with its `;`. A blank statement (`;;`) is `Some("")` and keeps its
 /// `;`, as before.
 type Translated = Option<String>;
 
+#[cfg(feature = "sqlrender")]
 /// The translated statements joined with `;\n`, ending in `;` iff the input did; dropped
 /// statements are left out with their `;`.
 fn join(out: &[Translated], terminated: bool) -> String {
@@ -145,6 +158,7 @@ fn join(out: &[Translated], terminated: bool) -> String {
     joined
 }
 
+#[cfg(feature = "sqlrender")]
 /// The translation of each statement of `sql` (split, hints, expansion, AST translation),
 /// without the statements the target drops, and whether the last input statement ended in
 /// `;`. Each string is what [`translate_single_statement`] gives for that statement: no
@@ -164,6 +178,7 @@ pub(crate) fn translate_statements(
     Ok((out, terminated))
 }
 
+#[cfg(feature = "sqlrender")]
 /// `s` with the `;` a PL/SQL block's `END` needs on Oracle (SqlRender's `splitSql` keeps it).
 fn block_terminated(mut s: String, target: TargetDialect) -> String {
     if target == TargetDialect::Oracle && crate::ast::ends_in_plsql_block(&s) {
@@ -172,6 +187,7 @@ fn block_terminated(mut s: String, target: TargetDialect) -> String {
     s
 }
 
+#[cfg(feature = "sqlrender")]
 fn statements_with(
     sql: &str,
     ctx: &TransformCtx,
@@ -185,6 +201,7 @@ fn statements_with(
     Ok((out, terminated))
 }
 
+#[cfg(feature = "sqlrender")]
 /// Like [`translate`] for exactly one statement; the result has no trailing `;`, except that
 /// an Oracle PL/SQL block keeps the `;` after its `END` (as SqlRender's `splitSql` does). A
 /// statement the target drops entirely (such as Snowflake's `UPDATE STATISTICS`) gives `""`.
@@ -210,6 +227,7 @@ pub fn translate_single_statement(
     }
 }
 
+#[cfg(feature = "sqlrender")]
 fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCtx, TranslateError> {
     if target == TargetDialect::Hana {
         return Err(TranslateError::Unsupported {
@@ -238,7 +256,7 @@ fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCt
 
 /// [`translate`] for any target that has a profile, supported or not (unit tests of targets
 /// still being brought up).
-#[cfg(test)]
+#[cfg(all(test, feature = "sqlrender"))]
 pub(crate) fn translate_any_target(
     sql: &str,
     target: TargetDialect,
@@ -248,6 +266,7 @@ pub(crate) fn translate_any_target(
     Ok(join(&out, terminated))
 }
 
+#[cfg(feature = "sqlrender")]
 fn translate_one(
     stmt: &str,
     terminated: bool,
@@ -271,6 +290,7 @@ fn translate_one(
     Ok(Some(hints::reattach(&hint_lines, translated)))
 }
 
+#[cfg(feature = "sqlrender")]
 /// Test hook: one statement through the `"ohdsi"` dialect with an empty OHDSI pipeline.
 #[doc(hidden)]
 pub fn __translate_statement_empty_pipeline(

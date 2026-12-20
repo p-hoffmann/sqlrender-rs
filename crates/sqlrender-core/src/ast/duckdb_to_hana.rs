@@ -373,7 +373,7 @@ pub(crate) fn translate(
     default_schema: Option<&str>,
     catalog: &dyn HanaCatalog,
 ) -> Result<PushdownSql> {
-    let statements = super::parse(sql, "duckdb").map_err(|e| {
+    let statements = super::parse_builtin(sql, DialectType::DuckDB).map_err(|e| {
         if is_parse_error(&e) {
             TranslateError::Parse {
                 statement: 1,

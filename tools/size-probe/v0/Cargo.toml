@@ -1,0 +1,20 @@
+[package]
+name = "probe_v0"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.bloat]
+inherits = "release"
+strip = false
+debug = false
+

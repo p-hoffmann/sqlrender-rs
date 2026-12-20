@@ -1,0 +1,27 @@
+[package]
+name = "probe_v1"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[workspace]
+
+[dependencies]
+# Before: the duckdb-to-hana head trex depends on today.
+sqlrender-core = { git = "https://github.com/p-hoffmann/sqlrender-rs", rev = "8c45768" }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.bloat]
+inherits = "release"
+strip = false
+debug = false
+
+[patch.crates-io]
+polyglot-sql = { git = "https://github.com/p-hoffmann/polyglot", rev = "995a3cbeb9a606886b2e5c9a0230ddf595cd09ef" }
+
