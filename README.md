@@ -123,6 +123,17 @@ The module docs of `crates/sqlrender-core/src/ast/hana_dialect.rs` list where th
 still differ from HANA; `fixtures/hana/README.md` describes the D2E corpus and the HANA ground
 truth it is compared with.
 
+## DuckDB to HANA
+
+`translate_duckdb_to_hana(sql, catalog_alias, default_schema, &catalog)` writes a DuckDB
+query over an attached HANA catalog as one HANA statement, for pushdown. It is
+`TranslateError::Unsupported` for anything it cannot prove returns the same rows as DuckDB.
+A consumer that needs only this can build without the OHDSI translation and its dialects:
+
+```toml
+sqlrender-core = { git = "https://github.com/p-hoffmann/sqlrender-rs", default-features = false, features = ["duckdb-to-hana"] }
+```
+
 ## WebAssembly
 
 `bindings/wasm` builds `sqlrender-core` for Deno and Node: `translate(sql, target, options?)`
