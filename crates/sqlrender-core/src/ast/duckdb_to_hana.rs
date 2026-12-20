@@ -98,7 +98,9 @@
 //! is in the session's time zone), list,
 //! struct and map values, `regexp_*`, `strftime`, `QUALIFY`, `USING SAMPLE`, table functions
 //! such as `read_csv`, set operations, window functions other than those under "Windows",
-//! aggregates with `FILTER` or `DISTINCT` (other than `count`), parameters.
+//! aggregates with `FILTER` or `DISTINCT` (other than `count`), parameters, `TIMESTAMP`
+//! literals (DuckDB does not bind a HANA temporal column, `VARCHAR` text, against a
+//! `TIMESTAMP`: there is no DuckDB result to equal).
 //!
 //! ## Windows
 //!
