@@ -1428,7 +1428,7 @@ impl Scope<'_, '_> {
     /// `SELECT`: no two of its rows are then equal in `by`, so an order by `by` is total.
     fn total(&self, by: &[&Expression]) -> bool {
         self.keys
-            .is_some_and(|keys| keys.iter().all(|k| by.iter().any(|b| *b == k)))
+            .is_some_and(|keys| keys.iter().all(|k| by.contains(&k)))
     }
 
     /// An `ORDER BY` item, with DuckDB's `NULL` order written out.
