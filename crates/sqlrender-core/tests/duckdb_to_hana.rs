@@ -363,6 +363,87 @@ fn join_conditions_see_only_the_tables_to_their_left() {
     );
 }
 
+#[test]
+fn full_joins() {
+    let expected = r#"SELECT "p"."PERSON_ID" AS "c1", "op"."OBSERVATION_PERIOD_ID" AS "c2" FROM "CDM"."PERSON" AS "p" FULL OUTER JOIN "CDM"."OBSERVATION_PERIOD" AS "op" ON "p"."PERSON_ID" = "op"."PERSON_ID""#;
+    for kind in ["full join", "full outer join", "FULL OUTER JOIN"] {
+        assert_eq!(
+            ok(&format!(
+                "select p.person_id, op.observation_period_id from h.cdm.person p \
+                 {kind} h.cdm.observation_period op on p.person_id = op.person_id"
+            )),
+            pushdown(expected, 2),
+            "{kind}"
+        );
+    }
+    // D2E's shape: a WITH query of one row joined on a constant condition, through `*`.
+    let p = ok("with t as (select count(*) as n from h.cdm.person) \
+                select * from h.cdm.concept c full join t on 1 = 1");
+    assert_eq!(p.columns, 4, "{}", p.sql);
+    assert!(
+        p.sql.contains(r#"FULL OUTER JOIN "t" ON 1 = 1"#),
+        "{}",
+        p.sql
+    );
+    // Derived tables, a chain with other joins, conditions on the NULL-extended side.
+    for sql in [
+        "select a.person_id, op.person_id from (select person_id from h.cdm.person) a \
+         full join h.cdm.observation_period op on a.person_id = op.person_id",
+        "select p.person_id, c.concept_id from h.cdm.person p \
+         full join h.cdm.observation_period op on p.person_id = op.person_id \
+         left join h.cdm.concept c on c.concept_id = p.gender_concept_id",
+        "select count(*), count(op.person_id) from h.cdm.person p \
+         full join h.cdm.observation_period op on p.person_id = op.person_id \
+         where p.person_id is null or op.person_id is null",
+        "with f as (select p.person_id as id from h.cdm.person p \
+         full join h.cdm.observation_period op on p.person_id = op.person_id) \
+         select id from f",
+    ] {
+        assert!(ok(sql).sql.contains("FULL OUTER JOIN"), "{sql}");
+    }
+    let declines = |sql: &str, construct: &str| match tr(sql) {
+        Err(TranslateError::Unsupported { construct: c, .. }) => {
+            assert!(c.contains(construct), "{sql}: {c}")
+        }
+        other => panic!("{sql}: {other:?}"),
+    };
+    declines(
+        "select person_id from h.cdm.person p \
+         full join h.cdm.observation_period op using (person_id)",
+        "USING",
+    );
+    declines(
+        "select p.person_id from h.cdm.person p \
+         full join h.cdm.observation_period op on op.person_id in (select person_id from h.cdm.person)",
+        "subquery in a FULL JOIN condition",
+    );
+    declines(
+        "select p.person_id from h.cdm.person p \
+         full join h.cdm.observation_period op on exists (select 1 from h.cdm.concept)",
+        "subquery in a FULL JOIN condition",
+    );
+    declines(
+        "select person_id from h.cdm.person where person_id in \
+         (select p.person_id from h.cdm.person p \
+          full join h.cdm.observation_period op on p.person_id = op.person_id)",
+        "FULL JOIN in an IN or EXISTS subquery",
+    );
+    declines(
+        "select p.person_id from h.cdm.person p \
+         full join h.cdm.concept c on c.concept_code = p.gender_concept_id",
+        "comparison of Text and Int",
+    );
+    for sql in [
+        "select p.person_id from h.cdm.person p \
+         right join h.cdm.observation_period op on p.person_id = op.person_id",
+        // An ON is a condition.
+        "select p.person_id from h.cdm.person p \
+         full join h.cdm.observation_period op on p.person_id",
+    ] {
+        unsupported(sql);
+    }
+}
+
 /// The HANA statement for `sql`.
 fn hana(sql: &str) -> String {
     ok(sql).sql

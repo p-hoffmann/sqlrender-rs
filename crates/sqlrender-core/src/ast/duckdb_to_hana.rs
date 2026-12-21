@@ -56,10 +56,10 @@
 //!
 //! - One `SELECT` [`DISTINCT`], with a `WITH` (not recursive) at the top: `FROM` with catalog
 //!   tables, `WITH` names and subqueries with an alias (derived tables), either a comma list
-//!   or a chain of `CROSS`, `INNER` and `LEFT` joins, `WHERE`, `GROUP BY`, `HAVING`,
-//!   `ORDER BY`, `LIMIT n [OFFSET m]` (integer literals). In a `WITH` query or derived table an
-//!   `ORDER BY` without `LIMIT` is not observable: it is checked and not written. `IN` and
-//!   `EXISTS` subqueries: no `ORDER BY` or `LIMIT`.
+//!   or a chain of `CROSS`, `INNER`, `LEFT` and `FULL` joins (see "Joins"), `WHERE`,
+//!   `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT n [OFFSET m]` (integer literals). In a `WITH`
+//!   query or derived table an `ORDER BY` without `LIMIT` is not observable: it is checked and
+//!   not written. `IN` and `EXISTS` subqueries: no `ORDER BY` or `LIMIT`.
 //! - `LIMIT` (other than `LIMIT 0`) only under an `ORDER BY` that leaves no choice of rows:
 //!   one that holds every `GROUP BY` expression (no two rows are equal in it), or every output
 //!   column (rows equal in it are equal), neither of a `DOUBLE` or `REAL` (-0.0 equals 0.0 but
@@ -114,6 +114,16 @@
 //! aggregates with `FILTER` or `DISTINCT` (other than `count`), parameters, `TIMESTAMP`
 //! literals (DuckDB does not bind a HANA temporal column, `VARCHAR` text, against a
 //! `TIMESTAMP`: there is no DuckDB result to equal).
+//!
+//! ## Joins
+//!
+//! `[INNER] JOIN … ON`, `LEFT [OUTER] JOIN … ON`, `FULL [OUTER] JOIN … ON` (written
+//! `FULL OUTER JOIN`) and `CROSS JOIN`, the `ON` a condition under the class rules above. A
+//! column of the side an outer join extends with `NULL`s keeps its class: `NULL` is of every
+//! class. Not `USING` or `NATURAL` (their merged key columns change `*`), `RIGHT`, `SEMI`, `ANTI`,
+//! `ASOF`, `POSITIONAL` or lateral joins. A `FULL JOIN` is not in an `IN` or `EXISTS` subquery
+//! (DuckDB would decorrelate through it) and has no subquery in its `ON`: whether DuckDB plans
+//! those as written is unverified.
 //!
 //! ## Windows
 //!
@@ -204,6 +214,7 @@ use polyglot_sql::expressions::{
     UnaryFunc, UnaryOp, VarArgFunc, Where, WindowFrame, WindowFrameBound, WindowFrameKind,
     WindowFunction, With,
 };
+use polyglot_sql::traversal::ExpressionWalk;
 use polyglot_sql::{Dialect, DialectType, Expression};
 use std::collections::HashSet;
 
@@ -692,8 +703,8 @@ fn plain_cte(cte: &Cte) -> bool {
     }
 }
 
-/// A join as the translation reads it (`[INNER | LEFT [OUTER] | CROSS] JOIN t [ON …]` or a
-/// comma), without its table, condition and kind.
+/// A join as the translation reads it (`[INNER | LEFT [OUTER] | FULL [OUTER] | CROSS] JOIN t
+/// [ON …]` or a comma), without its table, condition and kind.
 fn plain_join(join: &Join) -> bool {
     let mut rest = join.clone();
     rest.this = Expression::Null(Null);
@@ -718,6 +729,19 @@ fn plain_join(join: &Join) -> bool {
         directed: false,
         nearest: None,
     }
+}
+
+/// A `FULL JOIN` the translation takes (see "Joins"): not in a subquery that may be correlated
+/// (`in_subquery`: DuckDB decorrelates through the join), nor with a subquery in its `ON`.
+fn full_join_ok(join: &Join, in_subquery: bool) -> Result<()> {
+    if in_subquery {
+        return unsupported("DuckDB FULL JOIN in an IN or EXISTS subquery");
+    }
+    let subquery = |e: &Expression| matches!(e, Expression::Select(_) | Expression::Subquery(_));
+    if join.on.as_ref().is_some_and(|on| on.contains(subquery)) {
+        return unsupported("DuckDB subquery in a FULL JOIN condition");
+    }
+    Ok(())
 }
 
 /// A `*` as the translation reads it (`*` or `t.*`), without its table.
@@ -878,6 +902,9 @@ impl Translator<'_> {
         });
         let no_aliases = HashSet::new();
         for join in p.joins {
+            if join.kind == JoinKind::Full {
+                full_join_ok(&join, outer.is_some())?;
+            }
             let mut join = self.join(join, ctes, &mut sources)?;
             if let Some(on) = join.on.take() {
                 // The tables to the left of the join, and its own.
@@ -1092,16 +1119,21 @@ impl Translator<'_> {
     fn join(&self, mut join: Join, ctes: &[CteDef], sources: &mut Vec<Source>) -> Result<Join> {
         let kind_ok = match join.kind {
             JoinKind::Implicit | JoinKind::Cross => join.on.is_none(),
-            JoinKind::Inner | JoinKind::Left => join.on.is_some(),
+            JoinKind::Inner | JoinKind::Left | JoinKind::Full => join.on.is_some(),
             _ => false,
         };
+        if !join.using.is_empty() {
+            return unsupported("DuckDB JOIN … USING");
+        }
         if !plain_join(&join) || !kind_ok {
             return unsupported(format!("DuckDB {:?} join", join.kind));
         }
         join.this = self.table(take(&mut join.this), ctes, sources)?;
         join.comments.clear();
-        if join.kind == JoinKind::Inner {
-            join.use_inner_keyword = true;
+        match join.kind {
+            JoinKind::Inner => join.use_inner_keyword = true,
+            JoinKind::Full => join.use_outer_keyword = true,
+            _ => {}
         }
         Ok(join)
     }
