@@ -149,7 +149,8 @@ pub fn translate_duckdb_to_hana(
 ///   with that execution's values, and run that execution on DuckDB where it is false. It
 ///   requires each value to be `NULL` or of its parameter's type and range, a text of at most
 ///   [`crate::MAX_TEXT_PARAM`] UTF-16 code units (an `NVARCHAR(5000)` on HANA), and an ASCII
-///   text where the parameter is under `upper` (`upper(s) = upper($1)`, `upper($1) = 'A'`).
+///   text for every text parameter of a statement with `upper` (`upper(s) = upper($1)`,
+///   `upper($1) = 'A'`, or `$2` anywhere beside an `upper`).
 /// - The caller binds the value DuckDB runs the statement with: where DuckDB converts the
 ///   caller's value to the parameter's type, the converted value, as DuckDB converts it.
 /// - A text is bound as a string (`NVARCHAR`), an integer as an integer, `NULL` as `NULL`.

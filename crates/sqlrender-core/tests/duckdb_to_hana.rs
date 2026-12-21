@@ -497,13 +497,51 @@ fn parameters_under_upper() {
             assert!(!push.admits(&[ParamValue::Text(v)]), "{sql}: {v}");
         }
     }
-    // A text parameter outside upper takes any text.
-    let push = ok_params(
+    // With any upper in the statement, every text parameter is ASCII-only, wherever it is: in
+    // an expression under upper, beside it, or reaching it through a derived table or a WITH
+    // column. An integer parameter takes any value of its type.
+    for sql in [
+        "select concept_id from h.cdm.concept where upper(coalesce($1, concept_code)) = 'A'",
+        "select concept_id from h.cdm.concept \
+         where upper(case when concept_id > 1 then $1 else concept_code end) = 'A'",
         "select concept_id from h.cdm.concept where concept_code = $1 and upper(concept_code) = 'A'",
-        &[T::Varchar],
+        "select d.p from (select $1 as p from h.cdm.concept) as d where upper(d.p) = 'FI'",
+        "select d.c from (select coalesce(concept_code, $1) as c from h.cdm.concept) as d \
+         where upper(d.c) = 'S'",
+        "with w as (select coalesce(concept_code, $1) as c from h.cdm.concept) \
+         select w.c from w where upper(w.c) = 'S'",
+        "select coalesce(concept_code, $1) as c from h.cdm.concept where upper(concept_code) = 'A'",
+    ] {
+        let push = ok_params(sql, &[T::Varchar, T::Integer]);
+        assert_eq!(
+            push.params,
+            [rule(T::Varchar, true, true), rule(T::Integer, false, false)],
+            "{sql}"
+        );
+        for v in ["ß", "ẞ", "ﬁ", "ſ", "İ", "ı", "\u{212A}", "ａ"] {
+            assert!(
+                !push.admits(&[ParamValue::Text(v), ParamValue::Null]),
+                "{sql}: {v}"
+            );
+        }
+        assert!(push.admits(&[ParamValue::Text("fi"), ParamValue::Null]), "{sql}");
+    }
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where concept_id = $1 and upper(concept_code) = 'A'",
+        &[T::Integer],
     );
-    assert_eq!(push.params, [rule(T::Varchar, true, false)]);
-    assert!(push.admits(&[ParamValue::Text("ß")]));
+    assert_eq!(push.params, [rule(T::Integer, true, false)]);
+
+    // upper($n) only against upper of text or an upper-case ASCII constant (Ruling T10-D): not
+    // against a column, a bare parameter or a literal with a lower-case letter.
+    for sql in [
+        "select concept_id from h.cdm.concept where upper($1) = concept_code",
+        "select concept_id from h.cdm.concept where concept_code = upper($1)",
+        "select concept_id from h.cdm.concept where upper($1) = 'abc'",
+        "select concept_id from h.cdm.concept where upper($1) <> $2",
+    ] {
+        assert_unsupported(with_params(sql, &[T::Varchar, T::Varchar]), sql);
+    }
 
     for sql in [
         "select concept_id from h.cdm.concept where upper(concept_code) = $1",
@@ -1717,5 +1755,24 @@ fn parameter_values_are_redacted_in_debug() {
     assert!(
         !shown.contains("secret") && !shown.contains("8532"),
         "{shown}"
+    );
+}
+
+/// A parameter inside a GROUP BY item, or in the item a GROUP BY alias names, is unsupported:
+/// each `?` is its own expression to HANA.
+#[test]
+fn parameters_in_group_by_items() {
+    use DuckDbParamType as T;
+    for sql in [
+        "select concept_id + $1 as v, count(*) as n from h.cdm.concept group by concept_id + $1",
+        "select concept_id + $1 as v, count(*) as n from h.cdm.concept group by v",
+        "select count(*) as n from h.cdm.concept group by $1",
+    ] {
+        assert_unsupported(with_params(sql, &[T::Integer]), sql);
+    }
+    // A parameter beside the group is fine.
+    ok_params(
+        "select concept_id + $1 as v, count(*) as n from h.cdm.concept group by concept_id",
+        &[T::Integer],
     );
 }

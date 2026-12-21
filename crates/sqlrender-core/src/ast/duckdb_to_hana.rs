@@ -164,15 +164,20 @@
 //! letter so that a case-insensitive match of `s` against it, should HANA evaluate the filter
 //! as one, holds exactly where `upper(s)` equals it.
 //!
-//! `upper($n)` of a text parameter counts as such a constant, in a comparison or `IN` list with
-//! `upper` of other text, when its value is ASCII (or `NULL`), which [`PushdownSql::admits`]
-//! checks: it is then `upper` of an ASCII text, as `upper('…')` is. A non-ASCII value is not
-//! admitted: `upper` maps it differently on the two engines (DuckDB's `upper('ß')` is `'ẞ'`).
-//! A bare text parameter compared with `upper(s)` (`upper(s) = $1`) is unsupported, as its
-//! value may hold a lower-case letter. Every parameter under `upper`, wherever it is
-//! (`upper($n)` against a constant, `upper(trim($n))`, …), takes ASCII values only: a column's
+//! `upper($n)` of a text parameter also counts as such a constant, in a comparison (`=`, `<>`)
+//! or `IN` list with `upper` of other text, its value ASCII: it is then `upper` of an ASCII
+//! text, as `upper('…')` is. `upper($n)` against anything else (a column, a bare parameter, a
+//! literal with a lower-case letter) is unsupported, as is a bare text parameter compared with
+//! `upper(s)` (`upper(s) = $1`): either may hold a lower-case letter.
+//!
+//! A statement with any `upper` takes ASCII values (or `NULL`) only for every one of its text
+//! parameters ([`ParamRule::ascii`], checked by [`PushdownSql::admits`]), wherever they are: a
+//! parameter reaches `upper` directly, inside an expression (`upper(coalesce($1, s))`), or
+//! through a derived table or `WITH` column, which the translation does not trace. A column's
 //! text is the seed's and the probes', a parameter's any text a caller binds, and characters
-//! such as `ﬁ`, `ſ`, `İ` or `ẞ` may compare equal to an ASCII constant on one engine only.
+//! such as `ﬁ`, `ſ`, `İ` or `ẞ` may compare equal to an ASCII constant on one engine only
+//! (DuckDB's `upper('ß')` is `'ẞ'`). A non-ASCII value is not admitted: the statement runs on
+//! DuckDB.
 //!
 //! The result equals an ASCII text only where every character of `s` maps to ASCII, so the
 //! two engines agree where they map the same characters to ASCII and the rest to anything but
@@ -221,9 +226,9 @@
 //! The values are not known when the statement is translated, so the translation says what they
 //! must be ([`PushdownSql::params`], checked by [`PushdownSql::admits`]): of the parameter's
 //! type, or `NULL`; a text of at most 5000 UTF-16 code units (it is an `NVARCHAR(5000)` on
-//! HANA); and ASCII where the parameter is under `upper` (see "Case mapping"). A caller MUST
-//! call [`PushdownSql::admits`] with the values of every execution before it binds them, binds
-//! them only where they are admitted, and runs that execution on DuckDB otherwise.
+//! HANA); and ASCII for a text parameter of a statement with `upper` (see "Case mapping"). A
+//! caller MUST call [`PushdownSql::admits`] with the values of every execution before it binds
+//! them, binds them only where they are admitted, and runs that execution on DuckDB otherwise.
 //!
 //! ## Windows
 //!
@@ -454,8 +459,8 @@ pub struct ParamRule {
     pub param_type: DuckDbParamType,
     /// Whether the statement uses the parameter (binds it at least once).
     pub used: bool,
-    /// Whether a text value must be ASCII: the parameter is under `upper` (see "Case
-    /// mapping").
+    /// Whether a text value must be ASCII: a text parameter of a statement with `upper` (see
+    /// "Case mapping").
     pub ascii: bool,
 }
 
@@ -684,6 +689,15 @@ const CASE_MAPPING: &str = "DuckDB upper or lower other than upper of text compa
 const PARAMETER_KEY: &str = "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read \
      it as a position)";
 
+/// A `GROUP BY` item with a parameter in it (`x + $1`, or an alias naming such an item): each
+/// `?` is its own expression to HANA, which may not match a select item to the group.
+const GROUP_BY_PARAMETER: &str = "DuckDB parameter in a GROUP BY item";
+
+/// Whether `e` holds a parameter (`$n`, `?` or a named one) anywhere.
+fn has_parameter(e: &Expression) -> bool {
+    e.contains(|x| matches!(x, Expression::Parameter(_) | Expression::Placeholder(_)))
+}
+
 /// Whether `e` is `upper(…)`, in parentheses or not.
 fn case_mapped(e: &Expression) -> bool {
     matches!(unparen(e), Expression::Upper(_))
@@ -796,7 +810,7 @@ pub(crate) fn translate(
         catalog,
         params,
         used: params.iter().map(|_| Cell::new(false)).collect(),
-        ascii: params.iter().map(|_| Cell::new(false)).collect(),
+        upper: Cell::new(false),
     };
     let (select, names) = translator.query(*select)?;
     let hana = polyglot_sql::dialects::duckdb_to_hana(Expression::Select(Box::new(select)))
@@ -808,13 +822,17 @@ pub(crate) fn translate(
             other => super::engine_error(&other),
         })?;
     let (sql, binds) = generate(hana)?;
+    // With any `upper` in the statement, every text parameter takes ASCII values only (see
+    // "Case mapping"): a parameter may reach `upper` through a derived table, a `WITH` column
+    // or an expression, which the AST does not trace back to it.
+    let upper = translator.upper.get();
     let params = params
         .iter()
-        .zip(translator.used.iter().zip(&translator.ascii))
-        .map(|(&param_type, (used, ascii))| ParamRule {
+        .zip(&translator.used)
+        .map(|(&param_type, used)| ParamRule {
             param_type,
             used: used.get(),
-            ascii: ascii.get(),
+            ascii: upper && param_type == DuckDbParamType::Varchar,
         })
         .collect();
     Ok(PushdownSql {
@@ -902,8 +920,9 @@ struct Translator<'a> {
     params: &'a [DuckDbParamType],
     /// Per parameter: whether the statement uses it.
     used: Vec<Cell<bool>>,
-    /// Per parameter: whether its value must be ASCII (see "Case mapping").
-    ascii: Vec<Cell<bool>>,
+    /// Whether the statement translates an `upper`: every text parameter's value must then be
+    /// ASCII (see "Case mapping").
+    upper: Cell<bool>,
 }
 
 /// A column as written for HANA, with its class.
@@ -1850,13 +1869,6 @@ impl Translator<'_> {
         Ok((cast(placeholder, to), class))
     }
 
-    /// Marks parameter `n` as needing an ASCII value (see "Case mapping").
-    fn require_ascii(&self, n: u32) {
-        if let Some(a) = self.ascii.get(n as usize - 1) {
-            a.set(true);
-        }
-    }
-
     /// The schema and name, as DuckDB wrote them, of a table that is not a `WITH` name, if it
     /// is in the HANA catalog.
     fn hana_name<'n>(
@@ -2205,10 +2217,14 @@ impl Scope<'_, '_> {
             ) {
                 return unsupported(PARAMETER_KEY);
             }
-            let (e, class) = match self.alias_item(&e, Clause::GroupBy)? {
-                Some(item) => self.expr(item, Clause::Other)?,
-                None => self.expr(e, Clause::GroupBy)?,
+            let (item, clause) = match self.alias_item(&e, Clause::GroupBy)? {
+                Some(item) => (item, Clause::Other),
+                None => (e, Clause::GroupBy),
             };
+            if has_parameter(&item) {
+                return unsupported(GROUP_BY_PARAMETER);
+            }
+            let (e, class) = self.expr(item, clause)?;
             if !orderable(class) {
                 return unsupported(format!("DuckDB GROUP BY {class:?}"));
             }
@@ -2279,13 +2295,11 @@ impl Scope<'_, '_> {
     /// `=` or `<>`; with `upper` on a side, see "Case mapping".
     fn comparison(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
         if case_mapped(&op.left) || case_mapped(&op.right) {
-            // Against `upper` of other text, a side must be `upper($n)` (its value ASCII: see
-            // [`Self::case_operand`]).
-            if !upper_constant(&op.left)
-                && !upper_constant(&op.right)
-                && upper_parameter(&op.left).is_none()
-                && upper_parameter(&op.right).is_none()
-            {
+            // `upper` against a constant, or `upper($n)` against `upper` of other text.
+            let constant = upper_constant(&op.left) || upper_constant(&op.right);
+            let parameter =
+                |a: &Expression, b: &Expression| upper_parameter(a).is_some() && case_mapped(b);
+            if !constant && !parameter(&op.left, &op.right) && !parameter(&op.right, &op.left) {
                 return unsupported(CASE_MAPPING);
             }
             return Ok(Box::new(BinaryOp::new(
@@ -2298,20 +2312,14 @@ impl Scope<'_, '_> {
 
     /// An operand of a comparison of text with `upper` on a side (see "Case mapping"):
     /// `upper(s)` of text `s`, or text (`lower` is declined where [`Self::expr`] reads it).
-    /// This is the only place `upper` is translated: a parameter anywhere in its argument must
-    /// have an ASCII value, whatever the other side is (DuckDB and HANA map the case of
-    /// non-ASCII text differently: `upper('ﬁ')`, `upper('ſ')`, `upper('ı')`, …).
+    /// This is the only place `upper` is translated: with it, every text parameter of the
+    /// statement must have an ASCII value (DuckDB and HANA map the case of non-ASCII text
+    /// differently: `upper('ﬁ')`, `upper('ſ')`, `upper('ı')`, …), wherever the parameter is.
     fn case_operand(&self, e: Expression, clause: Clause) -> Result<Expression> {
         match e {
             Expression::Paren(p) => Ok(paren(self.case_operand(p.this, clause)?)),
             Expression::Upper(f) => {
-                for e in f.this.dfs() {
-                    if let Expression::Parameter(p) = e {
-                        if let Some(n) = dollar_index(p) {
-                            self.tr.require_ascii(n);
-                        }
-                    }
-                }
+                self.tr.upper.set(true);
                 Ok(Expression::Upper(unary(
                     self.text(f.this, clause, "upper")?,
                 )))
