@@ -605,9 +605,71 @@ fn text_functions() {
         "select ltrim(concept_code) from h.cdm.concept",
         "select concept_id from h.cdm.concept where concept_code like 'a!%' escape '!'",
         "select concept_id from h.cdm.concept where concept_code like 5",
+        // A predicate, not a value.
         "select regexp_matches(concept_code, 'a') from h.cdm.concept",
         "select regexp_replace(concept_code, 'a', 'b') from h.cdm.concept",
         "select trim(value_source_value) from h.cdm.measurement",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn regexp_matches() {
+    assert_eq!(
+        hana(
+            "select concept_id from h.cdm.concept \
+             where regexp_matches(concept_code, 'diab', 'i') \
+             and regexp_matches(concept_code, '^(a|b)[0-9a-f]{2,3}\\.x?') \
+             and regexp_matches(CAST(concept_id AS VARCHAR), 'x'' OR ''1''=''1', 'c')"
+        ),
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE "CONCEPT"."CONCEPT_CODE" LIKE_REGEXPR 'diab' FLAG 'i' AND "CONCEPT"."CONCEPT_CODE" LIKE_REGEXPR '^(a|b)[0-9a-f]{2,3}\.x?' AND CAST("CONCEPT"."CONCEPT_ID" AS NVARCHAR(5000)) LIKE_REGEXPR 'x'' OR ''1''=''1'"#
+    );
+    assert_eq!(
+        hana("select concept_id from h.cdm.concept where regexp_matches(concept_code, '')"),
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE "CONCEPT"."CONCEPT_CODE" LIKE_REGEXPR ''"#
+    );
+    ok("select concept_id from h.cdm.concept where not regexp_matches(concept_code, 'a')");
+    ok("select case when regexp_matches(concept_code, 'a') then 1 else 0 end from h.cdm.concept");
+    for sql in [
+        // Not the portable subset.
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a.c')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a$')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[^a]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '\\d')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(a)\\1')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(?=a)')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(?i)a')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '\\p{L}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'ä')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a*+')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a**')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '*a')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '^*a')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(a){2}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a{256}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a{3,2}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a{,2}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[a-Z]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[z-a]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[a-]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[]a]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[[:alpha:]]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(a')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a)')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a}')",
+        // Not a literal, or other options.
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, concept_code)",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, NULL)",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a', 'ic')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a', 's')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a', concept_code)",
+        // Not text.
+        "select concept_id from h.cdm.concept where regexp_matches(concept_id, 'a')",
+        "select measurement_id from h.cdm.measurement where regexp_matches(measurement_date, '2020')",
+        "select measurement_id from h.cdm.measurement \
+         where regexp_matches(CAST(measurement_date AS VARCHAR), '2020')",
     ] {
         unsupported(sql);
     }

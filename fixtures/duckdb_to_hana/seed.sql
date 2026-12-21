@@ -90,3 +90,26 @@ INSERT INTO zeros VALUES (2, CAST(0 AS DOUBLE));
 INSERT INTO zeros VALUES (3, NULL);
 INSERT INTO zeros VALUES (4, CAST(1 AS DOUBLE));
 INSERT INTO zeros VALUES (5, CAST(-2 AS DOUBLE));
+
+-- Text for regexp_matches / LIKE_REGEXPR: ASCII in both cases, non-ASCII, characters past U+FFFF
+-- next to ASCII, U+212A KELVIN SIGN and U+017F LONG S (RE2 folds k and s to them with 'i'),
+-- dotted capital I (no ASCII i), sharp s, the corpus's injection-shaped text, empty and NULL.
+CREATE TABLE rx (id INTEGER, s NVARCHAR(50));
+INSERT INTO rx VALUES (1, 'diabetes');
+INSERT INTO rx VALUES (2, 'DIABETES type 2');
+INSERT INTO rx VALUES (3, 'Diabète');
+INSERT INTO rx VALUES (4, NULL);
+INSERT INTO rx VALUES (5, '');
+INSERT INTO rx VALUES (6, 'Kelvin');
+INSERT INTO rx VALUES (7, 'ſugar');
+INSERT INTO rx VALUES (8, 'a😀b');
+INSERT INTO rx VALUES (9, 'x'' OR ''1''=''1');
+INSERT INTO rx VALUES (10, '日本 diab');
+INSERT INTO rx VALUES (11, 'İstanbul');
+INSERT INTO rx VALUES (12, 'Straße');
+INSERT INTO rx VALUES (13, 'abc123');
+INSERT INTO rx VALUES (14, '𐀀diab😀');
+INSERT INTO rx VALUES (15, 'a.b');
+INSERT INTO rx VALUES (16, 'SKY sugar');
+INSERT INTO rx VALUES (17, 'Ice');
+INSERT INTO rx VALUES (18, 'ab12');

@@ -74,6 +74,10 @@
 {"id": "full-join-condition-on-one-side", "sql": "SELECT a.id, b.id FROM h.probe.nums AS a FULL JOIN h.probe.nums AS b ON a.id = b.id AND b.i > 0", "expect": "agrees"}
 {"id": "full-join-non-equi", "sql": "SELECT a.id, p.person_id FROM h.probe.nums AS a FULL JOIN h.probe.persons AS p ON a.i < p.person_id", "expect": "agrees"}
 {"id": "full-join-text-key", "sql": "SELECT a.id, b.id FROM h.probe.texts AS a FULL JOIN h.probe.texts AS b ON a.s = b.s2", "expect": "agrees", "note": "text equality (not order) over non-ASCII; NULL and empty strings"}
+{"id": "full-join-in-derived-table", "sql": "SELECT x.pid, x.eid FROM (SELECT p.person_id AS pid, e.id AS eid FROM h.probe.persons AS p FULL JOIN h.probe.events AS e ON p.person_id = e.person_id) AS x", "expect": "agrees", "note": "a FULL JOIN inside a derived table"}
+{"id": "full-join-double-key", "sql": "SELECT a.id, b.id, a.d, b.f FROM h.probe.nums AS a FULL JOIN h.probe.nums AS b ON a.d = b.f", "expect": "agrees", "note": "a DECIMAL (DOUBLE on DuckDB) key against a DOUBLE: 2.50 = 2.5; NULL keys unmatched"}
+{"id": "full-join-date-key", "sql": "SELECT e.id, o.id FROM h.probe.events AS e FULL JOIN h.probe.old_dates AS o ON e.d = o.d", "expect": "agrees", "note": "DATE = DATE (text on DuckDB, dates on HANA): 2020-01-15 twice on the left"}
+{"id": "full-join-group-order-limit", "sql": "SELECT e.person_id, count(*) FROM h.probe.persons AS p FULL JOIN h.probe.events AS e ON p.person_id = e.person_id GROUP BY e.person_id ORDER BY e.person_id NULLS FIRST LIMIT 2", "expect": "agrees", "ordered": true, "note": "the NULL group (person 4, event 6) first"}
 {"id": "full-join-using", "sql": "SELECT person_id FROM h.probe.persons AS p FULL JOIN h.probe.events AS e USING (person_id)", "expect": "unsupported", "declines": "JOIN … USING", "note": "DuckDB merges the USING columns (COALESCE of both sides)"}
 {"id": "full-join-subquery-in-on", "sql": "SELECT p.person_id, e.id FROM h.probe.persons AS p FULL JOIN h.probe.events AS e ON e.person_id IN (SELECT person_id FROM h.probe.persons)", "expect": "unsupported", "declines": "subquery in a FULL JOIN condition"}
 {"id": "full-join-in-subquery", "sql": "SELECT person_id FROM h.probe.persons WHERE person_id IN (SELECT p.person_id FROM h.probe.persons AS p FULL JOIN h.probe.events AS e ON p.person_id = e.person_id)", "expect": "unsupported", "declines": "FULL JOIN in an IN or EXISTS subquery"}
@@ -96,7 +100,7 @@
 {"id": "order-by-position", "sql": "SELECT id FROM h.probe.nums ORDER BY 1", "expect": "unsupported", "declines": "ORDER BY position"}
 {"id": "group-by-all", "sql": "SELECT i FROM h.probe.nums GROUP BY ALL", "expect": "unsupported", "declines": "GROUP BY ALL"}
 {"id": "table-function", "sql": "SELECT * FROM read_csv('x.csv')", "expect": "unsupported", "declines": "function in FROM"}
-{"id": "regexp", "sql": "SELECT id FROM h.probe.texts WHERE regexp_matches(s, '^a')", "expect": "unsupported", "declines": "function regexp_matches (no verified HANA mapping)"}
+{"id": "regexp", "sql": "SELECT id FROM h.probe.texts WHERE regexp_matches(s, '^a')", "expect": "agrees"}
 {"id": "strftime", "sql": "SELECT strftime(d, '%d/%m/%Y') FROM h.probe.events", "expect": "unsupported", "declines": "function strftime (no verified HANA mapping)"}
 {"id": "qualify", "sql": "SELECT id FROM h.probe.nums QUALIFY row_number() OVER (ORDER BY id) = 1", "expect": "unsupported", "declines": "SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET"}
 {"id": "using-sample", "sql": "SELECT id FROM h.probe.nums USING SAMPLE 2", "expect": "unsupported", "declines": "SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET"}
@@ -303,3 +307,44 @@
 {"id": "signed-zero-divide", "sql": "SELECT a.id, b.id, a.f / b.f FROM h.probe.zeros AS a, h.probe.zeros AS b WHERE b.f <> 0", "expect": "unsupported", "declines": "/ other than of an integer by a positive integer literal", "note": "0.0 over -2.0: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
 {"id": "signed-zero-integer-by-literal", "sql": "SELECT id, (id - 1) / 2 FROM h.probe.zeros", "expect": "agrees", "note": "0 / 2 is 0.0"}
 {"id": "signed-zero-integer-divide", "sql": "SELECT id, (id - 1) / (id - 3) FROM h.probe.zeros WHERE id <> 3", "expect": "unsupported", "declines": "/ other than of an integer by a positive integer literal", "note": "0 / -2: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
+{"id": "regexp-literal", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'diab')", "expect": "agrees", "note": "a match anywhere on both; non-ASCII and characters past U+FFFF around the match"}
+{"id": "regexp-literal-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'diab', 'i')", "expect": "agrees", "note": "the corpus's pattern and option"}
+{"id": "regexp-option-c", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'DIAB', 'c')", "expect": "agrees"}
+{"id": "regexp-empty", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '')", "expect": "agrees", "note": "every non-NULL value, the empty string too"}
+{"id": "regexp-empty-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '', 'i')", "expect": "agrees", "note": "the corpus's empty search"}
+{"id": "regexp-quotes-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'x'' OR ''1''=''1', 'i')", "expect": "agrees", "note": "the corpus's injection-shaped search text"}
+{"id": "regexp-letter-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a', 'i')", "expect": "agrees"}
+{"id": "regexp-anchor-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^diab', 'i')", "expect": "agrees"}
+{"id": "regexp-anchor-non-bmp", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^a')", "expect": "agrees", "note": "'a😀b' and '𐀀diab😀': characters past U+FFFF after and before the anchor"}
+{"id": "regexp-alternation-groups", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '(dia|sug)(b|a)r?')", "expect": "agrees"}
+{"id": "regexp-class-bounds", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '[a-c][0-9]{2,3}')", "expect": "agrees"}
+{"id": "regexp-class-plus", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^[a-z]+[0-9]+')", "expect": "agrees"}
+{"id": "regexp-class-non-bmp", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a[a-z0-9]*b')", "expect": "agrees", "note": "an ASCII class does not match U+1F600 ('a😀b') on either"}
+{"id": "regexp-group-quantifiers", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^(ab)*c|^(a|b)+1')", "expect": "agrees"}
+{"id": "regexp-optional", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'ab?c?1')", "expect": "agrees"}
+{"id": "regexp-open-bound", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '[0-9]{2}|e{1,}t')", "expect": "agrees"}
+{"id": "regexp-escaped-dot", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a\\.b')", "expect": "agrees"}
+{"id": "regexp-kelvin-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'kelvin', 'i')", "expect": "agrees", "note": "RE2 folds k to U+212A KELVIN SIGN: HANA must too"}
+{"id": "regexp-long-s-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^sugar', 'i')", "expect": "agrees", "note": "RE2 folds s to U+017F LONG S: HANA must too"}
+{"id": "regexp-class-kelvin-long-s-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^[j-l]el|^[r-t]u', 'i')", "expect": "agrees", "note": "ranges holding k and s fold to U+212A and U+017F on RE2"}
+{"id": "regexp-upper-class-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^[J-L]EL|^[R-T]U', 'i')", "expect": "agrees"}
+{"id": "regexp-upper-ks-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'sky', 'i')", "expect": "agrees"}
+{"id": "regexp-dotted-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^i', 'i')", "expect": "agrees", "note": "'İstanbul' does not match on RE2 (no fold of i to U+0130)"}
+{"id": "regexp-sharp-s-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'strasse', 'i')", "expect": "agrees", "rows": "empty", "note": "neither folds ß to ss"}
+{"id": "regexp-not", "sql": "SELECT id FROM h.probe.rx WHERE NOT regexp_matches(s, 'diab', 'i')", "expect": "agrees", "note": "NULL stays out on both"}
+{"id": "regexp-case", "sql": "SELECT id, CASE WHEN regexp_matches(s, 'diab', 'i') THEN 1 ELSE 0 END FROM h.probe.rx", "expect": "agrees", "note": "NULL: the ELSE on both"}
+{"id": "regexp-integer-text", "sql": "SELECT id FROM h.probe.nums WHERE regexp_matches(CAST(i AS VARCHAR), '^-|7')", "expect": "agrees"}
+{"id": "regexp-in-join", "sql": "SELECT a.id, b.id FROM h.probe.rx AS a INNER JOIN h.probe.texts AS b ON a.id = b.id AND regexp_matches(b.s2, '^[A-Z]')", "expect": "agrees"}
+{"id": "regexp-value", "sql": "SELECT id, regexp_matches(s, 'a') FROM h.probe.rx", "expect": "unsupported", "declines": "select-list item of Predicate"}
+{"id": "regexp-dot", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a.b')", "expect": "unsupported", "declines": "regexp_matches pattern", "note": "'a😀b': one code point on DuckDB, two UTF-16 units on HANA"}
+{"id": "regexp-dollar", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'diab$')", "expect": "unsupported", "declines": "regexp_matches pattern", "note": "HANA's $ also matches before a final newline"}
+{"id": "regexp-negated-class", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a[^x]b')", "expect": "unsupported", "declines": "regexp_matches pattern"}
+{"id": "regexp-perl-class", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '\\d')", "expect": "unsupported", "declines": "regexp_matches pattern"}
+{"id": "regexp-unicode-class", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '\\p{L}')", "expect": "unsupported", "declines": "regexp_matches pattern"}
+{"id": "regexp-backreference", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '(a)\\1')", "expect": "unsupported", "declines": "regexp_matches pattern"}
+{"id": "regexp-lookahead", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a(?=b)')", "expect": "unsupported", "declines": "regexp_matches pattern"}
+{"id": "regexp-inline-option", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '(?i)diab')", "expect": "unsupported", "declines": "regexp_matches pattern"}
+{"id": "regexp-non-ascii-pattern", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'è')", "expect": "unsupported", "declines": "regexp_matches pattern"}
+{"id": "regexp-column-pattern", "sql": "SELECT a.id FROM h.probe.rx AS a, h.probe.texts AS b WHERE a.id = b.id AND regexp_matches(a.s, b.s)", "expect": "unsupported", "declines": "regexp_matches pattern"}
+{"id": "regexp-other-option", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'diab', 's')", "expect": "unsupported", "declines": "regexp_matches options"}
+{"id": "regexp-date", "sql": "SELECT id FROM h.probe.events WHERE regexp_matches(d, '2020')", "expect": "unsupported", "declines": "regexp_matches of DateText", "note": "HANA would match its DATE's text, trex the scan's"}

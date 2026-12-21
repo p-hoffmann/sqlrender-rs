@@ -84,7 +84,8 @@
 //!   `[NOT] EXISTS (subquery)`, text `[NOT] LIKE` a literal pattern without `_` or `\` (no
 //!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA; whether either
 //!   engine reads `\` as a default escape is unverified),
-//!   `IS [NOT] NULL` (not of a predicate), `AND`, `OR`, `NOT`.
+//!   `IS [NOT] NULL` (not of a predicate), `regexp_matches` of text (see "Regular
+//!   expressions"), `AND`, `OR`, `NOT`.
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
@@ -108,12 +109,12 @@
 //! Not on it, among others: `lower`, `upper`, `ILIKE` (DuckDB's `upper('ß')` is `'ẞ'`),
 //! `length` and `substring` (characters outside the BMP may count differently), `||` and
 //! `replace` (HANA's behaviour past 5000 characters is unverified), `current_date` (DuckDB's
-//! is in the session's time zone), list,
-//! struct and map values, `regexp_*`, `strftime`, `QUALIFY`, `USING SAMPLE`, table functions
-//! such as `read_csv`, set operations, window functions other than those under "Windows",
-//! aggregates with `FILTER` or `DISTINCT` (other than `count`), parameters, `TIMESTAMP`
-//! literals (DuckDB does not bind a HANA temporal column, `VARCHAR` text, against a
-//! `TIMESTAMP`: there is no DuckDB result to equal).
+//! is in the session's time zone), list, struct and map values, `regexp_*` other than
+//! `regexp_matches`, `strftime`, `QUALIFY`, `USING SAMPLE`, table functions such as `read_csv`,
+//! set operations, window functions other than those under "Windows", aggregates with `FILTER`
+//! or `DISTINCT` (other than `count`), parameters, `TIMESTAMP` literals (DuckDB does not bind a
+//! HANA temporal column, `VARCHAR` text, against a `TIMESTAMP`: there is no DuckDB result to
+//! equal).
 //!
 //! ## Joins
 //!
@@ -121,9 +122,28 @@
 //! `FULL OUTER JOIN`) and `CROSS JOIN`, the `ON` a condition under the class rules above. A
 //! column of the side an outer join extends with `NULL`s keeps its class: `NULL` is of every
 //! class. Not `USING` or `NATURAL` (their merged key columns change `*`), `RIGHT`, `SEMI`, `ANTI`,
-//! `ASOF`, `POSITIONAL` or lateral joins. A `FULL JOIN` is not in an `IN` or `EXISTS` subquery
-//! (DuckDB would decorrelate through it) and has no subquery in its `ON`: whether DuckDB plans
+//! `ASOF`, `POSITIONAL` or lateral joins. A `FULL JOIN` is not directly in an `IN` or `EXISTS`
+//! subquery (DuckDB would decorrelate through it; one in a derived table or `WITH` query within
+//! such a subquery is accepted) and has no subquery in its `ON`: whether DuckDB plans
 //! those as written is unverified.
+//!
+//! ## Regular expressions
+//!
+//! `regexp_matches(s, pattern[, options])` (RE2, a match anywhere in `s`) is written
+//! `s LIKE_REGEXPR pattern [FLAG 'i']` (HANA's PCRE, also a match anywhere), a predicate, for
+//! text `s`, options `'c'` (the default, case-sensitive) or `'i'`, and a string literal
+//! `pattern` in a subset both engines read alike (`portable_regex`): ASCII literal characters,
+//! metacharacters escaped with `\`, `^`, `|`, groups, bracket expressions of letters, digits
+//! and ranges within `a-z`, `A-Z` or `0-9`, and `*`, `+`, `?`, `{m[,[n]]}`. An ASCII-only
+//! pattern without `.` or a negated bracket expression matches only ASCII characters, so text
+//! outside the BMP (one code point on DuckDB, two UTF-16 units on HANA) cannot match
+//! differently. Not in it: `.` and negated bracket expressions (they match a character outside
+//! the BMP whole on DuckDB, maybe a UTF-16 unit on HANA, and a newline differently), `$` (HANA's
+//! also matches before a final newline, DuckDB's only at the end), other escapes (`\d`, `\w`,
+//! `\b`, `\p{…}`, backreferences), lookaround, inline options and possessive quantifiers. With
+//! `'i'`, RE2 folds `k` and `s` also to U+212A KELVIN SIGN and U+017F LATIN SMALL LETTER LONG S
+//! and no ASCII letter to anything else; the probes check HANA does the same. A `NULL` `s` is
+//! `NULL` on both.
 //!
 //! ## Windows
 //!
@@ -210,9 +230,9 @@ use crate::error::TranslateError;
 use polyglot_sql::expressions::{
     AggFunc, Alias, Between, BinaryOp, Case, Cast, Column, CountFunc, Cte, DataType, Exists, From,
     GroupBy, Having, Identifier, In, IsNull, Join, JoinKind, LikeOp, Limit, Literal, Null, Offset,
-    OrderBy, Ordered, Over, Paren, Select, Star, Subquery, TableRef, TrimFunc, TrimPosition,
-    UnaryFunc, UnaryOp, VarArgFunc, Where, WindowFrame, WindowFrameBound, WindowFrameKind,
-    WindowFunction, With,
+    OrderBy, Ordered, Over, Paren, RegexOptions, RegexpFunc, Select, Star, Subquery, TableRef,
+    TrimFunc, TrimPosition, UnaryFunc, UnaryOp, VarArgFunc, Where, WindowFrame, WindowFrameBound,
+    WindowFrameKind, WindowFunction, With,
 };
 use polyglot_sql::traversal::ExpressionWalk;
 use polyglot_sql::{Dialect, DialectType, Expression};
@@ -2285,6 +2305,9 @@ impl Scope<'_, '_> {
             return unsupported(format!("DuckDB function {name}"));
         }
         let count = f.args.len();
+        if name == "regexp_matches" && matches!(count, 2 | 3) {
+            return self.regexp_matches(f.args, clause);
+        }
         let mut args = f.args.into_iter();
         let mut next = || args.next().expect("argument count checked");
         let (args, class) = match (name.as_str(), count) {
@@ -2307,6 +2330,183 @@ impl Scope<'_, '_> {
             ))),
             class,
         ))
+    }
+}
+
+impl Scope<'_, '_> {
+    /// `regexp_matches(s, pattern[, options])` as `s LIKE_REGEXPR pattern [FLAG 'i']`: see
+    /// "Regular expressions".
+    fn regexp_matches(&self, args: Vec<Expression>, clause: Clause) -> Result<(Expression, Class)> {
+        let mut args = args.into_iter();
+        let this = self.text(
+            args.next().expect("two or three arguments"),
+            clause,
+            "regexp_matches",
+        )?;
+        let pattern = args.next().expect("two or three arguments");
+        let case_insensitive = match args.next() {
+            None => false,
+            Some(Expression::Literal(l)) => match l.as_ref() {
+                Literal::String(o) if o == "c" => false,
+                Literal::String(o) if o == "i" => true,
+                _ => return unsupported("DuckDB regexp_matches options other than 'c' or 'i'"),
+            },
+            Some(_) => return unsupported("DuckDB regexp_matches options other than 'c' or 'i'"),
+        };
+        let portable = matches!(&pattern, Expression::Literal(l)
+            if matches!(l.as_ref(), Literal::String(p) if portable_regex(p)));
+        if !portable {
+            return unsupported(
+                "DuckDB regexp_matches pattern other than a literal of the portable subset",
+            );
+        }
+        predicate(Expression::RegexpLike(Box::new(RegexpFunc {
+            options: Some(RegexOptions {
+                source_dialect: Some(DialectType::HANA),
+                source_name: "LIKE_REGEXPR".to_string(),
+                negated: false,
+                start: None,
+                occurrence: None,
+                flags: None,
+                position_after: None,
+            }),
+            this,
+            pattern,
+            flags: case_insensitive.then(|| Expression::string("i")),
+        })))
+    }
+}
+
+/// Whether `pattern` is in the subset RE2 (DuckDB's `regexp_matches`) and PCRE (HANA's
+/// `LIKE_REGEXPR`) match alike, on any text and with or without case-insensitivity (see
+/// "Regular expressions"): ASCII only; literal characters (letters, digits, space and
+/// ``!"#%&',-/:;<=>@_`~``); a metacharacter escaped with `\`; `^`; `|`; groups `(…)` (not
+/// `(?…)`); bracket expressions of letters, digits and ranges within lower case letters, upper
+/// case letters or digits (not negated); `*`, `+`, `?` after a character, bracket expression or
+/// group; `{m}`, `{m,}`, `{m,n}` (at most 255) after a character or bracket expression. Not `.`
+/// or a negated bracket expression (a character outside the BMP is one code point on DuckDB and
+/// two UTF-16 units on HANA), `$` (HANA's also matches before a final newline), other escapes
+/// (`\d`, `\b`, `\p{…}`, backreferences), lookaround and inline options.
+fn portable_regex(pattern: &str) -> bool {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Prev {
+        /// The start of the pattern, a group or an alternative.
+        Start,
+        /// `^`.
+        Anchor,
+        /// A character or bracket expression.
+        Atom,
+        /// A group.
+        Group,
+        /// A quantifier.
+        Quantifier,
+    }
+    const META: &[u8] = b".^$|?*+()[]{}\\";
+    const LITERAL: &[u8] = b" !\"#%&',-/:;<=>@_`~";
+    if !pattern.is_ascii() {
+        return false;
+    }
+    let b = pattern.as_bytes();
+    let mut prev = Prev::Start;
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        prev = match c {
+            b'\\' => match b.get(i + 1) {
+                Some(n) if META.contains(n) => {
+                    i += 1;
+                    Prev::Atom
+                }
+                _ => return false,
+            },
+            b'^' => Prev::Anchor,
+            b'|' => Prev::Start,
+            b'(' => {
+                if b.get(i + 1) == Some(&b'?') {
+                    return false;
+                }
+                depth += 1;
+                Prev::Start
+            }
+            b')' => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+                Prev::Group
+            }
+            b'[' => {
+                let Some(len) = bracket(&b[i + 1..]) else {
+                    return false;
+                };
+                i += len + 1;
+                Prev::Atom
+            }
+            b'*' | b'+' | b'?' if matches!(prev, Prev::Atom | Prev::Group) => Prev::Quantifier,
+            b'{' if prev == Prev::Atom => {
+                let Some(len) = bound(&b[i + 1..]) else {
+                    return false;
+                };
+                i += len + 1;
+                Prev::Quantifier
+            }
+            c if c.is_ascii_alphanumeric() || LITERAL.contains(&c) => Prev::Atom,
+            _ => return false,
+        };
+        i += 1;
+    }
+    depth == 0
+}
+
+/// The length of a bracket expression's items and its closing `]` (`b` starts after the `[`):
+/// letters, digits and ranges within one of `a-z`, `A-Z`, `0-9`; None for anything else.
+fn bracket(b: &[u8]) -> Option<usize> {
+    let kind = |c: u8| {
+        if c.is_ascii_lowercase() {
+            Some(0)
+        } else if c.is_ascii_uppercase() {
+            Some(1)
+        } else if c.is_ascii_digit() {
+            Some(2)
+        } else {
+            None
+        }
+    };
+    let mut i = 0;
+    loop {
+        let c = *b.get(i)?;
+        if c == b']' {
+            return (i > 0).then_some(i);
+        }
+        let k = kind(c)?;
+        if b.get(i + 1) == Some(&b'-') {
+            let hi = *b.get(i + 2)?;
+            if kind(hi) != Some(k) || hi < c {
+                return None;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// The length of a bound's `m`, `m,` or `m,n` and its closing `}` (`b` starts after the `{`),
+/// `m <= n <= 255`; None for anything else.
+fn bound(b: &[u8]) -> Option<usize> {
+    let len = b.iter().position(|&c| c == b'}')?;
+    let text = std::str::from_utf8(&b[..len]).ok()?;
+    let count = |s: &str| -> Option<u32> {
+        if s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        s.parse::<u32>().ok().filter(|&n| n <= 255)
+    };
+    match text.split_once(',') {
+        None => count(text).map(|_| len),
+        Some((m, "")) => count(m).map(|_| len),
+        Some((m, n)) => (count(m)? <= count(n)?).then_some(len),
     }
 }
 
@@ -2434,6 +2634,73 @@ fn is_date(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn portable_regexes() {
+        for p in [
+            "",
+            "diab",
+            "x' OR '1'='1",
+            "^a|b",
+            "(dia|sug)b?",
+            "()",
+            "a|",
+            "[0-9]+",
+            "[a-cx-zA-Z0-9]{2,3}",
+            "a{2}b{1,}",
+            "a\\.b\\$\\^\\(\\)\\[\\]\\{\\}\\*\\+\\?\\|\\\\",
+            "(a+)*",
+            "-_ !\"#%&,/:;<=>@`~",
+        ] {
+            assert!(portable_regex(p), "{p}");
+        }
+        for p in [
+            ".",
+            "a$",
+            "[^a]",
+            "\\d",
+            "\\w",
+            "\\b",
+            "\\1",
+            "\\p{L}",
+            "\\-",
+            "(?:a)",
+            "(?=a)",
+            "(?i)a",
+            "ä",
+            "😀",
+            "a*?",
+            "a*+",
+            "a**",
+            "*a",
+            "^*",
+            "|*",
+            "(*)",
+            "(a){2}",
+            "a{256}",
+            "a{3,2}",
+            "a{,2}",
+            "a{x}",
+            "a{2",
+            "[a-Z]",
+            "[z-a]",
+            "[a-]",
+            "[-a]",
+            "[]",
+            "[]a]",
+            "[a",
+            "[[:alpha:]]",
+            "[\\d]",
+            "[ ]",
+            "(a",
+            "a)",
+            "]",
+            "}",
+            "\t",
+        ] {
+            assert!(!portable_regex(p), "{p}");
+        }
+    }
 
     #[test]
     fn number_literals() {
