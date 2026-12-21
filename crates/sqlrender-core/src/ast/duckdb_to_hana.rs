@@ -58,8 +58,8 @@
 //!   tables, `WITH` names and subqueries with an alias (derived tables), either a comma list
 //!   or a chain of `CROSS`, `INNER`, `LEFT` and `FULL` joins (see "Joins"), `WHERE`,
 //!   `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT n [OFFSET m]` (integer literals). In a `WITH`
-//!   query or derived table an `ORDER BY` without `LIMIT` is not observable: it is checked and
-//!   not written. `IN` and `EXISTS` subqueries: no `ORDER BY` or `LIMIT`.
+//!   query or derived table an `ORDER BY` without `LIMIT` is not observable: its names are
+//!   resolved, and it is not written (so it may order by text). `IN` and `EXISTS` subqueries: no `ORDER BY` or `LIMIT`.
 //! - `LIMIT` (other than `LIMIT 0`) only under an `ORDER BY` that leaves no choice of rows:
 //!   one that holds every `GROUP BY` expression (no two rows are equal in it), or every output
 //!   column (rows equal in it are equal), neither of a `DOUBLE` or `REAL` (-0.0 equals 0.0 but
@@ -206,8 +206,25 @@
 //! A join's `ON` sees the tables to its left and its own, as in DuckDB.
 //!
 //! An unqualified name in `GROUP BY`, `HAVING` or `ORDER BY` that is also a select-list alias
-//! (other than a column's alias of its own name) is unsupported: DuckDB may read the alias.
-//! A position (`ORDER BY 1`, `GROUP BY (1)`) is unsupported.
+//! (other than a column's alias of its own name): see "Select-list aliases". A position
+//! (`ORDER BY 1`, `GROUP BY (1)`) is unsupported.
+//!
+//! ## Select-list aliases
+//!
+//! DuckDB reads an unqualified name of `ORDER BY`, `GROUP BY` or `HAVING` that is a
+//! select-list alias as follows (the probes check each against the bundled DuckDB), and HANA
+//! has no alias in `GROUP BY`, so the translation writes what DuckDB reads:
+//!
+//! - an `ORDER BY` item that is the bare name: the select item (the alias before a column of
+//!   that name), written as the item's expression;
+//! - the name inside an `ORDER BY` expression, or a bare `GROUP BY` name: a column of the
+//!   query's own tables first, written as that column; a bare `GROUP BY` name no table has is
+//!   the select item, written as its expression, unless it holds an aggregate, a window
+//!   function or a subquery (an error on DuckDB);
+//! - unsupported otherwise: the name inside an expression where no own table has the column,
+//!   an alias that more than one select item has, an item with a window function, and any
+//!   alias in `HAVING` (DuckDB reads a grouped column first, else the alias; HANA's reading
+//!   is not verified).
 //!
 //! ## Output columns
 //!
@@ -559,8 +576,11 @@ struct Source {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Clause {
     Other,
-    /// `GROUP BY`, `HAVING` and `ORDER BY`, where DuckDB may read a select-list alias.
-    AliasVisible,
+    /// `GROUP BY`, `HAVING` and `ORDER BY`, where DuckDB may read a select-list alias (see
+    /// "Select-list aliases").
+    GroupBy,
+    Having,
+    OrderBy,
 }
 
 /// What a `SELECT` is.
@@ -583,6 +603,9 @@ struct Scope<'s, 't> {
     sources: &'s [Source],
     /// The select list's aliases ([`key`]) that are not a column's alias of its own name.
     aliases: &'s HashSet<String>,
+    /// The select list's output names ([`key`]: an alias, or a bare column's name), each with
+    /// its DuckDB expression.
+    items: &'s [(String, Expression)],
     /// The `GROUP BY` expressions, as written for HANA: no two rows of the `SELECT` share
     /// their values (see [`Scope::total`]).
     keys: Option<&'s [Expression]>,
@@ -933,6 +956,7 @@ impl Translator<'_> {
                     ctes,
                     sources: &sources,
                     aliases: &no_aliases,
+                    items: &[],
                     keys: None,
                     outer,
                 };
@@ -955,6 +979,15 @@ impl Translator<'_> {
                 _ => None,
             })
             .collect();
+        let items: Vec<(String, Expression)> = p
+            .expressions
+            .iter()
+            .filter_map(|e| match e {
+                Expression::Alias(a) => Some((key(&a.alias.name), a.this.clone())),
+                Expression::Column(c) => Some((key(&c.name.name), e.clone())),
+                _ => None,
+            })
+            .collect();
         // GROUP BY first: its expressions tell which orders are total (see `Scope::total`).
         let (group_by, keys_exact) = match p.group_by {
             None => (None, false),
@@ -964,6 +997,7 @@ impl Translator<'_> {
                     ctes,
                     sources: &sources,
                     aliases: &aliases,
+                    items: &items,
                     keys: None,
                     outer,
                 };
@@ -976,6 +1010,7 @@ impl Translator<'_> {
             ctes,
             sources: &sources,
             aliases: &aliases,
+            items: &items,
             // Only keys equal in value exactly when equal in bits (see `Scope::total`).
             keys: group_by.as_deref().filter(|_| keys_exact),
             outer,
@@ -1068,7 +1103,7 @@ impl Translator<'_> {
         }
         if let Some(h) = p.having {
             out.having = Some(Having {
-                this: scope.condition_in(h.this, Clause::AliasVisible)?,
+                this: scope.condition_in(h.this, Clause::Having)?,
                 comments: Vec::new(),
             });
         }
@@ -1077,8 +1112,17 @@ impl Translator<'_> {
             if o.siblings {
                 return unsupported("DuckDB ORDER SIBLINGS BY");
             }
-            for ord in o.expressions {
-                order.push(scope.ordered(ord, Clause::AliasVisible)?);
+            let written = mode == Mode::Top || p.limit.is_some();
+            for mut ord in o.expressions {
+                // A bare alias is the select item it names (see "Select-list aliases").
+                let clause = match scope.alias_item(&ord.this, Clause::OrderBy)? {
+                    Some(item) => {
+                        ord.this = item;
+                        Clause::Other
+                    }
+                    None => Clause::OrderBy,
+                };
+                order.push(scope.ordered(ord, clause, written)?);
             }
         }
         match (p.limit, p.offset) {
@@ -1565,8 +1609,19 @@ impl Scope<'_, '_> {
             return unsupported("DuckDB (+) join marker");
         }
         let k = key(&c.name.name);
-        if c.table.is_none() && clause == Clause::AliasVisible && self.aliases.contains(&k) {
-            return unsupported("DuckDB GROUP BY, HAVING or ORDER BY name of a select-list alias");
+        if c.table.is_none() && clause != Clause::Other && self.aliases.contains(&k) {
+            // A bare alias of `ORDER BY` or `GROUP BY` is read by `alias_item`. Here the name
+            // is in an expression of `ORDER BY` or `GROUP BY`, or a bare `GROUP BY` name that is
+            // a column too, where DuckDB reads a column of the query's own tables first. Which
+            // `HAVING` reads on HANA is not verified.
+            if clause == Clause::Having {
+                return unsupported("DuckDB HAVING name of a select-list alias");
+            }
+            if !self.own_column(&k) {
+                return unsupported(
+                    "DuckDB GROUP BY or ORDER BY expression with a select-list alias",
+                );
+            }
         }
         match self.find(c.table.as_ref().map(|t| t.name.as_str()), &k)? {
             Some((e, class, _)) => Ok((e, class)),
@@ -1586,6 +1641,57 @@ impl Scope<'_, '_> {
         }
     }
 
+    /// Whether a table of this query (not one around it) has a column `name` ([`key`]).
+    fn own_column(&self, name: &str) -> bool {
+        self.sources
+            .iter()
+            .any(|s| s.columns.iter().any(|c| key(&c.name) == name))
+    }
+
+    /// The select item `e` names, where DuckDB reads `e` as it (see "Select-list aliases"): `e`
+    /// a bare unqualified name that is a select-list alias, in `ORDER BY`, or in `GROUP BY`
+    /// where no table of the query has a column of that name (DuckDB reads the column first).
+    /// None where `e` is read as an expression.
+    fn alias_item(&self, e: &Expression, clause: Clause) -> Result<Option<Expression>> {
+        let Expression::Column(c) = e else {
+            return Ok(None);
+        };
+        let k = key(&c.name.name);
+        if c.table.is_some() || c.join_mark || !self.aliases.contains(&k) {
+            return Ok(None);
+        }
+        match clause {
+            Clause::OrderBy => {}
+            Clause::GroupBy if !self.own_column(&k) => {}
+            _ => return Ok(None),
+        }
+        let mut named = self.items.iter().filter(|(name, _)| *name == k);
+        let item = match (named.next(), named.next()) {
+            (Some((_, item)), None) => item,
+            _ => return unsupported("DuckDB select-list alias used for more than one item"),
+        };
+        let window = |e: &Expression| matches!(e, Expression::WindowFunction(_));
+        let aggregate = |e: &Expression| {
+            matches!(
+                e,
+                Expression::Count(_)
+                    | Expression::Sum(_)
+                    | Expression::Avg(_)
+                    | Expression::Min(_)
+                    | Expression::Max(_)
+                    | Expression::WindowFunction(_)
+                    | Expression::Select(_)
+                    | Expression::Subquery(_)
+            )
+        };
+        if item.contains(window) || (clause == Clause::GroupBy && item.contains(aggregate)) {
+            return unsupported(
+                "DuckDB GROUP BY or ORDER BY alias of an aggregate or window function",
+            );
+        }
+        Ok(Some(item.clone()))
+    }
+
     /// The expressions of a `GROUP BY`, as written for HANA, and whether all are [`exact`].
     fn group_by(&self, g: GroupBy) -> Result<(Vec<Expression>, bool)> {
         if g.all.is_some() || g.totals {
@@ -1597,7 +1703,10 @@ impl Scope<'_, '_> {
             if matches!(unparen(&e), Expression::Literal(_)) {
                 return unsupported("DuckDB GROUP BY position");
             }
-            let (e, class) = self.expr(e, Clause::AliasVisible)?;
+            let (e, class) = match self.alias_item(&e, Clause::GroupBy)? {
+                Some(item) => self.expr(item, Clause::Other)?,
+                None => self.expr(e, Clause::GroupBy)?,
+            };
             if !orderable(class) {
                 return unsupported(format!("DuckDB GROUP BY {class:?}"));
             }
@@ -1616,7 +1725,10 @@ impl Scope<'_, '_> {
     }
 
     /// An `ORDER BY` item, with DuckDB's `NULL` order written out.
-    fn ordered(&self, ord: Ordered, clause: Clause) -> Result<Ordered> {
+    /// An `ORDER BY` item; `written` false for the order of a `WITH` query or derived table
+    /// without `LIMIT`, which is checked (its names resolve as on DuckDB) but not written, so
+    /// any class orders it.
+    fn ordered(&self, ord: Ordered, clause: Clause, written: bool) -> Result<Ordered> {
         if ord.with_fill.is_some() || ord.nulls_auto {
             return unsupported("DuckDB ORDER BY option");
         }
@@ -1624,7 +1736,7 @@ impl Scope<'_, '_> {
             return unsupported("DuckDB ORDER BY position");
         }
         let (this, class) = self.expr(ord.this, clause)?;
-        if !sortable(class) {
+        if written && !sortable(class) {
             return unsupported(format!("DuckDB ORDER BY {class:?}"));
         }
         let mut item = if ord.desc {
@@ -2204,7 +2316,7 @@ impl Scope<'_, '_> {
         }
         let mut order = Vec::with_capacity(order_by.len());
         for ord in order_by {
-            order.push(self.ordered(ord, clause)?);
+            order.push(self.ordered(ord, clause, true)?);
         }
         let whole = match &frame {
             None => false,

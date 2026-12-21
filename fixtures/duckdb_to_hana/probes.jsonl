@@ -348,3 +348,17 @@
 {"id": "regexp-column-pattern", "sql": "SELECT a.id FROM h.probe.rx AS a, h.probe.texts AS b WHERE a.id = b.id AND regexp_matches(a.s, b.s)", "expect": "unsupported", "declines": "regexp_matches pattern"}
 {"id": "regexp-other-option", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'diab', 's')", "expect": "unsupported", "declines": "regexp_matches options"}
 {"id": "regexp-date", "sql": "SELECT id FROM h.probe.events WHERE regexp_matches(d, '2020')", "expect": "unsupported", "declines": "regexp_matches of DateText", "note": "HANA would match its DATE's text, trex the scan's"}
+{"id": "alias-order-by-shadows-column", "sql": "SELECT id, -i AS i FROM h.probe.nums ORDER BY i, id", "expect": "agrees", "ordered": true, "note": "DuckDB orders by the alias (-i), not the column i"}
+{"id": "alias-order-by-expression-shadow", "sql": "SELECT id, -i AS i FROM h.probe.nums ORDER BY i + 0, id", "expect": "agrees", "ordered": true, "note": "inside an expression DuckDB reads the column i"}
+{"id": "alias-order-by-expression-no-column", "sql": "SELECT id, -i AS m FROM h.probe.nums ORDER BY m + 0", "expect": "unsupported", "declines": "GROUP BY or ORDER BY expression with a select-list alias"}
+{"id": "alias-order-by-aggregate", "sql": "SELECT gender_concept_id, count(*) AS n FROM h.probe.persons GROUP BY gender_concept_id ORDER BY n, gender_concept_id", "expect": "agrees", "ordered": true}
+{"id": "alias-group-by-shadows-column", "sql": "SELECT i * 0 AS i, count(*) FROM h.probe.nums GROUP BY i", "expect": "agrees", "note": "DuckDB groups by the column i (five groups), not by the alias (two)"}
+{"id": "alias-group-by-alias", "sql": "SELECT i * 0 AS z, count(*) FROM h.probe.nums GROUP BY z", "expect": "agrees", "note": "no column z: the alias, written as its expression"}
+{"id": "alias-group-by-aggregate", "sql": "SELECT count(*) AS c FROM h.probe.nums GROUP BY c", "expect": "unsupported", "declines": "alias of an aggregate or window function"}
+{"id": "alias-having-shadows-column", "sql": "SELECT i * 0 AS i, count(*) FROM h.probe.nums GROUP BY i HAVING i > 1", "expect": "unsupported", "declines": "HAVING name of a select-list alias", "note": "DuckDB reads the grouped column i (duckdb_reads_select_list_aliases); HANA's reading is not verified"}
+{"id": "alias-having-alias", "sql": "SELECT gender_concept_id, count(*) AS n FROM h.probe.persons GROUP BY gender_concept_id HAVING n > 1", "expect": "unsupported", "declines": "HAVING name of a select-list alias"}
+{"id": "alias-derived-limit", "sql": "SELECT x.id FROM (SELECT -id AS id FROM h.probe.nums ORDER BY id LIMIT 2) AS x", "expect": "agrees", "note": "the derived table's LIMIT keeps the two smallest -id (ids -6, -5), not the smallest id"}
+{"id": "alias-derived-text-order-not-written", "sql": "SELECT b.v FROM (SELECT DISTINCT s AS v, count(*) AS n FROM h.probe.texts GROUP BY s ORDER BY v NULLS FIRST) AS b WHERE b.n >= 1", "expect": "agrees", "note": "D2E's shape: an ORDER BY of text in a derived table without LIMIT, not written"}
+{"id": "alias-distinct-order-by", "sql": "SELECT DISTINCT -i AS i FROM h.probe.nums ORDER BY i", "expect": "agrees", "ordered": true}
+{"id": "alias-twice", "sql": "SELECT id AS x, i AS x FROM h.probe.nums ORDER BY x", "expect": "unsupported", "declines": "select-list alias used for more than one item"}
+{"id": "alias-window-order-by", "sql": "SELECT id, row_number() OVER (ORDER BY id) AS r FROM h.probe.nums ORDER BY r", "expect": "unsupported", "declines": "alias of an aggregate or window function"}

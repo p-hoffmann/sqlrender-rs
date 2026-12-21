@@ -210,8 +210,6 @@ fn unresolved_or_ambiguous_columns_are_unsupported() {
     unsupported("select no_such_column from h.cdm.person");
     // In both tables.
     unsupported("select person_id from h.cdm.person, h.cdm.observation_period");
-    // A select-list alias: DuckDB orders by it, not by the column of that name.
-    unsupported("select year_of_birth as person_id from h.cdm.person order by person_id");
     unsupported("select person_id as p from h.cdm.person where p = 1");
 }
 
@@ -1057,14 +1055,67 @@ fn deferred_task_1_cases() {
     unsupported("select person_id from h.cdm.person group by (1)");
     unsupported("select person_id from h.cdm.person order by (1)");
     unsupported("select person_id from h.cdm.person order by ((2))");
-    // GROUP BY, HAVING and ORDER BY may read a select-list alias on DuckDB.
-    unsupported("select year_of_birth / 10 as person_id from h.cdm.person group by person_id");
+    // Select-list aliases in GROUP BY, HAVING and ORDER BY: see `select_list_aliases`.
     unsupported("select count(*) as person_id from h.cdm.person having person_id > 1");
     // A column's alias of its own name reads the same either way.
     assert_eq!(
         hana("select year_of_birth as year_of_birth from h.cdm.person order by year_of_birth"),
         r#"SELECT "PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."YEAR_OF_BIRTH" NULLS LAST"#
     );
+}
+
+#[test]
+fn select_list_aliases() {
+    // A bare ORDER BY alias is the select item, before a column of that name.
+    assert_eq!(
+        hana("select year_of_birth as person_id from h.cdm.person order by person_id"),
+        r#"SELECT "PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."YEAR_OF_BIRTH" NULLS LAST"#
+    );
+    assert_eq!(
+        hana("select -year_of_birth as y from h.cdm.person order by y desc"),
+        r#"SELECT -"PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY -"PERSON"."YEAR_OF_BIRTH" DESC NULLS LAST"#
+    );
+    // Inside an ORDER BY expression, the column comes first.
+    assert_eq!(
+        hana("select year_of_birth as person_id from h.cdm.person order by person_id + 0"),
+        r#"SELECT "PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" + 0 NULLS LAST"#
+    );
+    // An aggregate's alias in ORDER BY.
+    assert_eq!(
+        hana(
+            "select gender_concept_id, count(*) as n from h.cdm.person \
+             group by gender_concept_id order by n, gender_concept_id"
+        ),
+        r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY COUNT(*) NULLS LAST, "PERSON"."GENDER_CONCEPT_ID" NULLS LAST"#
+    );
+    // A bare GROUP BY name: the column first, else the select item.
+    assert_eq!(
+        hana("select person_id * 0 as person_id, count(*) from h.cdm.person group by person_id"),
+        r#"SELECT "PERSON"."PERSON_ID" * 0 AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."PERSON_ID""#
+    );
+    assert_eq!(
+        hana("select person_id * 0 as z, count(*) from h.cdm.person group by z"),
+        r#"SELECT "PERSON"."PERSON_ID" * 0 AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."PERSON_ID" * 0"#
+    );
+    // The D2E shape: an ORDER BY alias in a derived table without LIMIT (not written).
+    ok(
+        r#"select b."value" from (select distinct (concept_code) as "value", count(distinct concept_id) as n from h.cdm.concept group by concept_code order by "value" asc nulls first) as b where b.n >= 1"#,
+    );
+    for sql in [
+        // The alias inside an expression, with no column of that name.
+        "select -year_of_birth as y from h.cdm.person order by y + 0",
+        "select -year_of_birth as y, count(*) from h.cdm.person group by y + 0",
+        // An aggregate's alias in GROUP BY (an error on DuckDB), a window function's anywhere.
+        "select count(*) as n from h.cdm.person group by n",
+        "select person_id, row_number() over (order by person_id) as r from h.cdm.person order by r",
+        // Two items of that name.
+        "select person_id as x, year_of_birth as x from h.cdm.person order by x",
+        // HAVING: HANA's reading is not verified.
+        "select gender_concept_id as g, count(*) from h.cdm.person group by gender_concept_id having g > 1",
+        "select gender_concept_id, count(*) as n from h.cdm.person group by gender_concept_id having n > 1",
+    ] {
+        unsupported(sql);
+    }
 }
 
 #[test]

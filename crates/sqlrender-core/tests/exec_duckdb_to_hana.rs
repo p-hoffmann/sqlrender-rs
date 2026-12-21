@@ -1173,6 +1173,78 @@ fn duckdb_does_not_compare_temporal_text_with_a_timestamp() {
     }
 }
 
+/// How the bundled DuckDB (the truth of the probes) reads a name of `ORDER BY`, `GROUP BY` and
+/// `HAVING` that is a select-list alias, as `duckdb_to_hana.rs` ("Select-list aliases")
+/// translates it; the probes `alias-*` check the translation against it on HANA. A change here
+/// changes that section.
+#[test]
+fn duckdb_reads_select_list_aliases() {
+    let duck = duckdb::Connection::open_in_memory().unwrap();
+    duck.execute_batch(
+        "CREATE TABLE t (a INTEGER, b INTEGER); \
+         INSERT INTO t VALUES (1, 10), (2, 10), (3, 20);",
+    )
+    .unwrap();
+    // Column `i` of each row, in order.
+    let column = |sql: &str, i: usize| -> Vec<i64> {
+        let mut stmt = duck.prepare(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        stmt.query_map([], |r| r.get::<_, i64>(i))
+            .and_then(|rows| rows.collect())
+            .unwrap_or_else(|e| panic!("{sql}: {e}"))
+    };
+    let cases: [(&str, &str, usize, &[i64]); 7] = [
+        (
+            "a bare ORDER BY name: the alias before the column",
+            "SELECT -a AS b FROM t ORDER BY b",
+            0,
+            &[-3, -2, -1],
+        ),
+        (
+            "the name in an ORDER BY expression: the column",
+            "SELECT -a AS b FROM t ORDER BY b + 0, a",
+            0,
+            &[-1, -2, -3],
+        ),
+        (
+            "a bare GROUP BY name: the column before the alias",
+            "SELECT b * 0 AS b, count(*) AS n FROM t GROUP BY b ORDER BY n",
+            1,
+            &[1, 2],
+        ),
+        (
+            "a bare GROUP BY name no table has: the alias",
+            "SELECT a * 0 AS z, count(*) AS n FROM t GROUP BY z",
+            1,
+            &[3],
+        ),
+        (
+            "HAVING: a grouped column before the alias",
+            "SELECT b * 0 AS b, count(*) AS n FROM t GROUP BY b HAVING b > 15",
+            1,
+            &[1],
+        ),
+        (
+            "HAVING: the alias where the column is not grouped",
+            "SELECT b AS a, count(*) AS n FROM t GROUP BY b HAVING a > 15",
+            1,
+            &[1],
+        ),
+        (
+            "a bare ORDER BY name in a derived table with LIMIT: the alias",
+            "SELECT x.a FROM (SELECT -a AS a FROM t ORDER BY a LIMIT 2) AS x ORDER BY x.a",
+            0,
+            &[-3, -2],
+        ),
+    ];
+    for (what, sql, i, expected) in cases {
+        assert_eq!(column(sql, i), expected, "{what}: {sql}");
+    }
+    let Err(err) = duck.prepare("SELECT a * 0 AS b, count(*) FROM t GROUP BY b") else {
+        panic!("a bare GROUP BY name that is a column: the column, so a is not grouped");
+    };
+    assert!(err.to_string().contains("GROUP BY"), "{err}");
+}
+
 #[test]
 #[ignore = "needs HANA_TEST_URL; run with --include-ignored"]
 fn probes_agree_on_hana_express() {
