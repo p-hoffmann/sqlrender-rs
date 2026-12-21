@@ -1162,6 +1162,19 @@ fn inner_order() {
         "select x.p from (select person_id as p from h.cdm.person order by p) as x \
          inner join h.cdm.person as q on q.person_id = x.p",
         "select x.p, row_number() over (order by x.p) from (select person_id as p from h.cdm.person order by p) as x",
+        // A subquery, which DuckDB plans as a SEMI, ANTI or MARK join.
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         where x.p in (select person_id from h.cdm.person)",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         where x.p not in (select person_id from h.cdm.person)",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         where exists (select 1 from h.cdm.person as q where q.person_id = x.p)",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         where not exists (select 1 from h.cdm.person as q where q.person_id = x.p)",
+        "with c as (select person_id as p from h.cdm.person order by p) \
+         select c.p from c where c.p > (select min(person_id) from h.cdm.person)",
+        "select x.p, (select max(person_id) from h.cdm.person) from \
+         (select person_id as p from h.cdm.person order by p) as x",
         // Not on an output column, or of text.
         "select x.p from (select person_id as p from h.cdm.person order by year_of_birth) as x",
         "select x.c from (select concept_code as c from h.cdm.concept order by c) as x",

@@ -220,9 +220,10 @@
 //! list); HANA keeps no order there. So such an `ORDER BY` (with a `LIMIT`, also written in
 //! the query, as the `LIMIT` depends on it), under the usual rules (its class sortable,
 //! `NULL`s placed), must be on output columns of that query, and is written where the query
-//! reading it keeps the order: one table in `FROM` (that query), no
-//! join, `GROUP BY`, `HAVING`, `DISTINCT`, aggregate or window function, and no `ORDER BY` of
-//! its own (which orders the rows instead). At the top it is written as the statement's
+//! reading it keeps the order: one table in `FROM` (that query), no join, `GROUP BY`, `HAVING`,
+//! `DISTINCT`, aggregate or window function, no subquery in its select list or `WHERE` (DuckDB
+//! plans `IN`, `EXISTS` and scalar subqueries as joins, which may reorder rows), and no `ORDER
+//! BY` of its own (which orders the rows instead). At the top it is written as the statement's
 //! `ORDER BY`, on the columns of that table; in a `WITH` query or derived table it passes on
 //! to the query reading that one. A query that does not keep the order is unsupported; an
 //! `IN` or `EXISTS` subquery reads no order.
@@ -967,7 +968,7 @@ impl Translator<'_> {
             from.expressions.len() > 1 || p.joins.iter().any(|j| j.kind == JoinKind::Implicit);
         let explicit = p.joins.iter().any(|j| j.kind != JoinKind::Implicit);
         // Whether this SELECT keeps the order of rows of its one table (see "Inner order"):
-        // only projection and WHERE.
+        // only projection and WHERE, without a subquery.
         let window_or_aggregate = |e: &Expression| {
             matches!(
                 e,
@@ -979,6 +980,12 @@ impl Translator<'_> {
                     | Expression::WindowFunction(_)
             )
         };
+        let subquery = |e: &Expression| {
+            matches!(
+                e,
+                Expression::Select(_) | Expression::Subquery(_) | Expression::Exists(_)
+            )
+        };
         let keeps_order = from.expressions.len() == 1
             && p.joins.is_empty()
             && !p.distinct
@@ -987,7 +994,10 @@ impl Translator<'_> {
             && !p
                 .expressions
                 .iter()
-                .any(|e| e.contains(window_or_aggregate));
+                .any(|e| e.contains(window_or_aggregate) || e.contains(subquery))
+            // DuckDB plans an IN, EXISTS or scalar subquery as a join (SEMI, ANTI, MARK), which
+            // may reorder the rows.
+            && !p.where_clause.as_ref().is_some_and(|w| w.this.contains(subquery));
         if comma && explicit {
             // `FROM a, b JOIN c ON …` joins `b` and `c` first: `ON` cannot see `a`.
             return unsupported("DuckDB FROM mixing a comma list and JOIN");

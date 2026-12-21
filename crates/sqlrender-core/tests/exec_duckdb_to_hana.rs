@@ -88,6 +88,10 @@ struct Probe {
     /// The probe's `ORDER BY` determines the order of every row: compare row sequences.
     #[serde(default)]
     ordered: bool,
+    /// For an `agrees` probe whose HANA SQL has a top-level `ORDER BY` that leaves ties (so
+    /// not `ordered`): compare as a multiset anyway. The `note` gives the reason.
+    #[serde(default)]
+    ties: bool,
     /// For `unsupported`: text the decline's construct contains.
     #[serde(default)]
     declines: Option<String>,
@@ -902,8 +906,66 @@ fn translation(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, Outcome>
         (Expect::Agrees | Expect::HanaError, Err(e)) => {
             Err(Outcome::Failed(format!("not translated: {e:?}")))
         }
-        (Expect::Agrees | Expect::HanaError, Ok(pushdown)) => Ok(pushdown),
+        (Expect::Agrees, Ok(pushdown)) => match order_check(probe, &pushdown.sql) {
+            Some(failed) => Err(Outcome::Failed(failed)),
+            None => Ok(pushdown),
+        },
+        (Expect::HanaError, Ok(pushdown)) => Ok(pushdown),
     }
+}
+
+/// For an `agrees` probe: a top-level `ORDER BY` in the HANA SQL needs `ordered` (compare row
+/// sequences) or `ties` with the reason in `note`, so that no written order goes unchecked.
+fn order_check(probe: &Probe, hana_sql: &str) -> Option<String> {
+    let top = top_level_order_by(hana_sql);
+    let noted = probe.note.as_deref().is_some_and(|n| !n.trim().is_empty());
+    match (top, probe.ordered, probe.ties) {
+        (_, true, true) => Some("both `ordered` and `ties`".into()),
+        (true, false, false) => Some(format!(
+            "the HANA SQL has a top-level ORDER BY: set `ordered`, or `ties` with the reason \
+             in `note`\n    HANA SQL: {hana_sql}"
+        )),
+        (true, false, true) if !noted => Some("`ties` without the reason in `note`".into()),
+        (false, _, true) => Some(format!(
+            "`ties`, but the HANA SQL has no top-level ORDER BY\n    HANA SQL: {hana_sql}"
+        )),
+        _ => None,
+    }
+}
+
+/// Whether `sql` has `ORDER BY` outside parentheses, quoted identifiers and string literals.
+fn top_level_order_by(sql: &str) -> bool {
+    let bytes = sql.as_bytes();
+    let (mut depth, mut quote) = (0usize, None::<u8>);
+    for (i, &b) in bytes.iter().enumerate() {
+        match (quote, b) {
+            (Some(q), _) if b == q => quote = None,
+            (Some(_), _) => {}
+            (None, b'\'' | b'"') => quote = Some(b),
+            (None, b'(') => depth += 1,
+            (None, b')') => depth = depth.saturating_sub(1),
+            (None, _) if depth == 0 && bytes[i..].len() >= 8 => {
+                let word = &bytes[i..i + 8];
+                let starts = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+                if starts && word.eq_ignore_ascii_case(b"ORDER BY") {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+#[test]
+fn top_level_order_by_ignores_nested_and_quoted() {
+    assert!(top_level_order_by(r#"SELECT "x" FROM "t" ORDER BY "x""#));
+    assert!(!top_level_order_by(
+        r#"SELECT RANK() OVER (ORDER BY "x") FROM "t""#
+    ));
+    assert!(!top_level_order_by(
+        r#"SELECT 'ORDER BY' AS "ORDER BY" FROM (SELECT 1 FROM "t" ORDER BY 1 LIMIT 1) AS "s""#
+    ));
 }
 
 /// Without HANA: every `agrees` probe runs on DuckDB, every `unsupported` one is Unsupported,
