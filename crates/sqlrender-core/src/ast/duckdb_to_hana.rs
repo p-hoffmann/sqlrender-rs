@@ -85,8 +85,8 @@
 //!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA; whether either
 //!   engine reads `\` as a default escape is unverified),
 //!   `IS [NOT] NULL` (not of a predicate), `regexp_matches` of text (see "Regular
-//!   expressions"), `upper(s)` and `lower(s)` compared with ASCII constants (see "Case
-//!   mapping"), `AND`, `OR`, `NOT`.
+//!   expressions"), `upper(s)` compared with ASCII constants (see "Case mapping"), `AND`,
+//!   `OR`, `NOT`.
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
@@ -155,20 +155,24 @@
 //! DuckDB maps case one code point at a time (utf8proc's simple mapping: `upper('ß')` is
 //! `'ẞ'`, the ligatures stay); HANA maps UTF-16 text, and its mapping beyond ASCII is not
 //! DuckDB's, so `upper` and `lower` are never values (select items, operands, `GROUP BY`,
-//! `ORDER BY`, `LIKE`, `<`, …). They are accepted in a comparison with an ASCII constant only:
-//! `upper(s)` or `lower(s)` of text `s` (`=` or `<>`) against an ASCII string literal or
-//! `upper`/`lower` of one, either side, and `upper(s) [NOT] IN (…)` of such constants,
-//! written as they are (HANA's `UPPER`, `LOWER`). The result equals an ASCII text only where
-//! every character of `s` maps to ASCII, so the two engines agree where they map the same
-//! characters to ASCII and the rest to anything but ASCII. On DuckDB (checked over every code
-//! point) the non-ASCII characters that map to ASCII are U+0131 (`upper` is `I`), U+017F
-//! (`upper` is `S`), U+0130 (`lower` is `i`) and U+212A KELVIN SIGN (`lower` is `k`). The probes
-//! (table `cm` of `fixtures/duckdb_to_hana/seed.sql`) check HANA maps those alike and leaves
-//! non-ASCII every other character a Unicode case mapping or folding (simple or full: `ß` to
-//! `SS`, the ligatures `ﬀ` … `ﬆ`, `ẞ` to `ss`) or NFKC (fullwidth letters, Roman numerals,
-//! circled and superscript digits, no-break space) takes to ASCII; characters past U+FFFF
-//! map to non-ASCII on both. A `NULL` `s` is `NULL` on both. Text of a HANA temporal column
-//! is declined (HANA maps the value's own text).
+//! `ORDER BY`, `LIKE`, `<`, …). `upper(s)` of text `s` is accepted in a comparison with an
+//! ASCII constant only: `=` or `<>` against an ASCII string literal or `upper`/`lower` of one,
+//! either side, and `upper(s) [NOT] IN (…)` of such constants, written as it is (HANA's
+//! `UPPER`). The result equals an ASCII text only where every character of `s` maps to ASCII,
+//! so the two engines agree where they map the same characters to ASCII and the rest to
+//! anything but ASCII. On DuckDB (checked over every code point) the non-ASCII characters
+//! `upper` maps to ASCII are U+0131 (`I`) and U+017F (`S`). The probes (table `cm` of
+//! `fixtures/duckdb_to_hana/seed.sql`, in a `WHERE` and in a `CASE`) check HANA maps those
+//! alike and leaves non-ASCII every other character a Unicode case mapping or folding (simple
+//! or full: `ß` to `SS`, the ligatures `ﬀ` … `ﬆ`, `ẞ` to `ss`) or NFKC (fullwidth letters,
+//! Roman numerals, circled and superscript digits, no-break space) takes to ASCII; characters
+//! past U+FFFF map to non-ASCII on both. A `NULL` `s` is `NULL` on both. Text of a HANA
+//! temporal column is declined (HANA maps the value's own text).
+//!
+//! `lower` is accepted of an ASCII string literal only. DuckDB's `lower` takes U+0130 to `i`
+//! and KELVIN SIGN to `k`; on HANA Express, `LOWER(s) IN (…)` in a `WHERE` matched U+0131 and
+//! U+017F as `i` and `s` and did not match U+0130 or KELVIN SIGN as `i` and `k`, while
+//! `LOWER(s) = …` in a `CASE` agreed with DuckDB: HANA's result depends on where `LOWER` is.
 //!
 //! ## Windows
 //!
@@ -508,6 +512,10 @@ fn ascii_text(e: &Expression) -> bool {
 /// The construct of `upper` or `lower` other than as "Case mapping" allows.
 const CASE_MAPPING: &str = "DuckDB upper or lower other than of text compared by =, <> or IN \
      with ASCII string literals (DuckDB and HANA map case differently beyond ASCII)";
+
+/// The construct of `lower` of other than an ASCII string literal in such a comparison.
+const LOWER: &str = "DuckDB lower of other than an ASCII string literal (HANA's LOWER in a WHERE \
+     matches U+0131 and U+017F as i and s, and not U+0130 or KELVIN SIGN as i and k)";
 
 /// Whether `e` is `upper(…)` or `lower(…)`, in parentheses or not.
 fn case_mapped(e: &Expression) -> bool {
@@ -1948,9 +1956,11 @@ impl Scope<'_, '_> {
             Expression::Upper(f) => Ok(Expression::Upper(unary(
                 self.text(f.this, clause, "upper")?,
             ))),
-            Expression::Lower(f) => Ok(Expression::Lower(unary(
+            // HANA's LOWER differs beyond ASCII (see "Case mapping"): of a literal only.
+            Expression::Lower(f) if ascii_constant(&f.this) => Ok(Expression::Lower(unary(
                 self.text(f.this, clause, "lower")?,
             ))),
+            Expression::Lower(_) => unsupported(LOWER),
             e => self.text(e, clause, "comparison with upper or lower"),
         }
     }
