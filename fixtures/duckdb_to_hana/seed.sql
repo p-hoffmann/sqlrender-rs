@@ -123,8 +123,9 @@ diab');
 -- SIGN, sharp s and its capital, the Latin ligatures), compatibility characters NFKC takes to
 -- ASCII (fullwidth, Roman numeral, circled and superscript digits, no-break space), others whose
 -- mapping is special (ŉ, ǰ, sigma, title-case digraphs, ANGSTROM and OHM SIGN), characters past
--- U+FFFF, ASCII words, empty and NULL.
-CREATE TABLE cm (id INTEGER, s NVARCHAR(20));
+-- U+FFFF, ASCII words, empty and NULL. A column table, as the CDM's; cm_row holds the same rows
+-- in a table made by a plain CREATE TABLE.
+CREATE COLUMN TABLE cm (id INTEGER, s NVARCHAR(20));
 INSERT INTO cm VALUES (1, 'ı');
 INSERT INTO cm VALUES (2, 'ſ');
 INSERT INTO cm VALUES (3, 'İ');
@@ -185,3 +186,65 @@ INSERT INTO cm VALUES (57, 'ǈ');
 INSERT INTO cm VALUES (58, 'ﬓ');
 INSERT INTO cm VALUES (59, 'Ǳ');
 INSERT INTO cm VALUES (60, 'ǲ');
+
+CREATE TABLE cm_row (id INTEGER, s NVARCHAR(20));
+INSERT INTO cm_row VALUES (1, 'ı');
+INSERT INTO cm_row VALUES (2, 'ſ');
+INSERT INTO cm_row VALUES (3, 'İ');
+INSERT INTO cm_row VALUES (4, 'K');
+INSERT INTO cm_row VALUES (5, 'ß');
+INSERT INTO cm_row VALUES (6, 'ẞ');
+INSERT INTO cm_row VALUES (7, 'ﬀ');
+INSERT INTO cm_row VALUES (8, 'ﬁ');
+INSERT INTO cm_row VALUES (9, 'ﬂ');
+INSERT INTO cm_row VALUES (10, 'ﬃ');
+INSERT INTO cm_row VALUES (11, 'ﬄ');
+INSERT INTO cm_row VALUES (12, 'ﬅ');
+INSERT INTO cm_row VALUES (13, 'ﬆ');
+INSERT INTO cm_row VALUES (14, 'ŉ');
+INSERT INTO cm_row VALUES (15, 'ǰ');
+INSERT INTO cm_row VALUES (16, 'ａ');
+INSERT INTO cm_row VALUES (17, 'Ａ');
+INSERT INTO cm_row VALUES (18, 'Ⅰ');
+INSERT INTO cm_row VALUES (19, 'ⅰ');
+INSERT INTO cm_row VALUES (20, '①');
+INSERT INTO cm_row VALUES (21, '¹');
+INSERT INTO cm_row VALUES (22, ' ');
+INSERT INTO cm_row VALUES (23, 'Å');
+INSERT INTO cm_row VALUES (24, 'Ω');
+INSERT INTO cm_row VALUES (25, 'ς');
+INSERT INTO cm_row VALUES (26, 'Σ');
+INSERT INTO cm_row VALUES (27, '𐐨');
+INSERT INTO cm_row VALUES (28, '𐐀');
+INSERT INTO cm_row VALUES (29, 'a😀b');
+INSERT INTO cm_row VALUES (30, 'ÿ');
+INSERT INTO cm_row VALUES (31, 'µ');
+INSERT INTO cm_row VALUES (32, 'ǅ');
+INSERT INTO cm_row VALUES (33, 'i');
+INSERT INTO cm_row VALUES (34, 'I');
+INSERT INTO cm_row VALUES (35, 's');
+INSERT INTO cm_row VALUES (36, 'k');
+INSERT INTO cm_row VALUES (37, 'ss');
+INSERT INTO cm_row VALUES (38, 'ff');
+INSERT INTO cm_row VALUES (39, 'st');
+INSERT INTO cm_row VALUES (40, 'fi');
+INSERT INTO cm_row VALUES (41, 'apple');
+INSERT INTO cm_row VALUES (42, 'APPLE');
+INSERT INTO cm_row VALUES (43, '');
+INSERT INTO cm_row VALUES (44, NULL);
+INSERT INTO cm_row VALUES (45, 'straße');
+INSERT INTO cm_row VALUES (46, 'Kelvin');
+INSERT INTO cm_row VALUES (47, 'İstanbul');
+INSERT INTO cm_row VALUES (48, 'ıi');
+INSERT INTO cm_row VALUES (49, 'ﬁx');
+INSERT INTO cm_row VALUES (50, 'Kelvin');
+INSERT INTO cm_row VALUES (51, 'ſugar');
+INSERT INTO cm_row VALUES (52, 'é');
+INSERT INTO cm_row VALUES (53, 'ΑΣ');
+INSERT INTO cm_row VALUES (54, 'a b');
+INSERT INTO cm_row VALUES (55, ' ');
+INSERT INTO cm_row VALUES (56, '1');
+INSERT INTO cm_row VALUES (57, 'ǈ');
+INSERT INTO cm_row VALUES (58, 'ﬓ');
+INSERT INTO cm_row VALUES (59, 'Ǳ');
+INSERT INTO cm_row VALUES (60, 'ǲ');

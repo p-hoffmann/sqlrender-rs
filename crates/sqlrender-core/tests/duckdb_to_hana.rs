@@ -611,7 +611,7 @@ fn text_functions() {
     }
 }
 
-/// `upper` of text compared with ASCII constants, `lower` of an ASCII literal only: see "Case
+/// `upper` of text compared with upper-case ASCII constants; `lower` never: see "Case
 /// mapping".
 #[test]
 fn case_mapping() {
@@ -624,16 +624,16 @@ fn case_mapping() {
         hana(
             "select concept_id from h.cdm.concept \
              where upper(cast(coalesce(concept_code, 'No matching concept') as varchar)) = upper('x') \
-             and lower('ABC') <> concept_code"
+             and 'A-1' <> upper(concept_code)"
         ),
-        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER(COALESCE("CONCEPT"."CONCEPT_CODE", 'No matching concept')) = UPPER('x') AND LOWER('ABC') <> "CONCEPT"."CONCEPT_CODE""#
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER(COALESCE("CONCEPT"."CONCEPT_CODE", 'No matching concept')) = UPPER('x') AND 'A-1' <> UPPER("CONCEPT"."CONCEPT_CODE")"#
     );
     assert_eq!(
         hana(
             "select concept_id from h.cdm.concept \
-             where upper(concept_code) in ('A', upper('b')) and upper(concept_code) not in (lower('C'))"
+             where upper(concept_code) in ('A', upper('b')) and upper(concept_code) not in ('C')"
         ),
-        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER("CONCEPT"."CONCEPT_CODE") IN ('A', UPPER('b')) AND UPPER("CONCEPT"."CONCEPT_CODE") NOT IN (LOWER('C'))"#
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER("CONCEPT"."CONCEPT_CODE") IN ('A', UPPER('b')) AND UPPER("CONCEPT"."CONCEPT_CODE") NOT IN ('C')"#
     );
     // In a CASE, NOT, an ON, and with an ASCII constant on the mapped side.
     ok("select case when upper(concept_code) = 'A' then 1 else 0 end from h.cdm.concept");
@@ -643,7 +643,7 @@ fn case_mapping() {
         on p.person_id = c.concept_id and upper(c.concept_code) = 'A'",
     );
     ok("select concept_id from h.cdm.concept where upper('a') = concept_code");
-    ok("select concept_id from h.cdm.concept where upper(concept_code) = lower('A')");
+    ok("select concept_id from h.cdm.concept where upper(concept_code) = upper('abc')");
     ok("select concept_id from h.cdm.concept where (upper(concept_code)) = ('A')");
     for sql in [
         // As values.
@@ -657,8 +657,8 @@ fn case_mapping() {
         "select concept_id from h.cdm.concept where upper(concept_code) is null",
         "select concept_id from h.cdm.concept where trim(upper(concept_code)) = 'A'",
         "select concept_id from h.cdm.concept where upper(upper(concept_code)) = 'A'",
-        // lower of other than an ASCII literal: HANA's LOWER in a WHERE matches U+0131 and
-        // U+017F as i and s, and not U+0130 or KELVIN SIGN (DuckDB the reverse).
+        // lower: on HANA Express, LOWER(s) IN (…) in a WHERE matched U+0131 and U+017F as i
+        // and s, and not U+0130 or KELVIN SIGN (DuckDB the reverse).
         "select concept_id from h.cdm.concept where lower(concept_code) = 'a'",
         "select concept_id from h.cdm.concept where not (lower(concept_code) = 'a')",
         "select concept_id from h.cdm.concept where 'abc' <> lower(concept_code)",
@@ -667,6 +667,16 @@ fn case_mapping() {
         "select concept_id from h.cdm.concept where lower(concept_code) not in ('c')",
         "select case when lower(concept_code) = 'a' then 1 else 0 end from h.cdm.concept",
         "select concept_id from h.cdm.concept where lower(cast(concept_id as varchar)) = '1'",
+        // A constant with a lower-case letter, or lower of a literal (HANA may match a
+        // filter on UPPER case-insensitively).
+        "select concept_id from h.cdm.concept where upper(concept_code) = 'a'",
+        "select concept_id from h.cdm.concept where 'Abc' = upper(concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in ('A', 'b')",
+        "select concept_id from h.cdm.concept where upper(concept_code) not in ('kelvin')",
+        "select concept_id from h.cdm.concept where upper(concept_code) = lower('A')",
+        "select concept_id from h.cdm.concept where upper(concept_code) in (lower('A'))",
+        "select concept_id from h.cdm.concept where concept_code = lower('A')",
+        "select concept_id from h.cdm.concept where concept_code in (lower('A'))",
         // Neither side an ASCII constant.
         "select concept_id from h.cdm.concept where upper(concept_code) = upper(concept_code)",
         "select concept_id from h.cdm.concept where upper(concept_code) = concept_code",
