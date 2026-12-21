@@ -56,11 +56,12 @@
 //! A probe with `"params"` (`[{"type": "VARCHAR", "value": "ss"}, {"type": "INTEGER", "value":
 //! null}, …]`, `$1` first) is translated with those DuckDB types
 //! ([`translate_duckdb_to_hana_with_params`]). DuckDB runs it prepared, the values bound
-//! (`DESCRIBE`, which binds none, reads it with each `$n` as `CAST(value AS type)`); HANA runs the
+//! (`DESCRIBE`, which binds none, reads it with each `$n` as `CAST(NULL AS type)`); HANA runs the
 //! translation prepared, through hdbconnect, each `?` bound to the value of the parameter
 //! [`PushdownSql::binds`] names (a text as a string, an integer as an `i64`, `NULL`), as trex
 //! binds them. An `agrees` probe's values must be admitted ([`PushdownSql::admits`]). Failure
-//! messages name a probe's parameters by type, never by value.
+//! messages name a probe's parameters by type, never by value: with parameters, an engine's
+//! error shows its kind only and differing rows their number only.
 //!
 //! `"note"` says why a probe is as it is.
 //!
@@ -131,7 +132,7 @@ struct Probe {
 }
 
 /// A parameter of a probe: its DuckDB type and its value (`null`, a string or an integer).
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProbeParam {
     #[serde(rename = "type")]
@@ -139,12 +140,29 @@ struct ProbeParam {
     value: serde_json::Value,
 }
 
+/// The type, never the value.
+impl std::fmt::Debug for ProbeParam {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ProbeParam({}, <redacted>)", self.param_type)
+    }
+}
+
 /// A value as hdbconnect binds it: `None` is `NULL`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(untagged)]
 enum Bound {
     Text(String),
     Integer(i64),
+}
+
+/// The kind and a text's length, never the value.
+impl std::fmt::Debug for Bound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Bound::Text(s) => write!(f, "Text(<{} bytes>)", s.len()),
+            Bound::Integer(_) => f.write_str("Integer(<redacted>)"),
+        }
+    }
 }
 
 impl ProbeParam {
@@ -201,8 +219,8 @@ impl ProbeParam {
         }
     }
 
-    /// `CAST(value AS type)` for DuckDB's `DESCRIBE`.
-    fn typed_literal(&self) -> Expression {
+    /// `CAST(NULL AS type)` for DuckDB's `DESCRIBE`: the parameter's type, without its value.
+    fn typed_null(&self) -> Expression {
         let to = match self.duckdb_type() {
             DuckDbParamType::Varchar => DataType::VarChar {
                 length: None,
@@ -217,13 +235,8 @@ impl ProbeParam {
             DuckDbParamType::BigInt => DataType::BigInt { length: None },
             DuckDbParamType::Other => panic!("a parameter of type {}", self.param_type),
         };
-        let this = match self.value() {
-            ParamValue::Null => Expression::Null(Null),
-            ParamValue::Text(s) => Expression::string(s),
-            ParamValue::Integer(n) => Expression::number(n),
-        };
         Expression::Cast(Box::new(Cast {
-            this,
+            this: Expression::Null(Null),
             to,
             trailing_comments: Vec::new(),
             double_colon_syntax: false,
@@ -651,9 +664,10 @@ struct Rows<T, Ty> {
     rows: Vec<Vec<T>>,
 }
 
-/// `sql` with each `$n` as `CAST(value AS type)` of `params[n - 1]`, for `DESCRIBE`, which
-/// binds no parameters: the same column types as the prepared statement with those values.
-fn typed_literals(sql: &str, params: &[ProbeParam]) -> Result<String, String> {
+/// `sql` with each `$n` as `CAST(NULL AS type)` of `params[n - 1]`, for `DESCRIBE`, which
+/// binds no parameters: the same column types as the prepared statement, and no value in the
+/// SQL text (nor in an error quoting it).
+fn typed_nulls(sql: &str, params: &[ProbeParam]) -> Result<String, String> {
     if params.is_empty() {
         return Ok(sql.to_string());
     }
@@ -668,7 +682,7 @@ fn typed_literals(sql: &str, params: &[ProbeParam]) -> Result<String, String> {
                     .index
                     .and_then(|i| params.get((i as usize).checked_sub(1)?))
                 {
-                    Some(param) => param.typed_literal(),
+                    Some(param) => param.typed_null(),
                     None => Expression::Parameter(p),
                 }
             }
@@ -690,7 +704,7 @@ fn duckdb_rows_of(
     sql: &str,
     params: &[ProbeParam],
 ) -> Result<Rows<Value, String>, String> {
-    let described = typed_literals(sql, params).map_err(|e| format!("DESCRIBE: {e}"))?;
+    let described = typed_nulls(sql, params).map_err(|e| format!("DESCRIBE: {e}"))?;
     let mut describe = conn
         .prepare(&format!("DESCRIBE {described}"))
         .map_err(|e| format!("DESCRIBE: {e}"))?;
@@ -700,20 +714,24 @@ fn duckdb_rows_of(
         .map_err(|e| format!("DESCRIBE: {e}"))?;
     let (names, types) = columns.into_iter().unzip();
     let values: Vec<Value> = params.iter().map(ProbeParam::duckdb_value).collect();
-    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
-    let mut rows = stmt
-        .query(duckdb::params_from_iter(values))
-        .map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let n = row.as_ref().column_count();
-        out.push(
-            (0..n)
-                .map(|i| row.get::<_, Value>(i))
-                .collect::<duckdb::Result<Vec<_>>>()
-                .map_err(|e| e.to_string())?,
-        );
-    }
+    let run = || -> Result<Vec<Vec<Value>>, String> {
+        let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+        let mut rows = stmt
+            .query(duckdb::params_from_iter(values))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let n = row.as_ref().column_count();
+            out.push(
+                (0..n)
+                    .map(|i| row.get::<_, Value>(i))
+                    .collect::<duckdb::Result<Vec<_>>>()
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        Ok(out)
+    };
+    let out = run().map_err(|e| withheld(e, params))?;
     Ok(Rows {
         names,
         types,
@@ -738,8 +756,27 @@ fn hana_rows(
     let mut stmt = conn
         .prepare(pushdown.sql.as_str())
         .map_err(|e| hana_error(&e))?;
-    let response = stmt.execute(&values).map_err(|e| hana_error(&e))?;
-    hana_result(response.into_result_set().map_err(|e| hana_error(&e))?)
+    let mut run = || -> Result<Rows<HdbValue<'static>, TypeId>, String> {
+        let response = stmt.execute(&values).map_err(|e| hana_error(&e))?;
+        hana_result(response.into_result_set().map_err(|e| hana_error(&e))?)
+    };
+    run().map_err(|e| withheld(e, params))
+}
+
+/// An error of a statement run with parameter values: its kind (DuckDB's `… Error`, HANA's
+/// `[code]`) without its message, which may quote a value. Unchanged without parameters.
+fn withheld(e: String, params: &[ProbeParam]) -> String {
+    if params.is_empty() {
+        return e;
+    }
+    let kind = match e.strip_prefix('[') {
+        Some(rest) => rest.split_once(']').map(|(code, _)| format!("[{code}]")),
+        None => e.split_once(':').map(|(kind, _)| kind.to_string()),
+    };
+    format!(
+        "{} (message withheld: the statement ran with parameter values)",
+        kind.unwrap_or_else(|| "error".to_string())
+    )
 }
 
 fn hana_result(rs: hdbconnect::ResultSet) -> Result<Rows<HdbValue<'static>, TypeId>, String> {
@@ -1423,11 +1460,23 @@ fn compare_on_hana(
     } else {
         "rows differ"
     };
+    // The rows of a probe with parameters may hold their values: only their number is shown.
+    let rows = if probe.params.is_empty() {
+        format!(
+            "differing rows (DuckDB | HANA):\n{}",
+            differing(&duck_cells, &hana_cells)
+        )
+    } else {
+        format!(
+            "{} DuckDB rows, {} HANA rows (values withheld: the probe has parameters)",
+            duck_cells.len(),
+            hana_cells.len()
+        )
+    };
     Outcome::Failed(format!(
-        "{what}{}\n    HANA SQL: {}\n    differing rows (DuckDB | HANA):\n{}",
+        "{what}{}\n    HANA SQL: {}\n    {rows}",
         if probe.ordered { " (in order)" } else { "" },
         pushdown.sql,
-        differing(&duck_cells, &hana_cells)
     ))
 }
 

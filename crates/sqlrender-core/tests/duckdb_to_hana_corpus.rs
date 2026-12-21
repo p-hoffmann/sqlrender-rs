@@ -148,11 +148,21 @@ fn param_type(ty: &str) -> Option<DuckDbParamType> {
 }
 
 /// A value as hdbconnect binds it to the round trip: `None` is `NULL`.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(untagged)]
 enum Bound {
     Text(String),
     Integer(i64),
+}
+
+/// The kind and a text's length, never the value.
+impl std::fmt::Debug for Bound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Bound::Text(s) => write!(f, "Text(<{} bytes>)", s.len()),
+            Bound::Integer(_) => f.write_str("Integer(<redacted>)"),
+        }
+    }
 }
 
 /// The value bound to a parameter of corpus type `ty` in the round trip, as trex binds it.

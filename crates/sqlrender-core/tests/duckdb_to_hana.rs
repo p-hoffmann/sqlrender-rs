@@ -482,9 +482,24 @@ fn parameters_under_upper() {
         push.params,
         [rule(T::Varchar, true, true), rule(T::Varchar, true, true)]
     );
-    // upper of the parameter against a constant: upper of text, any value.
-    let push = ok_params(
+    // Every parameter under upper is ASCII-only, against a constant too, and anywhere in
+    // upper's argument.
+    for sql in [
         "select concept_id from h.cdm.concept where upper($1) = 'ABC' or upper($1) in ('X')",
+        "select concept_id from h.cdm.concept where 'FI' = upper($1)",
+        "select concept_id from h.cdm.concept where upper(trim($1)) = 'S'",
+    ] {
+        let push = ok_params(sql, &[T::Varchar]);
+        assert_eq!(push.params, [rule(T::Varchar, true, true)], "{sql}");
+        assert!(push.admits(&[ParamValue::Text("abc")]), "{sql}");
+        assert!(push.admits(&[ParamValue::Null]), "{sql}");
+        for v in ["ß", "ẞ", "ﬁ", "ſ", "İ", "ı", "\u{212A}", "ａ"] {
+            assert!(!push.admits(&[ParamValue::Text(v)]), "{sql}: {v}");
+        }
+    }
+    // A text parameter outside upper takes any text.
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where concept_code = $1 and upper(concept_code) = 'A'",
         &[T::Varchar],
     );
     assert_eq!(push.params, [rule(T::Varchar, true, false)]);
@@ -1681,4 +1696,26 @@ fn bare_decimal_output_is_not_cast() {
         );
         assert!(!p.sql.contains("AS DOUBLE"), "{sql}: {}", p.sql);
     }
+}
+
+/// The `Debug` of a parameter value shows its kind and a text's length, never the value.
+#[test]
+fn parameter_values_are_redacted_in_debug() {
+    assert_eq!(
+        format!("{:?}", ParamValue::Text("secret")),
+        "Text(<6 bytes>)"
+    );
+    assert_eq!(
+        format!("{:?}", ParamValue::Integer(8532)),
+        "Integer(<redacted>)"
+    );
+    assert_eq!(format!("{:?}", ParamValue::Null), "Null");
+    let shown = format!(
+        "{:?}",
+        [ParamValue::Text("secret"), ParamValue::Integer(8532)]
+    );
+    assert!(
+        !shown.contains("secret") && !shown.contains("8532"),
+        "{shown}"
+    );
 }
