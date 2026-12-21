@@ -315,12 +315,13 @@
 {"id": "regexp-quotes-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'x'' OR ''1''=''1', 'i')", "expect": "agrees", "note": "the corpus's injection-shaped search text"}
 {"id": "regexp-letter-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a', 'i')", "expect": "agrees"}
 {"id": "regexp-anchor-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^diab', 'i')", "expect": "agrees"}
+{"id": "regexp-anchor-newline", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^diab')", "expect": "agrees", "note": "'x' newline 'diab': ^ is the start of the value only on both (no multi-line mode)"}
 {"id": "regexp-anchor-non-bmp", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^a')", "expect": "agrees", "note": "'a😀b' and '𐀀diab😀': characters past U+FFFF after and before the anchor"}
 {"id": "regexp-alternation-groups", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '(dia|sug)(b|a)r?')", "expect": "agrees"}
 {"id": "regexp-class-bounds", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '[a-c][0-9]{2,3}')", "expect": "agrees"}
-{"id": "regexp-class-plus", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^[a-z]+[0-9]+')", "expect": "agrees"}
+{"id": "regexp-class-plus", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^[a-z]+[0-9]')", "expect": "agrees"}
 {"id": "regexp-class-non-bmp", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a[a-z0-9]*b')", "expect": "agrees", "note": "an ASCII class does not match U+1F600 ('a😀b') on either"}
-{"id": "regexp-group-quantifiers", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^(ab)*c|^(a|b)+1')", "expect": "agrees"}
+{"id": "regexp-group-quantifiers", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^(ab)*c|^(a|b)+1')", "expect": "unsupported", "declines": "regexp_matches pattern", "note": "a quantified group: HANA's PCRE backtracks"}
 {"id": "regexp-optional", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'ab?c?1')", "expect": "agrees"}
 {"id": "regexp-open-bound", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '[0-9]{2}|e{1,}t')", "expect": "agrees"}
 {"id": "regexp-escaped-dot", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a\\.b')", "expect": "agrees"}
@@ -328,8 +329,11 @@
 {"id": "regexp-long-s-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^sugar', 'i')", "expect": "agrees", "note": "RE2 folds s to U+017F LONG S: HANA must too"}
 {"id": "regexp-class-kelvin-long-s-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^[j-l]el|^[r-t]u', 'i')", "expect": "agrees", "note": "ranges holding k and s fold to U+212A and U+017F on RE2"}
 {"id": "regexp-upper-class-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^[J-L]EL|^[R-T]U', 'i')", "expect": "agrees"}
-{"id": "regexp-upper-ks-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'sky', 'i')", "expect": "agrees"}
+{"id": "regexp-ascii-ks-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'sky', 'i')", "expect": "agrees", "note": "ASCII only: 'SKY' and 'sugar' (row 16) hold no U+212A or U+017F"}
 {"id": "regexp-dotted-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^i', 'i')", "expect": "agrees", "note": "'İstanbul' does not match on RE2 (no fold of i to U+0130)"}
+{"id": "regexp-dotless-i-lower", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'i', 'i')", "expect": "agrees", "note": "RE2 folds i to I only: 'dıab' (U+0131) and 'DİAB' (U+0130) do not match; HANA must agree"}
+{"id": "regexp-dotless-i-upper", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'I', 'i')", "expect": "agrees", "note": "as regexp-dotless-i-lower, from the upper case"}
+{"id": "regexp-dotless-i-word", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, '^d[i]ab', 'i')", "expect": "agrees", "note": "'dıab' and 'DİAB' do not match on RE2"}
 {"id": "regexp-sharp-s-i", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'strasse', 'i')", "expect": "agrees", "rows": "empty", "note": "neither folds ß to ss"}
 {"id": "regexp-not", "sql": "SELECT id FROM h.probe.rx WHERE NOT regexp_matches(s, 'diab', 'i')", "expect": "agrees", "note": "NULL stays out on both"}
 {"id": "regexp-case", "sql": "SELECT id, CASE WHEN regexp_matches(s, 'diab', 'i') THEN 1 ELSE 0 END FROM h.probe.rx", "expect": "agrees", "note": "NULL: the ELSE on both"}
@@ -362,3 +366,4 @@
 {"id": "alias-distinct-order-by", "sql": "SELECT DISTINCT -i AS i FROM h.probe.nums ORDER BY i", "expect": "agrees", "ordered": true}
 {"id": "alias-twice", "sql": "SELECT id AS x, i AS x FROM h.probe.nums ORDER BY x", "expect": "unsupported", "declines": "select-list alias used for more than one item"}
 {"id": "alias-window-order-by", "sql": "SELECT id, row_number() OVER (ORDER BY id) AS r FROM h.probe.nums ORDER BY r", "expect": "unsupported", "declines": "alias of an aggregate or window function"}
+{"id": "regexp-two-unbounded", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a+b*')", "expect": "unsupported", "declines": "regexp_matches pattern", "note": "at most one unbounded quantifier"}

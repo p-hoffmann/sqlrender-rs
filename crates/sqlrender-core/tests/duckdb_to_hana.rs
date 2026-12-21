@@ -641,6 +641,8 @@ fn regexp_matches() {
         "select concept_id from h.cdm.concept where regexp_matches(concept_code, '\\p{L}')",
         "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'ä')",
         "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a*+')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(a+)*')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a+b*')",
         "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a**')",
         "select concept_id from h.cdm.concept where regexp_matches(concept_code, '*a')",
         "select concept_id from h.cdm.concept where regexp_matches(concept_code, '^*a')",

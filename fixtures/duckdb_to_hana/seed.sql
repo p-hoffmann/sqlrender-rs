@@ -93,7 +93,7 @@ INSERT INTO zeros VALUES (5, CAST(-2 AS DOUBLE));
 
 -- Text for regexp_matches / LIKE_REGEXPR: ASCII in both cases, non-ASCII, characters past U+FFFF
 -- next to ASCII, U+212A KELVIN SIGN and U+017F LONG S (RE2 folds k and s to them with 'i'),
--- dotted capital I (no ASCII i), sharp s, the corpus's injection-shaped text, empty and NULL.
+-- dotted capital I and dotless i (no ASCII i), sharp s, a newline before 'diab', the corpus's injection-shaped text, empty and NULL.
 CREATE TABLE rx (id INTEGER, s NVARCHAR(50));
 INSERT INTO rx VALUES (1, 'diabetes');
 INSERT INTO rx VALUES (2, 'DIABETES type 2');
@@ -113,3 +113,7 @@ INSERT INTO rx VALUES (15, 'a.b');
 INSERT INTO rx VALUES (16, 'SKY sugar');
 INSERT INTO rx VALUES (17, 'Ice');
 INSERT INTO rx VALUES (18, 'ab12');
+INSERT INTO rx VALUES (19, 'dıab');
+INSERT INTO rx VALUES (20, 'DİAB');
+INSERT INTO rx VALUES (21, 'x
+diab');

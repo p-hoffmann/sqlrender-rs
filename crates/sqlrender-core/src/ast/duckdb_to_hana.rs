@@ -134,15 +134,18 @@
 //! text `s`, options `'c'` (the default, case-sensitive) or `'i'`, and a string literal
 //! `pattern` in a subset both engines read alike (`portable_regex`): ASCII literal characters,
 //! metacharacters escaped with `\`, `^`, `|`, groups, bracket expressions of letters, digits
-//! and ranges within `a-z`, `A-Z` or `0-9`, and `*`, `+`, `?`, `{m[,[n]]}`. An ASCII-only
+//! and ranges within `a-z`, `A-Z` or `0-9`, and `*`, `+`, `?`, `{m[,[n]]}` after a character or
+//! bracket expression (not a group), at most one of them unbounded (HANA's PCRE backtracks). An ASCII-only
 //! pattern without `.` or a negated bracket expression matches only ASCII characters, so text
 //! outside the BMP (one code point on DuckDB, two UTF-16 units on HANA) cannot match
 //! differently. Not in it: `.` and negated bracket expressions (they match a character outside
 //! the BMP whole on DuckDB, maybe a UTF-16 unit on HANA, and a newline differently), `$` (HANA's
 //! also matches before a final newline, DuckDB's only at the end), other escapes (`\d`, `\w`,
-//! `\b`, `\p{…}`, backreferences), lookaround, inline options and possessive quantifiers. With
+//! `\b`, `\p{…}`, backreferences), lookaround, inline options, and lazy (`*?`) and possessive
+//! (`*+`) quantifiers. With
 //! `'i'`, RE2 folds `k` and `s` also to U+212A KELVIN SIGN and U+017F LATIN SMALL LETTER LONG S
-//! and no ASCII letter to anything else; the probes check HANA does the same. A `NULL` `s` is
+//! and no ASCII letter to anything else (not `i` to U+0130 or U+0131); the probes check HANA
+//! does the same. A `NULL` `s` is
 //! `NULL` on both.
 //!
 //! ## Windows
@@ -2494,11 +2497,15 @@ impl Scope<'_, '_> {
 /// "Regular expressions"): ASCII only; literal characters (letters, digits, space and
 /// ``!"#%&',-/:;<=>@_`~``); a metacharacter escaped with `\`; `^`; `|`; groups `(…)` (not
 /// `(?…)`); bracket expressions of letters, digits and ranges within lower case letters, upper
-/// case letters or digits (not negated); `*`, `+`, `?` after a character, bracket expression or
-/// group; `{m}`, `{m,}`, `{m,n}` (at most 255) after a character or bracket expression. Not `.`
-/// or a negated bracket expression (a character outside the BMP is one code point on DuckDB and
-/// two UTF-16 units on HANA), `$` (HANA's also matches before a final newline), other escapes
-/// (`\d`, `\b`, `\p{…}`, backreferences), lookaround and inline options.
+/// case letters or digits (not negated); `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}` (at most
+/// [`MAX_REPEAT`]) after a character or bracket expression, not after a group. At most one
+/// unbounded quantifier (`*`, `+`, `{m,}`), counted repeats of at most [`MAX_REPEATS`] in all,
+/// and at most [`MAX_PATTERN`] characters: RE2 is linear, but HANA's PCRE backtracks (nested
+/// or adjacent unbounded repeats can take exponential time or hit its match limit) and RE2
+/// limits its program size. Not `.` or a negated bracket expression (a character outside the
+/// BMP is one code point on DuckDB and two UTF-16 units on HANA), `$` (HANA's also matches
+/// before a final newline), other escapes (`\d`, `\b`, `\p{…}`, backreferences), lookaround,
+/// inline options, and lazy (`*?`) or possessive (`*+`) quantifiers.
 fn portable_regex(pattern: &str) -> bool {
     #[derive(PartialEq, Clone, Copy)]
     enum Prev {
@@ -2515,9 +2522,11 @@ fn portable_regex(pattern: &str) -> bool {
     }
     const META: &[u8] = b".^$|?*+()[]{}\\";
     const LITERAL: &[u8] = b" !\"#%&',-/:;<=>@_`~";
-    if !pattern.is_ascii() {
+    if !pattern.is_ascii() || pattern.len() > MAX_PATTERN {
         return false;
     }
+    let mut unbounded = 0;
+    let mut repeats = 0;
     let b = pattern.as_bytes();
     let mut prev = Prev::Start;
     let mut depth = 0usize;
@@ -2555,11 +2564,19 @@ fn portable_regex(pattern: &str) -> bool {
                 i += len + 1;
                 Prev::Atom
             }
-            b'*' | b'+' | b'?' if matches!(prev, Prev::Atom | Prev::Group) => Prev::Quantifier,
+            b'?' if prev == Prev::Atom => Prev::Quantifier,
+            b'*' | b'+' if prev == Prev::Atom => {
+                unbounded += 1;
+                Prev::Quantifier
+            }
             b'{' if prev == Prev::Atom => {
-                let Some(len) = bound(&b[i + 1..]) else {
+                let Some((len, max)) = bound(&b[i + 1..]) else {
                     return false;
                 };
+                match max {
+                    None => unbounded += 1,
+                    Some(n) => repeats += n,
+                }
                 i += len + 1;
                 Prev::Quantifier
             }
@@ -2568,8 +2585,15 @@ fn portable_regex(pattern: &str) -> bool {
         };
         i += 1;
     }
-    depth == 0
+    depth == 0 && unbounded <= 1 && repeats <= MAX_REPEATS
 }
+
+/// The longest pattern [`portable_regex`] takes, in characters.
+const MAX_PATTERN: usize = 256;
+/// The largest count of a `{m}`, `{m,}` or `{m,n}`.
+const MAX_REPEAT: u32 = 100;
+/// The most counted repeats (each bound's largest count) of one pattern.
+const MAX_REPEATS: u32 = 1000;
 
 /// The length of a bracket expression's items and its closing `]` (`b` starts after the `[`):
 /// letters, digits and ranges within one of `a-z`, `A-Z`, `0-9`; None for anything else.
@@ -2605,20 +2629,23 @@ fn bracket(b: &[u8]) -> Option<usize> {
 }
 
 /// The length of a bound's `m`, `m,` or `m,n` and its closing `}` (`b` starts after the `{`),
-/// `m <= n <= 255`; None for anything else.
-fn bound(b: &[u8]) -> Option<usize> {
+/// `m <= n <= MAX_REPEAT`, and its largest count (None for `m,`); None for anything else.
+fn bound(b: &[u8]) -> Option<(usize, Option<u32>)> {
     let len = b.iter().position(|&c| c == b'}')?;
     let text = std::str::from_utf8(&b[..len]).ok()?;
     let count = |s: &str| -> Option<u32> {
         if s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
             return None;
         }
-        s.parse::<u32>().ok().filter(|&n| n <= 255)
+        s.parse::<u32>().ok().filter(|&n| n <= MAX_REPEAT)
     };
     match text.split_once(',') {
-        None => count(text).map(|_| len),
-        Some((m, "")) => count(m).map(|_| len),
-        Some((m, n)) => (count(m)? <= count(n)?).then_some(len),
+        None => count(text).map(|m| (len, Some(m))),
+        Some((m, "")) => count(m).map(|_| (len, None)),
+        Some((m, n)) => {
+            let (m, n) = (count(m)?, count(n)?);
+            (m <= n).then_some((len, Some(n)))
+        }
     }
 }
 
@@ -2761,7 +2788,8 @@ mod tests {
             "[a-cx-zA-Z0-9]{2,3}",
             "a{2}b{1,}",
             "a\\.b\\$\\^\\(\\)\\[\\]\\{\\}\\*\\+\\?\\|\\\\",
-            "(a+)*",
+            "a{100}b{0,100}",
+            "^[a-z]+[0-9]{1,3}",
             "-_ !\"#%&,/:;<=>@`~",
         ] {
             assert!(portable_regex(p), "{p}");
@@ -2789,6 +2817,16 @@ mod tests {
             "|*",
             "(*)",
             "(a){2}",
+            "(a+)*",
+            "(a)*",
+            "(ab)+",
+            "(a)?",
+            "a+b*",
+            "a*|b+",
+            "a{2,}b+",
+            "a{101}",
+            "a{1,101}",
+            "a{100}a{100}a{100}a{100}a{100}a{100}a{100}a{100}a{100}a{100}a{1}",
             "a{256}",
             "a{3,2}",
             "a{,2}",
@@ -2812,6 +2850,8 @@ mod tests {
         ] {
             assert!(!portable_regex(p), "{p}");
         }
+        assert!(portable_regex(&"a".repeat(256)));
+        assert!(!portable_regex(&"a".repeat(257)));
     }
 
     #[test]
