@@ -57,9 +57,9 @@
 //! - One `SELECT` [`DISTINCT`], with a `WITH` (not recursive) at the top: `FROM` with catalog
 //!   tables, `WITH` names and subqueries with an alias (derived tables), either a comma list
 //!   or a chain of `CROSS`, `INNER`, `LEFT` and `FULL` joins (see "Joins"), `WHERE`,
-//!   `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT n [OFFSET m]` (integer literals). In a `WITH`
-//!   query or derived table an `ORDER BY` without `LIMIT` is not observable: its names are
-//!   resolved, and it is not written (so it may order by text). `IN` and `EXISTS` subqueries: no `ORDER BY` or `LIMIT`.
+//!   `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT n [OFFSET m]` (integer literals). An `ORDER BY`
+//!   without `LIMIT` in a `WITH` query or derived table: see "Inner order". `IN` and `EXISTS`
+//!   subqueries: no `ORDER BY` or `LIMIT`.
 //! - `LIMIT` (other than `LIMIT 0`) only under an `ORDER BY` that leaves no choice of rows:
 //!   one that holds every `GROUP BY` expression (no two rows are equal in it), or every output
 //!   column (rows equal in it are equal), neither of a `DOUBLE` or `REAL` (-0.0 equals 0.0 but
@@ -90,8 +90,9 @@
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
 //! - `count(*)`, `count(x)`, `count(DISTINCT x)` (a `BIGINT`); `min`, `max` of a comparable
-//!   class other than text or `BOOLEAN` (HANA has no `MIN` or `MAX` of a `BOOLEAN`); `sum` of integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's
-//!   `HUGEINT`; HANA fails beyond `BIGINT` where DuckDB does not); `avg` of 32-bit integers,
+//!   class other than text or `BOOLEAN` (HANA has no `MIN` or `MAX` of a `BOOLEAN`); `sum` of
+//!   integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's `HUGEINT`; HANA fails beyond
+//!   `BIGINT` where DuckDB does not); `avg` of 32-bit integers,
 //!   written `(CAST(SUM(x) AS DOUBLE) / CAST(COUNT(x) AS DOUBLE))`, which is how DuckDB computes
 //!   it (it averages `BIGINT` in `long double`, and sums floating point in an order of its own,
 //!   so those are unsupported).
@@ -135,17 +136,16 @@
 //! `pattern` in a subset both engines read alike (`portable_regex`): ASCII literal characters,
 //! metacharacters escaped with `\`, `^`, `|`, groups, bracket expressions of letters, digits
 //! and ranges within `a-z`, `A-Z` or `0-9`, and `*`, `+`, `?`, `{m[,[n]]}` after a character or
-//! bracket expression (not a group), at most one of them unbounded (HANA's PCRE backtracks). An ASCII-only
-//! pattern without `.` or a negated bracket expression matches only ASCII characters, so text
-//! outside the BMP (one code point on DuckDB, two UTF-16 units on HANA) cannot match
-//! differently. Not in it: `.` and negated bracket expressions (they match a character outside
-//! the BMP whole on DuckDB, maybe a UTF-16 unit on HANA, and a newline differently), `$` (HANA's
-//! also matches before a final newline, DuckDB's only at the end), other escapes (`\d`, `\w`,
-//! `\b`, `\p{…}`, backreferences), lookaround, inline options, and lazy (`*?`) and possessive
-//! (`*+`) quantifiers. With
-//! `'i'`, RE2 folds `k` and `s` also to U+212A KELVIN SIGN and U+017F LATIN SMALL LETTER LONG S
-//! and no ASCII letter to anything else (not `i` to U+0130 or U+0131); the probes check HANA
-//! does the same. A `NULL` `s` is
+//! bracket expression (not a group), at most one of them unbounded (HANA's PCRE backtracks).
+//! An ASCII-only pattern without `.` or a negated bracket expression matches only ASCII
+//! characters, so text outside the BMP (one code point on DuckDB, two UTF-16 units on HANA)
+//! cannot match differently. Not in it: `.` and negated bracket expressions (they match a
+//! character outside the BMP whole on DuckDB, maybe a UTF-16 unit on HANA, and a newline
+//! differently), `$` (HANA's also matches before a final newline, DuckDB's only at the end),
+//! other escapes (`\d`, `\w`, `\b`, `\p{…}`, backreferences), lookaround, inline options, and
+//! lazy (`*?`) and possessive (`*+`) quantifiers. With `'i'`, RE2 folds `k` and `s` also to
+//! U+212A KELVIN SIGN and U+017F LATIN SMALL LETTER LONG S and no ASCII letter to anything
+//! else (not `i` to U+0130 or U+0131); the probes check HANA does the same. A `NULL` `s` is
 //! `NULL` on both.
 //!
 //! ## Windows
@@ -211,6 +211,21 @@
 //! An unqualified name in `GROUP BY`, `HAVING` or `ORDER BY` that is also a select-list alias
 //! (other than a column's alias of its own name): see "Select-list aliases". A position
 //! (`ORDER BY 1`, `GROUP BY (1)`) is unsupported.
+//!
+//! ## Inner order
+//!
+//! trex returns rows in the order DuckDB's plan gives them, and DuckDB keeps the order of a
+//! `WITH` query or derived table with an `ORDER BY` through projection and `WHERE` (D2E's
+//! `SELECT BASEQUERY."value" FROM (… ORDER BY "value") BASEQUERY WHERE …` fills a sorted
+//! list); HANA keeps no order there. So such an `ORDER BY` (with a `LIMIT`, also written in
+//! the query, as the `LIMIT` depends on it), under the usual rules (its class sortable,
+//! `NULL`s placed), must be on output columns of that query, and is written where the query
+//! reading it keeps the order: one table in `FROM` (that query), no
+//! join, `GROUP BY`, `HAVING`, `DISTINCT`, aggregate or window function, and no `ORDER BY` of
+//! its own (which orders the rows instead). At the top it is written as the statement's
+//! `ORDER BY`, on the columns of that table; in a `WITH` query or derived table it passes on
+//! to the query reading that one. A query that does not keep the order is unsupported; an
+//! `IN` or `EXISTS` subquery reads no order.
 //!
 //! ## Select-list aliases
 //!
@@ -565,6 +580,18 @@ struct Col {
 struct CteDef {
     name: String,
     columns: Vec<Col>,
+    /// Its `ORDER BY`, not written (see "Inner order").
+    order: Vec<Pending>,
+}
+
+/// An item of the `ORDER BY` of a `WITH` query or derived table: the output column (by
+/// position) it orders by, None if it is not one. Written where the query reading it keeps its
+/// rows in order (see "Inner order").
+#[derive(Clone, Copy)]
+struct Pending {
+    column: Option<usize>,
+    desc: bool,
+    nulls_first: bool,
 }
 
 /// A table of a `FROM` clause: the name DuckDB matches it by ([`key`]), the qualifier written
@@ -573,6 +600,8 @@ struct Source {
     key: String,
     qualifier: String,
     columns: Vec<Col>,
+    /// The order of a `WITH` query or derived table, not written (see "Inner order").
+    order: Vec<Pending>,
 }
 
 /// Where a column reference is.
@@ -862,7 +891,7 @@ impl Translator<'_> {
             None => None,
             Some(with) => Some(self.with(with, &mut ctes)?),
         };
-        let (mut out, names) = self.select(parts, &ctes, Mode::Top, None)?;
+        let (mut out, names, _) = self.select(parts, &ctes, Mode::Top, None)?;
         out.with = with;
         Ok((out, names))
     }
@@ -887,12 +916,16 @@ impl Translator<'_> {
             if body.with.is_some() {
                 return unsupported("DuckDB nested WITH");
             }
-            let (body, columns) = self.select(body, defs, Mode::Cte, None)?;
+            let (body, columns, order) = self.select(body, defs, Mode::Cte, None)?;
             cte.alias = quoted(&name);
             cte.this = Expression::Select(Box::new(body));
             cte.comments.clear();
             ctes.push(cte);
-            defs.push(CteDef { name, columns });
+            defs.push(CteDef {
+                name,
+                columns,
+                order,
+            });
         }
         with.ctes = ctes;
         with.leading_comments.clear();
@@ -908,7 +941,7 @@ impl Translator<'_> {
         ctes: &[CteDef],
         mode: Mode,
         outer: Option<&Scope<'_, '_>>,
-    ) -> Result<(Select, Vec<Col>)> {
+    ) -> Result<(Select, Vec<Col>, Vec<Pending>)> {
         crate::stack::grow(|| self.select_at(p, ctes, mode, outer))
     }
 
@@ -918,7 +951,7 @@ impl Translator<'_> {
         ctes: &[CteDef],
         mode: Mode,
         outer: Option<&Scope<'_, '_>>,
-    ) -> Result<(Select, Vec<Col>)> {
+    ) -> Result<(Select, Vec<Col>, Vec<Pending>)> {
         if p.with.is_some() {
             return unsupported("DuckDB WITH in a subquery");
         }
@@ -933,6 +966,28 @@ impl Translator<'_> {
         let comma =
             from.expressions.len() > 1 || p.joins.iter().any(|j| j.kind == JoinKind::Implicit);
         let explicit = p.joins.iter().any(|j| j.kind != JoinKind::Implicit);
+        // Whether this SELECT keeps the order of rows of its one table (see "Inner order"):
+        // only projection and WHERE.
+        let window_or_aggregate = |e: &Expression| {
+            matches!(
+                e,
+                Expression::Count(_)
+                    | Expression::Sum(_)
+                    | Expression::Avg(_)
+                    | Expression::Min(_)
+                    | Expression::Max(_)
+                    | Expression::WindowFunction(_)
+            )
+        };
+        let keeps_order = from.expressions.len() == 1
+            && p.joins.is_empty()
+            && !p.distinct
+            && p.group_by.is_none()
+            && p.having.is_none()
+            && !p
+                .expressions
+                .iter()
+                .any(|e| e.contains(window_or_aggregate));
         if comma && explicit {
             // `FROM a, b JOIN c ON …` joins `b` and `c` first: `ON` cannot see `a`.
             return unsupported("DuckDB FROM mixing a comma list and JOIN");
@@ -1115,7 +1170,6 @@ impl Translator<'_> {
             if o.siblings {
                 return unsupported("DuckDB ORDER SIBLINGS BY");
             }
-            let written = mode == Mode::Top || p.limit.is_some();
             for mut ord in o.expressions {
                 // A bare alias is the select item it names (see "Select-list aliases").
                 let clause = match scope.alias_item(&ord.this, Clause::OrderBy)? {
@@ -1125,7 +1179,7 @@ impl Translator<'_> {
                     }
                     None => Clause::OrderBy,
                 };
-                order.push(scope.ordered(ord, clause, written)?);
+                order.push(scope.ordered(ord, clause)?);
             }
         }
         match (p.limit, p.offset) {
@@ -1170,8 +1224,51 @@ impl Translator<'_> {
             }
             (None, Some(_)) => return unsupported("DuckDB OFFSET without LIMIT"),
         }
-        // The order of a WITH query or a derived table without a LIMIT is not observable (the
-        // statement's own ORDER BY orders its result): it is checked, and not written.
+        // An order of its table that this SELECT keeps: hoisted (see "Inner order").
+        let inner: Vec<&Source> = sources.iter().filter(|s| !s.order.is_empty()).collect();
+        if order.is_empty() && !inner.is_empty() && !matches!(mode, Mode::In | Mode::Exists) {
+            if !(keeps_order && inner.len() == 1) {
+                return unsupported(
+                    "DuckDB ORDER BY of a WITH query or derived table whose order the query \
+                     reading it does not keep",
+                );
+            }
+            let s = inner[0];
+            for o in &s.order {
+                let Some(i) = o.column else {
+                    return unsupported(
+                        "DuckDB ORDER BY of a WITH query or derived table on other than its \
+                         output columns",
+                    );
+                };
+                let by = column(&s.qualifier, &s.columns[i]);
+                let mut item = if o.desc {
+                    Ordered::desc(by)
+                } else {
+                    Ordered::asc(by)
+                };
+                item.nulls_first = Some(o.nulls_first);
+                order.push(item);
+            }
+        }
+        // A WITH query's or derived table's order, its own or kept from its table, passes to
+        // the query reading it, on its output columns (see "Inner order"); it is written here
+        // too under a LIMIT, which it decides.
+        let pending: Vec<Pending> = if mode == Mode::Cte {
+            order
+                .iter()
+                .map(|o| Pending {
+                    column: out.expressions.iter().position(|e| match e {
+                        Expression::Alias(a) => a.this == o.this,
+                        e => *e == o.this,
+                    }),
+                    desc: o.desc,
+                    nulls_first: o.nulls_first == Some(true),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         if !order.is_empty() && (mode == Mode::Top || out.limit.is_some()) {
             out.order_by = Some(OrderBy {
                 expressions: order,
@@ -1179,7 +1276,7 @@ impl Translator<'_> {
                 comments: Vec::new(),
             });
         }
-        Ok((out, names))
+        Ok((out, names, pending))
     }
 
     /// A join with its table written for HANA, its condition still as DuckDB wrote it.
@@ -1247,6 +1344,7 @@ impl Translator<'_> {
                     key: cte.name.clone(),
                     qualifier: cte.name.clone(),
                     columns: cte.columns.clone(),
+                    order: cte.order.clone(),
                 }
             }
             None => {
@@ -1274,6 +1372,7 @@ impl Translator<'_> {
                             }
                         })
                         .collect(),
+                    order: Vec::new(),
                 }
             }
         };
@@ -1336,7 +1435,7 @@ impl Translator<'_> {
         let Expression::Select(body) = this else {
             return unsupported("DuckDB subquery in FROM other than SELECT");
         };
-        let (body, columns) = self.select(parts(*body)?, ctes, Mode::Cte, None)?;
+        let (body, columns, order) = self.select(parts(*body)?, ctes, Mode::Cte, None)?;
         let name = key(&alias.name);
         if sources.iter().any(|s| s.key == name) {
             return unsupported("DuckDB FROM with a table name used twice");
@@ -1345,6 +1444,7 @@ impl Translator<'_> {
             key: name.clone(),
             qualifier: name.clone(),
             columns,
+            order,
         });
         Ok(Expression::Subquery(Box::new(Subquery {
             this: Expression::Select(Box::new(body)),
@@ -1656,7 +1756,8 @@ impl Scope<'_, '_> {
     /// where no table of the query has a column of that name (DuckDB reads the column first).
     /// None where `e` is read as an expression.
     fn alias_item(&self, e: &Expression, clause: Clause) -> Result<Option<Expression>> {
-        let Expression::Column(c) = e else {
+        // DuckDB reads `(a)` as `a`.
+        let Expression::Column(c) = unparen(e) else {
             return Ok(None);
         };
         let k = key(&c.name.name);
@@ -1728,10 +1829,7 @@ impl Scope<'_, '_> {
     }
 
     /// An `ORDER BY` item, with DuckDB's `NULL` order written out.
-    /// An `ORDER BY` item; `written` false for the order of a `WITH` query or derived table
-    /// without `LIMIT`, which is checked (its names resolve as on DuckDB) but not written, so
-    /// any class orders it.
-    fn ordered(&self, ord: Ordered, clause: Clause, written: bool) -> Result<Ordered> {
+    fn ordered(&self, ord: Ordered, clause: Clause) -> Result<Ordered> {
         if ord.with_fill.is_some() || ord.nulls_auto {
             return unsupported("DuckDB ORDER BY option");
         }
@@ -1739,7 +1837,7 @@ impl Scope<'_, '_> {
             return unsupported("DuckDB ORDER BY position");
         }
         let (this, class) = self.expr(ord.this, clause)?;
-        if written && !sortable(class) {
+        if !sortable(class) {
             return unsupported(format!("DuckDB ORDER BY {class:?}"));
         }
         let mut item = if ord.desc {
@@ -1855,7 +1953,8 @@ impl Scope<'_, '_> {
         let Expression::Select(s) = e else {
             return unsupported(format!("DuckDB {} as a subquery", e.variant_name()));
         };
-        let (s, cols) = self.tr.select(parts(*s)?, self.ctes, mode, Some(self))?;
+        // The order of rows in IN or EXISTS is not read: an inner order is not needed.
+        let (s, cols, _) = self.tr.select(parts(*s)?, self.ctes, mode, Some(self))?;
         Ok((Expression::Select(Box::new(s)), cols))
     }
 
@@ -2319,7 +2418,7 @@ impl Scope<'_, '_> {
         }
         let mut order = Vec::with_capacity(order_by.len());
         for ord in order_by {
-            order.push(self.ordered(ord, clause, true)?);
+            order.push(self.ordered(ord, clause)?);
         }
         let whole = match &frame {
             None => false,

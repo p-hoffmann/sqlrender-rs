@@ -478,14 +478,11 @@ fn limit_and_offset() {
         ),
         r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY "PERSON"."GENDER_CONCEPT_ID" NULLS LAST LIMIT 2"#
     );
-    // In a WITH query: with a LIMIT the order is written, without it is not observable.
+    // In a WITH query: with a LIMIT the order is written there; the statement keeps it (see
+    // `inner_order`).
     assert_eq!(
         hana("with c as (select person_id from h.cdm.person order by person_id desc limit 3) select person_id from c"),
-        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" DESC NULLS LAST LIMIT 3) SELECT "c"."person_id" AS "c1" FROM "c""#
-    );
-    assert_eq!(
-        hana("with c as (select person_id from h.cdm.person order by year_of_birth) select person_id from c"),
-        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON") SELECT "c"."person_id" AS "c1" FROM "c""#
+        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" DESC NULLS LAST LIMIT 3) SELECT "c"."person_id" AS "c1" FROM "c" ORDER BY "c"."person_id" DESC NULLS LAST"#
     );
     for sql in [
         "select person_id from h.cdm.person offset 5",
@@ -497,6 +494,8 @@ fn limit_and_offset() {
         "with c as (select person_id from h.cdm.person limit 1) select person_id from c",
         "select t.person_id from (select person_id, year_of_birth from h.cdm.person order by year_of_birth limit 1) t",
         "with c as (select person_id from h.cdm.person order by 1) select person_id from c",
+        // The statement keeps the order of c, which is not on its output columns.
+        "with c as (select person_id from h.cdm.person order by year_of_birth) select person_id from c",
     ] {
         unsupported(sql);
     }
@@ -1099,9 +1098,22 @@ fn select_list_aliases() {
         hana("select person_id * 0 as z, count(*) from h.cdm.person group by z"),
         r#"SELECT "PERSON"."PERSON_ID" * 0 AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."PERSON_ID" * 0"#
     );
-    // The D2E shape: an ORDER BY alias in a derived table without LIMIT (not written).
-    ok(
+    // The D2E shape: an ORDER BY alias in a derived table, kept by the statement.
+    let sql = hana(
+        r#"select b."value" from (select distinct (concept_id) as "value", count(*) as n from h.cdm.concept group by concept_id order by "value" asc nulls first) as b where b.n >= 1"#,
+    );
+    assert!(
+        sql.ends_with(r#" ORDER BY "b"."value" NULLS FIRST"#),
+        "{sql}"
+    );
+    // The same over text: HANA orders text differently.
+    unsupported(
         r#"select b."value" from (select distinct (concept_code) as "value", count(distinct concept_id) as n from h.cdm.concept group by concept_code order by "value" asc nulls first) as b where b.n >= 1"#,
+    );
+    // DuckDB reads `(a)` as `a`.
+    assert_eq!(
+        hana("select -year_of_birth as person_id from h.cdm.person order by (person_id)"),
+        r#"SELECT -"PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY -"PERSON"."YEAR_OF_BIRTH" NULLS LAST"#
     );
     for sql in [
         // The alias inside an expression, with no column of that name.
@@ -1115,6 +1127,44 @@ fn select_list_aliases() {
         // HAVING: HANA's reading is not verified.
         "select gender_concept_id as g, count(*) from h.cdm.person group by gender_concept_id having g > 1",
         "select gender_concept_id, count(*) as n from h.cdm.person group by gender_concept_id having n > 1",
+    ] {
+        unsupported(sql);
+    }
+}
+
+/// An inner ORDER BY is kept: written at the top where the statement keeps the order of its
+/// one table, else unsupported.
+#[test]
+fn inner_order() {
+    assert_eq!(
+        hana("select x.p from (select person_id as p from h.cdm.person order by p desc) as x where x.p > 1"),
+        r#"SELECT "x"."p" AS "c1" FROM (SELECT "PERSON"."PERSON_ID" AS "p" FROM "CDM"."PERSON") AS "x" WHERE "x"."p" > 1 ORDER BY "x"."p" DESC NULLS LAST"#
+    );
+    assert_eq!(
+        hana("with c as (select person_id from h.cdm.person order by person_id) select * from c"),
+        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON") SELECT "c"."person_id" AS "c1" FROM "c" ORDER BY "c"."person_id" NULLS LAST"#
+    );
+    // Through a derived table of a derived table.
+    let sql = hana(
+        "select y.p from (select x.p from (select person_id as p from h.cdm.person order by p) as x) as y",
+    );
+    assert!(sql.ends_with(r#" ORDER BY "y"."p" NULLS LAST"#), "{sql}");
+    // An order of the statement's own supersedes it; IN reads no order.
+    ok("select x.p from (select person_id as p from h.cdm.person order by p) as x order by x.p desc");
+    ok("select person_id from h.cdm.person where person_id in \
+        (select x.p from (select person_id as p from h.cdm.person order by p) as x)");
+    for sql in [
+        // The statement does not keep the order.
+        "select count(*) from (select person_id as p from h.cdm.person order by p) as x",
+        "select x.p, count(*) from (select person_id as p from h.cdm.person order by p) as x group by x.p",
+        "select distinct x.p from (select person_id as p from h.cdm.person order by p) as x",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x, h.cdm.person as q",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         inner join h.cdm.person as q on q.person_id = x.p",
+        "select x.p, row_number() over (order by x.p) from (select person_id as p from h.cdm.person order by p) as x",
+        // Not on an output column, or of text.
+        "select x.p from (select person_id as p from h.cdm.person order by year_of_birth) as x",
+        "select x.c from (select concept_code as c from h.cdm.concept order by c) as x",
     ] {
         unsupported(sql);
     }

@@ -1192,7 +1192,7 @@ fn duckdb_reads_select_list_aliases() {
             .and_then(|rows| rows.collect())
             .unwrap_or_else(|e| panic!("{sql}: {e}"))
     };
-    let cases: [(&str, &str, usize, &[i64]); 7] = [
+    let cases: [(&str, &str, usize, &[i64]); 10] = [
         (
             "a bare ORDER BY name: the alias before the column",
             "SELECT -a AS b FROM t ORDER BY b",
@@ -1234,6 +1234,24 @@ fn duckdb_reads_select_list_aliases() {
             "SELECT x.a FROM (SELECT -a AS a FROM t ORDER BY a LIMIT 2) AS x ORDER BY x.a",
             0,
             &[-3, -2],
+        ),
+        (
+            "a parenthesised ORDER BY name: as the bare name, the alias",
+            "SELECT -a AS a FROM t ORDER BY (a)",
+            0,
+            &[-3, -2, -1],
+        ),
+        (
+            "ORDER BY a name of * and of an alias: the alias",
+            "SELECT *, -a AS a FROM t ORDER BY a",
+            2,
+            &[-3, -2, -1],
+        ),
+        (
+            "no ORDER BY over a derived table with one: its order (see \"Inner order\")",
+            "SELECT x.v FROM (SELECT -a AS v FROM t ORDER BY v) AS x WHERE x.v < 0",
+            0,
+            &[-3, -2, -1],
         ),
     ];
     for (what, sql, i, expected) in cases {
