@@ -95,7 +95,8 @@ pub fn translate_from(
 /// `"cN"` in order; `*` and `t.*` are expanded from `catalog`. Anything without a translation
 /// known to give DuckDB's result (another statement kind, another catalog, a parameter, a
 /// function, a comparison of operands DuckDB and HANA convert differently, …) is
-/// [`TranslateError::Unsupported`], with `target` `"hana"`.
+/// [`TranslateError::Unsupported`], with `target` `"hana"`. For a statement with parameters,
+/// see [`translate_duckdb_to_hana_with_params`]; this is that function without any.
 ///
 /// # The caller's part
 ///
@@ -122,8 +123,47 @@ pub fn translate_duckdb_to_hana(
     default_schema: Option<&str>,
     catalog: &dyn crate::HanaCatalog,
 ) -> Result<crate::PushdownSql, TranslateError> {
+    translate_duckdb_to_hana_with_params(sql, catalog_alias, default_schema, catalog, &[])
+}
+
+#[cfg(feature = "duckdb-to-hana")]
+/// [`translate_duckdb_to_hana`] of a statement with parameters `$1`, `$2`, …: `params[i]` is
+/// the DuckDB type of `$i+1`.
+///
+/// # Parameters
+///
+/// `params` are the types DuckDB binds the parameters to when it runs the statement with the
+/// caller's values: the prepared statement's parameter types, or, where DuckDB binds the
+/// statement again for a value of another type, that value's type. A parameter of a type other
+/// than `VARCHAR`, `TINYINT`, `SMALLINT`, `INTEGER` and `BIGINT`
+/// ([`crate::DuckDbParamType::Other`]), a `$n` without a type (`n > params.len()`), `?` and named
+/// parameters are [`TranslateError::Unsupported`]. A parameter `params` gives that the
+/// statement does not use is ignored.
+///
+/// The HANA statement writes each parameter as a positional `?` with a cast to its type.
+/// [`crate::PushdownSql::binds`] says which parameter each `?` binds, in order (a `$n` written
+/// twice binds twice). The values are not known here, so the result also says what they must
+/// be ([`crate::PushdownSql::params`]):
+///
+/// - Before binding, the caller checks [`crate::PushdownSql::admits`] with the values, and runs
+///   the statement on DuckDB where it is false. It requires each value to be `NULL` or of its
+///   parameter's type and range, a text of at most [`crate::MAX_TEXT_PARAM`] UTF-16 code units
+///   (an `NVARCHAR(5000)` on HANA), and an ASCII text where the parameter is compared through
+///   `upper` with other text (`upper(s) = upper($1)`).
+/// - The caller binds the value DuckDB runs the statement with: where DuckDB converts the
+///   caller's value to the parameter's type, the converted value, as DuckDB converts it.
+/// - A text is bound as a string (`NVARCHAR`), an integer as an integer, `NULL` as `NULL`.
+/// - Parameter values never appear in the SQL text, and the translation depends only on their
+///   types: one translation serves every set of values it admits.
+pub fn translate_duckdb_to_hana_with_params(
+    sql: &str,
+    catalog_alias: &str,
+    default_schema: Option<&str>,
+    catalog: &dyn crate::HanaCatalog,
+    params: &[crate::DuckDbParamType],
+) -> Result<crate::PushdownSql, TranslateError> {
     guarded(std::panic::AssertUnwindSafe(|| {
-        ast::duckdb_to_hana::translate(sql, catalog_alias, default_schema, catalog)
+        ast::duckdb_to_hana::translate(sql, catalog_alias, default_schema, catalog, params)
     }))?
 }
 

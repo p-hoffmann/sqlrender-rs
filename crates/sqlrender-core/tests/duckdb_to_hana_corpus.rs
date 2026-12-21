@@ -12,11 +12,17 @@
 //! DuckDB statement gets catalog [`ALIAS`] (`h.cdm.person`), on the AST ([`round_trip_input`]).
 //! A one-part name (a `WITH` name, the plugin's temporary table) stays as it is.
 //!
-//! The corpus statements have parameters; the pushdown takes none. Each `$n` is inlined as a
-//! typed literal of the value `fixtures/hana/expected_rows/_meta.json` records for its type
-//! (the value HANA ran the original with): text `'1'`, integer `10`, time
-//! `TIMESTAMP '2000-01-01 00:00:00'` (DuckDB writes `CAST('2000-01-01 00:00:00' AS TIMESTAMP)`).
-//! The original runs with those values bound.
+//! The corpus statements have parameters, of the corpus types `text`, `integer` and `time`. A
+//! text or integer `$n` stays a parameter, of DuckDB type `VARCHAR` or `INTEGER`
+//! ([`translate_duckdb_to_hana_with_params`]), and the round trip runs on HANA with each `?`
+//! bound to the value `fixtures/hana/expected_rows/_meta.json` records for its type (the value
+//! HANA ran the original with: text `'1'`, integer `10`), as trex binds it (a string, an
+//! integer), where [`PushdownSql::admits`] admits it. A `time` `$n` is inlined as the typed
+//! literal `TIMESTAMP '2000-01-01 00:00:00'` (DuckDB writes `CAST('2000-01-01 00:00:00' AS
+//! TIMESTAMP)`): the pushdown takes no `TIMESTAMP` parameter. The original runs with the values
+//! bound. trex passes the parameter types DuckDB binds; the corpus types stand in for them here
+//! (DuckDB would bind `x = $1` of an integer column `x` as `INTEGER`, where the corpus says
+//! `text`).
 //!
 //! ## The catalog
 //!
@@ -66,8 +72,10 @@ use hdbconnect::{HdbValue, TypeId};
 use polyglot_sql::expressions::{Identifier, Literal};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, DialectType, Expression};
+use serde::Serialize;
 use sqlrender_core::{
-    translate_duckdb_to_hana, HanaCatalog, HanaColumn, HanaTable, PushdownSql, TranslateError,
+    translate_duckdb_to_hana_with_params, DuckDbParamType, HanaCatalog, HanaColumn, HanaTable,
+    ParamValue, PushdownSql, TranslateError,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -129,16 +137,69 @@ fn param_value(ty: &str) -> Option<(Expression, String)> {
     }
 }
 
+/// The DuckDB type of a parameter of corpus type `ty` that stays a parameter (see the module
+/// documentation): `text` and `integer`.
+fn param_type(ty: &str) -> Option<DuckDbParamType> {
+    match ty {
+        "text" => Some(DuckDbParamType::Varchar),
+        "integer" => Some(DuckDbParamType::Integer),
+        _ => None,
+    }
+}
+
+/// A value as hdbconnect binds it to the round trip: `None` is `NULL`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+enum Bound {
+    Text(String),
+    Integer(i64),
+}
+
+/// The value bound to a parameter of corpus type `ty` in the round trip, as trex binds it.
+fn bound_value(ty: &str) -> Option<Bound> {
+    let value = &meta()["params"][ty];
+    match ty {
+        "text" => value.as_str().map(|s| Bound::Text(s.to_string())),
+        "integer" => value.as_i64().map(Bound::Integer),
+        _ => None,
+    }
+}
+
+/// The pushdown's input: the DuckDB statement and the types of its parameters.
+#[derive(Debug, Clone)]
+struct Input {
+    sql: String,
+    types: Vec<DuckDbParamType>,
+}
+
+impl Input {
+    /// A statement without parameters.
+    fn plain(sql: &str) -> Self {
+        Input {
+            sql: sql.to_string(),
+            types: Vec::new(),
+        }
+    }
+}
+
 /// The DuckDB translation of a corpus statement as a trex session would write it: each
-/// schema-qualified table in catalog [`ALIAS`], each `$n` the literal of `params[n - 1]`.
-fn round_trip_input(duckdb_sql: &str, params: &[String]) -> Result<String, String> {
+/// schema-qualified table in catalog [`ALIAS`], each `$n` of a `time` parameter the literal of
+/// `params[n - 1]`; text and integer parameters stay, with their DuckDB types.
+fn round_trip_input(duckdb_sql: &str, params: &[String]) -> Result<Input, String> {
     let dialect = Dialect::get(DialectType::DuckDB);
     let statements = dialect.parse(duckdb_sql).map_err(|e| e.to_string())?;
     let [statement] = <[Expression; 1]>::try_from(statements)
         .map_err(|s| format!("{} DuckDB statements", s.len()))?;
     let literals: Vec<Option<Expression>> = params
         .iter()
-        .map(|p| param_value(p).map(|(e, _)| e))
+        .map(|p| match param_type(p) {
+            Some(_) => None,
+            None => param_value(p).map(|(e, _)| e),
+        })
+        .collect();
+    let types: Vec<DuckDbParamType> = params
+        .iter()
+        .map(|p| param_type(p).unwrap_or(DuckDbParamType::Other))
         .collect();
     let out = transform_all(statement, &|e| {
         Ok(match e {
@@ -155,7 +216,8 @@ fn round_trip_input(duckdb_sql: &str, params: &[String]) -> Result<String, Strin
         })
     })
     .map_err(|e| e.to_string())?;
-    dialect.generate(&out).map_err(|e| e.to_string())
+    let sql = dialect.generate(&out).map_err(|e| e.to_string())?;
+    Ok(Input { sql, types })
 }
 
 /// A corpus statement for HANA as D2E's ground-truth run executed it: the schema placeholders
@@ -379,6 +441,17 @@ fn run_original(hana: &hdbconnect::Connection, row: &Row) -> Result<Rows, String
     rows_of(response.into_result_set().map_err(|e| e.to_string())?)
 }
 
+/// HANA `sql` prepared and run with `values` bound, one per `?`.
+fn run_bound(
+    hana: &hdbconnect::Connection,
+    sql: &str,
+    values: &[Option<Bound>],
+) -> Result<Rows, String> {
+    let mut stmt = hana.prepare(sql).map_err(|e| e.to_string())?;
+    let response = stmt.execute(&values).map_err(|e| e.to_string())?;
+    rows_of(response.into_result_set().map_err(|e| e.to_string())?)
+}
+
 /// The class of a HANA result column type compared between the original and the round trip:
 /// integers of every width are one class (compared as integers), every other numeric type its
 /// own (a `DECIMAL` against a `DOUBLE` is a type mismatch).
@@ -484,7 +557,7 @@ fn construct(e: TranslateError) -> String {
 
 /// The DuckDB statement of `row` as the pushdown gets it, or where the round trip stops
 /// before: at HANA → DuckDB, or a harness failure (the DuckDB statement does not re-parse).
-fn pushdown_input(row: &Row) -> Result<String, Outcome> {
+fn pushdown_input(row: &Row) -> Result<Input, Outcome> {
     let duckdb = translate_row(row, "duckdb")
         .map_err(|construct| Outcome::Unsupported(HANA_TO_DUCKDB, construct))?;
     round_trip_input(&duckdb, &row.params).map_err(|e| {
@@ -496,8 +569,40 @@ fn pushdown_input(row: &Row) -> Result<String, Outcome> {
 }
 
 /// The pushdown of `input` with `catalog`, or the construct that stops it.
-fn pushdown(input: &str, catalog: &Catalog) -> Result<PushdownSql, String> {
-    translate_duckdb_to_hana(input, ALIAS, None, catalog).map_err(construct)
+fn pushdown(input: &Input, catalog: &Catalog) -> Result<PushdownSql, String> {
+    translate_duckdb_to_hana_with_params(&input.sql, ALIAS, None, catalog, &input.types)
+        .map_err(construct)
+}
+
+/// The values the round trip of `row` binds, one per `?` of `push` (see the module
+/// documentation), or why they are not bound.
+fn round_trip_values(row: &Row, push: &PushdownSql) -> Result<Vec<Option<Bound>>, String> {
+    let text: Vec<Option<String>> = row
+        .params
+        .iter()
+        .map(|p| param_value(p).map(|(_, text)| text))
+        .collect();
+    let values: Vec<ParamValue> = row
+        .params
+        .iter()
+        .zip(&text)
+        .map(|(p, t)| match (p.as_str(), t) {
+            ("text", Some(t)) => ParamValue::Text(t),
+            ("integer", Some(t)) => t.parse().map_or(ParamValue::Null, ParamValue::Integer),
+            _ => ParamValue::Null,
+        })
+        .collect();
+    if !push.admits(&values) {
+        return Err("the parameter values are not admitted".to_string());
+    }
+    push.binds
+        .iter()
+        .map(|&i| {
+            bound_value(&row.params[i])
+                .map(Some)
+                .ok_or_else(|| format!("no value for a {} parameter", row.params[i]))
+        })
+        .collect()
 }
 
 fn show(rows: &[Vec<String>]) -> String {
@@ -514,11 +619,18 @@ fn compare_on_hana(row: &Row, push: &PushdownSql, hana: &hdbconnect::Connection)
         Ok(rows) => rows,
         Err(e) => return Outcome::Failed(format!("the original fails on HANA: {e}")),
     };
-    let trip = match hana
-        .query(push.sql.as_str())
-        .map_err(|e| e.to_string())
-        .and_then(rows_of)
-    {
+    let values = match round_trip_values(row, push) {
+        Ok(values) => values,
+        Err(e) => return Outcome::Failed(format!("the round trip's parameters: {e}")),
+    };
+    let trip = if values.is_empty() {
+        hana.query(push.sql.as_str())
+            .map_err(|e| e.to_string())
+            .and_then(rows_of)
+    } else {
+        run_bound(hana, &push.sql, &values)
+    };
+    let trip = match trip {
         Ok(rows) => rows,
         Err(e) => return Outcome::Failed(format!("the round trip fails on HANA: {e}")),
     };
@@ -571,7 +683,7 @@ fn compare_on_hana(row: &Row, push: &PushdownSql, hana: &hdbconnect::Connection)
 
 /// `row` round-tripped with the strict catalog and, where it translates, compared on HANA;
 /// also its pushdown input, for [`ambiguity`].
-fn check(row: &Row, hana: &hdbconnect::Connection, base: &Base) -> (Outcome, Option<String>) {
+fn check(row: &Row, hana: &hdbconnect::Connection, base: &Base) -> (Outcome, Option<Input>) {
     let input = match pushdown_input(row) {
         Ok(input) => input,
         Err(outcome) => return (outcome, None),
@@ -608,7 +720,7 @@ fn outcome_key(r: &Result<PushdownSql, String>) -> &str {
 
 /// [`Ambiguity`] of a statement whose pushdown `input` the strict catalog declines at a
 /// case-ambiguous name, else None.
-fn ambiguity(input: &str, base: &Base) -> Option<Ambiguity> {
+fn ambiguity(input: &Input, base: &Base) -> Option<Ambiguity> {
     let strict = Catalog::strict(base);
     let first = pushdown(input, &strict);
     let at_table = !strict.ambiguous.borrow().is_empty();
@@ -647,7 +759,7 @@ fn ambiguity(input: &str, base: &Base) -> Option<Ambiguity> {
 /// `[twins_collapsed]` of `known_unsupported.toml` (see [`collapsed_gate`]).
 fn ambiguity_report<'r>(
     rows: &'r [Row],
-    inputs: &BTreeMap<&str, String>,
+    inputs: &BTreeMap<&str, Input>,
     base: &Base,
     hana: &hdbconnect::Connection,
 ) -> (String, BTreeMap<&'r str, Outcome>) {
@@ -1004,9 +1116,10 @@ fn gate(outcomes: &[(&Row, Outcome)]) -> (Vec<String>, String, String) {
 // ---------------------------------------------------------------------------------------------
 // Tests
 
-/// The input to the pushdown: tables in the catalog alias, parameters as literals, on the AST.
+/// The input to the pushdown: tables in the catalog alias, `time` parameters as literals, text
+/// and integer parameters typed, on the AST.
 #[test]
-fn round_trip_input_qualifies_tables_and_inlines_parameters() {
+fn round_trip_input_qualifies_tables_and_types_parameters() {
     let got = round_trip_input(
         "WITH w AS (SELECT p.person_id FROM \"cdm\".person AS p JOIN vocab.\"CONCEPT\" AS c \
          ON c.concept_id = p.gender_concept_id WHERE c.concept_name = $1 \
@@ -1017,21 +1130,54 @@ fn round_trip_input_qualifies_tables_and_inlines_parameters() {
     for part in [
         "FROM h.\"cdm\".person AS p",
         "JOIN h.vocab.\"CONCEPT\" AS c",
-        "c.concept_name = '1'",
+        "c.concept_name = $1",
         "CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)",
-        "FROM w LIMIT 10",
+        "FROM w LIMIT $2",
     ] {
-        assert!(got.contains(part), "{part:?} not in {got}");
+        assert!(got.sql.contains(part), "{part:?} not in {}", got.sql);
     }
-    assert!(!got.contains('$'), "{got}");
+    assert!(!got.sql.contains("$3"), "{}", got.sql);
+    assert_eq!(
+        got.types,
+        [
+            DuckDbParamType::Varchar,
+            DuckDbParamType::Integer,
+            DuckDbParamType::Other
+        ]
+    );
     // A one-part name (a WITH name, a temporary table) and a parameter without a type stay.
     let got = round_trip_input(
         "SELECT * FROM \"#MRI_PLUGIN_abc123\" WHERE x = $2",
         &["text".into()],
     )
     .unwrap();
-    assert!(got.contains("FROM \"#MRI_PLUGIN_abc123\" WHERE"), "{got}");
-    assert!(got.contains("$2"), "{got}");
+    assert!(
+        got.sql.contains("FROM \"#MRI_PLUGIN_abc123\" WHERE"),
+        "{}",
+        got.sql
+    );
+    assert!(got.sql.contains("$2"), "{}", got.sql);
+}
+
+/// The corpus shape with its text parameter: translated, the parameter bound once, ASCII.
+#[test]
+fn corpus_upper_parameter() {
+    let input = round_trip_input(
+        "SELECT d.person_id FROM cdm.death AS d \
+         WHERE (UPPER(CAST(d.person_id AS VARCHAR)) = UPPER($1))",
+        &["text".into()],
+    )
+    .unwrap();
+    let base = small_base();
+    let push = pushdown(&input, &Catalog::strict(&base)).unwrap_or_else(|c| panic!("{c}"));
+    assert!(
+        push.sql.contains("= UPPER(CAST(? AS NVARCHAR(5000)))"),
+        "{}",
+        push.sql
+    );
+    assert_eq!(push.binds, [0]);
+    assert!(push.params[0].ascii);
+    assert!(push.admits(&[ParamValue::Text("1")]));
 }
 
 /// A small seeded-CDM catalog for the tests without HANA: `CDM.PERSON` and its case twin view
@@ -1066,14 +1212,15 @@ fn cte_shadowing_a_schema_qualified_table() {
         &[],
     )
     .unwrap();
-    assert!(input.contains("FROM h.cdm.death AS d"), "{input}");
-    assert!(input.contains("FROM person"), "{input}");
+    let sql = &input.sql;
+    assert!(sql.contains("FROM h.cdm.death AS d"), "{sql}");
+    assert!(sql.contains("FROM person"), "{sql}");
     assert!(
-        !input.contains("h.person") && !input.contains("cdm.person"),
-        "{input}"
+        !sql.contains("h.person") && !sql.contains("cdm.person"),
+        "{sql}"
     );
     let base = small_base();
-    let push = pushdown(&input, &Catalog::strict(&base)).unwrap_or_else(|c| panic!("{c}: {input}"));
+    let push = pushdown(&input, &Catalog::strict(&base)).unwrap_or_else(|c| panic!("{c}: {sql}"));
     assert!(push.sql.contains("\"CDM\".\"DEATH\""), "{}", push.sql);
     assert!(!push.sql.contains("\"PERSON\""), "{}", push.sql);
     assert_eq!(push.columns, 1);
@@ -1092,7 +1239,7 @@ fn case_twins_decline_unless_resolved() {
         strict.table("CDM", "death").map(|t| t.name),
         Some("DEATH".to_string())
     );
-    let input = "SELECT p.person_id FROM h.cdm.person AS p";
+    let input = &Input::plain("SELECT p.person_id FROM h.cdm.person AS p");
     assert_eq!(
         pushdown(input, &strict).err().as_deref(),
         Some("DuckDB table unknown to HANA")
@@ -1112,7 +1259,11 @@ fn case_twins_decline_unless_resolved() {
     let names: Vec<&str> = t.columns.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["PERSON_ID", "YEAR_OF_BIRTH"]);
     // A statement without ambiguous names has no Ambiguity.
-    assert!(ambiguity("SELECT d.person_id FROM h.cdm.death AS d", &base).is_none());
+    assert!(ambiguity(
+        &Input::plain("SELECT d.person_id FROM h.cdm.death AS d"),
+        &base
+    )
+    .is_none());
 }
 
 /// `known_unsupported.toml` parses, names each statement once, and only SELECTs HANA runs.
@@ -1148,7 +1299,7 @@ fn corpus_round_trips_on_hana_express() {
         );
     }
     let rows = selects();
-    let mut inputs = BTreeMap::<&str, String>::new();
+    let mut inputs = BTreeMap::<&str, Input>::new();
     let outcomes: Vec<(&Row, Outcome)> = rows
         .iter()
         .map(|r| {

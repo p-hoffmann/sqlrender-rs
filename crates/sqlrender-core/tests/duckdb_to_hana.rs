@@ -2,7 +2,8 @@
 //! positional output columns.
 
 use sqlrender_core::{
-    translate_duckdb_to_hana, HanaCatalog, HanaColumn, HanaTable, PushdownSql, TranslateError,
+    translate_duckdb_to_hana, translate_duckdb_to_hana_with_params, DuckDbParamType, HanaCatalog,
+    HanaColumn, HanaTable, ParamRule, ParamValue, PushdownSql, TranslateError,
 };
 
 /// Schema `CDM` with `PERSON(PERSON_ID, GENDER_CONCEPT_ID, YEAR_OF_BIRTH)`,
@@ -79,6 +80,8 @@ fn pushdown(sql: &str, columns: usize) -> PushdownSql {
     PushdownSql {
         sql: sql.to_string(),
         columns,
+        binds: Vec::new(),
+        params: Vec::new(),
     }
 }
 
@@ -253,9 +256,295 @@ fn writes_are_unsupported() {
 }
 
 #[test]
-fn parameters_are_unsupported() {
+fn parameters_without_types_are_unsupported() {
     unsupported("select person_id from h.cdm.person where person_id = ?");
     unsupported("select person_id from h.cdm.person where person_id = $1");
+}
+
+fn with_params(sql: &str, params: &[DuckDbParamType]) -> Result<PushdownSql, TranslateError> {
+    translate_duckdb_to_hana_with_params(sql, "h", None, &Catalog, params)
+}
+
+fn ok_params(sql: &str, params: &[DuckDbParamType]) -> PushdownSql {
+    with_params(sql, params).unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+}
+
+fn rule(param_type: DuckDbParamType, used: bool, ascii: bool) -> ParamRule {
+    ParamRule {
+        param_type,
+        used,
+        ascii,
+    }
+}
+
+/// `$n` of text and integer types: a typed `?`, bound by position (see "Parameters").
+#[test]
+fn parameters() {
+    use DuckDbParamType as T;
+    let push = ok_params(
+        "select person_id from h.cdm.person where person_id = $2 and year_of_birth in ($1, $2)",
+        &[T::Integer, T::BigInt],
+    );
+    assert_eq!(
+        push.sql,
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" WHERE "PERSON"."PERSON_ID" = CAST(? AS BIGINT) AND "PERSON"."YEAR_OF_BIRTH" IN (CAST(? AS INTEGER), CAST(? AS BIGINT))"#
+    );
+    assert_eq!(push.binds, [1, 0, 1]);
+    assert_eq!(
+        push.params,
+        [rule(T::Integer, true, false), rule(T::BigInt, true, false)]
+    );
+    assert_eq!(push.columns, 1);
+
+    // The order of the `?` in the HANA text, whatever the numbers.
+    let push = ok_params(
+        "select $2 as v, concept_id from h.cdm.concept where concept_code = $1",
+        &[T::Varchar, T::SmallInt],
+    );
+    assert_eq!(
+        push.sql,
+        r#"SELECT CAST(? AS INTEGER) AS "c1", "CONCEPT"."CONCEPT_ID" AS "c2" FROM "CDM"."CONCEPT" WHERE "CONCEPT"."CONCEPT_CODE" = CAST(? AS NVARCHAR(5000))"#
+    );
+    assert_eq!(push.binds, [1, 0]);
+
+    // Copied by the translation: avg's argument, the item an ORDER BY alias names.
+    let push = ok_params("select avg($1) from h.cdm.person", &[T::Integer]);
+    assert_eq!(
+        push.sql,
+        r#"SELECT (CAST(SUM(CAST(? AS INTEGER)) AS DOUBLE) / CAST(COUNT(CAST(? AS INTEGER)) AS DOUBLE)) AS "c1" FROM "CDM"."PERSON""#
+    );
+    assert_eq!(push.binds, [0, 0]);
+    let push = ok_params(
+        "select person_id + $1 as x from h.cdm.person order by x",
+        &[T::BigInt],
+    );
+    assert_eq!(
+        push.sql,
+        r#"SELECT "PERSON"."PERSON_ID" + CAST(? AS BIGINT) AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" + CAST(? AS BIGINT) NULLS LAST"#
+    );
+    assert_eq!(push.binds, [0, 0]);
+
+    // In CASE, coalesce, HAVING, an ON, a subquery, and as a select item; NULL tests.
+    let cases: &[(&str, &[T])] = &[
+        (
+            "select case when concept_code = $1 then $2 else 0 end from h.cdm.concept",
+            &[T::Varchar, T::Integer],
+        ),
+        (
+            "select coalesce(concept_code, $1) as c from h.cdm.concept",
+            &[T::Varchar],
+        ),
+        (
+            "select gender_concept_id, count(*) from h.cdm.person group by gender_concept_id \
+             having count(*) > $1",
+            &[T::BigInt],
+        ),
+        (
+            "select p.person_id from h.cdm.person p join h.cdm.concept c \
+             on c.concept_id = p.gender_concept_id and c.concept_code = $1",
+            &[T::Varchar],
+        ),
+        (
+            "select person_id from h.cdm.person where gender_concept_id in \
+             (select concept_id from h.cdm.concept where concept_code = $1)",
+            &[T::Varchar],
+        ),
+        (
+            "select person_id from h.cdm.person where $1 is null or person_id = $1",
+            &[T::BigInt],
+        ),
+        (
+            "select person_id from h.cdm.person where cast($1 as varchar) = '1'",
+            &[T::TinyInt],
+        ),
+        (
+            "select concept_id from h.cdm.concept where trim($1) = concept_code",
+            &[T::Varchar],
+        ),
+    ];
+    for &(sql, params) in cases {
+        ok_params(sql, params);
+    }
+
+    // A parameter the statement does not use.
+    let push = ok_params("select person_id from h.cdm.person", &[T::Other]);
+    assert!(push.binds.is_empty());
+    assert_eq!(push.params, [rule(T::Other, false, false)]);
+    assert!(push.admits(&[ParamValue::Text("x")]));
+
+    let cases: &[(&str, &[T])] = &[
+        // `?`, no type, another type.
+        (
+            "select person_id from h.cdm.person where person_id = ?",
+            &[T::BigInt],
+        ),
+        (
+            "select person_id from h.cdm.person where person_id = $2",
+            &[T::BigInt],
+        ),
+        (
+            "select person_id from h.cdm.person where person_id = $1",
+            &[T::Other],
+        ),
+        (
+            "select person_id from h.cdm.person where person_id = $1",
+            &[],
+        ),
+        // Classes: text against an integer, text order, a LIKE pattern.
+        (
+            "select person_id from h.cdm.person where person_id = $1",
+            &[T::Varchar],
+        ),
+        (
+            "select concept_id from h.cdm.concept where concept_code < $1",
+            &[T::Varchar],
+        ),
+        (
+            "select concept_id from h.cdm.concept where concept_code like $1",
+            &[T::Varchar],
+        ),
+        (
+            "select concept_id from h.cdm.concept where regexp_matches(concept_code, $1)",
+            &[T::Varchar],
+        ),
+        (
+            "select measurement_id from h.cdm.measurement where value_as_number = $1",
+            &[T::BigInt],
+        ),
+        // LIMIT, OFFSET, GROUP BY and ORDER BY items.
+        (
+            "select person_id from h.cdm.person order by person_id limit $1",
+            &[T::BigInt],
+        ),
+        (
+            "select person_id from h.cdm.person order by person_id limit 1 offset $1",
+            &[T::BigInt],
+        ),
+        (
+            "select count(*) from h.cdm.person group by $1",
+            &[T::Integer],
+        ),
+        (
+            "select person_id from h.cdm.person order by $1",
+            &[T::Integer],
+        ),
+        (
+            "select person_id, row_number() over (order by $1) from h.cdm.person",
+            &[T::Integer],
+        ),
+        // Unary minus of text.
+        ("select -$1 from h.cdm.person", &[T::Varchar]),
+    ];
+    for &(sql, params) in cases {
+        assert_unsupported(with_params(sql, params), sql);
+    }
+}
+
+/// `upper($n)` against `upper` of other text needs an ASCII value; a bare `$n` against
+/// `upper(s)` is unsupported (see "Case mapping").
+#[test]
+fn parameters_under_upper() {
+    use DuckDbParamType as T;
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where upper(concept_code) = upper($1)",
+        &[T::Varchar],
+    );
+    assert_eq!(
+        push.sql,
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER("CONCEPT"."CONCEPT_CODE") = UPPER(CAST(? AS NVARCHAR(5000)))"#
+    );
+    assert_eq!(push.params, [rule(T::Varchar, true, true)]);
+    assert!(push.admits(&[ParamValue::Text("diab")]));
+    assert!(push.admits(&[ParamValue::Text("")]));
+    assert!(push.admits(&[ParamValue::Null]));
+    for v in ["ı", "İ", "straße", "ǅ", "a😀b"] {
+        assert!(!push.admits(&[ParamValue::Text(v)]), "{v}");
+    }
+
+    // The corpus shape, and in an IN list, reversed, in parentheses.
+    for sql in [
+        "select person_id from h.cdm.person where upper(cast(person_id as varchar)) = upper($1)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in ('A', upper($1))",
+        "select concept_id from h.cdm.concept where upper(concept_code) not in (upper($1))",
+        "select concept_id from h.cdm.concept where (upper($1)) = upper(concept_code)",
+        "select case when upper(concept_code) = upper($1) then 1 else 0 end from h.cdm.concept",
+    ] {
+        let push = ok_params(sql, &[T::Varchar]);
+        assert_eq!(push.params, [rule(T::Varchar, true, true)], "{sql}");
+        assert!(!push.admits(&[ParamValue::Text("ß")]), "{sql}");
+    }
+    // Both sides parameters: both ASCII.
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where upper($1) = upper($2)",
+        &[T::Varchar, T::Varchar],
+    );
+    assert_eq!(
+        push.params,
+        [rule(T::Varchar, true, true), rule(T::Varchar, true, true)]
+    );
+    // upper of the parameter against a constant: upper of text, any value.
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where upper($1) = 'ABC' or upper($1) in ('X')",
+        &[T::Varchar],
+    );
+    assert_eq!(push.params, [rule(T::Varchar, true, false)]);
+    assert!(push.admits(&[ParamValue::Text("ß")]));
+
+    for sql in [
+        "select concept_id from h.cdm.concept where upper(concept_code) = $1",
+        "select concept_id from h.cdm.concept where $1 = upper(concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in ($1)",
+        "select concept_id from h.cdm.concept where upper(concept_code) = lower($1)",
+        "select concept_id from h.cdm.concept where lower(concept_code) = lower($1)",
+        "select upper($1) from h.cdm.concept",
+    ] {
+        assert_unsupported(with_params(sql, &[T::Varchar]), sql);
+    }
+}
+
+#[test]
+fn parameter_values() {
+    use DuckDbParamType as T;
+    use ParamValue::{Integer as I, Null, Text};
+    let push = ok_params(
+        "select person_id from h.cdm.person where person_id in ($1, $2, $3, $4)",
+        &[T::TinyInt, T::SmallInt, T::Integer, T::BigInt],
+    );
+    let ok = |values: &[ParamValue]| push.admits(values);
+    assert!(!ok(&[I(1), I(1), I(1)]), "one value per parameter");
+    assert!(ok(&[
+        I(-128),
+        I(-32768),
+        I(i64::from(i32::MIN)),
+        I(i64::MIN)
+    ]));
+    assert!(ok(&[I(127), I(32767), I(i64::from(i32::MAX)), I(i64::MAX)]));
+    assert!(ok(&[Null, Null, Null, Null]));
+    assert!(!ok(&[I(128), I(0), I(0), I(0)]));
+    assert!(!ok(&[I(0), I(32768), I(0), I(0)]));
+    assert!(!ok(&[I(0), I(0), I(i64::from(i32::MAX) + 1), I(0)]));
+    assert!(!ok(&[Text("1"), I(0), I(0), I(0)]), "a text for an integer");
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where concept_code = $1",
+        &[T::Varchar],
+    );
+    assert_eq!(push.params, [rule(T::Varchar, true, false)]);
+    let ok = |values: &[ParamValue]| push.admits(values);
+    assert!(ok(&[Text("straße")]), "any text where no upper compares it");
+    assert!(!ok(&[I(1)]), "an integer for a text");
+    let long = "a".repeat(5000);
+    assert!(ok(&[Text(&long)]));
+    let too_long = "a".repeat(5001);
+    assert!(!ok(&[Text(&too_long)]));
+    // Past U+FFFF a character is two UTF-16 code units.
+    let wide = "😀".repeat(2500);
+    assert!(ok(&[Text(&wide)]));
+    let too_wide = format!("{wide}a");
+    assert!(!ok(&[Text(&too_wide)]));
+    assert_eq!(DuckDbParamType::from_duckdb("varchar"), T::Varchar);
+    assert_eq!(DuckDbParamType::from_duckdb("BIGINT"), T::BigInt);
+    assert_eq!(DuckDbParamType::from_duckdb("HUGEINT"), T::Other);
+    assert_eq!(DuckDbParamType::from_duckdb("UINTEGER"), T::Other);
 }
 
 #[test]
@@ -694,7 +983,7 @@ fn case_mapping() {
          where upper(cast(measurement_datetime as varchar)) = 'X'",
         "select measurement_id from h.cdm.measurement where upper(value_source_value) = 'X'",
         "select measurement_id from h.cdm.measurement where upper(measurement_id) = '1'",
-        // A parameter.
+        // A parameter without a type.
         "select concept_id from h.cdm.concept where upper(concept_code) = upper($1)",
     ] {
         unsupported(sql);

@@ -73,7 +73,8 @@
 //!   item with an alias.
 //! - Operands: columns; ASCII string literals (HANA reads a quoted literal as `VARCHAR`; no
 //!   `N'…'`); integer literals within `INTEGER`; decimal literals
-//!   of at most 18 digits; `DATE 'yyyy-mm-dd'`; `NULL`; parentheses.
+//!   of at most 18 digits; `DATE 'yyyy-mm-dd'`; `NULL`; parentheses; parameters `$n` of text and
+//!   integer types (see "Parameters").
 //! - `+`, `-`, `*` on integers (an integer result) or on `DOUBLE` and 32-bit integers (a
 //!   `DOUBLE`); unary `-` on integers and numeric literals; `/` of an integer by an integer
 //!   literal of at least 1 (a `DOUBLE`, both sides cast to `DOUBLE`). HANA returns no -0.0: it
@@ -115,7 +116,8 @@
 //! is in the session's time zone), list, struct and map values, `regexp_*` other than
 //! `regexp_matches`, `strftime`, `QUALIFY`, `USING SAMPLE`, table functions such as `read_csv`,
 //! set operations, window functions other than those under "Windows", aggregates with `FILTER`
-//! or `DISTINCT` (other than `count`), parameters, `TIMESTAMP` literals (DuckDB does not bind a
+//! or `DISTINCT` (other than `count`), `?` and named parameters and parameters of other types
+//! (see "Parameters"), `TIMESTAMP` literals (DuckDB does not bind a
 //! HANA temporal column, `VARCHAR` text, against a `TIMESTAMP`: there is no DuckDB result to
 //! equal).
 //!
@@ -162,6 +164,14 @@
 //! letter so that a case-insensitive match of `s` against it, should HANA evaluate the filter
 //! as one, holds exactly where `upper(s)` equals it.
 //!
+//! `upper($n)` of a text parameter counts as such a constant, in a comparison or `IN` list with
+//! `upper` of other text, when its value is ASCII (or `NULL`), which [`PushdownSql::admits`]
+//! checks: it is then `upper` of an ASCII text, as `upper('…')` is. A non-ASCII value is not
+//! admitted: `upper` maps it differently on the two engines (DuckDB's `upper('ß')` is `'ẞ'`).
+//! A bare text parameter compared with `upper(s)` (`upper(s) = $1`) is unsupported, as its
+//! value may hold a lower-case letter. `upper($n)` compared with a constant is `upper` of text
+//! compared with a constant, as for a column.
+//!
 //! The result equals an ASCII text only where every character of `s` maps to ASCII, so the
 //! two engines agree where they map the same characters to ASCII and the rest to anything but
 //! ASCII. On DuckDB (checked over every code point) the non-ASCII characters `upper` maps to
@@ -179,6 +189,39 @@
 //! a plain `CREATE TABLE`): `LOWER(s) IN (…)` in a `WHERE` matched U+0131 and U+017F as `i`
 //! and `s` and did not match U+0130 or KELVIN SIGN as `i` and `k`, the reverse of DuckDB's
 //! `lower`; a select-list `CASE WHEN LOWER(s) = …` over the same rows agreed with DuckDB.
+//!
+//! ## Parameters
+//!
+//! DuckDB's positional parameters `$1`, `$2`, … are accepted when the caller gives each one's
+//! DuckDB type ([`DuckDbParamType`]): `VARCHAR`, or `TINYINT`, `SMALLINT`, `INTEGER` or `BIGINT`. A
+//! parameter of any other type (`HUGEINT`, the unsigned integers, `DOUBLE`, `DATE`, …), a `$n`
+//! without a type, `?` (DuckDB numbers these by their place in the text, which the AST does not
+//! keep) and a named parameter (`$name`) are unsupported.
+//!
+//! Each is written as a typed `?`: `CAST(? AS NVARCHAR(5000))` for `VARCHAR`, `CAST(? AS
+//! INTEGER)` for the integers of up to 32 bits, `CAST(? AS BIGINT)` for `BIGINT`, so that its
+//! HANA type does not depend on where it is (HANA would otherwise infer it from the context, or
+//! fail to). It is then of the class of a column of that type (text; an integer of at most 32
+//! bits, or a `BIGINT`), and every rule above applies to it as to such a column: text compares
+//! with text and is never ordered (a parameter is no string literal, so not in `<`, `BETWEEN`
+//! against text, nor as a `LIKE` or `regexp_matches` pattern); integers compute and compare as
+//! integer columns do (DuckDB's overflow of a `TINYINT` or `SMALLINT` sum is an error, which
+//! "Errors" accepts). A `NULL` value is a typed `NULL` on both engines: `x = $1` is unknown
+//! (no row), `$1 IS NULL` true, `coalesce($1, x)` is `x`.
+//!
+//! Not as `LIMIT` or `OFFSET` (integer literals only), nor as a bare `GROUP BY` or `ORDER BY`
+//! item, which DuckDB may read otherwise (a position).
+//!
+//! [`PushdownSql::binds`] gives, for each `?` of the HANA statement in order, the parameter it
+//! binds: a `$n` written twice, or copied by the translation (the argument of `avg`, the item an
+//! `ORDER BY` alias names, a hoisted order), binds once per `?`.
+//!
+//! The values are not known when the statement is translated, so the translation says what they
+//! must be ([`PushdownSql::params`], checked by [`PushdownSql::admits`]): of the parameter's
+//! type, or `NULL`; a text of at most 5000 UTF-16 code units (it is an `NVARCHAR(5000)` on
+//! HANA); and ASCII where the parameter is `upper($n)` compared with `upper` of other text (see
+//! "Case mapping"). A caller binds the values only where they are admitted, and runs the
+//! statement on DuckDB otherwise.
 //!
 //! ## Windows
 //!
@@ -298,12 +341,13 @@ use crate::error::TranslateError;
 use polyglot_sql::expressions::{
     AggFunc, Alias, Between, BinaryOp, Case, Cast, Column, CountFunc, Cte, DataType, Exists, From,
     GroupBy, Having, Identifier, In, IsNull, Join, JoinKind, LikeOp, Limit, Literal, Null, Offset,
-    OrderBy, Ordered, Over, Paren, RegexOptions, RegexpFunc, Select, Star, Subquery, TableRef,
-    TrimFunc, TrimPosition, UnaryFunc, UnaryOp, VarArgFunc, Where, WindowFrame, WindowFrameBound,
-    WindowFrameKind, WindowFunction, With,
+    OrderBy, Ordered, Over, Parameter, ParameterStyle, Paren, Placeholder, RegexOptions,
+    RegexpFunc, Select, Star, Subquery, TableRef, TrimFunc, TrimPosition, UnaryFunc, UnaryOp,
+    VarArgFunc, Where, WindowFrame, WindowFrameBound, WindowFrameKind, WindowFunction, With,
 };
-use polyglot_sql::traversal::ExpressionWalk;
+use polyglot_sql::traversal::{transform_all, ExpressionWalk};
 use polyglot_sql::{Dialect, DialectType, Expression};
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 /// The HANA side of the names in a DuckDB statement: how HANA spells a schema, a table and
@@ -345,13 +389,112 @@ pub struct HanaColumn {
     pub data_type: String,
 }
 
+/// The DuckDB type of a parameter `$n` of the statement: the type DuckDB binds it to when it
+/// runs the statement with the caller's values (see "Parameters" in
+/// [`crate::translate_duckdb_to_hana_with_params()`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuckDbParamType {
+    /// `VARCHAR`.
+    Varchar,
+    /// `TINYINT` (8 bits, signed).
+    TinyInt,
+    /// `SMALLINT`.
+    SmallInt,
+    /// `INTEGER`.
+    Integer,
+    /// `BIGINT`.
+    BigInt,
+    /// Any other type: a statement that uses the parameter is unsupported.
+    Other,
+}
+
+impl DuckDbParamType {
+    /// The parameter type DuckDB names `name` (its `LogicalType` name: `VARCHAR`, `TINYINT`,
+    /// `SMALLINT`, `INTEGER`, `BIGINT`, in any case); [`DuckDbParamType::Other`] for any other name.
+    pub fn from_duckdb(name: &str) -> Self {
+        match name.trim().to_ascii_uppercase().as_str() {
+            "VARCHAR" => DuckDbParamType::Varchar,
+            "TINYINT" => DuckDbParamType::TinyInt,
+            "SMALLINT" => DuckDbParamType::SmallInt,
+            "INTEGER" => DuckDbParamType::Integer,
+            "BIGINT" => DuckDbParamType::BigInt,
+            _ => DuckDbParamType::Other,
+        }
+    }
+}
+
+/// A parameter's value, as the caller would bind it (see [`PushdownSql::admits`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamValue<'a> {
+    /// `NULL`.
+    Null,
+    /// A text (for a `VARCHAR` parameter).
+    Text(&'a str),
+    /// An integer (for an integer parameter).
+    Integer(i64),
+}
+
+/// What the translation requires of the value of one parameter (see [`PushdownSql::admits`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParamRule {
+    /// The parameter's type, as the caller gave it.
+    pub param_type: DuckDbParamType,
+    /// Whether the statement uses the parameter (binds it at least once).
+    pub used: bool,
+    /// Whether a text value must be ASCII: the parameter is `upper($n)` compared with `upper`
+    /// of other text (see "Case mapping").
+    pub ascii: bool,
+}
+
+/// The longest text value a parameter takes, in UTF-16 code units: it is an `NVARCHAR(5000)`
+/// on HANA.
+pub const MAX_TEXT_PARAM: usize = 5000;
+
 /// A statement for HANA and the number of columns it returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushdownSql {
-    /// The HANA statement.
+    /// The HANA statement. A parameter is written as a positional `?`.
     pub sql: String,
     /// The number of columns of its result.
     pub columns: usize,
+    /// For each `?` of [`PushdownSql::sql`], in the order they appear, the index of the
+    /// parameter it binds among those the caller gave (`$1` is 0). A `$n` that appears twice in
+    /// the statement (or that the translation copies) appears twice. Empty without parameters.
+    pub binds: Vec<usize>,
+    /// For each parameter the caller gave, in order, what its value must be.
+    pub params: Vec<ParamRule>,
+}
+
+impl PushdownSql {
+    /// Whether HANA, with `values` bound (one per parameter the caller gave, in order: `$1`
+    /// first), returns DuckDB's result. Each value of a used parameter must be `NULL` or of the
+    /// parameter's type (a text for `VARCHAR`, an integer within the integer type's range), a
+    /// text of at most [`MAX_TEXT_PARAM`] UTF-16 code units, and ASCII where [`ParamRule::ascii`]
+    /// says so. Where it is false, the statement must run on DuckDB.
+    pub fn admits(&self, values: &[ParamValue<'_>]) -> bool {
+        values.len() == self.params.len()
+            && self
+                .params
+                .iter()
+                .zip(values)
+                .all(|(rule, value)| !rule.used || admitted(rule, *value))
+    }
+}
+
+/// Whether `value` meets `rule`.
+fn admitted(rule: &ParamRule, value: ParamValue<'_>) -> bool {
+    match (rule.param_type, value) {
+        (DuckDbParamType::Other, _) => false,
+        (_, ParamValue::Null) => true,
+        (DuckDbParamType::Varchar, ParamValue::Text(s)) => {
+            s.encode_utf16().count() <= MAX_TEXT_PARAM && (!rule.ascii || s.is_ascii())
+        }
+        (DuckDbParamType::TinyInt, ParamValue::Integer(n)) => i8::try_from(n).is_ok(),
+        (DuckDbParamType::SmallInt, ParamValue::Integer(n)) => i16::try_from(n).is_ok(),
+        (DuckDbParamType::Integer, ParamValue::Integer(n)) => i32::try_from(n).is_ok(),
+        (DuckDbParamType::BigInt, ParamValue::Integer(_)) => true,
+        _ => false,
+    }
 }
 
 const TARGET: &str = "hana";
@@ -520,6 +663,10 @@ const CASE_MAPPING: &str = "DuckDB upper or lower other than upper of text compa
      IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently \
      beyond ASCII)";
 
+/// The construct of a parameter as a bare `GROUP BY` or `ORDER BY` item.
+const PARAMETER_KEY: &str = "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read \
+     it as a position)";
+
 /// Whether `e` is `upper(…)`, in parentheses or not.
 fn case_mapped(e: &Expression) -> bool {
     matches!(unparen(e), Expression::Upper(_))
@@ -537,6 +684,35 @@ fn upper_constant(e: &Expression) -> bool {
     match unparen(e) {
         Expression::Upper(f) => ascii(&f.this, true),
         e => ascii(e, false),
+    }
+}
+
+/// The number `n` of a positional parameter `$n`; None for any other parameter.
+fn dollar_index(p: &Parameter) -> Option<u32> {
+    match (p.style, p.index, &p.name, &p.expression) {
+        (ParameterStyle::Dollar, Some(n), None, None)
+            if n >= 1 && !p.quoted && !p.string_quoted =>
+        {
+            Some(n)
+        }
+        _ => None,
+    }
+}
+
+/// The number `n` of `e` if it is `$n`, in parentheses or not.
+fn dollar_parameter(e: &Expression) -> Option<u32> {
+    match unparen(e) {
+        Expression::Parameter(p) => dollar_index(p),
+        _ => None,
+    }
+}
+
+/// The parameter `n` of `e`, if `e` is `upper($n)` (in parentheses or not): a constant against
+/// `upper` of other text when its value is ASCII (see "Case mapping").
+fn upper_parameter(e: &Expression) -> Option<u32> {
+    match unparen(e) {
+        Expression::Upper(f) => dollar_parameter(&f.this),
+        _ => None,
     }
 }
 
@@ -575,6 +751,7 @@ pub(crate) fn translate(
     catalog_alias: &str,
     default_schema: Option<&str>,
     catalog: &dyn HanaCatalog,
+    params: &[DuckDbParamType],
 ) -> Result<PushdownSql> {
     let statements = super::parse_builtin(sql, DialectType::DuckDB).map_err(|e| {
         if is_parse_error(&e) {
@@ -600,6 +777,9 @@ pub(crate) fn translate(
         catalog_alias,
         default_schema,
         catalog,
+        params,
+        used: params.iter().map(|_| Cell::new(false)).collect(),
+        ascii: params.iter().map(|_| Cell::new(false)).collect(),
     };
     let (select, names) = translator.query(*select)?;
     let hana = polyglot_sql::dialects::duckdb_to_hana(Expression::Select(Box::new(select)))
@@ -610,19 +790,103 @@ pub(crate) fn translate(
             },
             other => super::engine_error(&other),
         })?;
-    let sql = Dialect::get(DialectType::HANA)
-        .generate(&hana)
-        .map_err(|e| super::engine_error(&e))?;
+    let (sql, binds) = generate(hana)?;
+    let params = params
+        .iter()
+        .zip(translator.used.iter().zip(&translator.ascii))
+        .map(|(&param_type, (used, ascii))| ParamRule {
+            param_type,
+            used: used.get(),
+            ascii: ascii.get(),
+        })
+        .collect();
     Ok(PushdownSql {
         sql,
         columns: names.len(),
+        binds,
+        params,
     })
+}
+
+/// The most `?` a statement may have: each takes one generation of the statement to place
+/// (see [`generate`]).
+const MAX_BINDS: usize = 256;
+
+/// The HANA text of `hana`, each parameter written `?`, and the parameter (0-based) each `?`
+/// binds, in the order of the text.
+///
+/// The translation writes parameter `$n` as a `?` numbered `n` (a `Placeholder` with index
+/// `n`). Each such node is numbered again by occurrence, and the statement generated once with
+/// every `?` bare and once per occurrence with only that one numbered (`?k`): the two texts
+/// are the same up to that `?`, so where they first differ places it in the text. The text is
+/// never parsed or edited.
+fn generate(hana: Expression) -> Result<(String, Vec<usize>)> {
+    let dialect = Dialect::get(DialectType::HANA);
+    let render = |e: &Expression| dialect.generate(e).map_err(|e| super::engine_error(&e));
+    // The parameter of each occurrence, by occurrence number (from 1).
+    let occurrences: RefCell<Vec<usize>> = RefCell::new(Vec::new());
+    let numbered = transform_all(hana, &|e| match e {
+        Expression::Placeholder(Placeholder { index: Some(n) }) => {
+            let mut o = occurrences.borrow_mut();
+            o.push(n as usize - 1);
+            Ok(Expression::Placeholder(Placeholder {
+                index: Some(o.len() as u32),
+            }))
+        }
+        other => Ok(other),
+    })
+    .map_err(|e| super::engine_error(&e))?;
+    let occurrences = occurrences.into_inner();
+    if occurrences.is_empty() {
+        return Ok((render(&numbered)?, Vec::new()));
+    }
+    if occurrences.len() > MAX_BINDS {
+        return unsupported(format!(
+            "DuckDB statement with more than {MAX_BINDS} parameters in its HANA form"
+        ));
+    }
+    // The statement with only occurrence `marked` numbered (none: the HANA statement).
+    let with_marked = |marked: Option<u32>| -> Result<String> {
+        let e = transform_all(numbered.clone(), &|e| match e {
+            Expression::Placeholder(p) => Ok(Expression::Placeholder(Placeholder {
+                index: p.index.filter(|k| Some(*k) == marked),
+            })),
+            other => Ok(other),
+        })
+        .map_err(|e| super::engine_error(&e))?;
+        render(&e)
+    };
+    let sql = with_marked(None)?;
+    let mut placed: Vec<(usize, usize)> = Vec::with_capacity(occurrences.len());
+    for (k, &param) in occurrences.iter().enumerate() {
+        let marked = with_marked(Some(k as u32 + 1))?;
+        // The first byte that differs follows this occurrence's `?`.
+        let at = sql
+            .bytes()
+            .zip(marked.bytes())
+            .position(|(a, b)| a != b)
+            .unwrap_or_else(|| sql.len().min(marked.len()));
+        if at == 0 || sql.as_bytes()[at - 1] != b'?' || placed.iter().any(|(p, _)| *p == at) {
+            return Err(TranslateError::Engine(
+                "a parameter could not be placed in the HANA statement".to_string(),
+            ));
+        }
+        placed.push((at, param));
+    }
+    placed.sort_unstable();
+    Ok((sql, placed.into_iter().map(|(_, param)| param).collect()))
 }
 
 struct Translator<'a> {
     catalog_alias: &'a str,
     default_schema: Option<&'a str>,
     catalog: &'a dyn HanaCatalog,
+    /// The DuckDB types of the parameters `$1` … the caller gave.
+    params: &'a [DuckDbParamType],
+    /// Per parameter: whether the statement uses it.
+    used: Vec<Cell<bool>>,
+    /// Per parameter: whether its value must be ASCII (see "Case mapping").
+    ascii: Vec<Cell<bool>>,
 }
 
 /// A column as written for HANA, with its class.
@@ -1532,6 +1796,50 @@ impl Translator<'_> {
         })))
     }
 
+    /// A parameter `$n`, written as a typed `?` numbered `n` (see "Parameters"), and its class.
+    fn parameter(&self, p: &Parameter) -> Result<(Expression, Class)> {
+        let Some(n) = dollar_index(p) else {
+            return unsupported("DuckDB parameter other than $n (a named parameter)");
+        };
+        let i = n as usize - 1;
+        let Some(&param_type) = self.params.get(i) else {
+            return unsupported("DuckDB parameter without a type");
+        };
+        let (to, class) = match param_type {
+            DuckDbParamType::Varchar => (
+                DataType::VarChar {
+                    length: None,
+                    parenthesized_length: false,
+                },
+                Class::Text,
+            ),
+            DuckDbParamType::TinyInt | DuckDbParamType::SmallInt | DuckDbParamType::Integer => (
+                DataType::Int {
+                    length: None,
+                    integer_spelling: true,
+                },
+                Class::Int(Width::Narrow),
+            ),
+            DuckDbParamType::BigInt => (DataType::BigInt { length: None }, Class::Int(Width::Wide)),
+            DuckDbParamType::Other => {
+                return unsupported(
+                    "DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER \
+                     or BIGINT",
+                )
+            }
+        };
+        self.used[i].set(true);
+        let placeholder = Expression::Placeholder(Placeholder { index: Some(n) });
+        Ok((cast(placeholder, to), class))
+    }
+
+    /// Marks parameter `n` as needing an ASCII value (see "Case mapping").
+    fn require_ascii(&self, n: u32) {
+        if let Some(a) = self.ascii.get(n as usize - 1) {
+            a.set(true);
+        }
+    }
+
     /// The schema and name, as DuckDB wrote them, of a table that is not a `WITH` name, if it
     /// is in the HANA catalog.
     fn hana_name<'n>(
@@ -1874,6 +2182,12 @@ impl Scope<'_, '_> {
             if matches!(unparen(&e), Expression::Literal(_)) {
                 return unsupported("DuckDB GROUP BY position");
             }
+            if matches!(
+                unparen(&e),
+                Expression::Parameter(_) | Expression::Placeholder(_)
+            ) {
+                return unsupported(PARAMETER_KEY);
+            }
             let (e, class) = match self.alias_item(&e, Clause::GroupBy)? {
                 Some(item) => self.expr(item, Clause::Other)?,
                 None => self.expr(e, Clause::GroupBy)?,
@@ -1902,6 +2216,12 @@ impl Scope<'_, '_> {
         }
         if matches!(unparen(&ord.this), Expression::Literal(_)) {
             return unsupported("DuckDB ORDER BY position");
+        }
+        if matches!(
+            unparen(&ord.this),
+            Expression::Parameter(_) | Expression::Placeholder(_)
+        ) {
+            return unsupported(PARAMETER_KEY);
         }
         let (this, class) = self.expr(ord.this, clause)?;
         if !sortable(class) {
@@ -1943,7 +2263,14 @@ impl Scope<'_, '_> {
     fn comparison(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
         if case_mapped(&op.left) || case_mapped(&op.right) {
             if !upper_constant(&op.left) && !upper_constant(&op.right) {
-                return unsupported(CASE_MAPPING);
+                // `upper($n)` against `upper` of other text: its value must be ASCII.
+                let params = [upper_parameter(&op.left), upper_parameter(&op.right)];
+                if params.iter().all(Option::is_none) {
+                    return unsupported(CASE_MAPPING);
+                }
+                for n in params.into_iter().flatten() {
+                    self.tr.require_ascii(n);
+                }
             }
             return Ok(Box::new(BinaryOp::new(
                 self.case_operand(op.left, clause)?,
@@ -2131,11 +2458,17 @@ impl Scope<'_, '_> {
                 }
                 if case_mapped(&i.this) {
                     // `upper(s) [NOT] IN (…)` of constants (see "Case mapping").
+                    let constant =
+                        |e: &Expression| upper_constant(e) || upper_parameter(e).is_some();
                     if i.query.is_some()
                         || i.expressions.is_empty()
-                        || !i.expressions.iter().all(upper_constant)
+                        || !i.expressions.iter().all(constant)
                     {
                         return unsupported(CASE_MAPPING);
+                    }
+                    // `upper($n)` in the list: its value must be ASCII.
+                    for n in i.expressions.iter().filter_map(upper_parameter) {
+                        self.tr.require_ascii(n);
                     }
                     let this = self.case_operand(i.this, clause)?;
                     let expressions = i
@@ -2333,7 +2666,10 @@ impl Scope<'_, '_> {
             )),
             E::Function(f) => self.function(*f, clause),
             E::Upper(_) | E::Lower(_) => unsupported(CASE_MAPPING),
-            E::Placeholder(_) | E::Parameter(_) => unsupported("DuckDB parameter"),
+            E::Parameter(p) => self.tr.parameter(&p),
+            E::Placeholder(_) => unsupported(
+                "DuckDB ? parameter (DuckDB numbers it by its place in the text; use $n)",
+            ),
             other => unsupported(format!(
                 "DuckDB {} expression (no verified HANA mapping)",
                 other.variant_name()
