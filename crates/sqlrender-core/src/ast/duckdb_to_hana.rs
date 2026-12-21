@@ -85,7 +85,8 @@
 //!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA; whether either
 //!   engine reads `\` as a default escape is unverified),
 //!   `IS [NOT] NULL` (not of a predicate), `regexp_matches` of text (see "Regular
-//!   expressions"), `AND`, `OR`, `NOT`.
+//!   expressions"), `upper(s)` and `lower(s)` compared with ASCII constants (see "Case
+//!   mapping"), `AND`, `OR`, `NOT`.
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
@@ -107,7 +108,8 @@
 //!   from integers; to `DOUBLE` from integers, `DOUBLE` and `REAL`; to `DATE` from a HANA
 //!   `DATE`, `SECONDDATE` or `TIMESTAMP` column, a DuckDB `DATE` or a `'yyyy-mm-dd'` literal.
 //!
-//! Not on it, among others: `lower`, `upper`, `ILIKE` (DuckDB's `upper('ß')` is `'ẞ'`),
+//! Not on it, among others: `lower` and `upper` as values (DuckDB's `upper('ß')` is `'ẞ'`),
+//! `ILIKE`,
 //! `length` and `substring` (characters outside the BMP may count differently), `||` and
 //! `replace` (HANA's behaviour past 5000 characters is unverified), `current_date` (DuckDB's
 //! is in the session's time zone), list, struct and map values, `regexp_*` other than
@@ -147,6 +149,26 @@
 //! U+212A KELVIN SIGN and U+017F LATIN SMALL LETTER LONG S and no ASCII letter to anything
 //! else (not `i` to U+0130 or U+0131); the probes check HANA does the same. A `NULL` `s` is
 //! `NULL` on both.
+//!
+//! ## Case mapping
+//!
+//! DuckDB maps case one code point at a time (utf8proc's simple mapping: `upper('ß')` is
+//! `'ẞ'`, the ligatures stay); HANA maps UTF-16 text, and its mapping beyond ASCII is not
+//! DuckDB's, so `upper` and `lower` are never values (select items, operands, `GROUP BY`,
+//! `ORDER BY`, `LIKE`, `<`, …). They are accepted in a comparison with an ASCII constant only:
+//! `upper(s)` or `lower(s)` of text `s` (`=` or `<>`) against an ASCII string literal or
+//! `upper`/`lower` of one, either side, and `upper(s) [NOT] IN (…)` of such constants,
+//! written as they are (HANA's `UPPER`, `LOWER`). The result equals an ASCII text only where
+//! every character of `s` maps to ASCII, so the two engines agree where they map the same
+//! characters to ASCII and the rest to anything but ASCII. On DuckDB (checked over every code
+//! point) the non-ASCII characters that map to ASCII are U+0131 (`upper` is `I`), U+017F
+//! (`upper` is `S`), U+0130 (`lower` is `i`) and U+212A KELVIN SIGN (`lower` is `k`). The probes
+//! (table `cm` of `fixtures/duckdb_to_hana/seed.sql`) check HANA maps those alike and leaves
+//! non-ASCII every other character a Unicode case mapping or folding (simple or full: `ß` to
+//! `SS`, the ligatures `ﬀ` … `ﬆ`, `ẞ` to `ss`) or NFKC (fullwidth letters, Roman numerals,
+//! circled and superscript digits, no-break space) takes to ASCII; characters past U+FFFF
+//! map to non-ASCII on both. A `NULL` `s` is `NULL` on both. Text of a HANA temporal column
+//! is declined (HANA maps the value's own text).
 //!
 //! ## Windows
 //!
@@ -481,6 +503,28 @@ fn extremum(c: Class) -> bool {
 /// character in UTF-8 and in UTF-16).
 fn ascii_text(e: &Expression) -> bool {
     matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::String(_)))
+}
+
+/// The construct of `upper` or `lower` other than as "Case mapping" allows.
+const CASE_MAPPING: &str = "DuckDB upper or lower other than of text compared by =, <> or IN \
+     with ASCII string literals (DuckDB and HANA map case differently beyond ASCII)";
+
+/// Whether `e` is `upper(…)` or `lower(…)`, in parentheses or not.
+fn case_mapped(e: &Expression) -> bool {
+    matches!(unparen(e), Expression::Upper(_) | Expression::Lower(_))
+}
+
+/// Whether `e` is an ASCII string literal or `upper` or `lower` of one, in parentheses or not:
+/// the same ASCII text on DuckDB and HANA (see "Case mapping").
+fn ascii_constant(e: &Expression) -> bool {
+    let literal = |e: &Expression| {
+        matches!(unparen(e), Expression::Literal(l)
+            if matches!(l.as_ref(), Literal::String(s) if s.is_ascii()))
+    };
+    match unparen(e) {
+        Expression::Upper(f) | Expression::Lower(f) => literal(&f.this),
+        e => literal(e),
+    }
 }
 
 /// Whether DuckDB and HANA order an `a` of class `l` against a `b` of class `r` alike, the two
@@ -1882,9 +1926,33 @@ impl Scope<'_, '_> {
         Ok((BinaryOp::new(left, right), l, r))
     }
 
-    /// `=` or `<>`.
+    /// `=` or `<>`; with `upper` or `lower` on a side, see "Case mapping".
     fn comparison(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
+        if case_mapped(&op.left) || case_mapped(&op.right) {
+            if !ascii_constant(&op.left) && !ascii_constant(&op.right) {
+                return unsupported(CASE_MAPPING);
+            }
+            return Ok(Box::new(BinaryOp::new(
+                self.case_operand(op.left, clause)?,
+                self.case_operand(op.right, clause)?,
+            )));
+        }
         Ok(Box::new(self.pair(op.left, op.right, clause)?))
+    }
+
+    /// An operand of a comparison of text with `upper` or `lower` on a side (see "Case
+    /// mapping"): `upper(s)` or `lower(s)` of text `s`, or text.
+    fn case_operand(&self, e: Expression, clause: Clause) -> Result<Expression> {
+        match e {
+            Expression::Paren(p) => Ok(paren(self.case_operand(p.this, clause)?)),
+            Expression::Upper(f) => Ok(Expression::Upper(unary(
+                self.text(f.this, clause, "upper")?,
+            ))),
+            Expression::Lower(f) => Ok(Expression::Lower(unary(
+                self.text(f.this, clause, "lower")?,
+            ))),
+            e => self.text(e, clause, "comparison with upper or lower"),
+        }
     }
 
     /// `<`, `<=`, `>` or `>=`: also ordered alike ([`inequality_ok`]).
@@ -2050,6 +2118,30 @@ impl Scope<'_, '_> {
                 let i = *i;
                 if i.global || i.unnest.is_some() || i.is_field {
                     return unsupported("DuckDB IN option");
+                }
+                if case_mapped(&i.this) {
+                    // `upper(s) [NOT] IN (…)`: a list of ASCII constants (see "Case mapping").
+                    if i.query.is_some()
+                        || i.expressions.is_empty()
+                        || !i.expressions.iter().all(ascii_constant)
+                    {
+                        return unsupported(CASE_MAPPING);
+                    }
+                    let this = self.case_operand(i.this, clause)?;
+                    let expressions = i
+                        .expressions
+                        .into_iter()
+                        .map(|e| self.case_operand(e, clause))
+                        .collect::<Result<Vec<_>>>()?;
+                    return predicate(E::In(Box::new(In {
+                        this,
+                        expressions,
+                        query: None,
+                        not: i.not,
+                        global: false,
+                        unnest: None,
+                        is_field: false,
+                    })));
                 }
                 let (this, class) = self.expr(i.this, clause)?;
                 let mut expressions = Vec::with_capacity(i.expressions.len());
@@ -2230,6 +2322,7 @@ impl Scope<'_, '_> {
                 Class::Int(Width::Wide),
             )),
             E::Function(f) => self.function(*f, clause),
+            E::Upper(_) | E::Lower(_) => unsupported(CASE_MAPPING),
             E::Placeholder(_) | E::Parameter(_) => unsupported("DuckDB parameter"),
             other => unsupported(format!(
                 "DuckDB {} expression (no verified HANA mapping)",

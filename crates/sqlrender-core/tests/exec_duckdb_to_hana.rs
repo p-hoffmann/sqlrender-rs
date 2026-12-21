@@ -933,7 +933,8 @@ fn order_check(probe: &Probe, hana_sql: &str) -> Option<String> {
     }
 }
 
-/// Whether `sql` has `ORDER BY` outside parentheses, quoted identifiers and string literals.
+/// Whether `sql` has `ORDER BY` (any run of whitespace between the words) outside
+/// parentheses, quoted identifiers and string literals.
 fn top_level_order_by(sql: &str) -> bool {
     let bytes = sql.as_bytes();
     let (mut depth, mut quote) = (0usize, None::<u8>);
@@ -944,17 +945,33 @@ fn top_level_order_by(sql: &str) -> bool {
             (None, b'\'' | b'"') => quote = Some(b),
             (None, b'(') => depth += 1,
             (None, b')') => depth = depth.saturating_sub(1),
-            (None, _) if depth == 0 && bytes[i..].len() >= 8 => {
-                let word = &bytes[i..i + 8];
-                let starts = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
-                if starts && word.eq_ignore_ascii_case(b"ORDER BY") {
-                    return true;
-                }
-            }
+            (None, _) if depth == 0 && order_by_at(bytes, i) => return true,
             _ => {}
         }
     }
     false
+}
+
+/// Whether the words `ORDER` and `BY`, in any case and with any run of whitespace (spaces,
+/// tabs, newlines) between them, start at `bytes[i]` and stand alone.
+fn order_by_at(bytes: &[u8], i: usize) -> bool {
+    let word = |at: usize, w: &[u8]| {
+        bytes.len() >= at + w.len() && bytes[at..at + w.len()].eq_ignore_ascii_case(w)
+    };
+    let alone =
+        |at: usize| at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_');
+    if !alone(i) || !word(i, b"ORDER") {
+        return false;
+    }
+    let mut j = i + 5;
+    let gap = j;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    let end = j + 2;
+    j > gap
+        && word(j, b"BY")
+        && (end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_'))
 }
 
 #[test]
@@ -965,6 +982,28 @@ fn top_level_order_by_ignores_nested_and_quoted() {
     ));
     assert!(!top_level_order_by(
         r#"SELECT 'ORDER BY' AS "ORDER BY" FROM (SELECT 1 FROM "t" ORDER BY 1 LIMIT 1) AS "s""#
+    ));
+}
+
+#[test]
+fn top_level_order_by_takes_any_whitespace() {
+    assert!(top_level_order_by(
+        "SELECT \"x\" FROM \"t\" ORDER\nBY \"x\""
+    ));
+    assert!(top_level_order_by(
+        "SELECT \"x\" FROM \"t\" ORDER\tBY \"x\""
+    ));
+    assert!(top_level_order_by(
+        "SELECT \"x\" FROM \"t\"\norder \r\n\t by \"x\""
+    ));
+    assert!(top_level_order_by(
+        "SELECT \"x\" FROM \"t\" ORDER BY\n\"x\""
+    ));
+    assert!(!top_level_order_by("SELECT \"x\" FROM \"t\" ORDERBY \"x\""));
+    assert!(!top_level_order_by("SELECT x_order BY_x FROM \"t\""));
+    assert!(!top_level_order_by("SELECT \"x\" FROM \"t\" ORDER BYTES"));
+    assert!(!top_level_order_by(
+        "SELECT RANK() OVER (ORDER\n BY \"x\") FROM \"t\""
     ));
 }
 

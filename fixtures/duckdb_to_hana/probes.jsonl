@@ -135,8 +135,8 @@
 {"id": "ilike", "sql": "SELECT id FROM h.probe.texts WHERE s ILIKE 'a%'", "expect": "unsupported", "declines": "i_like expression (no verified HANA mapping)", "note": "Task 2 declines it: ILIKE (Unicode case mapping)"}
 {"id": "ilike-unicode", "sql": "SELECT id FROM h.probe.texts WHERE s ILIKE 'äPFEL'", "expect": "unsupported", "declines": "i_like expression (no verified HANA mapping)", "note": "Task 2 declines it: ILIKE, and a non-ASCII literal"}
 {"id": "ilike-unicode-accent", "sql": "SELECT id FROM h.probe.texts WHERE s ILIKE 'ÉMILE'", "expect": "unsupported", "declines": "i_like expression (no verified HANA mapping)", "note": "Task 2 declines it: ILIKE, and a non-ASCII literal"}
-{"id": "lower", "sql": "SELECT id, lower(s) FROM h.probe.texts", "expect": "unsupported", "declines": "lower expression (no verified HANA mapping)", "note": "Task 2 declines it: lower (Unicode case mapping differs)"}
-{"id": "upper", "sql": "SELECT id, upper(s) FROM h.probe.texts", "expect": "unsupported", "declines": "upper expression (no verified HANA mapping)", "note": "Task 2 declines it: upper (Unicode case mapping differs)"}
+{"id": "lower", "sql": "SELECT id, lower(s) FROM h.probe.texts", "expect": "unsupported", "declines": "upper or lower other than of text compared by =, <> or IN with ASCII string literals", "note": "lower as a value: Unicode case mapping differs beyond ASCII"}
+{"id": "upper", "sql": "SELECT id, upper(s) FROM h.probe.texts", "expect": "unsupported", "declines": "upper or lower other than of text compared by =, <> or IN with ASCII string literals", "note": "upper as a value: Unicode case mapping differs beyond ASCII (DuckDB upper('ß') is 'ẞ')"}
 {"id": "length", "sql": "SELECT id, length(s) FROM h.probe.texts", "expect": "unsupported", "declines": "length expression (no verified HANA mapping)", "note": "Task 2 declines it: length (character counting on non-BMP text)"}
 {"id": "substring", "sql": "SELECT id, substring(s, 2, 3) FROM h.probe.texts", "expect": "unsupported", "declines": "substring expression (no verified HANA mapping)", "note": "Task 2 declines it: substring (character counting on non-BMP text)"}
 {"id": "trim", "sql": "SELECT id, trim(s) FROM h.probe.texts", "expect": "agrees"}
@@ -185,7 +185,7 @@
 {"id": "integer-arithmetic", "sql": "SELECT id, i + 1, i * 2, i - b FROM h.probe.nums", "expect": "agrees"}
 {"id": "concat-over-5000", "sql": "SELECT id, a || b FROM h.probe.wide", "expect": "unsupported", "declines": "concat expression (no verified HANA mapping)", "note": "Task 2 declines it: ||; HANA's own result past 5000 characters is in hana_behaviour"}
 {"id": "replace-over-5000", "sql": "SELECT id, replace(a, 'a', 'aaaa') FROM h.probe.wide", "expect": "unsupported", "declines": "function replace (no verified HANA mapping)", "note": "Task 2 declines it: replace; HANA's own result past 5000 characters is in hana_behaviour"}
-{"id": "upper-lower-non-ascii", "sql": "SELECT id, upper(s), lower(s2) FROM h.probe.texts", "expect": "unsupported", "declines": "upper expression (no verified HANA mapping)", "note": "Task 2 declines it: upper/lower (texts holds ß, Ä, İ, an emoji)"}
+{"id": "upper-lower-non-ascii", "sql": "SELECT id, upper(s), lower(s2) FROM h.probe.texts", "expect": "unsupported", "declines": "upper or lower other than of text compared by =, <> or IN with ASCII string literals", "note": "upper/lower as values (texts holds ß, Ä, İ, an emoji)"}
 {"id": "ilike-sharp-s", "sql": "SELECT id FROM h.probe.texts WHERE s ILIKE '%SS%'", "expect": "unsupported", "declines": "i_like expression (no verified HANA mapping)", "note": "Task 2 declines it: ILIKE ('ß' ILIKE 'SS' is false on DuckDB)"}
 {"id": "ilike-umlaut", "sql": "SELECT id FROM h.probe.texts WHERE s ILIKE 'ä%'", "expect": "unsupported", "declines": "i_like expression (no verified HANA mapping)", "note": "Task 2 declines it: ILIKE, and a non-ASCII literal"}
 {"id": "length-substring-non-bmp", "sql": "SELECT id, length(s), substring(s, 2, 1) FROM h.probe.texts", "expect": "unsupported", "declines": "length expression (no verified HANA mapping)", "note": "Task 2 declines it: length/substring (texts holds an emoji and a combining sequence)"}
@@ -379,3 +379,48 @@
 {"id": "inner-order-where-in", "sql": "SELECT x.id FROM (SELECT id FROM h.probe.nums ORDER BY id) AS x WHERE x.id IN (SELECT person_id FROM h.probe.persons)", "expect": "unsupported", "declines": "whose order the query reading it does not keep", "note": "DuckDB plans the subquery as a SEMI, ANTI or MARK join, which may reorder rows"}
 {"id": "inner-order-where-exists", "sql": "SELECT x.id FROM (SELECT id FROM h.probe.nums ORDER BY id) AS x WHERE NOT EXISTS (SELECT 1 FROM h.probe.persons AS p WHERE p.person_id = x.id)", "expect": "unsupported", "declines": "whose order the query reading it does not keep", "note": "DuckDB plans the subquery as a SEMI, ANTI or MARK join, which may reorder rows"}
 {"id": "inner-order-not-output", "sql": "SELECT x.id FROM (SELECT id FROM h.probe.nums ORDER BY i) AS x", "expect": "unsupported", "declines": "on other than its output columns"}
+{"id": "upper-map", "sql": "SELECT id, CASE WHEN upper(s) = 'I' THEN 'I' WHEN upper(s) = 'S' THEN 'S' WHEN upper(s) = 'K' THEN 'K' WHEN upper(s) IN ('SS', 'FF', 'FI', 'FL', 'FFI', 'FFL', 'ST') THEN 'two' WHEN upper(s) IN ('A', '1', ' ', 'N', 'J', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'APPLE', 'A B') THEN 'word' WHEN upper(s) = '' THEN 'empty' ELSE '-' END FROM h.probe.cm", "expect": "agrees", "note": "every cm row: which ASCII text upper gives, if any. DuckDB: only ASCII, ı (I) and ſ (S) reach ASCII; ß is ẞ, ligatures stay"}
+{"id": "lower-map", "sql": "SELECT id, CASE WHEN lower(s) = 'i' THEN 'i' WHEN lower(s) = 's' THEN 's' WHEN lower(s) = 'k' THEN 'k' WHEN lower(s) IN ('ss', 'ff', 'fi', 'fl', 'ffi', 'ffl', 'st') THEN 'two' WHEN lower(s) IN ('a', '1', ' ', 'n', 'j', 'ii', 'sugar', 'strasse', 'kelvin', 'istanbul', 'fix', 'apple', 'a b') THEN 'word' WHEN lower(s) = '' THEN 'empty' ELSE '-' END FROM h.probe.cm", "expect": "agrees", "note": "every cm row: which ASCII text lower gives, if any. DuckDB: only ASCII, İ (i) and KELVIN SIGN (k) reach ASCII"}
+{"id": "upper-dotless-i", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) = 'I'", "expect": "agrees", "note": "ı (U+0131) upper is I on DuckDB: HANA must agree"}
+{"id": "upper-dotless-i-word", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) = 'II'", "expect": "agrees", "note": "'ıi'"}
+{"id": "upper-long-s", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) IN ('S', 'SUGAR')", "expect": "agrees", "note": "ſ (U+017F) upper is S on DuckDB: HANA must agree"}
+{"id": "upper-sharp-s", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) IN ('SS', 'STRASSE')", "expect": "agrees", "note": "DuckDB upper('ß') is 'ẞ' (U+1E9E), not 'SS' (full mapping): only the ASCII 'ss' row"}
+{"id": "upper-ligatures", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) IN ('FF', 'FI', 'FL', 'FFI', 'FFL', 'ST', 'FIX')", "expect": "agrees", "note": "the Latin ligatures stay on DuckDB (full mapping gives FF, FI, …): only ASCII rows"}
+{"id": "upper-compatibility", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) IN ('A', '1', ' ', 'I', 'N', 'J')", "expect": "agrees", "note": "no NFKC: fullwidth a, Roman numeral one, circled and superscript one, no-break space, ŉ, ǰ stay non-ASCII"}
+{"id": "upper-dotted-i", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) IN ('I', 'ISTANBUL')", "expect": "agrees", "note": "İ (U+0130) stays İ: 'İstanbul' does not match"}
+{"id": "upper-kelvin", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) IN ('K', 'KELVIN')", "expect": "agrees", "note": "KELVIN SIGN stays itself under upper"}
+{"id": "lower-dotted-i", "sql": "SELECT id FROM h.probe.cm WHERE lower(s) IN ('i', 'istanbul')", "expect": "agrees", "note": "İ (U+0130) lower is i on DuckDB (simple mapping; the full mapping adds U+0307): HANA must agree"}
+{"id": "lower-kelvin", "sql": "SELECT id FROM h.probe.cm WHERE lower(s) IN ('k', 'kelvin')", "expect": "agrees", "note": "KELVIN SIGN lower is k on DuckDB: HANA must agree"}
+{"id": "lower-dotless-i-long-s", "sql": "SELECT id FROM h.probe.cm WHERE lower(s) IN ('i', 's', 'sugar', 'ii')", "expect": "agrees", "note": "ı and ſ stay themselves under lower"}
+{"id": "lower-sharp-s", "sql": "SELECT id FROM h.probe.cm WHERE lower(s) IN ('ss', 'strasse')", "expect": "agrees", "note": "ẞ lower is ß, not ss"}
+{"id": "lower-compatibility", "sql": "SELECT id FROM h.probe.cm WHERE lower(s) IN ('a', '1', ' ', 'i', 'fi', 'ff', 'st')", "expect": "agrees", "note": "no NFKC under lower"}
+{"id": "upper-non-bmp", "sql": "SELECT id FROM h.probe.cm WHERE upper(s) IN ('AB', 'A B')", "expect": "agrees", "note": "'a😀b' is 'A😀B' on both: only the ASCII 'a b' row"}
+{"id": "upper-literal", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) = upper('apple')", "expect": "agrees"}
+{"id": "upper-literal-reversed", "sql": "SELECT id FROM h.probe.texts WHERE 'BANANA' = upper(s)", "expect": "agrees"}
+{"id": "upper-literal-parens", "sql": "SELECT id FROM h.probe.texts WHERE (upper(s)) = ('APPLE')", "expect": "agrees"}
+{"id": "upper-neq", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) <> 'APPLE'", "expect": "agrees", "note": "NULL s is excluded by both"}
+{"id": "upper-not", "sql": "SELECT id FROM h.probe.texts WHERE NOT (upper(s) = 'APPLE')", "expect": "agrees"}
+{"id": "upper-in", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) IN ('APPLE', 'BANANA', upper('zebra'))", "expect": "agrees"}
+{"id": "upper-not-in", "sql": "SELECT id FROM h.probe.texts WHERE upper(s2) NOT IN ('APPLE', 'BANANA')", "expect": "agrees"}
+{"id": "upper-empty", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) = ''", "expect": "agrees"}
+{"id": "upper-trailing-space", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) = 'ZEBRA'", "expect": "agrees", "note": "'zebra ' (trailing space) does not equal 'ZEBRA' on either"}
+{"id": "upper-null-case", "sql": "SELECT id, CASE WHEN upper(s) = 'APPLE' THEN 1 ELSE 0 END FROM h.probe.texts", "expect": "agrees", "note": "NULL s: NULL comparison, ELSE on both"}
+{"id": "lower-literal", "sql": "SELECT id FROM h.probe.texts WHERE lower(s2) = lower('ZEBRA')", "expect": "agrees"}
+{"id": "lower-non-ascii", "sql": "SELECT id FROM h.probe.texts WHERE lower(s2) IN ('apple', 'strasse', 'i', 'ete')", "expect": "agrees", "note": "'STRASSE' is ASCII; 'İ', 'ÉTE' do not reach ASCII"}
+{"id": "upper-cast-integer", "sql": "SELECT id FROM h.probe.nums WHERE upper(CAST(i AS VARCHAR)) = upper('7')", "expect": "agrees", "note": "the corpus shape: UPPER(CAST(x AS VARCHAR)) = UPPER($1)"}
+{"id": "upper-coalesce", "sql": "SELECT id FROM h.probe.texts WHERE upper(CAST(coalesce(s, 'No matching concept') AS VARCHAR)) = upper('no matching concept')", "expect": "agrees", "note": "the corpus shape over coalesce: the NULL row"}
+{"id": "upper-case-subject", "sql": "SELECT person_id FROM h.probe.persons WHERE upper(CASE WHEN gender_concept_id = 8532 THEN 'Female' ELSE 'Other' END) = upper('FEMALE')", "expect": "agrees"}
+{"id": "upper-corpus-literal", "sql": "SELECT id FROM h.probe.cm WHERE upper(CAST(coalesce(s, 'No matching concept') AS VARCHAR)) = upper('1')", "expect": "agrees", "note": "the corpus parameter value '1'"}
+{"id": "upper-in-join", "sql": "SELECT p.person_id, t.id FROM h.probe.persons AS p INNER JOIN h.probe.texts AS t ON upper(t.s) = 'APPLE' AND p.person_id = t.id", "expect": "agrees"}
+{"id": "upper-constant", "sql": "SELECT id FROM h.probe.texts WHERE upper('abc') = 'ABC'", "expect": "agrees"}
+{"id": "upper-two-columns", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) = upper(s2)", "expect": "unsupported", "declines": "upper or lower other than", "note": "'Straße' and 'STRASSE': neither side is an ASCII constant"}
+{"id": "upper-column", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) = s2", "expect": "unsupported", "declines": "upper or lower other than"}
+{"id": "upper-non-ascii-literal", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) = 'ÄPFEL'", "expect": "unsupported", "declines": "upper or lower other than"}
+{"id": "upper-inequality", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) < 'B'", "expect": "unsupported", "declines": "upper or lower other than"}
+{"id": "upper-like", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) LIKE 'A%'", "expect": "unsupported", "declines": "upper or lower other than"}
+{"id": "upper-in-subquery", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) IN (SELECT s2 FROM h.probe.texts)", "expect": "unsupported", "declines": "upper or lower other than"}
+{"id": "upper-in-column", "sql": "SELECT id FROM h.probe.texts WHERE upper(s) IN ('APPLE', s2)", "expect": "unsupported", "declines": "upper or lower other than"}
+{"id": "upper-group-by", "sql": "SELECT count(*) FROM h.probe.texts GROUP BY upper(s)", "expect": "unsupported", "declines": "upper or lower other than"}
+{"id": "upper-order-by", "sql": "SELECT id FROM h.probe.texts ORDER BY upper(s)", "expect": "unsupported", "declines": "upper or lower other than"}
+{"id": "upper-date", "sql": "SELECT id FROM h.probe.events WHERE upper(d) = '2020-01-15'", "expect": "unsupported", "declines": "upper of DateText", "note": "HANA would map the DATE's own text"}
+{"id": "upper-timestamp", "sql": "SELECT id FROM h.probe.events WHERE upper(CAST(ts AS VARCHAR)) = '2020-01-15 00:00:00'", "expect": "unsupported", "declines": "upper of TimestampText", "note": "HANA's TIMESTAMP text has seven fractional digits"}

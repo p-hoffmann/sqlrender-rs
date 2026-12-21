@@ -611,6 +611,75 @@ fn text_functions() {
     }
 }
 
+/// `upper` and `lower` only compared with ASCII constants: see "Case mapping".
+#[test]
+fn case_mapping() {
+    // The corpus shape: UPPER(CAST(x AS VARCHAR)) = UPPER($1), of an integer and of text.
+    assert_eq!(
+        hana("select person_id from h.cdm.person where upper(cast(person_id as varchar)) = upper('1')"),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" WHERE UPPER(CAST("PERSON"."PERSON_ID" AS NVARCHAR(5000))) = UPPER('1')"#
+    );
+    assert_eq!(
+        hana(
+            "select concept_id from h.cdm.concept \
+             where upper(cast(coalesce(concept_code, 'No matching concept') as varchar)) = upper('x') \
+             and 'ABC' <> lower(concept_code)"
+        ),
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER(COALESCE("CONCEPT"."CONCEPT_CODE", 'No matching concept')) = UPPER('x') AND 'ABC' <> LOWER("CONCEPT"."CONCEPT_CODE")"#
+    );
+    assert_eq!(
+        hana(
+            "select concept_id from h.cdm.concept \
+             where upper(concept_code) in ('A', upper('b')) and lower(concept_code) not in ('c')"
+        ),
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER("CONCEPT"."CONCEPT_CODE") IN ('A', UPPER('b')) AND LOWER("CONCEPT"."CONCEPT_CODE") NOT IN ('c')"#
+    );
+    // In a CASE, NOT, an ON, and with an ASCII constant on the mapped side.
+    ok("select case when upper(concept_code) = 'A' then 1 else 0 end from h.cdm.concept");
+    ok("select concept_id from h.cdm.concept where not (lower(concept_code) = 'a')");
+    ok(
+        "select c.concept_id from h.cdm.concept as c inner join h.cdm.person as p \
+        on p.person_id = c.concept_id and upper(c.concept_code) = 'A'",
+    );
+    ok("select concept_id from h.cdm.concept where upper('a') = concept_code");
+    ok("select concept_id from h.cdm.concept where lower(concept_code) = upper('a')");
+    ok("select concept_id from h.cdm.concept where (upper(concept_code)) = ('A')");
+    for sql in [
+        // As values.
+        "select upper(concept_code) from h.cdm.concept",
+        "select lower(concept_code) from h.cdm.concept",
+        "select count(*) from h.cdm.concept group by upper(concept_code)",
+        "select concept_id from h.cdm.concept order by lower(concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) like 'A%'",
+        "select concept_id from h.cdm.concept where upper(concept_code) < 'B'",
+        "select concept_id from h.cdm.concept where upper(concept_code) between 'A' and 'B'",
+        "select concept_id from h.cdm.concept where upper(concept_code) is null",
+        "select concept_id from h.cdm.concept where trim(upper(concept_code)) = 'A'",
+        "select concept_id from h.cdm.concept where upper(upper(concept_code)) = 'A'",
+        // Neither side an ASCII constant.
+        "select concept_id from h.cdm.concept where upper(concept_code) = upper(concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) = concept_code",
+        "select concept_id from h.cdm.concept where upper(concept_code) = 'Ä'",
+        "select concept_id from h.cdm.concept where upper(concept_code) = upper('ä')",
+        "select concept_id from h.cdm.concept where upper(concept_code) = null",
+        // IN other than a list of ASCII constants.
+        "select concept_id from h.cdm.concept where upper(concept_code) in ('A', concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in ('A', null)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in \
+         (select concept_code from h.cdm.concept)",
+        // Not of text: a HANA DATE or TIMESTAMP column, a number, a CHAR.
+        "select measurement_id from h.cdm.measurement where upper(measurement_date) = '2020-01-01'",
+        "select measurement_id from h.cdm.measurement \
+         where upper(cast(measurement_datetime as varchar)) = 'X'",
+        "select measurement_id from h.cdm.measurement where upper(value_source_value) = 'X'",
+        "select measurement_id from h.cdm.measurement where upper(measurement_id) = '1'",
+        // A parameter.
+        "select concept_id from h.cdm.concept where upper(concept_code) = upper($1)",
+    ] {
+        unsupported(sql);
+    }
+}
+
 #[test]
 fn regexp_matches() {
     assert_eq!(
@@ -1180,6 +1249,27 @@ fn inner_order() {
         "select x.c from (select concept_code as c from h.cdm.concept order by c) as x",
     ] {
         unsupported(sql);
+    }
+}
+
+/// The subquery that keeps an inner ORDER BY from the top is found nested in `AND`, `OR`,
+/// `NOT` or `CASE` of the reader's `WHERE`: each statement translates without the inner order
+/// (so the subquery itself is accepted) and is unsupported with it.
+#[test]
+fn inner_order_nested_where_subquery() {
+    for filter in [
+        "x.p > 1 and x.p in (select person_id from h.cdm.person)",
+        "x.p = 1 or exists (select 1 from h.cdm.person as q where q.person_id = x.p)",
+        "x.p > 1 and (x.p < 9 or not (x.p in (select person_id from h.cdm.person)))",
+        "case when x.p in (select person_id from h.cdm.person) then 1 else 0 end = 1",
+    ] {
+        ok(&format!(
+            "select x.p from (select person_id as p from h.cdm.person) as x where {filter}"
+        ));
+        unsupported(&format!(
+            "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+             where {filter}"
+        ));
     }
 }
 
