@@ -365,5 +365,5 @@
 {"id": "alias-derived-text-order-not-written", "sql": "SELECT b.v FROM (SELECT DISTINCT s AS v, count(*) AS n FROM h.probe.texts GROUP BY s ORDER BY v NULLS FIRST) AS b WHERE b.n >= 1", "expect": "agrees", "note": "D2E's shape: an ORDER BY of text in a derived table without LIMIT, not written"}
 {"id": "alias-distinct-order-by", "sql": "SELECT DISTINCT -i AS i FROM h.probe.nums ORDER BY i", "expect": "agrees", "ordered": true}
 {"id": "alias-twice", "sql": "SELECT id AS x, i AS x FROM h.probe.nums ORDER BY x", "expect": "unsupported", "declines": "select-list alias used for more than one item"}
-{"id": "alias-window-order-by", "sql": "SELECT id, row_number() OVER (ORDER BY id) AS r FROM h.probe.nums ORDER BY r", "expect": "unsupported", "declines": "alias of an aggregate or window function"}
+{"id": "alias-window-order-by", "sql": "SELECT id, rank() OVER (ORDER BY id) AS r FROM h.probe.nums ORDER BY r", "note": "rank() translates as a select item; ORDER BY its alias is declined", "expect": "unsupported", "declines": "alias of an aggregate or window function"}
 {"id": "regexp-two-unbounded", "sql": "SELECT id FROM h.probe.rx WHERE regexp_matches(s, 'a+b*')", "expect": "unsupported", "declines": "regexp_matches pattern", "note": "at most one unbounded quantifier"}

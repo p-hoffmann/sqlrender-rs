@@ -1109,7 +1109,7 @@ fn select_list_aliases() {
         "select -year_of_birth as y, count(*) from h.cdm.person group by y + 0",
         // An aggregate's alias in GROUP BY (an error on DuckDB), a window function's anywhere.
         "select count(*) as n from h.cdm.person group by n",
-        "select person_id, row_number() over (order by person_id) as r from h.cdm.person order by r",
+        "select person_id, rank() over (order by person_id) as r from h.cdm.person order by r",
         // Two items of that name.
         "select person_id as x, year_of_birth as x from h.cdm.person order by x",
         // HAVING: HANA's reading is not verified.
