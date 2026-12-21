@@ -12,6 +12,9 @@
 ]
 
 [duckdb_to_hana]
+"DuckDB GROUP BY, HAVING or ORDER BY name of a select-list alias" = [
+  "hana-0004", "hana-0005",
+]
 "DuckDB SELECT without FROM" = [
   "hana-0787",
 ]
@@ -20,9 +23,6 @@
 ]
 "DuckDB column name ambiguous by case on HANA" = [
   "hana-0001", "hana-0002", "hana-0744", "hana-0786",
-]
-"DuckDB function regexp_matches (no verified HANA mapping)" = [
-  "hana-0004", "hana-0005",
 ]
 "DuckDB literal or NULL as a select-list item" = [
   "hana-0778",
@@ -164,5 +164,5 @@
   "hana-0721", "hana-0724", "hana-0726", "hana-0729", "hana-0731", "hana-0732", "hana-0734", "hana-0737",
   "hana-0739", "hana-0740", "hana-0743", "hana-0745", "hana-0746", "hana-0749", "hana-0752", "hana-0755",
   "hana-0758", "hana-0759", "hana-0760", "hana-0761", "hana-0763", "hana-0765", "hana-0767", "hana-0769",
-  "hana-0771",
+  "hana-0771", "hana-0788",
 ]
