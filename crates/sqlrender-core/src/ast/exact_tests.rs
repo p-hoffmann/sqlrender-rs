@@ -301,4 +301,26 @@ mod gaps {
             other => panic!("{length}: {other:?}"),
         }
     }
+
+    /// `UPPER(s)` compared with upper-case ASCII constants (`upper-in`, `upper-literal`)
+    /// translates as DuckDB's `upper` does to HANA, by the pair's own case-mapping override;
+    /// `UPPER` as a value and `LOWER` decline with HANA's message.
+    #[test]
+    fn gap_case_mapping_overrides() {
+        let sql =
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE UPPER("S") IN ('A', 'B') OR UPPER("S") = 'C'"#;
+        walked(sql, ParamStyle::Question).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        for sql in [
+            r#"SELECT "ID", UPPER("S") AS "U" FROM "CDM"."EVENTS""#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE LOWER("S") = 'a'"#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                    construct.starts_with("HANA upper or lower other than"),
+                    "{sql}: {construct}"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
 }

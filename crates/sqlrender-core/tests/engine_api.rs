@@ -651,6 +651,6 @@ fn hana_to_duckdb_exact() {
     let construct =
         declined(r#"SELECT "CONCEPT_CODE" FROM "CDM"."CONCEPT" ORDER BY "CONCEPT_CODE""#);
     assert!(construct.starts_with("HANA ORDER BY Text"), "{construct}");
-    // No override for HANA → DuckDB: HANA's case mapping is unverified.
+    // HANA's LOWER is not DuckDB's beyond ASCII (the case-mapping override).
     declined(r#"SELECT LOWER("CONCEPT_CODE") FROM "CDM"."CONCEPT""#);
 }

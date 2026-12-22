@@ -172,6 +172,10 @@
 //! argument. Characters past U+FFFF map to non-ASCII on both. A `NULL` `s` is `NULL` on
 //! both. Text of a HANA temporal column is declined (HANA maps the value's own text).
 //!
+//! HANA → DuckDB reads HANA's `UPPER` and `LOWER` alike, by the pair's own overrides
+//! (`hana-to-duckdb-upper-ascii-constant`, `hana-to-duckdb-lower`): the facts above are about
+//! both engines' mappings of the same text, whichever is the source.
+//!
 //! `lower` is declined. Observed on HANA Express (db-exec run 50822841778, table `cm` made by
 //! a plain `CREATE TABLE`): `LOWER(s) IN (…)` in a `WHERE` matched U+0131 and U+017F as `i`
 //! and `s` and did not match U+0130 or KELVIN SIGN as `i` and `k`, the reverse of DuckDB's

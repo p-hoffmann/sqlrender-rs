@@ -569,6 +569,7 @@ impl Scope<'_, '_> {
         match rule {
             Some(OverrideRule::AllowOnly(Condition::UpperAgainstAsciiUpperConstant {
                 params_ascii,
+                ..
             })) => Some(params_ascii),
             _ => None,
         }

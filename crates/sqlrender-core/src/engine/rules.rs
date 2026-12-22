@@ -1092,10 +1092,13 @@ mod tests {
         let p = pair(Engine::TrexDb, Engine::Hana, &views::NATIVE).expect("TrexDB is DuckDB");
         assert_eq!(p.from.engine, Engine::DuckDb);
         assert_eq!(p.overrides.len(), 4);
-        assert!(pair(Engine::Hana, Engine::DuckDb, &views::NATIVE)
-            .expect("both have semantics")
-            .overrides
-            .is_empty());
+        assert_eq!(
+            pair(Engine::Hana, Engine::DuckDb, &views::NATIVE)
+                .expect("both have semantics")
+                .overrides
+                .len(),
+            2
+        );
     }
 
     #[test]

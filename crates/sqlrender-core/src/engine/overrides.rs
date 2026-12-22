@@ -13,6 +13,12 @@ pub(crate) const CASE_MAPPING: &str =
      IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently \
      beyond ASCII)";
 
+/// `upper` or `lower` other than as the case-mapping override allows (HANA → DuckDB).
+pub(crate) const HANA_CASE_MAPPING: &str =
+    "HANA upper or lower other than upper of text compared by =, <> or \
+     IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently \
+     beyond ASCII)";
+
 /// A `FULL JOIN` whose plan on the source is unverified (DuckDB → HANA).
 pub(crate) const FULL_JOIN_DECORRELATION: &str =
     "DuckDB FULL JOIN directly in an IN or EXISTS subquery, or with a subquery in its ON \
@@ -69,6 +75,8 @@ pub(crate) enum Condition {
     UpperAgainstAsciiUpperConstant {
         /// Whether the statement then admits ASCII text parameters only.
         params_ascii: bool,
+        /// The message of `upper` or `lower` in any other form.
+        declines: &'static str,
     },
 }
 
@@ -76,7 +84,7 @@ impl Condition {
     /// The message of the construct outside the condition.
     pub(crate) fn declines(&self) -> &'static str {
         match self {
-            Condition::UpperAgainstAsciiUpperConstant { .. } => CASE_MAPPING,
+            Condition::UpperAgainstAsciiUpperConstant { declines, .. } => declines,
         }
     }
 }
@@ -91,7 +99,7 @@ pub(crate) enum Probes {
 }
 
 /// The overrides of every pair.
-pub(crate) static OVERRIDES: [PairOverride; 4] = [
+pub(crate) static OVERRIDES: [PairOverride; 6] = [
     // The derived rule (HANA's `case_map` and `LOWER` unverified) declines `lower` already;
     // the override keeps the observed mismatch on record, with the message unchanged.
     PairOverride {
@@ -123,6 +131,7 @@ pub(crate) static OVERRIDES: [PairOverride; 4] = [
         construct: OverrideConstruct::Function(FnId::Upper),
         rule: OverrideRule::AllowOnly(Condition::UpperAgainstAsciiUpperConstant {
             params_ascii: true,
+            declines: CASE_MAPPING,
         }),
         probes: Probes::SqlContains("upper"),
         reason: "the characters DuckDB's upper maps to ASCII (U+0131, U+017F) HANA maps \
@@ -159,6 +168,46 @@ pub(crate) static OVERRIDES: [PairOverride; 4] = [
         reason: "DuckDB may decorrelate through a FULL JOIN in an IN or EXISTS subquery, or \
                  one with a subquery in its ON; whether it plans those as written is \
                  unverified",
+    },
+    // The two case-mapping overrides of DuckDB → HANA, for HANA → DuckDB: what they rule is
+    // what both engines' `upper` and `lower` give on the same text, whichever is the source.
+    PairOverride {
+        id: "hana-to-duckdb-lower",
+        from: Engine::Hana,
+        to: Engine::DuckDb,
+        construct: OverrideConstruct::Function(FnId::Lower),
+        rule: OverrideRule::Decline(HANA_CASE_MAPPING),
+        probes: Probes::Ids(&[
+            "lower",
+            "lower-map",
+            "lower-dotted-i",
+            "lower-kelvin",
+            "lower-dotless-i-long-s",
+            "lower-sharp-s",
+            "lower-compatibility",
+            "lower-literal",
+            "lower-non-ascii",
+            "lower-literal-only",
+        ]),
+        reason: "HANA's LOWER in a WHERE matched U+0131 and U+017F as i and s and not U+0130 \
+                 or KELVIN SIGN as i and k, the reverse of DuckDB's lower (db-exec run \
+                 50822841778)",
+    },
+    PairOverride {
+        id: "hana-to-duckdb-upper-ascii-constant",
+        from: Engine::Hana,
+        to: Engine::DuckDb,
+        construct: OverrideConstruct::Function(FnId::Upper),
+        rule: OverrideRule::AllowOnly(Condition::UpperAgainstAsciiUpperConstant {
+            params_ascii: true,
+            declines: HANA_CASE_MAPPING,
+        }),
+        probes: Probes::SqlContains("upper"),
+        reason: "the characters DuckDB's upper maps to ASCII (U+0131, U+017F) HANA maps \
+                 alike, and every other character a case mapping, folding or NFKC takes to \
+                 ASCII HANA leaves non-ASCII, in every position the comparison may take: \
+                 upper(s) equals an ASCII constant on the same rows on both engines, \
+                 whichever is the source",
     },
 ];
 
@@ -234,7 +283,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), OVERRIDES.len());
         assert_eq!(for_pair(Engine::DuckDb, Engine::Hana).len(), 4);
-        assert!(for_pair(Engine::Hana, Engine::DuckDb).is_empty());
+        assert_eq!(for_pair(Engine::Hana, Engine::DuckDb).len(), 2);
     }
 
     #[test]
