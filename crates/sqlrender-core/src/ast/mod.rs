@@ -475,6 +475,34 @@ pub(crate) fn transpile_general(
 }
 
 #[cfg(feature = "sqlrender")]
+/// `sql` transpiled by polyglot from its built-in `read` dialect to its built-in `write`
+/// dialect, without the OHDSI dialects, under [`complexity_guard`], raising on every construct
+/// polyglot knows `write` lacks ([`TranslateError::Unsupported`] naming `target`). The
+/// `Preserving` route of [`crate::engine::translate`] for a pair without verified mappings.
+pub(crate) fn transpile_plain(
+    sql: &str,
+    read: polyglot_sql::DialectType,
+    write: polyglot_sql::DialectType,
+    target: &str,
+) -> Result<Vec<String>, TranslateError> {
+    let opts = polyglot_sql::TranspileOptions::default()
+        .with_complexity_guard(complexity_guard())
+        .with_unsupported_level(polyglot_sql::UnsupportedLevel::Raise);
+    let out = crate::guarded(|| polyglot_sql::Dialect::get(read).transpile_with(sql, write, opts))?;
+    out.map_err(|e| match e {
+        polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {
+            construct: feature,
+            target: target.to_string(),
+        },
+        e if is_parse_error(&e) => TranslateError::Parse {
+            statement: 1,
+            message: e.to_string(),
+        },
+        e => engine_error(&e),
+    })
+}
+
+#[cfg(feature = "sqlrender")]
 fn transpile(stmt: &str, target: &str) -> polyglot_sql::Result<String> {
     let out = transpile_ohdsi(stmt, target)?;
     Ok(out.join(";\n"))

@@ -41,8 +41,8 @@ pub(crate) struct SourceSide {
     /// How the input is split into statements.
     #[allow(dead_code)] // read by the staged pipeline (PR 4)
     pub split: Split,
-    /// What is protected from the reader before parsing.
-    #[allow(dead_code)] // read by the staged pipeline (PR 4)
+    /// What is protected from the reader before parsing. A source with something to protect
+    /// never goes to plain polyglot (`engine::translate`).
     pub protect: Protect,
     /// The targets with a verified `Preserving` translation.
     pub preserving_to: Targets,

@@ -37,27 +37,7 @@ impl DuckDbParamType {
     }
 }
 
-/// A parameter's value, as the caller would bind it (see [`PushdownSql::admits`]). Its `Debug`
-/// shows the kind and a text's length, never the value.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ParamValue<'a> {
-    /// `NULL`.
-    Null,
-    /// A text (for a `VARCHAR` parameter).
-    Text(&'a str),
-    /// An integer (for an integer parameter).
-    Integer(i64),
-}
-
-impl std::fmt::Debug for ParamValue<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ParamValue::Null => f.write_str("Null"),
-            ParamValue::Text(s) => write!(f, "Text(<{} bytes>)", s.len()),
-            ParamValue::Integer(_) => f.write_str("Integer(<redacted>)"),
-        }
-    }
-}
+pub use crate::engine::ParamValue;
 
 /// What the translation requires of the value of one parameter (see [`PushdownSql::admits`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
