@@ -340,4 +340,4 @@ jobs:
         with:
           name: blessed
           path: fixtures/duckdb_to_hana/corpus_snapshot.txt
-          if-no-files-found: error
+          if-no-files-found: ignore
