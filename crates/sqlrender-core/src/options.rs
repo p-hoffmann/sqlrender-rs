@@ -50,20 +50,7 @@ pub struct TranslateOptions {
     pub upsert_keys: BTreeMap<String, Vec<String>>,
 }
 
-/// How a `?` parameter of HANA input is written for the target.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum ParamStyle {
-    /// `?`, as written (JDBC, ODBC and most drivers; the usual choice for SQL Server). A
-    /// statement whose target translation reorders or repeats parameters (T-SQL prints
-    /// `LIMIT ? OFFSET ?` as `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`) is
-    /// [`crate::TranslateError::Unsupported`], since positional values would bind wrongly.
-    #[default]
-    Question,
-    /// `$1`, `$2`, … numbered in order of appearance (PostgreSQL and DuckDB drivers). polyglot
-    /// spells a numbered parameter `@P1` for SQL Server.
-    Dollar,
-}
+pub use crate::engine::ParamStyle;
 
 /// The type of a value bound to a `?` parameter of HANA input. A [`ParamType::Date`] or
 /// [`ParamType::Timestamp`] parameter is written as `CAST(? AS DATE)` /
