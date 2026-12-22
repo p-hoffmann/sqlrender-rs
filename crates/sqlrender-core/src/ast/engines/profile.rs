@@ -27,7 +27,6 @@ pub(crate) struct EngineProfile {
     pub source: Option<SourceSide>,
     /// What the engine's SQL means, for `Exact` mode. `None` for an engine whose facts no
     /// probes pin yet.
-    #[allow(dead_code)] // read by the derived pair rules
     pub semantics: Option<&'static EngineSemantics>,
 }
 

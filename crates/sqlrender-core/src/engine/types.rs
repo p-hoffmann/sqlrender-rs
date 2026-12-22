@@ -247,7 +247,6 @@ pub(crate) enum Operand {
 /// The [`NType`] of a HANA column of `DATA_TYPE_NAME` `name` (case and surrounding spaces
 /// ignored): `CHAR` and `NCHAR` are fixed (padded) texts; `ALPHANUM`, `SHORTTEXT`, the LOBs,
 /// `VARBINARY` and every other unlisted type are [`NType::Opaque`].
-#[allow(dead_code)] // HANA's `column_type`
 pub(crate) fn hana_column_type(name: &str) -> NType {
     let name = name.trim().to_ascii_uppercase();
     let text = |fixed| NType::Text {

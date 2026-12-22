@@ -1,6 +1,7 @@
 //! The any-to-any entry point: [`translate`] and [`capabilities`], routed through the engine
 //! table (`ast::engines`) to the existing paths.
 
+use super::capabilities::{constructs, Capabilities, Support};
 use super::types::{views, NType, View};
 use super::{Engine, Mode, ParamStyle, ParamValue};
 use crate::ast::engines;
@@ -250,30 +251,9 @@ pub struct Column {
     pub source_type: Option<NType>,
 }
 
-/// Which modes a pair of engines has.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Capabilities {
-    /// Whether [`Mode::Compatible`] translates (OHDSI SQL to a SqlRender dialect).
-    pub compatible: bool,
-    /// How [`Mode::Preserving`] translates.
-    pub preserving: Support,
-    /// Whether [`Mode::Exact`] translates (with a catalog).
-    pub exact: bool,
-}
-
-/// How a pair translates in [`Mode::Preserving`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Support {
-    /// Through mappings verified on both engines.
-    Verified,
-    /// Through polyglot's transpilation, which raises on the constructs it knows the target
-    /// lacks but proves nothing.
-    Polyglot,
-    /// Not at all.
-    No,
-}
-
-/// The modes `from` → `to` has, as [`translate`] routes them.
+/// The modes `from` → `to` has, as [`translate`] routes them, and how the pair's derived
+/// rules judge a fixed list of constructs (empty for a pair without semantics on both
+/// sides).
 pub fn capabilities(from: Engine, to: Engine) -> Capabilities {
     Capabilities {
         compatible: cfg!(feature = "sqlrender")
@@ -285,6 +265,7 @@ pub fn capabilities(from: Engine, to: Engine) -> Capabilities {
         },
         exact: cfg!(feature = "duckdb-to-hana")
             && engines::route(from, to, Some(Mode::Exact)).is_ok(),
+        constructs: constructs(from, to),
     }
 }
 

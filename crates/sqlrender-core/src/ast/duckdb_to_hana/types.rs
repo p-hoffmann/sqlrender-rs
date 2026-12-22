@@ -3,7 +3,7 @@ use polyglot_sql::expressions::Literal;
 use polyglot_sql::Expression;
 
 /// The construct of an inequality between two texts (see [`sortable`]).
-pub(super) const TEXT_ORDER: &str =
+pub(crate) const TEXT_ORDER: &str =
     "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, \
      HANA UTF-16 code units)";
 
@@ -97,7 +97,7 @@ pub(crate) fn class_of(data_type: &str) -> (Class, bool) {
     (class, false)
 }
 
-pub(super) fn known(c: Class) -> bool {
+pub(crate) fn known(c: Class) -> bool {
     !matches!(c, Class::Unknown | Class::Predicate)
 }
 
@@ -153,7 +153,7 @@ pub(super) fn ascii_text(e: &Expression) -> bool {
 }
 
 /// The construct of `upper` or `lower` other than as "Case mapping" allows.
-pub(super) const CASE_MAPPING: &str =
+pub(crate) const CASE_MAPPING: &str =
     "DuckDB upper or lower other than upper of text compared by =, <> or \
      IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently \
      beyond ASCII)";
@@ -169,7 +169,7 @@ pub(super) const GROUP_BY_PARAMETER: &str = "DuckDB parameter in a GROUP BY item
 
 /// Whether DuckDB and HANA order an `a` of class `l` against a `b` of class `r` alike, the two
 /// comparable: not two texts unless one is a string literal (see [`sortable`]).
-pub(super) fn inequality_ok(a: &Expression, l: Class, b: &Expression, r: Class) -> bool {
+pub(crate) fn inequality_ok(a: &Expression, l: Class, b: &Expression, r: Class) -> bool {
     !(l == Class::Text && r == Class::Text) || ascii_text(a) || ascii_text(b)
 }
 
