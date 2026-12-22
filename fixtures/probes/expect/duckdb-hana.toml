@@ -5,6 +5,8 @@
 # cannot run on this pair (a missing table or executor), with a `reason`.
 
 [unsupported]
+"cast-bigint-to-integer-bounds" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"cast-integer-to-tinyint-range" = { declines = "DuckDB CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)" }
 "where-decimal-vs-decimal-literal" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
 "where-double-vs-decimal-literal-eq" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
 "where-double-vs-decimal-literal-lt" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
