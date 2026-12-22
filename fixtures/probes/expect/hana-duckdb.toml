@@ -6,6 +6,14 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
+"strftime" = { declines = "HANA function TO_VARCHAR (no verified DuckDB mapping)" }
+"current-date" = { declines = "HANA function CURRENT_DATE" }
+"param-case" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"param-int-edges" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"param-narrow-edges" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"param-int-negate" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"param-int-double" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"cast-integer-to-tinyint-range" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"TINYINT\", parameters: [] } } (conversions differ)" }
 "select-columns-alias" = { declines = "HANA select-list item of Decimal" }
 "where-not-null-operand" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and DuckDB convert differently)" }
 "where-decimal-vs-decimal-literal" = { declines = "HANA comparison of Decimal and Decimal (HANA and DuckDB convert differently)" }
