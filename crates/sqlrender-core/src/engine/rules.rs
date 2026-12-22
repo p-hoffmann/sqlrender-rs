@@ -1516,6 +1516,160 @@ mod legacy_equivalence {
         assert!(p.function(FnId::Count, &[], None).agrees());
     }
 
+    /// Prints the legacy predicate tables as Rust literals, to freeze them (Task 5.5). Each
+    /// table sits between `// LEGACY <name>` and `// END <name>`. Rows and columns follow
+    /// `classes()`; `unify2` and `unify3` hold indices into it (17 is `None`).
+    #[test]
+    #[ignore]
+    fn print_legacy_tables() {
+        use Class::*;
+        let classes = [
+            Int(Width::Tiny),
+            Int(Width::Narrow),
+            Int(Width::Wide),
+            Decimal,
+            Double,
+            Real,
+            Text,
+            Date,
+            Midnight,
+            DateText,
+            TimeText,
+            SecondDateText,
+            TimestampText,
+            Boolean,
+            Predicate,
+            Null,
+            Unknown,
+        ];
+        let name = |c: Class| match c {
+            Int(w) => format!("Class::Int(Width::{w:?})"),
+            c => format!("Class::{c:?}"),
+        };
+        let row = |f: &dyn Fn(Class) -> String| {
+            classes.iter().map(|c| f(*c)).collect::<Vec<_>>().join(", ")
+        };
+        let index = |c: Option<Class>| match c {
+            Some(c) => classes.iter().position(|k| *k == c).expect("a class"),
+            None => classes.len(),
+        };
+        let mut out = String::new();
+        let mut table = |label: &str, body: String| {
+            out.push_str(&format!("// LEGACY {label}\n{body}// END {label}\n"));
+        };
+        table("classes", format!("[{}]\n", row(&|c| name(c))));
+        let unary: [(&str, fn(Class) -> bool); 6] = [
+            ("known", legacy::known),
+            ("orderable", legacy::orderable),
+            ("sortable", legacy::sortable),
+            ("extremum", legacy::extremum),
+            ("exact", legacy::exact),
+            ("outputs", legacy::outputs),
+        ];
+        for (label, f) in unary {
+            table(label, format!("[{}]\n", row(&|c| f(c).to_string())));
+        }
+        table(
+            "computes",
+            format!(
+                "[{}]\n",
+                [Width::Tiny, Width::Narrow, Width::Wide]
+                    .iter()
+                    .map(|w| legacy::computes(*w).to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        );
+        let matrix = |f: &dyn Fn(Class, Class) -> String| {
+            let mut body = String::from("[\n");
+            for a in classes {
+                body.push_str(&format!("    [{}],\n", row(&|b| f(a, b))));
+            }
+            body.push_str("]\n");
+            body
+        };
+        table(
+            "comparable",
+            matrix(&|a, b| legacy::comparable(a, b).to_string()),
+        );
+        // `inequality_ok` looks at whether each side is an ASCII string literal.
+        for (label, x, y) in [
+            ("inequality_column_column", false, false),
+            ("inequality_literal_column", true, false),
+            ("inequality_column_literal", false, true),
+        ] {
+            let lit = |ascii: bool| {
+                if ascii {
+                    Expression::string("a")
+                } else {
+                    Expression::column("c")
+                }
+            };
+            table(
+                label,
+                matrix(&|a, b| {
+                    (legacy::comparable(a, b) && legacy::inequality_ok(&lit(x), a, &lit(y), b))
+                        .to_string()
+                }),
+            );
+        }
+        table(
+            "unify2",
+            matrix(&|a, b| index(legacy::unify(&[a, b])).to_string()),
+        );
+        let mut body = String::from("[\n");
+        for a in classes {
+            body.push_str("    [\n");
+            for b in classes {
+                let cells = row(&|c| index(legacy::unify(&[a, b, c])).to_string());
+                body.push_str(&format!("        [{cells}],\n"));
+            }
+            body.push_str("    ],\n");
+        }
+        body.push_str("]\n");
+        table("unify3", body);
+        // The legacy `Scope::cast` transcription: one row per class, one column per target.
+        let int = |bits, signed| NType::Int { bits, signed };
+        let targets = [
+            int(8, true),
+            int(16, true),
+            int(32, true),
+            int(64, true),
+            int(128, true),
+            int(8, false),
+            int(16, false),
+            int(32, false),
+            int(64, false),
+            NType::Float { bits: 32 },
+            NType::Float { bits: 64 },
+            NType::Decimal {
+                precision: Some(18),
+                scale: Some(3),
+            },
+            NType::Text {
+                max_units: None,
+                fixed: false,
+            },
+            NType::Bool,
+            NType::Date,
+            NType::Time,
+            NType::Timestamp { frac_digits: 6 },
+            NType::Timestamp { frac_digits: 0 },
+            NType::Opaque("TIMESTAMPTZ".into()),
+        ];
+        let mut body = String::from("[\n");
+        for c in classes {
+            let cells: Vec<String> = targets
+                .iter()
+                .map(|to| legacy_cast(c, to).to_string())
+                .collect();
+            body.push_str(&format!("    [{}],\n", cells.join(", ")));
+        }
+        body.push_str("]\n");
+        table("cast", body);
+        print!("{out}");
+    }
+
     /// The `regexp_matches` patterns of the probes, with whether they are case-insensitive:
     /// each string literal second argument (`''` an escaped quote).
     fn probe_patterns() -> Vec<(String, bool)> {
