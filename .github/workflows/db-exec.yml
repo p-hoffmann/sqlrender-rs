@@ -325,9 +325,11 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           DUCKDB_TO_HANA_GATE_OUT: ${{ runner.temp }}/duckdb-to-hana-gate
-          SNAPSHOT_BLESS: ${{ inputs.bless && '1' || '' }}
+          BLESS: ${{ inputs.bless }}
         run: |
           export DUCKDB_TO_HANA_SUMMARY="$GITHUB_STEP_SUMMARY"
+          # SNAPSHOT_BLESS is read as set-or-not, so it is only exported for a bless run.
+          if [ "$BLESS" = true ]; then export SNAPSHOT_BLESS=1; fi
           cargo test -p sqlrender-core --test duckdb_to_hana_corpus -- --include-ignored --nocapture
       - uses: actions/upload-artifact@v4
         if: failure()
