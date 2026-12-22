@@ -43,11 +43,14 @@ jobs:
             known=$(tools/probes/touched_engines.sh all)
             engines=
             for e in $(printf '%s' "$REQUESTED" | tr ',' ' '); do
+              case "$e" in
+                *[!a-z0-9-]*) echo "engines: $e is not a slug"; exit 1 ;;
+              esac
               case "$known" in
-                *\"$e\"*) ;;
+                *"\"$e\""*) ;;
                 *) echo "engines: $e is not one of $known"; exit 1 ;;
               esac
-              case ",$engines," in *,\"$e\",*) continue ;; esac
+              case ",$engines," in *",\"$e\","*) continue ;; esac
               engines="${engines:+$engines,}\"$e\""
             done
             engines="[$engines]"
