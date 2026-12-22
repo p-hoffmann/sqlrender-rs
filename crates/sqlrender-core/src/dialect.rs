@@ -1,52 +1,10 @@
 use crate::error::TranslateError;
 use std::str::FromStr;
 
-/// Target dialects, named exactly as in OHDSI SqlRender.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum TargetDialect {
-    SqlServer,
-    Oracle,
-    PostgreSql,
-    Pdw,
-    Impala,
-    Netezza,
-    BigQuery,
-    Spark,
-    Sqlite,
-    Redshift,
-    Hive,
-    SqliteExtended,
-    DuckDb,
-    Snowflake,
-    Synapse,
-    Iris,
-    TrexDb,
-    /// SAP HANA: a target only for DuckDB input ([`SourceDialect::DuckDb`], through
-    /// [`crate::translate_duckdb_to_hana()`]). It is not a SqlRender dialect: it is not in
-    /// [`TargetDialect::all()`], [`TargetDialect::from_name`] does not know it, and OHDSI SQL
-    /// and HANA input do not translate to it.
-    Hana,
-}
+pub use crate::engine::Engine;
 
-const ALL: [TargetDialect; 17] = [
-    TargetDialect::SqlServer,
-    TargetDialect::Oracle,
-    TargetDialect::PostgreSql,
-    TargetDialect::Pdw,
-    TargetDialect::Impala,
-    TargetDialect::Netezza,
-    TargetDialect::BigQuery,
-    TargetDialect::Spark,
-    TargetDialect::Sqlite,
-    TargetDialect::Redshift,
-    TargetDialect::Hive,
-    TargetDialect::SqliteExtended,
-    TargetDialect::DuckDb,
-    TargetDialect::Snowflake,
-    TargetDialect::Synapse,
-    TargetDialect::Iris,
-    TargetDialect::TrexDb,
-];
+/// A SqlRender target dialect: the name [`Engine`] had before it covered every engine.
+pub type TargetDialect = Engine;
 
 /// Dialects the translator supports end to end (every SqlRender dialect): each meets the
 /// gate (at most 5% of its SqlRender test and pattern cases fail for a reason other
@@ -73,52 +31,6 @@ const SUPPORTED: [TargetDialect; 17] = [
     TargetDialect::Iris,
 ];
 
-impl TargetDialect {
-    /// The exact SqlRender dialect name.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::SqlServer => "sql server",
-            Self::Oracle => "oracle",
-            Self::PostgreSql => "postgresql",
-            Self::Pdw => "pdw",
-            Self::Impala => "impala",
-            Self::Netezza => "netezza",
-            Self::BigQuery => "bigquery",
-            Self::Spark => "spark",
-            Self::Sqlite => "sqlite",
-            Self::Redshift => "redshift",
-            Self::Hive => "hive",
-            Self::SqliteExtended => "sqlite extended",
-            Self::DuckDb => "duckdb",
-            Self::Snowflake => "snowflake",
-            Self::Synapse => "synapse",
-            Self::Iris => "iris",
-            Self::TrexDb => "trexdb",
-            Self::Hana => "hana",
-        }
-    }
-
-    /// Case-insensitive lookup by SqlRender name, among [`TargetDialect::all()`].
-    pub fn from_name(s: &str) -> Result<Self, TranslateError> {
-        let wanted = s.trim().to_ascii_lowercase();
-        ALL.iter()
-            .copied()
-            .find(|d| d.name() == wanted)
-            .ok_or_else(|| {
-                let valid: Vec<&str> = ALL.iter().map(|d| d.name()).collect();
-                TranslateError::UnknownDialect(format!(
-                    "{s} (valid dialects: {})",
-                    valid.join(", ")
-                ))
-            })
-    }
-
-    /// Every SqlRender dialect, in SqlRender's order ([`TargetDialect::Hana`] is not one).
-    pub fn all() -> &'static [TargetDialect] {
-        &ALL
-    }
-}
-
 pub fn supported_dialects() -> &'static [TargetDialect] {
     &SUPPORTED
 }
@@ -136,14 +48,13 @@ pub enum SourceDialect {
     DuckDb,
 }
 
+/// A fixed list: the engine table may give more engines a source side without changing the
+/// names `translate_from` accepts or its error text.
 const SOURCES: [SourceDialect; 3] = [
     SourceDialect::SqlServer,
     SourceDialect::Hana,
     SourceDialect::DuckDb,
 ];
-
-/// The only target of DuckDB input.
-const DUCKDB_TARGETS: [TargetDialect; 1] = [TargetDialect::Hana];
 
 impl SourceDialect {
     /// The dialect's name: `"sql server"`, `"hana"` or `"duckdb"`.
@@ -163,12 +74,18 @@ impl SourceDialect {
     /// The targets this source translates to: every supported dialect for OHDSI SQL;
     /// PostgreSQL, DuckDB and TrexDB for HANA, the targets whose HANA mappings are verified
     /// against HANA (every other target is [`crate::TranslateError::Unsupported`]); HANA alone
-    /// for DuckDB.
+    /// for DuckDB. Read from the engine table: the source side's Compatible targets, else its
+    /// Preserving ones, else its Exact ones.
     pub fn targets(&self) -> &'static [TargetDialect] {
-        match self {
-            Self::SqlServer => supported_dialects(),
-            Self::Hana => &crate::ast::hana_dialect::VERIFIED_TARGETS,
-            Self::DuckDb => &DUCKDB_TARGETS,
+        use crate::ast::engines::{source_named, Targets};
+        let (_, side) = source_named(self.name()).expect("every source dialect has a source side");
+        if side.compatible_reader.is_some() {
+            return supported_dialects();
+        }
+        match side.preserving_to {
+            Targets::AllSqlRender => supported_dialects(),
+            Targets::Only(targets) => targets,
+            Targets::None => side.exact_to,
         }
     }
 }
@@ -200,7 +117,8 @@ impl FromStr for SourceDialect {
 /// `getTempTablePrefix()` takes no target and returns the session id:
 /// `temp_table_prefix(TargetDialect::Oracle, None)`.
 pub fn temp_table_prefix(target: TargetDialect, temp_emulation_schema: Option<&str>) -> String {
-    use crate::ast::profile::{profile, TempStrategy};
+    use crate::ast::engines::target_side;
+    use crate::ast::profile::TempStrategy;
     // Not a SqlRender dialect: OHDSI SQL does not translate to it.
     if target == TargetDialect::Hana {
         return String::new();
@@ -208,7 +126,7 @@ pub fn temp_table_prefix(target: TargetDialect, temp_emulation_schema: Option<&s
     // Snowflake's temp tables are its own, but SqlRender names them as an emulating target
     // does (see `ast::transforms::snowflake`).
     let prefixed = target == TargetDialect::Snowflake
-        || matches!(profile(target).temp, TempStrategy::Emulated { .. });
+        || matches!(target_side(target).temp, TempStrategy::Emulated { .. });
     if !prefixed {
         return String::new();
     }

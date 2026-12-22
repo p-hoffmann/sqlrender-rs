@@ -10,8 +10,9 @@
 //!    `preprocess_fn` first runs the per-target *source* transforms on the freshly parsed
 //!    T-SQL AST and then hands the tree to polyglot's built-in T-SQL source transform. Most
 //!    OHDSI rules live here: they see T-SQL as written (`DATEADD(day, 1, a)` is still a call).
-//! 2. **Target side.** `"ohdsi-duckdb"`, `"ohdsi-postgresql"`, … (one per [`profile`]) are
-//!    write dialects based on the built-in ones. Their `preprocess_fn` runs polyglot's
+//! 2. **Target side.** `"ohdsi-duckdb"`, `"ohdsi-postgresql"`, … (one per
+//!    [`engines::TargetSide`]) are write dialects based on the built-in ones. Their
+//!    `preprocess_fn` runs polyglot's
 //!    built-in target transform and then the per-target *target* transforms, so these see the
 //!    tree exactly as the generator will. They exist for output polyglot's tsql → target pass
 //!    would otherwise rewrite again (e.g. it turns `CEILING` into `CEIL` and adds
@@ -30,7 +31,7 @@
 //! [`hana_dialect`]).
 //!
 //! Which transforms run, and through which write dialect, is the target's
-//! [`profile::TargetProfile`]; targets that share a profile (trexdb and duckdb; sql server, pdw
+//! [`engines::TargetSide`]; targets that share a profile (trexdb and duckdb; sql server, pdw
 //! and synapse; sqlite and sqlite extended) are told apart through `TransformCtx::target`.
 //!
 //! The per-call [`TransformCtx`] and [`Pipeline`] reach both hooks through a thread-local set
@@ -142,10 +143,15 @@
 
 #[cfg(feature = "duckdb-to-hana")]
 pub(crate) mod duckdb_to_hana;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg_attr(not(feature = "sqlrender"), allow(dead_code, unused_imports))]
+pub(crate) mod engines;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod hana_dialect;
 #[cfg(feature = "sqlrender")]
 mod ohdsi_dialect;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+mod params;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod profile;
 #[cfg(feature = "sqlrender")]
@@ -227,13 +233,13 @@ pub(crate) fn ends_in_plsql_block(sql: &str) -> bool {
 }
 
 #[cfg(feature = "sqlrender")]
-/// The profile of a target that reached the AST layer.
-fn profile_of(t: TargetDialect) -> &'static profile::TargetProfile {
-    profile::profile(t)
+/// The target side of a target that reached the AST layer.
+fn profile_of(t: TargetDialect) -> &'static engines::TargetSide {
+    engines::target_side(t)
 }
 
 #[cfg(feature = "sqlrender")]
-/// The OHDSI pipeline for `target`, from its [`profile::TargetProfile`].
+/// The OHDSI pipeline for `target`, from its [`engines::TargetSide`].
 pub(crate) fn pipeline(target: TargetDialect) -> Pipeline {
     let p = profile_of(target);
     Pipeline {
@@ -438,19 +444,19 @@ pub(crate) fn transpile_general(
     };
     // Register first, so which names are known never depends on earlier calls.
     ohdsi_dialect::ensure_registered().map_err(engine)?;
-    if read.eq_ignore_ascii_case(ohdsi_dialect::NAME) {
-        // The SqlRender pipeline for the SqlRender target `write` names, statement by statement
-        // exactly as `translate` does it.
+    if let Some((from, route)) = engines::transpile_source(read) {
+        // The `translate_from` path of the source the table reads with `read` (`"ohdsi"`: the
+        // SqlRender pipeline exactly as `translate` runs it; `"hana"`: HANA's verified
+        // mappings), statement by statement, for the SqlRender target `write` names.
         let target = TargetDialect::from_name(write)?;
         let opts = crate::TranslateOptions::default();
-        return crate::translate::translate_statements(sql, target, &opts).map(|(out, _)| out);
-    }
-    if read.eq_ignore_ascii_case(hana_dialect::NAME) {
-        // One HANA contract: the `translate_from(sql, "hana", write)` path, statement by
-        // statement.
-        let target = TargetDialect::from_name(write)?;
-        let opts = crate::TranslateOptions::default();
-        return crate::translate::hana_statements(sql, target, &opts).map(|(out, _)| out);
+        let (out, _) = match route {
+            engines::Route::Compatible => {
+                crate::translate::translate_statements(sql, target, &opts)?
+            }
+            _ => crate::translate::preserving_statements(from, sql, target, &opts)?,
+        };
+        return Ok(out);
     }
     for name in [read, write] {
         // The OHDSI dialects are internal: only `read == "ohdsi"` selects them.

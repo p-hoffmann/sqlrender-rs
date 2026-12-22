@@ -666,7 +666,7 @@ mod tests {
 #[cfg(test)]
 mod dbo_tests {
     use crate::ast::transforms::test_util::tr;
-    use crate::dialect::TargetDialect::*;
+    use crate::engine::Engine::*;
 
     /// SqlRender's `.dbo.` → `.` (`replacementPatterns.csv` rows 228, 386, 925, 1222, 1320,
     /// 1582; snowflake 1396, oracle 106), for every kind of table reference; the T-SQL family

@@ -683,7 +683,8 @@ fn is_expression(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use crate::ast::transforms::test_util::{duck, tr};
-    use crate::dialect::TargetDialect::{self, Pdw, SqlServer, Synapse};
+    use crate::dialect::TargetDialect;
+    use crate::engine::Engine::{Pdw, SqlServer, Synapse};
 
     fn ss(sql: &str) -> String {
         tr(sql, SqlServer)

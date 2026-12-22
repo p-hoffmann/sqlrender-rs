@@ -1,0 +1,474 @@
+//! The engine table: one [`EngineProfile`] per engine.
+
+#[cfg(feature = "sqlrender")]
+use super::TargetSide;
+use super::{EngineProfile, Protect, SourceSide, Split, Targets};
+#[cfg(feature = "sqlrender")]
+use crate::ast::profile as side;
+use crate::engine::{Engine, Mode};
+use crate::error::TranslateError;
+use polyglot_sql::DialectType;
+
+/// Every profile once: the 13 SqlRender target sides' engines, in the order their write
+/// dialects are registered, then HANA.
+pub(crate) static ENGINES: [EngineProfile; 14] = [
+    EngineProfile {
+        engine: Engine::DuckDb,
+        display: "DuckDB",
+        base: DialectType::DuckDB,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::DUCKDB),
+        source: Some(SourceSide {
+            reader: "duckdb",
+            compatible_reader: None,
+            names: &["duckdb"],
+            split: Split::Whole,
+            protect: Protect::None,
+            preserving_to: Targets::None,
+            exact_to: &[Engine::Hana],
+            no_route: Some("DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"),
+        }),
+    },
+    EngineProfile {
+        engine: Engine::PostgreSql,
+        display: "PostgreSQL",
+        base: DialectType::PostgreSQL,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::POSTGRESQL),
+        source: None,
+    },
+    EngineProfile {
+        engine: Engine::SqlServer,
+        display: "SQL Server",
+        base: DialectType::TSQL,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::SQLSERVER),
+        // OHDSI SQL in Compatible mode; plain T-SQL in the other modes.
+        source: Some(SourceSide {
+            reader: "tsql",
+            compatible_reader: Some("ohdsi"),
+            names: &["sql server"],
+            split: Split::SqlRender,
+            protect: Protect::OhdsiText,
+            preserving_to: Targets::None,
+            exact_to: &[],
+            no_route: None,
+        }),
+    },
+    EngineProfile {
+        engine: Engine::Sqlite,
+        display: "SQLite",
+        base: DialectType::SQLite,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::SQLITE),
+        source: None,
+    },
+    EngineProfile {
+        engine: Engine::Redshift,
+        display: "Redshift",
+        base: DialectType::Redshift,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::REDSHIFT),
+        source: None,
+    },
+    EngineProfile {
+        engine: Engine::Snowflake,
+        display: "Snowflake",
+        base: DialectType::Snowflake,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::SNOWFLAKE),
+        source: None,
+    },
+    EngineProfile {
+        engine: Engine::Oracle,
+        display: "Oracle",
+        base: DialectType::Oracle,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::ORACLE),
+        source: None,
+    },
+    EngineProfile {
+        engine: Engine::Spark,
+        display: "Spark",
+        base: DialectType::Spark,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::SPARK),
+        source: None,
+    },
+    EngineProfile {
+        engine: Engine::BigQuery,
+        display: "BigQuery",
+        base: DialectType::BigQuery,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::BIGQUERY),
+        source: None,
+    },
+    EngineProfile {
+        engine: Engine::Hive,
+        display: "Hive",
+        base: DialectType::Hive,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::HIVE),
+        source: None,
+    },
+    // Written through polyglot's Hive, with the Impala writer's settings.
+    EngineProfile {
+        engine: Engine::Impala,
+        display: "Impala",
+        base: DialectType::Hive,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::IMPALA),
+        source: None,
+    },
+    // Written through polyglot's PostgreSQL, with the Netezza writer's settings.
+    EngineProfile {
+        engine: Engine::Netezza,
+        display: "Netezza",
+        base: DialectType::PostgreSQL,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::NETEZZA),
+        source: None,
+    },
+    // Written through polyglot's generic SQL, with the IRIS writer's settings.
+    EngineProfile {
+        engine: Engine::Iris,
+        display: "IRIS",
+        base: DialectType::Generic,
+        #[cfg(feature = "sqlrender")]
+        target: Some(&side::IRIS),
+        source: None,
+    },
+    // Not a SqlRender dialect: no Compatible or Preserving writer.
+    EngineProfile {
+        engine: Engine::Hana,
+        display: "HANA",
+        base: DialectType::HANA,
+        #[cfg(feature = "sqlrender")]
+        target: None,
+        // Read by `hana_dialect`: its mappings are verified against HANA for these targets only.
+        source: Some(SourceSide {
+            reader: "hana",
+            compatible_reader: None,
+            names: &["hana"],
+            split: Split::SqlRender,
+            protect: Protect::HanaTokens,
+            preserving_to: Targets::Only(&[Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]),
+            exact_to: &[],
+            no_route: Some("HANA input (no verified mappings for this target)"),
+        }),
+    },
+];
+
+/// The profile of `e`. Engines that translate alike share one: TrexDB DuckDB's, PDW and Synapse
+/// SQL Server's, SQLite extended SQLite's.
+pub(crate) fn profile(e: Engine) -> &'static EngineProfile {
+    use Engine as E;
+    let i = match e {
+        E::DuckDb | E::TrexDb => 0,
+        E::PostgreSql => 1,
+        E::SqlServer | E::Pdw | E::Synapse => 2,
+        E::Sqlite | E::SqliteExtended => 3,
+        E::Redshift => 4,
+        E::Snowflake => 5,
+        E::Oracle => 6,
+        E::Spark => 7,
+        E::BigQuery => 8,
+        E::Hive => 9,
+        E::Impala => 10,
+        E::Netezza => 11,
+        E::Iris => 12,
+        E::Hana => 13,
+    };
+    &ENGINES[i]
+}
+
+/// The SqlRender target side of `e`: every SqlRender dialect has one ([`Engine::Hana`] is not
+/// one).
+#[cfg(feature = "sqlrender")]
+pub(crate) fn target_side(e: Engine) -> &'static TargetSide {
+    // Not a SqlRender dialect: `translate::context` rejects it before any target side is used.
+    profile(e)
+        .target
+        .unwrap_or_else(|| unreachable!("HANA is a target of DuckDB input only"))
+}
+
+/// Every SqlRender target side once, e.g. to register each write dialect.
+#[cfg(feature = "sqlrender")]
+pub(crate) fn target_sides() -> impl Iterator<Item = &'static TargetSide> {
+    ENGINES.iter().filter_map(|p| p.target)
+}
+
+/// The source side of `e`, if its SQL is read.
+pub(crate) fn source_side(e: Engine) -> Option<&'static SourceSide> {
+    profile(e).source.as_ref()
+}
+
+/// The engine and source side `translate_from` knows by `name` ([`SourceSide::names`], exact).
+pub(crate) fn source_named(name: &str) -> Option<(Engine, &'static SourceSide)> {
+    ENGINES.iter().find_map(|p| {
+        let side = p.source.as_ref()?;
+        side.names.contains(&name).then_some((p.engine, side))
+    })
+}
+
+/// How one engine's SQL translates into another's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Route {
+    /// The SqlRender pipeline, reading with the source side's `compatible_reader`.
+    Compatible,
+    /// The source side's verified mappings for the target (`preserving_to`).
+    Preserving,
+    /// The proven translation (`exact_to`), which needs the target's catalog.
+    Exact,
+}
+
+/// The route from `from` to `to` in `mode`; with no mode, the first of Compatible, Preserving
+/// and Exact the pair has. A pair without one is the source side's [`no_route`] error. No
+/// route writes HANA through plain polyglot: DuckDB to HANA is Exact only.
+pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Route, TranslateError> {
+    let Some(side) = source_side(from) else {
+        return Err(no_route(from, to));
+    };
+    let compatible = side.compatible_reader.is_some() && Engine::all().contains(&to);
+    let preserving = side.preserving_to.contains(to);
+    let exact = side.exact_to.contains(&to);
+    let found = match mode {
+        None => [
+            (compatible, Route::Compatible),
+            (preserving, Route::Preserving),
+            (exact, Route::Exact),
+        ]
+        .into_iter()
+        .find_map(|(has, r)| has.then_some(r)),
+        Some(Mode::Compatible) => compatible.then_some(Route::Compatible),
+        Some(Mode::Preserving) => preserving.then_some(Route::Preserving),
+        Some(Mode::Exact) => exact.then_some(Route::Exact),
+    };
+    found.ok_or_else(|| no_route(from, to))
+}
+
+/// The error for a pair without a route: [`TranslateError::Unsupported`] with the source
+/// side's `no_route` construct (a generic one if it has none), naming the target.
+pub(crate) fn no_route(from: Engine, to: Engine) -> TranslateError {
+    let construct = match source_side(from).and_then(|side| side.no_route) {
+        Some(construct) => construct.to_string(),
+        None => format!(
+            "{} to {} has no route",
+            profile(from).display,
+            profile(to).display
+        ),
+    };
+    TranslateError::Unsupported {
+        construct,
+        target: to.name().to_string(),
+    }
+}
+
+/// The source `transpile(sql, read, …)` translates as `translate_from` does, and how: the
+/// engine whose `compatible_reader` is `read` (`"ohdsi"`) runs the SqlRender pipeline, the
+/// engine whose `reader` is `read` and that has verified Preserving targets (`"hana"`) runs
+/// those mappings. Any other `read` (`"tsql"`, `"duckdb"`, …) is plain polyglot: `None`.
+pub(crate) fn transpile_source(read: &str) -> Option<(Engine, Route)> {
+    ENGINES.iter().find_map(|p| {
+        let side = p.source.as_ref()?;
+        if side
+            .compatible_reader
+            .is_some_and(|r| r.eq_ignore_ascii_case(read))
+        {
+            Some((p.engine, Route::Compatible))
+        } else if side.preserving_to != Targets::None && side.reader.eq_ignore_ascii_case(read) {
+            Some((p.engine, Route::Preserving))
+        } else {
+            None
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The engine whose profile `e` shares.
+    fn canonical(e: Engine) -> Engine {
+        match e {
+            Engine::TrexDb => Engine::DuckDb,
+            Engine::Pdw | Engine::Synapse => Engine::SqlServer,
+            Engine::SqliteExtended => Engine::Sqlite,
+            other => other,
+        }
+    }
+
+    #[test]
+    fn every_engine_has_one_profile() {
+        for e in Engine::ALL {
+            let p = profile(e);
+            assert_eq!(p.engine, canonical(e), "{}", e.name());
+            assert!(std::ptr::eq(p, profile(canonical(e))), "{}", e.name());
+            assert!(!p.display.is_empty(), "{}", e.name());
+        }
+        for (a, b) in [
+            (Engine::TrexDb, Engine::DuckDb),
+            (Engine::Pdw, Engine::SqlServer),
+            (Engine::Synapse, Engine::SqlServer),
+            (Engine::SqliteExtended, Engine::Sqlite),
+        ] {
+            assert!(std::ptr::eq(profile(a), profile(b)), "{}", a.name());
+        }
+        // Each entry of the table is some engine's profile, once.
+        for (i, p) in ENGINES.iter().enumerate() {
+            assert!(std::ptr::eq(profile(p.engine), p), "{}", p.engine.name());
+            assert!(
+                ENGINES[..i].iter().all(|q| q.engine != p.engine),
+                "{}",
+                p.engine.name()
+            );
+        }
+    }
+
+    #[test]
+    fn slugs_are_unique_and_plain() {
+        let mut seen = std::collections::HashSet::new();
+        for e in Engine::ALL {
+            let slug = e.slug();
+            assert!(
+                !slug.is_empty() && slug.bytes().all(|b| b.is_ascii_lowercase()),
+                "{slug}"
+            );
+            assert!(seen.insert(slug), "{slug} twice");
+            assert_eq!(slug, e.name().replace(' ', ""));
+        }
+        assert_eq!(Engine::SqlServer.slug(), "sqlserver");
+        assert_eq!(Engine::Hana.slug(), "hana");
+    }
+
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn target_sides_are_the_sqlrender_profiles() {
+        let writers: Vec<&str> = target_sides().map(|s| s.writer).collect();
+        assert_eq!(
+            writers,
+            [
+                "ohdsi-duckdb",
+                "ohdsi-postgresql",
+                "ohdsi-sqlserver",
+                "ohdsi-sqlite",
+                "ohdsi-redshift",
+                "ohdsi-snowflake",
+                "ohdsi-oracle",
+                "ohdsi-spark",
+                "ohdsi-bigquery",
+                "ohdsi-hive",
+                "ohdsi-impala",
+                "ohdsi-netezza",
+                "ohdsi-iris",
+            ]
+        );
+        assert!(profile(Engine::Hana).target.is_none());
+        for &e in Engine::all() {
+            let side = target_side(e);
+            assert!(
+                target_sides().any(|s| std::ptr::eq(s, side)),
+                "{}",
+                e.name()
+            );
+        }
+    }
+
+    #[test]
+    fn source_sides_route_as_translate_from() {
+        use Engine as E;
+        let unsupported = |construct: &str, target: &str| {
+            Err(TranslateError::Unsupported {
+                construct: construct.to_string(),
+                target: target.to_string(),
+            })
+        };
+        let sources: Vec<(Engine, &str)> = ENGINES
+            .iter()
+            .filter_map(|p| Some((p.engine, p.source.as_ref()?.names[0])))
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                (E::DuckDb, "duckdb"),
+                (E::SqlServer, "sql server"),
+                (E::Hana, "hana")
+            ]
+        );
+        for (e, name) in sources {
+            assert_eq!(source_named(name).map(|(found, _)| found), Some(e));
+        }
+        assert!(source_named("mysql").is_none());
+
+        for &to in Engine::all() {
+            assert_eq!(route(E::SqlServer, to, None), Ok(Route::Compatible));
+            assert_eq!(
+                route(E::Hana, to, None).is_ok(),
+                [E::PostgreSql, E::DuckDb, E::TrexDb].contains(&to),
+                "{}",
+                to.name()
+            );
+        }
+        assert_eq!(route(E::Hana, E::DuckDb, None), Ok(Route::Preserving));
+        assert_eq!(
+            route(E::Hana, E::Oracle, None),
+            unsupported(
+                "HANA input (no verified mappings for this target)",
+                "oracle"
+            )
+        );
+        assert_eq!(route(E::DuckDb, E::Hana, None), Ok(Route::Exact));
+        assert_eq!(
+            route(E::DuckDb, E::Hana, Some(Mode::Exact)),
+            Ok(Route::Exact)
+        );
+        // DuckDB to HANA is Exact only: never HANA output through plain polyglot.
+        let no_catalog = "DuckDB input without a HANA catalog (see translate_duckdb_to_hana)";
+        assert_eq!(
+            route(E::DuckDb, E::Hana, Some(Mode::Preserving)),
+            unsupported(no_catalog, "hana")
+        );
+        assert_eq!(
+            route(E::DuckDb, E::PostgreSql, None),
+            unsupported(no_catalog, "postgresql")
+        );
+        for from in [E::SqlServer, E::Hana] {
+            assert!(route(from, E::Hana, None).is_err(), "{}", from.name());
+        }
+        assert_eq!(
+            route(E::Hana, E::DuckDb, Some(Mode::Compatible)),
+            unsupported(
+                "HANA input (no verified mappings for this target)",
+                "duckdb"
+            )
+        );
+        assert_eq!(
+            route(E::Oracle, E::DuckDb, None),
+            unsupported("Oracle to DuckDB has no route", "duckdb")
+        );
+
+        assert_eq!(
+            transpile_source("OHDSI"),
+            Some((E::SqlServer, Route::Compatible))
+        );
+        assert_eq!(transpile_source("hana"), Some((E::Hana, Route::Preserving)));
+        for read in ["tsql", "duckdb", "postgres"] {
+            assert_eq!(transpile_source(read), None, "{read}");
+        }
+    }
+
+    /// The readers the table names are the dialects `ast` registers under those names.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn source_readers_are_the_registered_dialects() {
+        let sql_server = source_side(Engine::SqlServer).unwrap();
+        assert_eq!(
+            sql_server.compatible_reader,
+            Some(crate::ast::ohdsi_dialect::NAME)
+        );
+        assert_eq!(
+            source_side(Engine::Hana).unwrap().reader,
+            crate::ast::hana_dialect::NAME
+        );
+    }
+}

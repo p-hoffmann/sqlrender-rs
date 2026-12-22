@@ -485,7 +485,8 @@ mod tests {
 #[cfg(test)]
 mod convert_styles {
     use crate::ast::transforms::test_util::tr;
-    use crate::dialect::TargetDialect::{self, *};
+    use crate::dialect::TargetDialect;
+    use crate::engine::Engine::*;
 
     fn check(target: TargetDialect, want: [&str; 4]) {
         for (style, want) in ["112", "101", "120", "23"].into_iter().zip(want) {

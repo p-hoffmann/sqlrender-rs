@@ -569,3 +569,64 @@ fn translate_from_rejects_unknown_dialects() {
         ));
     }
 }
+
+/// `translate_from` routes by the engine table; its results and error texts stay as before.
+#[test]
+fn translate_from_routes_by_profile_table() {
+    let d = TranslateOptions::default();
+    let unsupported = |construct: &str, target: &str| {
+        Err(TranslateError::Unsupported {
+            construct: construct.to_string(),
+            target: target.to_string(),
+        })
+    };
+    let no_catalog = "DuckDB input without a HANA catalog (see translate_duckdb_to_hana)";
+    assert_eq!(
+        translate_from("select 1", "duckdb", "postgresql", &d),
+        unsupported(no_catalog, "postgresql")
+    );
+    assert_eq!(
+        translate_from("select 1", "duckdb", "hana", &d),
+        unsupported(no_catalog, "hana")
+    );
+    // The target as the caller wrote it.
+    assert_eq!(
+        translate_from("select 1", "duckdb", " HANA ", &d),
+        unsupported(no_catalog, " HANA ")
+    );
+    for (source, target) in [("duckdb", "nope"), ("sql server", "hana"), ("hana", "hana")] {
+        match translate_from("select 1", source, target, &d) {
+            Err(TranslateError::UnknownDialect(msg)) => assert!(
+                msg.starts_with(&format!("{target} (valid dialects: ")),
+                "{source} -> {target}: {msg}"
+            ),
+            other => panic!("{source} -> {target}: {other:?}"),
+        }
+    }
+    assert_eq!(
+        translate_from("select 1", "mysql", "duckdb", &d),
+        Err(TranslateError::UnknownDialect(
+            "mysql (valid source dialects: sql server, hana, duckdb)".to_string()
+        ))
+    );
+    // As `hana_read::unverified_targets_reject_hana_input` pins it, statement by statement:
+    // blank input has no statement to reject.
+    assert_eq!(
+        translate_from("select 1", "hana", "oracle", &d),
+        unsupported(
+            "HANA input (no verified mappings for this target)",
+            "oracle"
+        )
+    );
+    assert_eq!(translate_from("", "hana", "oracle", &d), Ok(String::new()));
+    assert_eq!(
+        SourceDialect::Hana.targets(),
+        [
+            TargetDialect::PostgreSql,
+            TargetDialect::DuckDb,
+            TargetDialect::TrexDb
+        ]
+    );
+    assert_eq!(SourceDialect::DuckDb.targets(), [TargetDialect::Hana]);
+    assert_eq!(SourceDialect::SqlServer.targets(), supported_dialects());
+}

@@ -49,28 +49,61 @@ pub fn translate_from(
     target: &str,
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
+    use crate::ast::engines::{self, Route, Targets};
     let source: SourceDialect = source.parse()?;
-    if source == SourceDialect::DuckDb {
-        // Its one target, HANA (not a target here), needs the HANA catalog to resolve names. Any
-        // other target name must still be a known one.
-        if !target.trim().eq_ignore_ascii_case("hana") {
-            TargetDialect::from_name(target)?;
-        }
-        return Err(TranslateError::Unsupported {
-            construct: "DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"
-                .to_string(),
-            target: target.to_string(),
-        });
-    }
-    let target = TargetDialect::from_name(target)?;
-    match source {
-        SourceDialect::SqlServer => translate(sql, target, opts),
-        SourceDialect::Hana => {
-            let (out, terminated) = hana_statements(sql, target, opts)?;
+    let (from, side) =
+        engines::source_named(source.name()).expect("every source dialect has a source side");
+    // A SqlRender name, or one of the source's other targets (HANA, for DuckDB input).
+    let to = TargetDialect::from_name(target).or_else(|e| match TargetDialect::lookup(target) {
+        Ok(to) if side.exact_to.contains(&to) => Ok(to),
+        _ => Err(e),
+    })?;
+    let route = match engines::route(from, to, None) {
+        Ok(route) => route,
+        // A source with verified targets only declines each statement for another target
+        // itself: blank input still translates, and the options are checked first.
+        Err(_) if matches!(side.preserving_to, Targets::Only(_)) => Route::Preserving,
+        Err(e) => return Err(as_written(e, target)),
+    };
+    match route {
+        Route::Compatible => translate(sql, to, opts),
+        Route::Preserving => {
+            let (out, terminated) = preserving_statements(from, sql, to, opts)?;
             let out: Vec<Translated> = out.into_iter().map(Some).collect();
             Ok(join(&out, terminated))
         }
-        SourceDialect::DuckDb => unreachable!("returned above"),
+        // Exact needs the target's catalog, which this function does not take (DuckDB to
+        // HANA: `translate_duckdb_to_hana`).
+        Route::Exact => Err(as_written(engines::no_route(from, to), target)),
+    }
+}
+
+#[cfg(feature = "sqlrender")]
+/// `e`, an [`TranslateError::Unsupported`] naming the target, naming it as the caller wrote it.
+fn as_written(e: TranslateError, target: &str) -> TranslateError {
+    match e {
+        TranslateError::Unsupported { construct, .. } => TranslateError::Unsupported {
+            construct,
+            target: target.to_string(),
+        },
+        e => e,
+    }
+}
+
+#[cfg(feature = "sqlrender")]
+/// The Preserving translation of each statement of `sql`, read as `from`'s SQL (split as
+/// [`translate`] splits), and whether the last input statement ended in `;`. HANA's is the one
+/// verified Preserving reader ([`hana_statements`]). Used by [`translate_from`] and
+/// [`crate::transpile()`].
+pub(crate) fn preserving_statements(
+    from: crate::engine::Engine,
+    sql: &str,
+    target: TargetDialect,
+    opts: &TranslateOptions,
+) -> Result<(Vec<String>, bool), TranslateError> {
+    match from {
+        crate::engine::Engine::Hana => hana_statements(sql, target, opts),
+        other => unreachable!("{} has no verified Preserving reader", other.name()),
     }
 }
 
@@ -170,8 +203,8 @@ pub fn translate_duckdb_to_hana_with_params(
 
 #[cfg(feature = "sqlrender")]
 /// The translation of each statement of HANA `sql` (split as [`translate`] splits), and
-/// whether the last input statement ended in `;`. A blank statement is `""`. Used by
-/// [`translate_from`] and [`crate::transpile()`]`(sql, "hana", …)`.
+/// whether the last input statement ended in `;`. A blank statement is `""`. HANA's
+/// [`preserving_statements`], for [`translate_from`] and [`crate::transpile()`]`(sql, "hana", …)`.
 pub(crate) fn hana_statements(
     sql: &str,
     target: TargetDialect,

@@ -1,5 +1,5 @@
 //! OHDSI transforms. Which ones run for a target, and in which order, is its
-//! [`TargetProfile`](super::profile::TargetProfile).
+//! [`TargetSide`](super::engines::TargetSide).
 //!
 //! *Source* transforms run on the parsed T-SQL AST before polyglot's own tsql → target
 //! rewrites; *target* transforms run on polyglot's result right before generation (see the
@@ -72,7 +72,7 @@ pub(crate) const MARKERS: &[&str] = &[
     super::ohdsi_dialect::NOT_TRUE_PARKED,
     super::ohdsi_dialect::NOT_FALSE_PARKED,
     super::ohdsi_dialect::LATERAL_ON_TRUE,
-    super::hana_dialect::PLACEHOLDER_MARK,
+    super::params::protect::PLACEHOLDER_MARK,
 ];
 
 #[cfg(test)]

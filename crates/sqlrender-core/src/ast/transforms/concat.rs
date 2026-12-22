@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn quote_in_literal_becomes_concat() {
         use crate::ast::transforms::test_util::tr;
-        use crate::TargetDialect::Spark;
+        use crate::Engine::Spark;
         assert_eq!(
             tr("SELECT 'it''s', 'x\"y/z''w' FROM t;", Spark),
             "SELECT CONCAT('it','\\047','s'), CONCAT('x\\042y\\/z','\\047','w') FROM t;"
@@ -287,12 +287,12 @@ mod tests {
     #[test]
     fn concat_plus_only_for_strings() {
         use crate::ast::transforms::test_util::tr;
-        use crate::TargetDialect::Spark;
+        use crate::Engine::Spark;
         assert_eq!(tr("SELECT 'a' + c FROM t", Spark), "SELECT 'a' || c FROM t");
         assert_eq!(tr("SELECT 1 + c FROM t", Spark), "SELECT 1 + c FROM t");
         assert_eq!(tr("SELECT a + b FROM t", Spark), "SELECT a + b FROM t");
         // BigQuery: SqlRender's `'@a' + @b FROM` / `@a + '@b'` rows write a `CONCAT`.
-        use crate::TargetDialect::BigQuery;
+        use crate::Engine::BigQuery;
         assert_eq!(
             tr("SELECT 'a' + c FROM t", BigQuery),
             "select CONCAT('a', c) from t"
@@ -306,7 +306,7 @@ mod tests {
         );
         // Impala: SqlRender has no concatenation row, so every `+` stays `+` (Impala rejects
         // `+` on a string, as it rejects SqlRender's output).
-        use crate::TargetDialect::Impala;
+        use crate::Engine::Impala;
         assert_eq!(tr("SELECT 'a' + c FROM t", Impala), "SELECT 'a' + c FROM t");
         assert_eq!(tr("SELECT 1 + c FROM t", Impala), "SELECT 1 + c FROM t");
         assert_eq!(tr("SELECT a + b FROM t", Impala), "SELECT a + b FROM t");
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn concatenation_survives_division_on_sqlite() {
         use crate::ast::transforms::test_util::tr;
-        use crate::TargetDialect::Sqlite;
+        use crate::Engine::Sqlite;
         let out = tr(
             "SELECT 'x' + b AS s, CONCAT(b, 'y') AS t, a / 2 AS r FROM t",
             Sqlite,
@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn sqlite_output_does_not_depend_on_a_division() {
         use crate::ast::transforms::test_util::tr;
-        use crate::TargetDialect::{Sqlite, SqliteExtended};
+        use crate::Engine::{Sqlite, SqliteExtended};
         let selects = [
             "'x' + b",
             "b + 'y' + c",
