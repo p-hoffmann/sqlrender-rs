@@ -1,11 +1,99 @@
 name: probes
-# The differential probe matrix. Registered here so it can be dispatched on branches; the
-# harness itself replaces this job.
+# The differential probe harness (fixtures/probes, crates/sqlrender-core/tests/probes.rs): each
+# probe on DuckDB and, translated, on a live engine, compared by value. A pull request probes the
+# engines its change touches (tools/probes/touched_engines.sh); every engine runs nightly and on
+# dispatch. Engines are named by Engine::slug().
 on:
+  pull_request:
   workflow_dispatch:
+    inputs:
+      engines:
+        description: Engine slugs to probe, comma separated, or all
+        type: string
+        default: all
+  schedule:
+    - cron: "0 2 * * *"
+
+env:
+  CARGO_BUILD_JOBS: 4
 
 jobs:
-  probes:
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      engines: ${{ steps.plan.outputs.engines }}
     steps:
-      - run: echo "No probe matrix on this ref."
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          REQUESTED: ${{ inputs.engines }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            engines=$(tools/probes/touched_engines.sh "$BASE_SHA")
+          elif [ "$EVENT" = workflow_dispatch ] && [ "$REQUESTED" != all ]; then
+            # A comma list of slugs, as a JSON array.
+            case "$REQUESTED" in
+              *[!a-z,]* | "") echo "engines: lower-case slugs separated by commas, or all"; exit 1 ;;
+            esac
+            engines=$(printf '%s' "$REQUESTED" | sed 's/[^,][^,]*/"&"/g; s/^/[/; s/$/]/')
+          else
+            engines=$(tools/probes/touched_engines.sh all)
+          fi
+          echo "engines=$engines" | tee -a "$GITHUB_OUTPUT"
+
+  run:
+    needs: plan
+    if: needs.plan.outputs.engines != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: ${{ fromJSON(needs.plan.outputs.engines) }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pg
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    # SQL Server and Oracle services join here with their executors, as in db-exec.yml.
+    env:
+      PG_URL: postgres://postgres:pg@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      # HANA Express takes several minutes to start; the build runs meanwhile.
+      - uses: ./.github/actions/hana-express
+        if: ${{ matrix.engine == 'hana' }}
+        with:
+          phase: start
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p sqlrender-core --test probes --no-run
+      - uses: ./.github/actions/hana-express
+        if: ${{ matrix.engine == 'hana' }}
+        with:
+          phase: wait
+      # DuckDB runs in process, PostgreSQL from the service once it has an executor.
+      - name: Probe
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          engines=duckdb
+          if [ -e crates/sqlrender-core/tests/common/probe/exec_postgres.rs ]; then
+            engines="$engines,postgresql"
+          fi
+          export PROBE_ENGINES="$engines,$ENGINE"
+          export PROBE_SUMMARY="$GITHUB_STEP_SUMMARY"
+          cargo test -p sqlrender-core --test probes -- --include-ignored --nocapture
