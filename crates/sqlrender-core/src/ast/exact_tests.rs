@@ -74,3 +74,144 @@ mod pair_rules {
         assert_eq!(average(&of(Engine::DuckDb, Engine::Hana), &tinyint()), None);
     }
 }
+
+/// The gaps HANA → DuckDB found in the walker and its stages (each test named after its gap),
+/// run on the walker directly with a plan of the pair, the target's catalog holding the
+/// source's types.
+mod gaps {
+    use crate::ast::engines;
+    use crate::ast::pipeline::{Plan, Stages};
+    use crate::engine::{
+        Catalog, Column, Engine, Mode, NType, NameScope, Options, ParamStyle, Table, Translated,
+    };
+    use crate::error::TranslateError;
+
+    /// Schema `CDM` (DuckDB's `cdm`) with `PERSON(PERSON_ID BIGINT, YEAR_OF_BIRTH INTEGER)`,
+    /// the source's types the same, and `CODES(CODE)`: an `INTEGER` on the target that the
+    /// source holds as text.
+    struct Cdm;
+
+    impl Catalog for Cdm {
+        fn schema(&self, name: &str) -> Option<String> {
+            name.eq_ignore_ascii_case("cdm").then(|| "cdm".to_string())
+        }
+
+        fn table(&self, schema: &str, name: &str) -> Option<Table> {
+            let column = |name: &str, target: &str, source: NType| Column {
+                name: name.to_string(),
+                target_type: target.to_string(),
+                source_type: Some(source),
+            };
+            let int = |bits| NType::Int { bits, signed: true };
+            if schema != "cdm" {
+                return None;
+            }
+            if name.eq_ignore_ascii_case("person") {
+                Some(Table {
+                    name: "person".to_string(),
+                    columns: vec![
+                        column("person_id", "BIGINT", int(64)),
+                        column("year_of_birth", "INTEGER", int(32)),
+                    ],
+                })
+            } else if name.eq_ignore_ascii_case("codes") {
+                Some(Table {
+                    name: "codes".to_string(),
+                    columns: vec![column(
+                        "code",
+                        "INTEGER",
+                        NType::Text {
+                            max_units: None,
+                            fixed: false,
+                        },
+                    )],
+                })
+            } else {
+                None
+            }
+        }
+    }
+
+    /// The Exact plan of HANA → DuckDB.
+    fn plan() -> Plan {
+        Plan {
+            from: engines::profile(Engine::Hana),
+            to: engines::profile(Engine::DuckDb),
+            engines: (Engine::Hana, Engine::DuckDb),
+            mode: Mode::Exact,
+            stages: Stages::direct(),
+        }
+    }
+
+    /// Exact options over [`Cdm`], HANA's session schema `CDM`, one `INTEGER` parameter.
+    fn options(style: ParamStyle) -> Options<'static> {
+        Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            names: NameScope {
+                catalog_alias: None,
+                default_schema: Some("CDM".to_string()),
+            },
+            params: vec![NType::Int {
+                bits: 32,
+                signed: true,
+            }],
+            param_style: style,
+            ..Options::default()
+        }
+    }
+
+    const BY_YEAR: &str =
+        r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" > ? ORDER BY "PERSON_ID""#;
+
+    fn walked(sql: &str, style: ParamStyle) -> Result<Translated, TranslateError> {
+        super::super::translate(sql, &plan(), &options(style))
+    }
+
+    /// HANA numbers its `?` in the order they appear: each is protected as `$n` before the
+    /// reader, and bound to its parameter.
+    #[test]
+    fn gap_question_parameters() {
+        let t = walked(BY_YEAR, ParamStyle::Question).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.binds, [0]);
+        assert!(t.statements[0].contains('?'), "{:?}", t.statements);
+    }
+
+    /// A target that reads `$n` gets each parameter written `$k`, numbered in order.
+    #[test]
+    fn gap_dollar_output() {
+        let t = walked(BY_YEAR, ParamStyle::Dollar).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.binds, [0]);
+        let sql = &t.statements[0];
+        assert!(sql.contains("$1") && !sql.contains('?'), "{sql}");
+    }
+
+    /// The source's own type of a column (the catalog's `source_type`) is the one the rules
+    /// read: text compared with an integer declines, though the target's column is an integer.
+    #[test]
+    fn gap_catalog_source_types() {
+        let compared = walked(
+            r#"SELECT "CODE" FROM "CDM"."CODES" WHERE "CODE" = 1"#,
+            ParamStyle::Question,
+        );
+        assert!(
+            matches!(compared, Err(TranslateError::Unsupported { .. })),
+            "{compared:?}"
+        );
+    }
+
+    /// The engine API runs the Exact stages for HANA → DuckDB (no longer DuckDB → HANA only),
+    /// under the native view, with the source types the catalog gives.
+    #[test]
+    fn gap_exact_pairs() {
+        let t = crate::engine::translate(
+            BY_YEAR,
+            Engine::Hana,
+            Engine::DuckDb,
+            &options(ParamStyle::Dollar),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.mode, Mode::Exact);
+        assert_eq!(t.binds, [0]);
+    }
+}

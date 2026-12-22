@@ -9,8 +9,8 @@
 //!   (`crate::translate_from`), and otherwise, for two engines with a polyglot dialect each
 //!   (never to HANA), polyglot's transpilation, raising on every construct it knows the target
 //!   lacks;
-//! - [`Mode::Exact`]: DuckDB over HANA, proven to return DuckDB's rows
-//!   (`crate::translate_duckdb_to_hana`); it needs the target's [`Catalog`].
+//! - [`Mode::Exact`]: DuckDB over HANA (`crate::translate_duckdb_to_hana`) and HANA to DuckDB,
+//!   proven to return the source's rows; it needs the target's [`Catalog`].
 //!
 //! The crate root re-exports [`translate()`] as `translate_between`.
 
@@ -37,8 +37,8 @@ pub(crate) mod types;
 
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 pub use api::{
-    capabilities, translate, Admission, Catalog, Column, Fallback, NameScope, Options, OutputNames,
-    Table, Translated, ValueRule,
+    capabilities, column_type, translate, Admission, Catalog, Column, Fallback, NameScope, Options,
+    OutputNames, Table, Translated, ValueRule,
 };
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 pub use capabilities::{Capabilities, Construct, Rewrite, Support, TypeClass, Verdict};

@@ -577,7 +577,8 @@ impl Translator<'_> {
     }
 
     /// A table of `FROM` or `JOIN`, written for the target, its [`Source`] added to `sources`:
-    /// each catalog column as the view shows the source its target type.
+    /// each catalog column of the source type the catalog gives, else as the view shows the
+    /// source its target type.
     pub(super) fn table(
         &self,
         e: Expression,
@@ -643,7 +644,17 @@ impl Translator<'_> {
                         .columns
                         .into_iter()
                         .map(|c| {
-                            let typed = Typed::column(self.view, column_type(&c.target_type));
+                            // The source's own type where the catalog gives it (the source
+                            // reads its own table of the same name), else the view's.
+                            let dst = column_type(&c.target_type);
+                            let typed = match c.source_type {
+                                Some(src) => Typed {
+                                    src,
+                                    dst,
+                                    cast_dst: None,
+                                },
+                                None => Typed::column(self.view, dst),
+                            };
                             Col {
                                 name: c.name,
                                 as_double: typed.cast_dst.is_some(),

@@ -61,8 +61,9 @@ pub struct Options<'a> {
     pub params: Vec<NType>,
     /// How parameters are written in the output. The only parameter style a translation
     /// reads: [`TranslateOptions::param_style`] is not. A route that cannot write it declines
-    /// ([`Mode::Exact`] writes `?` only; polyglot's `Preserving` route declines input with a
-    /// parameter).
+    /// ([`Mode::Exact`] writes the styles the target reads: `?`, and `$n` numbered in order of
+    /// appearance where the target has them; polyglot's `Preserving` route declines input with
+    /// a parameter).
     pub param_style: ParamStyle,
     /// How the result's columns are named.
     pub output: OutputNames,
@@ -251,10 +252,20 @@ pub struct Column {
     /// The target's name of the column's type (HANA: `DATA_TYPE_NAME`, such as `INTEGER` or
     /// `NVARCHAR`).
     pub target_type: String,
-    /// The type the source engine sees, where the caller knows it; `None`: the one the
-    /// [`Options::view`] gives. An `Exact` translation declines a table with a column that has
-    /// one: it reads every column through the view.
+    /// The type the source engine sees, where the caller knows it (the source's own table of
+    /// the same name: [`column_type`] of its type name); `None`: the one the [`Options::view`]
+    /// gives. Under a view other than [`views::NATIVE`] an `Exact` translation declines a
+    /// table with a column that has one: it reads every column through the view.
     pub source_type: Option<NType>,
+}
+
+/// `engine`'s type of a column whose type is named `name` in its catalog (HANA's
+/// `DATA_TYPE_NAME`, DuckDB's `data_type`), for [`Column::source_type`]; `None` for an engine
+/// whose semantics are not known.
+pub fn column_type(engine: Engine, name: &str) -> Option<NType> {
+    engines::profile(engine)
+        .semantics
+        .map(|semantics| (semantics.column_type)(name))
 }
 
 /// The modes `from` → `to` has, as [`translate`] routes them, and how the pair's derived
@@ -289,7 +300,8 @@ pub fn capabilities(from: Engine, to: Engine) -> Capabilities {
 ///   source's `Unsupported` error.
 /// - [`Mode::Exact`] runs the pair's proven translation (DuckDB to HANA: exactly
 ///   `crate::translate_duckdb_to_hana_with_params` with [`views::TREX_HANA_SCAN`] and
-///   [`OutputNames::Positional`]). Without [`Options::catalog`] it runs `Preserving` where the
+///   [`OutputNames::Positional`]; HANA to DuckDB with [`views::NATIVE`] and the source types
+///   in the catalog). Without [`Options::catalog`] it runs `Preserving` where the
 ///   pair has a `Preserving` route, else it is the source's `Unsupported` error. A pair
 ///   without a proven translation is `Unsupported`
 ///   (`"<from> to <to> has no proven semantics (Exact)"`), and what the proven translation
@@ -299,8 +311,8 @@ pub fn capabilities(from: Engine, to: Engine) -> Capabilities {
 ///
 /// An option the route that runs cannot honour is [`TranslateError::Unsupported`], naming the
 /// option, never ignored: [`Options::params`] outside `Exact`, `Options::sqlrender` and input
-/// with a parameter on polyglot's `Preserving` route, an [`Options::param_style`] other than
-/// [`ParamStyle::Question`] in `Exact`.
+/// with a parameter on polyglot's `Preserving` route, an [`Options::param_style`] the target
+/// does not read in `Exact`.
 pub fn translate(
     sql: &str,
     from: Engine,

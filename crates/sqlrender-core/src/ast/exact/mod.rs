@@ -1,8 +1,11 @@
 //! The generic walker of `Exact` mode: a statement of the source engine rebuilt node by node
 //! where the pair's rules (`engine::rules::Pair`, derived from both engines' semantics and the
-//! source's view of the target's columns) say both engines give the same result. Its one pair
-//! so far is DuckDB SQL pushed down to SAP HANA (see [`crate::translate_duckdb_to_hana()`]),
-//! which the rest of this documentation describes.
+//! source's view of the target's columns) say both engines give the same result. Its first
+//! pair is DuckDB SQL pushed down to SAP HANA (see [`crate::translate_duckdb_to_hana()`]),
+//! which the rest of this documentation describes; HANA SQL to DuckDB runs the same walker by
+//! that pair's rules, each engine reading its own tables (the catalog gives the source's types),
+//! HANA's `?` numbered for its reader first (`params::protect`), and the parameters written as
+//! the target reads them (`?`, or `$n` in order of appearance).
 //!
 //! The statement is parsed by polyglot's DuckDB reader and rebuilt node by node; what is
 //! rebuilt then goes through polyglot's DuckDB → HANA rewrites
@@ -331,9 +334,11 @@ mod tests;
 
 use super::is_parse_error;
 use super::params::place::place;
+use super::params::protect::protect;
 use super::pipeline::{record, Plan, Stage};
 use super::spelling::normalise_pair;
 use crate::engine::rules::pair;
+use crate::engine::semantics::Question;
 use crate::engine::types::NType;
 use crate::engine::{Admission, Mode, Options, Translated, ValueRule};
 use crate::error::TranslateError;
@@ -376,6 +381,24 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
         used: opts.params.iter().map(|_| Cell::new(false)).collect(),
         upper: Cell::new(false),
     };
+    // The protect stage (recorded by the caller): a source that numbers its `?` parameters in
+    // the order they appear has each written `$n` for its reader, as the walker reads them
+    // (`params::protect`; a `$$NAME$$` placeholder becomes a quoted name no catalog has).
+    let protected;
+    let sql = if pair.from.params.question == Question::Positional {
+        protected = protect(sql, &Default::default(), 0, plan.to.engine)
+            .map_err(|e| match e {
+                polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {
+                    construct: feature,
+                    target: plan.to.engine.name().to_string(),
+                },
+                other => super::engine_error(&other),
+            })?
+            .0;
+        protected.as_str()
+    } else {
+        sql
+    };
     record(Stage::Parse);
     let statements = super::parse_builtin(sql, plan.from.base).map_err(|e| {
         if is_parse_error(&e) {
@@ -416,7 +439,7 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
     })?;
     record(Stage::Generate);
     record(Stage::Bind);
-    let (sql, binds) = place(written, plan.to.base)?;
+    let (sql, binds) = place(written, plan.to.base, opts.param_style)?;
     // With an `upper` the case-mapping override admits only with ASCII text parameters, every
     // text parameter takes ASCII values only (see "Case mapping"): a parameter may reach `upper`
     // through a derived table, a `WITH` column or an expression, which the AST does not trace
