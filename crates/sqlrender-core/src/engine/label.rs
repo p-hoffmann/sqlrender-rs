@@ -133,6 +133,10 @@ mod tests {
             "NCLOB",
             "BLOB",
             "VARBINARY",
+            "integer",
+            " nvarchar ",
+            "Decimal",
+            "timestamp",
         ];
         for name in names {
             let t = Typed::column(&views::TREX_HANA_SCAN, hana_column_type(name));

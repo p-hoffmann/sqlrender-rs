@@ -53,7 +53,9 @@ impl NType {
     /// after the point, a text into one at least as long with the same padding, a date into a
     /// timestamp (its midnight), a timestamp into one with as many fractional digits. A type
     /// with an unknown bound (a `None` precision or length) is exactly into one only where no
-    /// bound is needed. Never for [`NType::Opaque`].
+    /// bound is needed. Never for [`NType::Opaque`]. The value only: a date as a timestamp is
+    /// the same instant, but its output (type and text) differs. Text lengths are compared as
+    /// given, whatever unit each engine counts in.
     pub fn exactly_into(&self, other: &NType) -> bool {
         use NType::*;
         match (self, other) {
@@ -106,10 +108,15 @@ impl NType {
     /// Whether every value of `self` lies within the range of `other` (between its least and
     /// its greatest value), though perhaps not exactly one of its values: an integer that
     /// fits, any integer of at most 127 magnitude bits into a 32-bit float and any into a
-    /// 64-bit float, a decimal whose digits before the point fit, a text no longer than the
-    /// other's longest, a date into a timestamp, a timestamp into a timestamp. A type with an
-    /// unknown bound is within one only where no bound is needed. Never for
+    /// 64-bit float, a decimal of known precision and scale whose digits before the point fit
+    /// (a decimal without a scale floats: its exponent has no bound here), a text no longer
+    /// than the other's longest, a date into a timestamp, a timestamp into a timestamp. A type
+    /// with an unknown bound is within one only where no bound is needed. Never for
     /// [`NType::Opaque`].
+    ///
+    /// Type-level only: the value ranges of an engine's dates and timestamps (HANA's 0001 to
+    /// 9999, DuckDB's wider) belong to its semantics, and text lengths are compared as given,
+    /// whatever unit each engine counts in.
     pub fn range_within(&self, other: &NType) -> bool {
         use NType::*;
         match (self, other) {
@@ -132,21 +139,27 @@ impl NType {
             (
                 Decimal {
                     precision: Some(p),
-                    scale,
+                    scale: Some(s),
                 },
                 Int { bits, signed: true },
-            ) => p.saturating_sub(scale.unwrap_or(0)) <= full_digits(*bits),
+            ) => p.saturating_sub(*s) <= full_digits(*bits),
             (
                 Decimal {
                     precision: Some(p),
-                    scale: s,
+                    scale: Some(s),
                 },
                 Decimal {
                     precision: Some(q),
                     scale: t,
                 },
-            ) => p.saturating_sub(s.unwrap_or(0)) <= q.saturating_sub(t.unwrap_or(0)),
-            (Decimal { .. }, Float { bits }) => *bits >= 64,
+            ) => p.saturating_sub(*s) <= q.saturating_sub(t.unwrap_or(0)),
+            (
+                Decimal {
+                    precision: Some(p),
+                    scale: Some(s),
+                },
+                Float { bits },
+            ) => *bits >= 32 && p.saturating_sub(*s) <= 38,
             (Float { bits: a }, Float { bits: b }) => a <= b,
             (Text { max_units: a, .. }, Text { max_units: b, .. }) => fits(*a, *b),
             (Date, Timestamp { .. }) | (Timestamp { .. }, Timestamp { .. }) => true,
@@ -258,12 +271,10 @@ pub(crate) fn hana_column_type(name: &str) -> NType {
             bits: 64,
             signed: true,
         },
-        "DECIMAL" => NType::Decimal {
+        // Both float (no fixed scale) without a declared precision: SMALLDECIMAL's exponent
+        // reaches 368, DECIMAL's 6144.
+        "DECIMAL" | "SMALLDECIMAL" => NType::Decimal {
             precision: None,
-            scale: None,
-        },
-        "SMALLDECIMAL" => NType::Decimal {
-            precision: Some(16),
             scale: None,
         },
         "DOUBLE" => NType::Float { bits: 64 },
@@ -418,6 +429,18 @@ mod tests {
         assert!(!decimal(4, 1).exactly_into(&int(32, true)));
         assert!(decimal(4, 1).range_within(&int(16, true)));
         assert!(decimal(18, 2).exactly_into(&decimal(20, 4)));
+        let floating = |precision| NType::Decimal {
+            precision,
+            scale: None,
+        };
+        assert_eq!(hana_column_type("SMALLDECIMAL"), floating(None));
+        assert!(!hana_column_type("SMALLDECIMAL").range_within(&int(64, true)));
+        assert!(!floating(Some(16)).range_within(&int(64, true)));
+        assert!(!floating(Some(16)).range_within(&decimal(38, 0)));
+        assert!(!floating(None).range_within(&NType::Float { bits: 64 }));
+        assert!(!floating(Some(16)).range_within(&NType::Float { bits: 64 }));
+        assert!(decimal(38, 0).range_within(&NType::Float { bits: 64 }));
+        assert!(!decimal(39, 0).range_within(&NType::Float { bits: 64 }));
         assert!(!decimal(18, 2).exactly_into(&decimal(18, 4)));
     }
 
