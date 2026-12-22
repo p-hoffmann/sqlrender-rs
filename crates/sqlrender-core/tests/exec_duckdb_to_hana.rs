@@ -1,6 +1,6 @@
 //! DuckDB → HANA translations checked by value: each probe of
 //! `fixtures/duckdb_to_hana/probes.jsonl` runs on DuckDB (the truth) and, translated by
-//! [`translate_duckdb_to_hana`], on HANA Express, both seeded from
+//! [`translate_duckdb_to_hana_with_params`], on HANA Express, both seeded from
 //! `fixtures/duckdb_to_hana/seed.sql`. The results must be equal: the same columns and the same
 //! rows (as a multiset, or in order when the probe's `ORDER BY` determines it).
 //!
@@ -47,6 +47,21 @@
 //!   construct containing the probe's `"declines"` text.
 //! - `"expect": "hana-error"`: translated, DuckDB returns its rows, and HANA raises an error whose
 //!   code and text contain the probe's `"error"` text (trex then falls back to the DuckDB path).
+//! - `"expect": "not-admitted"`: translated, but [`PushdownSql::admits`] rejects the probe's
+//!   parameter values, so trex runs the statement on DuckDB. On HANA Express the probe still runs
+//!   on both engines, and whether they would agree is reported, without failing.
+//!
+//! ## Parameters
+//!
+//! A probe with `"params"` (`[{"type": "VARCHAR", "value": "ss"}, {"type": "INTEGER", "value":
+//! null}, …]`, `$1` first) is translated with those DuckDB types
+//! ([`translate_duckdb_to_hana_with_params`]). DuckDB runs it prepared, the values bound
+//! (`DESCRIBE`, which binds none, reads it with each `$n` as `CAST(NULL AS type)`); HANA runs the
+//! translation prepared, through hdbconnect, each `?` bound to the value of the parameter
+//! [`PushdownSql::binds`] names (a text as a string, an integer as an `i64`, `NULL`), as trex
+//! binds them. An `agrees` probe's values must be admitted ([`PushdownSql::admits`]). Failure
+//! messages name a probe's parameters by type, never by value: with parameters, an engine's
+//! error shows its kind only and differing rows their number only.
 //!
 //! `"note"` says why a probe is as it is.
 //!
@@ -68,9 +83,13 @@
 
 use duckdb::types::{TimeUnit, Value};
 use hdbconnect::{HdbValue, TypeId};
-use serde::Deserialize;
+use polyglot_sql::expressions::{Cast, DataType, Null};
+use polyglot_sql::traversal::transform_all;
+use polyglot_sql::{Dialect, DialectType, Expression};
+use serde::{Deserialize, Serialize};
 use sqlrender_core::{
-    translate_duckdb_to_hana, HanaCatalog, HanaColumn, HanaTable, PushdownSql, TranslateError,
+    translate_duckdb_to_hana_with_params, DuckDbParamType, HanaCatalog, HanaColumn, HanaTable,
+    ParamValue, PushdownSql, TranslateError,
 };
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -88,6 +107,10 @@ struct Probe {
     /// The probe's `ORDER BY` determines the order of every row: compare row sequences.
     #[serde(default)]
     ordered: bool,
+    /// For an `agrees` probe whose HANA SQL has a top-level `ORDER BY` that leaves ties (so
+    /// not `ordered`): compare as a multiset anyway. The `note` gives the reason.
+    #[serde(default)]
+    ties: bool,
     /// For `unsupported`: text the decline's construct contains.
     #[serde(default)]
     declines: Option<String>,
@@ -103,6 +126,141 @@ struct Probe {
     /// Why the probe is as it is.
     #[serde(default)]
     note: Option<String>,
+    /// The parameters `$1` … (see "Parameters").
+    #[serde(default)]
+    params: Vec<ProbeParam>,
+}
+
+/// A parameter of a probe: its DuckDB type and its value (`null`, a string or an integer).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProbeParam {
+    #[serde(rename = "type")]
+    param_type: String,
+    value: serde_json::Value,
+}
+
+/// The type, never the value.
+impl std::fmt::Debug for ProbeParam {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ProbeParam({}, <redacted>)", self.param_type)
+    }
+}
+
+/// A value as hdbconnect binds it: `None` is `NULL`.
+#[derive(Clone, Serialize)]
+#[serde(untagged)]
+enum Bound {
+    Text(String),
+    Integer(i64),
+}
+
+/// The kind and a text's length, never the value.
+impl std::fmt::Debug for Bound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Bound::Text(s) => write!(f, "Text(<{} bytes>)", s.len()),
+            Bound::Integer(_) => f.write_str("Integer(<redacted>)"),
+        }
+    }
+}
+
+impl ProbeParam {
+    fn duckdb_type(&self) -> DuckDbParamType {
+        DuckDbParamType::from_duckdb(&self.param_type)
+    }
+
+    /// The value as the pushdown checks it.
+    fn value(&self) -> ParamValue<'_> {
+        match &self.value {
+            serde_json::Value::Null => ParamValue::Null,
+            serde_json::Value::String(s) => ParamValue::Text(s),
+            serde_json::Value::Number(n) => ParamValue::Integer(
+                n.as_i64()
+                    .unwrap_or_else(|| panic!("a {} parameter: not an i64", self.param_type)),
+            ),
+            _ => panic!(
+                "a {} parameter: neither null, a string nor an integer",
+                self.param_type
+            ),
+        }
+    }
+
+    /// The value as DuckDB binds it, of the parameter's type.
+    fn duckdb_value(&self) -> Value {
+        let range = || format!("a {} parameter out of range", self.param_type);
+        let int = |n: i64| -> Value {
+            match self.duckdb_type() {
+                DuckDbParamType::TinyInt => {
+                    Value::TinyInt(i8::try_from(n).unwrap_or_else(|_| panic!("{}", range())))
+                }
+                DuckDbParamType::SmallInt => {
+                    Value::SmallInt(i16::try_from(n).unwrap_or_else(|_| panic!("{}", range())))
+                }
+                DuckDbParamType::Integer => {
+                    Value::Int(i32::try_from(n).unwrap_or_else(|_| panic!("{}", range())))
+                }
+                _ => Value::BigInt(n),
+            }
+        };
+        match self.value() {
+            ParamValue::Null => Value::Null,
+            ParamValue::Text(s) => Value::Text(s.to_string()),
+            ParamValue::Integer(n) => int(n),
+        }
+    }
+
+    /// The value as hdbconnect binds it.
+    fn bound(&self) -> Option<Bound> {
+        match self.value() {
+            ParamValue::Null => None,
+            ParamValue::Text(s) => Some(Bound::Text(s.to_string())),
+            ParamValue::Integer(n) => Some(Bound::Integer(n)),
+        }
+    }
+
+    /// `CAST(NULL AS type)` for DuckDB's `DESCRIBE`: the parameter's type, without its value.
+    fn typed_null(&self) -> Expression {
+        let to = match self.duckdb_type() {
+            DuckDbParamType::Varchar => DataType::VarChar {
+                length: None,
+                parenthesized_length: false,
+            },
+            DuckDbParamType::TinyInt => DataType::TinyInt { length: None },
+            DuckDbParamType::SmallInt => DataType::SmallInt { length: None },
+            DuckDbParamType::Integer => DataType::Int {
+                length: None,
+                integer_spelling: true,
+            },
+            DuckDbParamType::BigInt => DataType::BigInt { length: None },
+            DuckDbParamType::Other => panic!("a parameter of type {}", self.param_type),
+        };
+        Expression::Cast(Box::new(Cast {
+            this: Expression::Null(Null),
+            to,
+            trailing_comments: Vec::new(),
+            double_colon_syntax: false,
+            format: None,
+            default: None,
+            inferred_type: None,
+        }))
+    }
+}
+
+impl Probe {
+    fn types(&self) -> Vec<DuckDbParamType> {
+        self.params.iter().map(ProbeParam::duckdb_type).collect()
+    }
+
+    fn values(&self) -> Vec<ParamValue<'_>> {
+        self.params.iter().map(ProbeParam::value).collect()
+    }
+
+    /// The parameters by type, for messages (never their values).
+    fn param_types(&self) -> String {
+        let types: Vec<&str> = self.params.iter().map(|p| p.param_type.as_str()).collect();
+        types.join(", ")
+    }
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
@@ -122,6 +280,9 @@ enum Expect {
     /// path on a HANA error (`on` mode), so the result is still DuckDB's. Reported as a finding.
     #[serde(rename = "hana-error")]
     HanaError,
+    /// Translated, but the probe's parameter values are not admitted (trex runs it on DuckDB).
+    #[serde(rename = "not-admitted")]
+    NotAdmitted,
 }
 
 fn fixture(name: &str) -> PathBuf {
@@ -161,6 +322,17 @@ fn probes() -> Vec<Probe> {
         assert!(
             !p.approx || p.note.is_some(),
             "{}: `approx` needs a `note` saying why",
+            p.id
+        );
+        for param in &p.params {
+            if p.expect != Expect::Unsupported {
+                // Each value must read as its type (panics otherwise).
+                let _ = param.duckdb_value();
+            }
+        }
+        assert!(
+            p.expect != Expect::NotAdmitted || !p.params.is_empty(),
+            "{}: `not-admitted` without parameters",
             p.id
         );
     }
@@ -492,28 +664,74 @@ struct Rows<T, Ty> {
     rows: Vec<Vec<T>>,
 }
 
-/// The probe's result on DuckDB, its column names and types as `DESCRIBE` gives them.
-fn duckdb_rows(conn: &duckdb::Connection, sql: &str) -> Result<Rows<Value, String>, String> {
+/// `sql` with each `$n` as `CAST(NULL AS type)` of `params[n - 1]`, for `DESCRIBE`, which
+/// binds no parameters: the same column types as the prepared statement, and no value in the
+/// SQL text (nor in an error quoting it).
+fn typed_nulls(sql: &str, params: &[ProbeParam]) -> Result<String, String> {
+    if params.is_empty() {
+        return Ok(sql.to_string());
+    }
+    let dialect = Dialect::get(DialectType::DuckDB);
+    let statements = dialect.parse(sql).map_err(|e| e.to_string())?;
+    let [statement] =
+        <[Expression; 1]>::try_from(statements).map_err(|s| format!("{} statements", s.len()))?;
+    let out = transform_all(statement, &|e| {
+        Ok(match e {
+            Expression::Parameter(p) => {
+                match p
+                    .index
+                    .and_then(|i| params.get((i as usize).checked_sub(1)?))
+                {
+                    Some(param) => param.typed_null(),
+                    None => Expression::Parameter(p),
+                }
+            }
+            other => other,
+        })
+    })
+    .map_err(|e| e.to_string())?;
+    dialect.generate(&out).map_err(|e| e.to_string())
+}
+
+/// The probe's result on DuckDB (prepared, its parameters bound), its column names and types
+/// as `DESCRIBE` gives them.
+fn duckdb_rows(conn: &duckdb::Connection, probe: &Probe) -> Result<Rows<Value, String>, String> {
+    duckdb_rows_of(conn, &probe.sql, &probe.params)
+}
+
+fn duckdb_rows_of(
+    conn: &duckdb::Connection,
+    sql: &str,
+    params: &[ProbeParam],
+) -> Result<Rows<Value, String>, String> {
+    let described = typed_nulls(sql, params).map_err(|e| format!("DESCRIBE: {e}"))?;
     let mut describe = conn
-        .prepare(&format!("DESCRIBE {sql}"))
+        .prepare(&format!("DESCRIBE {described}"))
         .map_err(|e| format!("DESCRIBE: {e}"))?;
     let columns: Vec<(String, String)> = describe
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
         .and_then(|rows| rows.collect())
         .map_err(|e| format!("DESCRIBE: {e}"))?;
     let (names, types) = columns.into_iter().unzip();
-    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let n = row.as_ref().column_count();
-        out.push(
-            (0..n)
-                .map(|i| row.get::<_, Value>(i))
-                .collect::<duckdb::Result<Vec<_>>>()
-                .map_err(|e| e.to_string())?,
-        );
-    }
+    let values: Vec<Value> = params.iter().map(ProbeParam::duckdb_value).collect();
+    let run = || -> Result<Vec<Vec<Value>>, String> {
+        let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+        let mut rows = stmt
+            .query(duckdb::params_from_iter(values))
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            let n = row.as_ref().column_count();
+            out.push(
+                (0..n)
+                    .map(|i| row.get::<_, Value>(i))
+                    .collect::<duckdb::Result<Vec<_>>>()
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        Ok(out)
+    };
+    let out = run().map_err(|e| withheld(e, params))?;
     Ok(Rows {
         names,
         types,
@@ -521,12 +739,47 @@ fn duckdb_rows(conn: &duckdb::Connection, sql: &str) -> Result<Rows<Value, Strin
     })
 }
 
-/// The translation's result on HANA, its column names and HANA types.
+/// The translation's result on HANA, its column names and HANA types: prepared, each `?` bound
+/// to the value of the parameter [`PushdownSql::binds`] names, where the probe has parameters.
 fn hana_rows(
     conn: &hdbconnect::Connection,
-    sql: &str,
+    pushdown: &PushdownSql,
+    params: &[ProbeParam],
 ) -> Result<Rows<HdbValue<'static>, TypeId>, String> {
-    let rs = conn.query(sql).map_err(|e| hana_error(&e))?;
+    if params.is_empty() {
+        let rs = conn
+            .query(pushdown.sql.as_str())
+            .map_err(|e| hana_error(&e))?;
+        return hana_result(rs);
+    }
+    let values: Vec<Option<Bound>> = pushdown.binds.iter().map(|&i| params[i].bound()).collect();
+    let mut stmt = conn
+        .prepare(pushdown.sql.as_str())
+        .map_err(|e| hana_error(&e))?;
+    let mut run = || -> Result<Rows<HdbValue<'static>, TypeId>, String> {
+        let response = stmt.execute(&values).map_err(|e| hana_error(&e))?;
+        hana_result(response.into_result_set().map_err(|e| hana_error(&e))?)
+    };
+    run().map_err(|e| withheld(e, params))
+}
+
+/// An error of a statement run with parameter values: its kind (DuckDB's `… Error`, HANA's
+/// `[code]`) without its message, which may quote a value. Unchanged without parameters.
+fn withheld(e: String, params: &[ProbeParam]) -> String {
+    if params.is_empty() {
+        return e;
+    }
+    let kind = match e.strip_prefix('[') {
+        Some(rest) => rest.split_once(']').map(|(code, _)| format!("[{code}]")),
+        None => e.split_once(':').map(|(kind, _)| kind.to_string()),
+    };
+    format!(
+        "{} (message withheld: the statement ran with parameter values)",
+        kind.unwrap_or_else(|| "error".to_string())
+    )
+}
+
+fn hana_result(rs: hdbconnect::ResultSet) -> Result<Rows<HdbValue<'static>, TypeId>, String> {
     let metadata = rs.metadata();
     let names = metadata
         .iter()
@@ -573,7 +826,8 @@ fn trex_type(t: TypeId) -> &'static str {
 /// Whether a HANA result column of type `hana`, through `map_hana_type`, has DuckDB's type
 /// `duck` up to a difference trex's outer `CAST` to `duck` removes without changing a value:
 ///
-/// - another integer type: a wider one (`SMALLINT` → `INTEGER` → `BIGINT` → `HUGEINT`), or a
+/// - another integer type: a wider one (`TINYINT` → `SMALLINT` → `INTEGER` → `BIGINT` →
+///   `HUGEINT`, `TINYINT` only of a parameter), or a
 ///   narrower one, which HANA may return where DuckDB keeps `SMALLINT` (`s + 1`, `INTEGER` on
 ///   HANA): the values are compared as numbers, and a value outside DuckDB's type fails trex's
 ///   cast where DuckDB fails too (it overflows);
@@ -582,7 +836,7 @@ fn trex_type(t: TypeId) -> &'static str {
 ///
 /// Nothing else: no text to a number or date, no `DOUBLE` to an integer or `DECIMAL`.
 fn cast_removes(hana: TypeId, duck: &str) -> bool {
-    const INTEGERS: [&str; 4] = ["SMALLINT", "INTEGER", "BIGINT", "HUGEINT"];
+    const INTEGERS: [&str; 5] = ["TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT"];
     let mapped = trex_type(hana);
     let rank = |t: &str| INTEGERS.iter().position(|i| *i == t);
     mapped == duck
@@ -875,11 +1129,28 @@ enum Outcome {
     Unsupported,
     /// A HANA error, as the probe expects.
     HanaError(String),
+    /// Translated, the values not admitted, as the probe expects; whether HANA would agree.
+    NotAdmitted(String),
     Failed(String),
 }
 
 fn translate(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, TranslateError> {
-    translate_duckdb_to_hana(&probe.sql, ALIAS, None, catalog)
+    translate_duckdb_to_hana_with_params(&probe.sql, ALIAS, None, catalog, &probe.types())
+}
+
+/// A failure when the probe's parameter values are admitted and it says they are not, or the
+/// reverse.
+fn admission(probe: &Probe, pushdown: &PushdownSql) -> Option<Outcome> {
+    let admitted = pushdown.admits(&probe.values());
+    let expected = probe.expect != Expect::NotAdmitted;
+    (admitted != expected).then(|| {
+        Outcome::Failed(format!(
+            "the values of the parameters ({}) are {}admitted, the probe says {}",
+            probe.param_types(),
+            if admitted { "" } else { "not " },
+            if expected { "agrees" } else { "not-admitted" },
+        ))
+    })
 }
 
 /// The probe's translation, or its outcome when there is nothing to run.
@@ -899,17 +1170,120 @@ fn translation(probe: &Probe, catalog: &Catalog) -> Result<PushdownSql, Outcome>
         (Expect::Unsupported, other) => Err(Outcome::Failed(format!(
             "expected Unsupported, got {other:?}"
         ))),
-        (Expect::Agrees | Expect::HanaError, Err(e)) => {
+        (Expect::Agrees | Expect::HanaError | Expect::NotAdmitted, Err(e)) => {
             Err(Outcome::Failed(format!("not translated: {e:?}")))
         }
-        (Expect::Agrees | Expect::HanaError, Ok(pushdown)) => Ok(pushdown),
+        (Expect::Agrees | Expect::HanaError | Expect::NotAdmitted, Ok(pushdown)) => {
+            if let Some(failed) = admission(probe, &pushdown) {
+                return Err(failed);
+            }
+            if probe.expect == Expect::Agrees {
+                if let Some(failed) = order_check(probe, &pushdown.sql) {
+                    return Err(Outcome::Failed(failed));
+                }
+            }
+            Ok(pushdown)
+        }
     }
+}
+
+/// For an `agrees` probe: a top-level `ORDER BY` in the HANA SQL needs `ordered` (compare row
+/// sequences) or `ties` with the reason in `note`, so that no written order goes unchecked.
+fn order_check(probe: &Probe, hana_sql: &str) -> Option<String> {
+    let top = top_level_order_by(hana_sql);
+    let noted = probe.note.as_deref().is_some_and(|n| !n.trim().is_empty());
+    match (top, probe.ordered, probe.ties) {
+        (_, true, true) => Some("both `ordered` and `ties`".into()),
+        (true, false, false) => Some(format!(
+            "the HANA SQL has a top-level ORDER BY: set `ordered`, or `ties` with the reason \
+             in `note`\n    HANA SQL: {hana_sql}"
+        )),
+        (true, false, true) if !noted => Some("`ties` without the reason in `note`".into()),
+        (false, _, true) => Some(format!(
+            "`ties`, but the HANA SQL has no top-level ORDER BY\n    HANA SQL: {hana_sql}"
+        )),
+        _ => None,
+    }
+}
+
+/// Whether `sql` has `ORDER BY` (any run of whitespace between the words) outside
+/// parentheses, quoted identifiers and string literals.
+fn top_level_order_by(sql: &str) -> bool {
+    let bytes = sql.as_bytes();
+    let (mut depth, mut quote) = (0usize, None::<u8>);
+    for (i, &b) in bytes.iter().enumerate() {
+        match (quote, b) {
+            (Some(q), _) if b == q => quote = None,
+            (Some(_), _) => {}
+            (None, b'\'' | b'"') => quote = Some(b),
+            (None, b'(') => depth += 1,
+            (None, b')') => depth = depth.saturating_sub(1),
+            (None, _) if depth == 0 && order_by_at(bytes, i) => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether the words `ORDER` and `BY`, in any case and with any run of whitespace (spaces,
+/// tabs, newlines) between them, start at `bytes[i]` and stand alone.
+fn order_by_at(bytes: &[u8], i: usize) -> bool {
+    let word = |at: usize, w: &[u8]| {
+        bytes.len() >= at + w.len() && bytes[at..at + w.len()].eq_ignore_ascii_case(w)
+    };
+    let alone =
+        |at: usize| at == 0 || !(bytes[at - 1].is_ascii_alphanumeric() || bytes[at - 1] == b'_');
+    if !alone(i) || !word(i, b"ORDER") {
+        return false;
+    }
+    let mut j = i + 5;
+    let gap = j;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+        j += 1;
+    }
+    let end = j + 2;
+    j > gap
+        && word(j, b"BY")
+        && (end == bytes.len() || !(bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_'))
+}
+
+#[test]
+fn top_level_order_by_ignores_nested_and_quoted() {
+    assert!(top_level_order_by(r#"SELECT "x" FROM "t" ORDER BY "x""#));
+    assert!(!top_level_order_by(
+        r#"SELECT RANK() OVER (ORDER BY "x") FROM "t""#
+    ));
+    assert!(!top_level_order_by(
+        r#"SELECT 'ORDER BY' AS "ORDER BY" FROM (SELECT 1 FROM "t" ORDER BY 1 LIMIT 1) AS "s""#
+    ));
+}
+
+#[test]
+fn top_level_order_by_takes_any_whitespace() {
+    assert!(top_level_order_by(
+        "SELECT \"x\" FROM \"t\" ORDER\nBY \"x\""
+    ));
+    assert!(top_level_order_by(
+        "SELECT \"x\" FROM \"t\" ORDER\tBY \"x\""
+    ));
+    assert!(top_level_order_by(
+        "SELECT \"x\" FROM \"t\"\norder \r\n\t by \"x\""
+    ));
+    assert!(top_level_order_by(
+        "SELECT \"x\" FROM \"t\" ORDER BY\n\"x\""
+    ));
+    assert!(!top_level_order_by("SELECT \"x\" FROM \"t\" ORDERBY \"x\""));
+    assert!(!top_level_order_by("SELECT x_order BY_x FROM \"t\""));
+    assert!(!top_level_order_by("SELECT \"x\" FROM \"t\" ORDER BYTES"));
+    assert!(!top_level_order_by(
+        "SELECT RANK() OVER (ORDER\n BY \"x\") FROM \"t\""
+    ));
 }
 
 /// Without HANA: every `agrees` probe runs on DuckDB, every `unsupported` one is Unsupported,
 /// and every untagged `agrees` one translates to as many columns as DuckDB returns.
 fn check_on_duckdb(probe: &Probe, duck: &duckdb::Connection, catalog: &Catalog) -> Outcome {
-    let duck_result = (probe.expect != Expect::Unsupported).then(|| duckdb_rows(duck, &probe.sql));
+    let duck_result = (probe.expect != Expect::Unsupported).then(|| duckdb_rows(duck, probe));
     let pushdown = match translation(probe, catalog) {
         Ok(p) => p,
         Err(outcome) => {
@@ -928,12 +1302,13 @@ fn check_on_duckdb(probe: &Probe, duck: &duckdb::Connection, catalog: &Catalog) 
     match duck_result {
         Some(Ok(duck)) => match emptiness(probe, &duck) {
             Some(failed) => failed,
-            None if duck.names.len() == pushdown.columns => Outcome::Agrees,
-            None => Outcome::Failed(format!(
+            None if duck.names.len() != pushdown.columns => Outcome::Failed(format!(
                 "DuckDB returns {} columns, the translation {}",
                 duck.names.len(),
                 pushdown.columns
             )),
+            None if probe.expect == Expect::NotAdmitted => Outcome::NotAdmitted(String::new()),
+            None => Outcome::Agrees,
         },
         Some(Err(e)) => Outcome::Failed(format!("DuckDB: {e}")),
         None => unreachable!("only agrees probes are translated"),
@@ -965,14 +1340,36 @@ fn check_on_hana(
         Ok(p) => p,
         Err(outcome) => return outcome,
     };
-    let duck = match duckdb_rows(duck, &probe.sql) {
+    let outcome = compare_on_hana(probe, &pushdown, duck, hana);
+    if probe.expect != Expect::NotAdmitted {
+        return outcome;
+    }
+    // trex runs it on DuckDB; whether HANA would agree is reported only.
+    Outcome::NotAdmitted(match outcome {
+        Outcome::Agrees => "HANA would agree".to_string(),
+        Outcome::Failed(why) | Outcome::HanaError(why) => format!(
+            "HANA would not agree: {}",
+            why.lines().next().unwrap_or_default()
+        ),
+        Outcome::Unsupported | Outcome::NotAdmitted(_) => String::new(),
+    })
+}
+
+/// The probe's rows on DuckDB and its translation's on HANA, compared.
+fn compare_on_hana(
+    probe: &Probe,
+    pushdown: &PushdownSql,
+    duck: &duckdb::Connection,
+    hana: &hdbconnect::Connection,
+) -> Outcome {
+    let duck = match duckdb_rows(duck, probe) {
         Ok(r) => r,
         Err(e) => return Outcome::Failed(format!("DuckDB: {e}")),
     };
     if let Some(failed) = emptiness(probe, &duck) {
         return failed;
     }
-    let hana = match hana_rows(hana, &pushdown.sql) {
+    let hana = match hana_rows(hana, pushdown, &probe.params) {
         Ok(r) => r,
         Err(e) => {
             return match &probe.error {
@@ -1063,11 +1460,23 @@ fn check_on_hana(
     } else {
         "rows differ"
     };
+    // The rows of a probe with parameters may hold their values: only their number is shown.
+    let rows = if probe.params.is_empty() {
+        format!(
+            "differing rows (DuckDB | HANA):\n{}",
+            differing(&duck_cells, &hana_cells)
+        )
+    } else {
+        format!(
+            "{} DuckDB rows, {} HANA rows (values withheld: the probe has parameters)",
+            duck_cells.len(),
+            hana_cells.len()
+        )
+    };
     Outcome::Failed(format!(
-        "{what}{}\n    HANA SQL: {}\n    differing rows (DuckDB | HANA):\n{}",
+        "{what}{}\n    HANA SQL: {}\n    {rows}",
         if probe.ordered { " (in order)" } else { "" },
         pushdown.sql,
-        differing(&duck_cells, &hana_cells)
     ))
 }
 
@@ -1105,9 +1514,11 @@ fn report(title: &str, outcomes: &[(&Probe, Outcome)]) {
     let unsupported = count(|o| matches!(o, Outcome::Unsupported));
     let failed = count(|o| matches!(o, Outcome::Failed(_)));
     let hana_errors = count(|o| matches!(o, Outcome::HanaError(_)));
+    let not_admitted = count(|o| matches!(o, Outcome::NotAdmitted(_)));
     let headline = format!(
         "{title}: {} probes, {agrees} agree, {unsupported} unsupported as expected, \
-         {hana_errors} HANA error as expected, {failed} failed",
+         {hana_errors} HANA error as expected, {not_admitted} not admitted as expected, \
+         {failed} failed",
         outcomes.len()
     );
     let mut text = format!("{headline}\n");
@@ -1117,6 +1528,7 @@ fn report(title: &str, outcomes: &[(&Probe, Outcome)]) {
             Outcome::Agrees => ("agrees", ""),
             Outcome::Unsupported => ("unsupported", ""),
             Outcome::HanaError(why) => ("hana-error", why.as_str()),
+            Outcome::NotAdmitted(why) => ("not-admitted", why.as_str()),
             Outcome::Failed(why) => ("FAILED", why.as_str()),
         };
         let _ = writeln!(text, "  {word:<11} {}  {detail}", probe.id);
@@ -1163,7 +1575,7 @@ fn duckdb_does_not_compare_temporal_text_with_a_timestamp() {
         "SELECT id FROM h.probe.events WHERE d >= CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)",
         "SELECT id FROM h.probe.events WHERE d >= DATE '2000-01-01'",
     ] {
-        match duckdb_rows(&duck, sql) {
+        match duckdb_rows_of(&duck, sql, &[]) {
             Ok(rows) => panic!("{sql}: DuckDB returned {} rows", rows.rows.len()),
             Err(e) => assert!(
                 e.contains("Binder Error") && e.contains("VARCHAR"),
@@ -1171,6 +1583,96 @@ fn duckdb_does_not_compare_temporal_text_with_a_timestamp() {
             ),
         }
     }
+}
+
+/// How the bundled DuckDB (the truth of the probes) reads a name of `ORDER BY`, `GROUP BY` and
+/// `HAVING` that is a select-list alias, as `duckdb_to_hana.rs` ("Select-list aliases")
+/// translates it; the probes `alias-*` check the translation against it on HANA. A change here
+/// changes that section.
+#[test]
+fn duckdb_reads_select_list_aliases() {
+    let duck = duckdb::Connection::open_in_memory().unwrap();
+    duck.execute_batch(
+        "CREATE TABLE t (a INTEGER, b INTEGER); \
+         INSERT INTO t VALUES (1, 10), (2, 10), (3, 20);",
+    )
+    .unwrap();
+    // Column `i` of each row, in order.
+    let column = |sql: &str, i: usize| -> Vec<i64> {
+        let mut stmt = duck.prepare(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+        stmt.query_map([], |r| r.get::<_, i64>(i))
+            .and_then(|rows| rows.collect())
+            .unwrap_or_else(|e| panic!("{sql}: {e}"))
+    };
+    let cases: [(&str, &str, usize, &[i64]); 10] = [
+        (
+            "a bare ORDER BY name: the alias before the column",
+            "SELECT -a AS b FROM t ORDER BY b",
+            0,
+            &[-3, -2, -1],
+        ),
+        (
+            "the name in an ORDER BY expression: the column",
+            "SELECT -a AS b FROM t ORDER BY b + 0, a",
+            0,
+            &[-1, -2, -3],
+        ),
+        (
+            "a bare GROUP BY name: the column before the alias",
+            "SELECT b * 0 AS b, count(*) AS n FROM t GROUP BY b ORDER BY n",
+            1,
+            &[1, 2],
+        ),
+        (
+            "a bare GROUP BY name no table has: the alias",
+            "SELECT a * 0 AS z, count(*) AS n FROM t GROUP BY z",
+            1,
+            &[3],
+        ),
+        (
+            "HAVING: a grouped column before the alias",
+            "SELECT b * 0 AS b, count(*) AS n FROM t GROUP BY b HAVING b > 15",
+            1,
+            &[1],
+        ),
+        (
+            "HAVING: the alias where the column is not grouped",
+            "SELECT b AS a, count(*) AS n FROM t GROUP BY b HAVING a > 15",
+            1,
+            &[1],
+        ),
+        (
+            "a bare ORDER BY name in a derived table with LIMIT: the alias",
+            "SELECT x.a FROM (SELECT -a AS a FROM t ORDER BY a LIMIT 2) AS x ORDER BY x.a",
+            0,
+            &[-3, -2],
+        ),
+        (
+            "a parenthesised ORDER BY name: as the bare name, the alias",
+            "SELECT -a AS a FROM t ORDER BY (a)",
+            0,
+            &[-3, -2, -1],
+        ),
+        (
+            "ORDER BY a name of * and of an alias: the alias",
+            "SELECT *, -a AS a FROM t ORDER BY a",
+            2,
+            &[-3, -2, -1],
+        ),
+        (
+            "no ORDER BY over a derived table with one: its order (see \"Inner order\")",
+            "SELECT x.v FROM (SELECT -a AS v FROM t ORDER BY v) AS x WHERE x.v < 0",
+            0,
+            &[-3, -2, -1],
+        ),
+    ];
+    for (what, sql, i, expected) in cases {
+        assert_eq!(column(sql, i), expected, "{what}: {sql}");
+    }
+    let Err(err) = duck.prepare("SELECT a * 0 AS b, count(*) FROM t GROUP BY b") else {
+        panic!("a bare GROUP BY name that is a column: the column, so a is not grouped");
+    };
+    assert!(err.to_string().contains("GROUP BY"), "{err}");
 }
 
 #[test]

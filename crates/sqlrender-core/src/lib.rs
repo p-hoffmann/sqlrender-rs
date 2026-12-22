@@ -29,7 +29,8 @@
 //!
 //! - `sqlrender` (default): everything above: [`translate()`], [`render()`], [`split_sql`],
 //!   [`transpile()`] and the rest of the API.
-//! - `duckdb-to-hana` (default): [`translate_duckdb_to_hana()`]. With `default-features = false`
+//! - `duckdb-to-hana` (default): [`translate_duckdb_to_hana()`] and
+//!   [`translate_duckdb_to_hana_with_params()`]. With `default-features = false`
 //!   and this feature alone, only DuckDB → HANA is built (polyglot's DuckDB reader, its
 //!   DuckDB → HANA rewrites and its HANA writer), for consumers that need nothing else.
 
@@ -59,7 +60,10 @@ mod translate;
 mod transpile;
 
 #[cfg(feature = "duckdb-to-hana")]
-pub use ast::duckdb_to_hana::{HanaCatalog, HanaColumn, HanaTable, PushdownSql};
+pub use ast::duckdb_to_hana::{
+    DuckDbParamType, HanaCatalog, HanaColumn, HanaTable, ParamRule, ParamValue, PushdownSql,
+    MAX_TEXT_PARAM,
+};
 #[cfg(feature = "sqlrender")]
 pub use check::translate_check;
 #[cfg(feature = "sqlrender")]
@@ -80,10 +84,10 @@ pub use split::split_sql;
 pub use translate::__translate_statement_empty_pipeline;
 #[doc(hidden)]
 pub use translate::guarded;
-#[cfg(feature = "duckdb-to-hana")]
-pub use translate::translate_duckdb_to_hana;
 #[cfg(feature = "sqlrender")]
 pub use translate::{translate, translate_from, translate_single_statement};
+#[cfg(feature = "duckdb-to-hana")]
+pub use translate::{translate_duckdb_to_hana, translate_duckdb_to_hana_with_params};
 #[cfg(feature = "sqlrender")]
 pub use transpile::transpile;
 

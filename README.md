@@ -128,6 +128,10 @@ truth it is compared with.
 `translate_duckdb_to_hana(sql, catalog_alias, default_schema, &catalog)` writes a DuckDB
 query over an attached HANA catalog as one HANA statement, for pushdown. It is
 `TranslateError::Unsupported` for anything it cannot prove returns the same rows as DuckDB.
+`translate_duckdb_to_hana_with_params(…, &types)` also takes `$n` parameters of DuckDB type
+`VARCHAR` or an integer type: the statement has a `?` for each, `binds` names the parameter each
+`?` binds, and `admits` says whether given values may run on HANA. Call `admits` on every
+execution, before binding, and run that execution on DuckDB when it says no.
 A consumer that needs only this can build without the OHDSI translation and its dialects:
 
 ```toml

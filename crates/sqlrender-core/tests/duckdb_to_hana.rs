@@ -2,7 +2,8 @@
 //! positional output columns.
 
 use sqlrender_core::{
-    translate_duckdb_to_hana, HanaCatalog, HanaColumn, HanaTable, PushdownSql, TranslateError,
+    translate_duckdb_to_hana, translate_duckdb_to_hana_with_params, DuckDbParamType, HanaCatalog,
+    HanaColumn, HanaTable, ParamRule, ParamValue, PushdownSql, TranslateError,
 };
 
 /// Schema `CDM` with `PERSON(PERSON_ID, GENDER_CONCEPT_ID, YEAR_OF_BIRTH)`,
@@ -79,6 +80,8 @@ fn pushdown(sql: &str, columns: usize) -> PushdownSql {
     PushdownSql {
         sql: sql.to_string(),
         columns,
+        binds: Vec::new(),
+        params: Vec::new(),
     }
 }
 
@@ -210,8 +213,6 @@ fn unresolved_or_ambiguous_columns_are_unsupported() {
     unsupported("select no_such_column from h.cdm.person");
     // In both tables.
     unsupported("select person_id from h.cdm.person, h.cdm.observation_period");
-    // A select-list alias: DuckDB orders by it, not by the column of that name.
-    unsupported("select year_of_birth as person_id from h.cdm.person order by person_id");
     unsupported("select person_id as p from h.cdm.person where p = 1");
 }
 
@@ -255,9 +256,348 @@ fn writes_are_unsupported() {
 }
 
 #[test]
-fn parameters_are_unsupported() {
+fn parameters_without_types_are_unsupported() {
     unsupported("select person_id from h.cdm.person where person_id = ?");
     unsupported("select person_id from h.cdm.person where person_id = $1");
+}
+
+fn with_params(sql: &str, params: &[DuckDbParamType]) -> Result<PushdownSql, TranslateError> {
+    translate_duckdb_to_hana_with_params(sql, "h", None, &Catalog, params)
+}
+
+fn ok_params(sql: &str, params: &[DuckDbParamType]) -> PushdownSql {
+    with_params(sql, params).unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+}
+
+fn rule(param_type: DuckDbParamType, used: bool, ascii: bool) -> ParamRule {
+    ParamRule {
+        param_type,
+        used,
+        ascii,
+    }
+}
+
+/// `$n` of text and integer types: a typed `?`, bound by position (see "Parameters").
+#[test]
+fn parameters() {
+    use DuckDbParamType as T;
+    let push = ok_params(
+        "select person_id from h.cdm.person where person_id = $2 and year_of_birth in ($1, $2)",
+        &[T::Integer, T::BigInt],
+    );
+    assert_eq!(
+        push.sql,
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" WHERE "PERSON"."PERSON_ID" = CAST(? AS BIGINT) AND "PERSON"."YEAR_OF_BIRTH" IN (CAST(? AS INTEGER), CAST(? AS BIGINT))"#
+    );
+    assert_eq!(push.binds, [1, 0, 1]);
+    assert_eq!(
+        push.params,
+        [rule(T::Integer, true, false), rule(T::BigInt, true, false)]
+    );
+    assert_eq!(push.columns, 1);
+
+    // The order of the `?` in the HANA text, whatever the numbers.
+    let push = ok_params(
+        "select $2 as v, concept_id from h.cdm.concept where concept_code = $1",
+        &[T::Varchar, T::SmallInt],
+    );
+    assert_eq!(
+        push.sql,
+        r#"SELECT CAST(? AS INTEGER) AS "c1", "CONCEPT"."CONCEPT_ID" AS "c2" FROM "CDM"."CONCEPT" WHERE "CONCEPT"."CONCEPT_CODE" = CAST(? AS NVARCHAR(5000))"#
+    );
+    assert_eq!(push.binds, [1, 0]);
+
+    // Copied by the translation: avg's argument, the item an ORDER BY alias names.
+    let push = ok_params("select avg($1) from h.cdm.person", &[T::Integer]);
+    assert_eq!(
+        push.sql,
+        r#"SELECT (CAST(SUM(CAST(? AS INTEGER)) AS DOUBLE) / CAST(COUNT(CAST(? AS INTEGER)) AS DOUBLE)) AS "c1" FROM "CDM"."PERSON""#
+    );
+    assert_eq!(push.binds, [0, 0]);
+    let push = ok_params(
+        "select person_id + $1 as x from h.cdm.person order by x",
+        &[T::BigInt],
+    );
+    assert_eq!(
+        push.sql,
+        r#"SELECT "PERSON"."PERSON_ID" + CAST(? AS BIGINT) AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" + CAST(? AS BIGINT) NULLS LAST"#
+    );
+    assert_eq!(push.binds, [0, 0]);
+
+    // In CASE, coalesce, HAVING, an ON, a subquery, and as a select item; NULL tests.
+    let cases: &[(&str, &[T])] = &[
+        (
+            "select case when concept_code = $1 then $2 else 0 end from h.cdm.concept",
+            &[T::Varchar, T::Integer],
+        ),
+        (
+            "select coalesce(concept_code, $1) as c from h.cdm.concept",
+            &[T::Varchar],
+        ),
+        (
+            "select gender_concept_id, count(*) from h.cdm.person group by gender_concept_id \
+             having count(*) > $1",
+            &[T::BigInt],
+        ),
+        (
+            "select p.person_id from h.cdm.person p join h.cdm.concept c \
+             on c.concept_id = p.gender_concept_id and c.concept_code = $1",
+            &[T::Varchar],
+        ),
+        (
+            "select person_id from h.cdm.person where gender_concept_id in \
+             (select concept_id from h.cdm.concept where concept_code = $1)",
+            &[T::Varchar],
+        ),
+        (
+            "select person_id from h.cdm.person where $1 is null or person_id = $1",
+            &[T::BigInt],
+        ),
+        (
+            "select person_id from h.cdm.person where cast($1 as varchar) = '1'",
+            &[T::TinyInt],
+        ),
+        (
+            "select concept_id from h.cdm.concept where trim($1) = concept_code",
+            &[T::Varchar],
+        ),
+    ];
+    for &(sql, params) in cases {
+        ok_params(sql, params);
+    }
+
+    // A parameter the statement does not use.
+    let push = ok_params("select person_id from h.cdm.person", &[T::Other]);
+    assert!(push.binds.is_empty());
+    assert_eq!(push.params, [rule(T::Other, false, false)]);
+    assert!(push.admits(&[ParamValue::Text("x")]));
+
+    let cases: &[(&str, &[T])] = &[
+        // `?`, no type, another type.
+        (
+            "select person_id from h.cdm.person where person_id = ?",
+            &[T::BigInt],
+        ),
+        (
+            "select person_id from h.cdm.person where person_id = $2",
+            &[T::BigInt],
+        ),
+        (
+            "select person_id from h.cdm.person where person_id = $1",
+            &[T::Other],
+        ),
+        (
+            "select person_id from h.cdm.person where person_id = $1",
+            &[],
+        ),
+        // Classes: text against an integer, text order, a LIKE pattern.
+        (
+            "select person_id from h.cdm.person where person_id = $1",
+            &[T::Varchar],
+        ),
+        (
+            "select concept_id from h.cdm.concept where concept_code < $1",
+            &[T::Varchar],
+        ),
+        (
+            "select concept_id from h.cdm.concept where concept_code like $1",
+            &[T::Varchar],
+        ),
+        (
+            "select concept_id from h.cdm.concept where regexp_matches(concept_code, $1)",
+            &[T::Varchar],
+        ),
+        (
+            "select measurement_id from h.cdm.measurement where value_as_number = $1",
+            &[T::BigInt],
+        ),
+        // LIMIT, OFFSET, GROUP BY and ORDER BY items.
+        (
+            "select person_id from h.cdm.person order by person_id limit $1",
+            &[T::BigInt],
+        ),
+        (
+            "select person_id from h.cdm.person order by person_id limit 1 offset $1",
+            &[T::BigInt],
+        ),
+        (
+            "select count(*) from h.cdm.person group by $1",
+            &[T::Integer],
+        ),
+        (
+            "select person_id from h.cdm.person order by $1",
+            &[T::Integer],
+        ),
+        (
+            "select person_id, row_number() over (order by $1) from h.cdm.person",
+            &[T::Integer],
+        ),
+        // Unary minus of text.
+        ("select -$1 from h.cdm.person", &[T::Varchar]),
+    ];
+    for &(sql, params) in cases {
+        assert_unsupported(with_params(sql, params), sql);
+    }
+}
+
+/// `upper($n)` against `upper` of other text needs an ASCII value; a bare `$n` against
+/// `upper(s)` is unsupported (see "Case mapping").
+#[test]
+fn parameters_under_upper() {
+    use DuckDbParamType as T;
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where upper(concept_code) = upper($1)",
+        &[T::Varchar],
+    );
+    assert_eq!(
+        push.sql,
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER("CONCEPT"."CONCEPT_CODE") = UPPER(CAST(? AS NVARCHAR(5000)))"#
+    );
+    assert_eq!(push.params, [rule(T::Varchar, true, true)]);
+    assert!(push.admits(&[ParamValue::Text("diab")]));
+    assert!(push.admits(&[ParamValue::Text("")]));
+    assert!(push.admits(&[ParamValue::Null]));
+    for v in ["ı", "İ", "straße", "ǅ", "a😀b"] {
+        assert!(!push.admits(&[ParamValue::Text(v)]), "{v}");
+    }
+
+    // The corpus shape, and in an IN list, reversed, in parentheses.
+    for sql in [
+        "select person_id from h.cdm.person where upper(cast(person_id as varchar)) = upper($1)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in ('A', upper($1))",
+        "select concept_id from h.cdm.concept where upper(concept_code) not in (upper($1))",
+        "select concept_id from h.cdm.concept where (upper($1)) = upper(concept_code)",
+        "select case when upper(concept_code) = upper($1) then 1 else 0 end from h.cdm.concept",
+    ] {
+        let push = ok_params(sql, &[T::Varchar]);
+        assert_eq!(push.params, [rule(T::Varchar, true, true)], "{sql}");
+        assert!(!push.admits(&[ParamValue::Text("ß")]), "{sql}");
+    }
+    // Both sides parameters: both ASCII.
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where upper($1) = upper($2)",
+        &[T::Varchar, T::Varchar],
+    );
+    assert_eq!(
+        push.params,
+        [rule(T::Varchar, true, true), rule(T::Varchar, true, true)]
+    );
+    // Every parameter under upper is ASCII-only, against a constant too, and anywhere in
+    // upper's argument.
+    for sql in [
+        "select concept_id from h.cdm.concept where upper($1) = 'ABC' or upper($1) in ('X')",
+        "select concept_id from h.cdm.concept where 'FI' = upper($1)",
+        "select concept_id from h.cdm.concept where upper(trim($1)) = 'S'",
+    ] {
+        let push = ok_params(sql, &[T::Varchar]);
+        assert_eq!(push.params, [rule(T::Varchar, true, true)], "{sql}");
+        assert!(push.admits(&[ParamValue::Text("abc")]), "{sql}");
+        assert!(push.admits(&[ParamValue::Null]), "{sql}");
+        for v in ["ß", "ẞ", "ﬁ", "ſ", "İ", "ı", "\u{212A}", "ａ"] {
+            assert!(!push.admits(&[ParamValue::Text(v)]), "{sql}: {v}");
+        }
+    }
+    // With any upper in the statement, every text parameter is ASCII-only, wherever it is: in
+    // an expression under upper, beside it, or reaching it through a derived table or a WITH
+    // column. An integer parameter takes any value of its type.
+    for sql in [
+        "select concept_id from h.cdm.concept where upper(coalesce($1, concept_code)) = 'A'",
+        "select concept_id from h.cdm.concept \
+         where upper(case when concept_id > 1 then $1 else concept_code end) = 'A'",
+        "select concept_id from h.cdm.concept where concept_code = $1 and upper(concept_code) = 'A'",
+        "select d.p from (select $1 as p from h.cdm.concept) as d where upper(d.p) = 'FI'",
+        "select d.c from (select coalesce(concept_code, $1) as c from h.cdm.concept) as d \
+         where upper(d.c) = 'S'",
+        "with w as (select coalesce(concept_code, $1) as c from h.cdm.concept) \
+         select w.c from w where upper(w.c) = 'S'",
+        "select coalesce(concept_code, $1) as c from h.cdm.concept where upper(concept_code) = 'A'",
+    ] {
+        let push = ok_params(sql, &[T::Varchar, T::Integer]);
+        assert_eq!(
+            push.params,
+            [rule(T::Varchar, true, true), rule(T::Integer, false, false)],
+            "{sql}"
+        );
+        for v in ["ß", "ẞ", "ﬁ", "ſ", "İ", "ı", "\u{212A}", "ａ"] {
+            assert!(
+                !push.admits(&[ParamValue::Text(v), ParamValue::Null]),
+                "{sql}: {v}"
+            );
+        }
+        assert!(push.admits(&[ParamValue::Text("fi"), ParamValue::Null]), "{sql}");
+    }
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where concept_id = $1 and upper(concept_code) = 'A'",
+        &[T::Integer],
+    );
+    assert_eq!(push.params, [rule(T::Integer, true, false)]);
+
+    // upper($n) only against upper of text or an upper-case ASCII constant (Ruling T10-D): not
+    // against a column, a bare parameter or a literal with a lower-case letter.
+    for sql in [
+        "select concept_id from h.cdm.concept where upper($1) = concept_code",
+        "select concept_id from h.cdm.concept where concept_code = upper($1)",
+        "select concept_id from h.cdm.concept where upper($1) = 'abc'",
+        "select concept_id from h.cdm.concept where upper($1) <> $2",
+    ] {
+        assert_unsupported(with_params(sql, &[T::Varchar, T::Varchar]), sql);
+    }
+
+    for sql in [
+        "select concept_id from h.cdm.concept where upper(concept_code) = $1",
+        "select concept_id from h.cdm.concept where $1 = upper(concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in ($1)",
+        "select concept_id from h.cdm.concept where upper(concept_code) = lower($1)",
+        "select concept_id from h.cdm.concept where lower(concept_code) = lower($1)",
+        "select upper($1) from h.cdm.concept",
+    ] {
+        assert_unsupported(with_params(sql, &[T::Varchar]), sql);
+    }
+}
+
+#[test]
+fn parameter_values() {
+    use DuckDbParamType as T;
+    use ParamValue::{Integer as I, Null, Text};
+    let push = ok_params(
+        "select person_id from h.cdm.person where person_id in ($1, $2, $3, $4)",
+        &[T::TinyInt, T::SmallInt, T::Integer, T::BigInt],
+    );
+    let ok = |values: &[ParamValue]| push.admits(values);
+    assert!(!ok(&[I(1), I(1), I(1)]), "one value per parameter");
+    assert!(ok(&[
+        I(-128),
+        I(-32768),
+        I(i64::from(i32::MIN)),
+        I(i64::MIN)
+    ]));
+    assert!(ok(&[I(127), I(32767), I(i64::from(i32::MAX)), I(i64::MAX)]));
+    assert!(ok(&[Null, Null, Null, Null]));
+    assert!(!ok(&[I(128), I(0), I(0), I(0)]));
+    assert!(!ok(&[I(0), I(32768), I(0), I(0)]));
+    assert!(!ok(&[I(0), I(0), I(i64::from(i32::MAX) + 1), I(0)]));
+    assert!(!ok(&[Text("1"), I(0), I(0), I(0)]), "a text for an integer");
+    let push = ok_params(
+        "select concept_id from h.cdm.concept where concept_code = $1",
+        &[T::Varchar],
+    );
+    assert_eq!(push.params, [rule(T::Varchar, true, false)]);
+    let ok = |values: &[ParamValue]| push.admits(values);
+    assert!(ok(&[Text("straße")]), "any text where no upper compares it");
+    assert!(!ok(&[I(1)]), "an integer for a text");
+    let long = "a".repeat(5000);
+    assert!(ok(&[Text(&long)]));
+    let too_long = "a".repeat(5001);
+    assert!(!ok(&[Text(&too_long)]));
+    // Past U+FFFF a character is two UTF-16 code units.
+    let wide = "😀".repeat(2500);
+    assert!(ok(&[Text(&wide)]));
+    let too_wide = format!("{wide}a");
+    assert!(!ok(&[Text(&too_wide)]));
+    assert_eq!(DuckDbParamType::from_duckdb("varchar"), T::Varchar);
+    assert_eq!(DuckDbParamType::from_duckdb("BIGINT"), T::BigInt);
+    assert_eq!(DuckDbParamType::from_duckdb("HUGEINT"), T::Other);
+    assert_eq!(DuckDbParamType::from_duckdb("UINTEGER"), T::Other);
 }
 
 #[test]
@@ -363,6 +703,87 @@ fn join_conditions_see_only_the_tables_to_their_left() {
     );
 }
 
+#[test]
+fn full_joins() {
+    let expected = r#"SELECT "p"."PERSON_ID" AS "c1", "op"."OBSERVATION_PERIOD_ID" AS "c2" FROM "CDM"."PERSON" AS "p" FULL OUTER JOIN "CDM"."OBSERVATION_PERIOD" AS "op" ON "p"."PERSON_ID" = "op"."PERSON_ID""#;
+    for kind in ["full join", "full outer join", "FULL OUTER JOIN"] {
+        assert_eq!(
+            ok(&format!(
+                "select p.person_id, op.observation_period_id from h.cdm.person p \
+                 {kind} h.cdm.observation_period op on p.person_id = op.person_id"
+            )),
+            pushdown(expected, 2),
+            "{kind}"
+        );
+    }
+    // D2E's shape: a WITH query of one row joined on a constant condition, through `*`.
+    let p = ok("with t as (select count(*) as n from h.cdm.person) \
+                select * from h.cdm.concept c full join t on 1 = 1");
+    assert_eq!(p.columns, 4, "{}", p.sql);
+    assert!(
+        p.sql.contains(r#"FULL OUTER JOIN "t" ON 1 = 1"#),
+        "{}",
+        p.sql
+    );
+    // Derived tables, a chain with other joins, conditions on the NULL-extended side.
+    for sql in [
+        "select a.person_id, op.person_id from (select person_id from h.cdm.person) a \
+         full join h.cdm.observation_period op on a.person_id = op.person_id",
+        "select p.person_id, c.concept_id from h.cdm.person p \
+         full join h.cdm.observation_period op on p.person_id = op.person_id \
+         left join h.cdm.concept c on c.concept_id = p.gender_concept_id",
+        "select count(*), count(op.person_id) from h.cdm.person p \
+         full join h.cdm.observation_period op on p.person_id = op.person_id \
+         where p.person_id is null or op.person_id is null",
+        "with f as (select p.person_id as id from h.cdm.person p \
+         full join h.cdm.observation_period op on p.person_id = op.person_id) \
+         select id from f",
+    ] {
+        assert!(ok(sql).sql.contains("FULL OUTER JOIN"), "{sql}");
+    }
+    let declines = |sql: &str, construct: &str| match tr(sql) {
+        Err(TranslateError::Unsupported { construct: c, .. }) => {
+            assert!(c.contains(construct), "{sql}: {c}")
+        }
+        other => panic!("{sql}: {other:?}"),
+    };
+    declines(
+        "select person_id from h.cdm.person p \
+         full join h.cdm.observation_period op using (person_id)",
+        "USING",
+    );
+    declines(
+        "select p.person_id from h.cdm.person p \
+         full join h.cdm.observation_period op on op.person_id in (select person_id from h.cdm.person)",
+        "subquery in a FULL JOIN condition",
+    );
+    declines(
+        "select p.person_id from h.cdm.person p \
+         full join h.cdm.observation_period op on exists (select 1 from h.cdm.concept)",
+        "subquery in a FULL JOIN condition",
+    );
+    declines(
+        "select person_id from h.cdm.person where person_id in \
+         (select p.person_id from h.cdm.person p \
+          full join h.cdm.observation_period op on p.person_id = op.person_id)",
+        "FULL JOIN in an IN or EXISTS subquery",
+    );
+    declines(
+        "select p.person_id from h.cdm.person p \
+         full join h.cdm.concept c on c.concept_code = p.gender_concept_id",
+        "comparison of Text and Int",
+    );
+    for sql in [
+        "select p.person_id from h.cdm.person p \
+         right join h.cdm.observation_period op on p.person_id = op.person_id",
+        // An ON is a condition.
+        "select p.person_id from h.cdm.person p \
+         full join h.cdm.observation_period op on p.person_id",
+    ] {
+        unsupported(sql);
+    }
+}
+
 /// The HANA statement for `sql`.
 fn hana(sql: &str) -> String {
     ok(sql).sql
@@ -399,14 +820,11 @@ fn limit_and_offset() {
         ),
         r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY "PERSON"."GENDER_CONCEPT_ID" NULLS LAST LIMIT 2"#
     );
-    // In a WITH query: with a LIMIT the order is written, without it is not observable.
+    // In a WITH query: with a LIMIT the order is written there; the statement keeps it (see
+    // `inner_order`).
     assert_eq!(
         hana("with c as (select person_id from h.cdm.person order by person_id desc limit 3) select person_id from c"),
-        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" DESC NULLS LAST LIMIT 3) SELECT "c"."person_id" AS "c1" FROM "c""#
-    );
-    assert_eq!(
-        hana("with c as (select person_id from h.cdm.person order by year_of_birth) select person_id from c"),
-        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON") SELECT "c"."person_id" AS "c1" FROM "c""#
+        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" DESC NULLS LAST LIMIT 3) SELECT "c"."person_id" AS "c1" FROM "c" ORDER BY "c"."person_id" DESC NULLS LAST"#
     );
     for sql in [
         "select person_id from h.cdm.person offset 5",
@@ -418,6 +836,8 @@ fn limit_and_offset() {
         "with c as (select person_id from h.cdm.person limit 1) select person_id from c",
         "select t.person_id from (select person_id, year_of_birth from h.cdm.person order by year_of_birth limit 1) t",
         "with c as (select person_id from h.cdm.person order by 1) select person_id from c",
+        // The statement keeps the order of c, which is not on its output columns.
+        "with c as (select person_id from h.cdm.person order by year_of_birth) select person_id from c",
     ] {
         unsupported(sql);
     }
@@ -524,9 +944,163 @@ fn text_functions() {
         "select ltrim(concept_code) from h.cdm.concept",
         "select concept_id from h.cdm.concept where concept_code like 'a!%' escape '!'",
         "select concept_id from h.cdm.concept where concept_code like 5",
+        // A predicate, not a value.
         "select regexp_matches(concept_code, 'a') from h.cdm.concept",
         "select regexp_replace(concept_code, 'a', 'b') from h.cdm.concept",
         "select trim(value_source_value) from h.cdm.measurement",
+    ] {
+        unsupported(sql);
+    }
+}
+
+/// `upper` of text compared with upper-case ASCII constants; `lower` never: see "Case
+/// mapping".
+#[test]
+fn case_mapping() {
+    // The corpus shape: UPPER(CAST(x AS VARCHAR)) = UPPER($1), of an integer and of text.
+    assert_eq!(
+        hana("select person_id from h.cdm.person where upper(cast(person_id as varchar)) = upper('1')"),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" WHERE UPPER(CAST("PERSON"."PERSON_ID" AS NVARCHAR(5000))) = UPPER('1')"#
+    );
+    assert_eq!(
+        hana(
+            "select concept_id from h.cdm.concept \
+             where upper(cast(coalesce(concept_code, 'No matching concept') as varchar)) = upper('x') \
+             and 'A-1' <> upper(concept_code)"
+        ),
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER(COALESCE("CONCEPT"."CONCEPT_CODE", 'No matching concept')) = UPPER('x') AND 'A-1' <> UPPER("CONCEPT"."CONCEPT_CODE")"#
+    );
+    assert_eq!(
+        hana(
+            "select concept_id from h.cdm.concept \
+             where upper(concept_code) in ('A', upper('b')) and upper(concept_code) not in ('C')"
+        ),
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE UPPER("CONCEPT"."CONCEPT_CODE") IN ('A', UPPER('b')) AND UPPER("CONCEPT"."CONCEPT_CODE") NOT IN ('C')"#
+    );
+    // In a CASE, NOT, an ON, and with an ASCII constant on the mapped side.
+    ok("select case when upper(concept_code) = 'A' then 1 else 0 end from h.cdm.concept");
+    ok("select concept_id from h.cdm.concept where not (upper(concept_code) = 'A')");
+    ok(
+        "select c.concept_id from h.cdm.concept as c inner join h.cdm.person as p \
+        on p.person_id = c.concept_id and upper(c.concept_code) = 'A'",
+    );
+    ok("select concept_id from h.cdm.concept where upper('a') = concept_code");
+    ok("select concept_id from h.cdm.concept where upper(concept_code) = upper('abc')");
+    ok("select concept_id from h.cdm.concept where (upper(concept_code)) = ('A')");
+    for sql in [
+        // As values.
+        "select upper(concept_code) from h.cdm.concept",
+        "select lower(concept_code) from h.cdm.concept",
+        "select count(*) from h.cdm.concept group by upper(concept_code)",
+        "select concept_id from h.cdm.concept order by lower(concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) like 'A%'",
+        "select concept_id from h.cdm.concept where upper(concept_code) < 'B'",
+        "select concept_id from h.cdm.concept where upper(concept_code) between 'A' and 'B'",
+        "select concept_id from h.cdm.concept where upper(concept_code) is null",
+        "select concept_id from h.cdm.concept where trim(upper(concept_code)) = 'A'",
+        "select concept_id from h.cdm.concept where upper(upper(concept_code)) = 'A'",
+        // lower: on HANA Express, LOWER(s) IN (…) in a WHERE matched U+0131 and U+017F as i
+        // and s, and not U+0130 or KELVIN SIGN (DuckDB the reverse).
+        "select concept_id from h.cdm.concept where lower(concept_code) = 'a'",
+        "select concept_id from h.cdm.concept where not (lower(concept_code) = 'a')",
+        "select concept_id from h.cdm.concept where 'abc' <> lower(concept_code)",
+        "select concept_id from h.cdm.concept where lower(concept_code) = upper('a')",
+        "select concept_id from h.cdm.concept where lower(concept_code) in ('a', 'b')",
+        "select concept_id from h.cdm.concept where lower(concept_code) not in ('c')",
+        "select case when lower(concept_code) = 'a' then 1 else 0 end from h.cdm.concept",
+        "select concept_id from h.cdm.concept where lower(cast(concept_id as varchar)) = '1'",
+        // A constant with a lower-case letter, or lower of a literal (HANA may match a
+        // filter on UPPER case-insensitively).
+        "select concept_id from h.cdm.concept where upper(concept_code) = 'a'",
+        "select concept_id from h.cdm.concept where 'Abc' = upper(concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in ('A', 'b')",
+        "select concept_id from h.cdm.concept where upper(concept_code) not in ('kelvin')",
+        "select concept_id from h.cdm.concept where upper(concept_code) = lower('A')",
+        "select concept_id from h.cdm.concept where upper(concept_code) in (lower('A'))",
+        "select concept_id from h.cdm.concept where concept_code = lower('A')",
+        "select concept_id from h.cdm.concept where concept_code in (lower('A'))",
+        // Neither side an ASCII constant.
+        "select concept_id from h.cdm.concept where upper(concept_code) = upper(concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) = concept_code",
+        "select concept_id from h.cdm.concept where upper(concept_code) = 'Ä'",
+        "select concept_id from h.cdm.concept where upper(concept_code) = upper('ä')",
+        "select concept_id from h.cdm.concept where upper(concept_code) = null",
+        // IN other than a list of ASCII constants.
+        "select concept_id from h.cdm.concept where upper(concept_code) in ('A', concept_code)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in ('A', null)",
+        "select concept_id from h.cdm.concept where upper(concept_code) in \
+         (select concept_code from h.cdm.concept)",
+        // Not of text: a HANA DATE or TIMESTAMP column, a number, a CHAR.
+        "select measurement_id from h.cdm.measurement where upper(measurement_date) = '2020-01-01'",
+        "select measurement_id from h.cdm.measurement \
+         where upper(cast(measurement_datetime as varchar)) = 'X'",
+        "select measurement_id from h.cdm.measurement where upper(value_source_value) = 'X'",
+        "select measurement_id from h.cdm.measurement where upper(measurement_id) = '1'",
+        // A parameter without a type.
+        "select concept_id from h.cdm.concept where upper(concept_code) = upper($1)",
+    ] {
+        unsupported(sql);
+    }
+}
+
+#[test]
+fn regexp_matches() {
+    assert_eq!(
+        hana(
+            "select concept_id from h.cdm.concept \
+             where regexp_matches(concept_code, 'diab', 'i') \
+             and regexp_matches(concept_code, '^(a|b)[0-9a-f]{2,3}\\.x?') \
+             and regexp_matches(CAST(concept_id AS VARCHAR), 'x'' OR ''1''=''1', 'c')"
+        ),
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE "CONCEPT"."CONCEPT_CODE" LIKE_REGEXPR 'diab' FLAG 'i' AND "CONCEPT"."CONCEPT_CODE" LIKE_REGEXPR '^(a|b)[0-9a-f]{2,3}\.x?' AND CAST("CONCEPT"."CONCEPT_ID" AS NVARCHAR(5000)) LIKE_REGEXPR 'x'' OR ''1''=''1'"#
+    );
+    assert_eq!(
+        hana("select concept_id from h.cdm.concept where regexp_matches(concept_code, '')"),
+        r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE "CONCEPT"."CONCEPT_CODE" LIKE_REGEXPR ''"#
+    );
+    ok("select concept_id from h.cdm.concept where not regexp_matches(concept_code, 'a')");
+    ok("select case when regexp_matches(concept_code, 'a') then 1 else 0 end from h.cdm.concept");
+    for sql in [
+        // Not the portable subset.
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a.c')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a$')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[^a]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '\\d')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(a)\\1')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(?=a)')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(?i)a')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '\\p{L}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'ä')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a*+')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(a+)*')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a+b*')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a**')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '*a')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '^*a')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(a){2}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a{256}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a{3,2}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a{,2}')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[a-Z]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[z-a]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[a-]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[]a]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '[[:alpha:]]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, '(a')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a)')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a]')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a}')",
+        // Not a literal, or other options.
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, concept_code)",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, NULL)",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a', 'ic')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a', 's')",
+        "select concept_id from h.cdm.concept where regexp_matches(concept_code, 'a', concept_code)",
+        // Not text.
+        "select concept_id from h.cdm.concept where regexp_matches(concept_id, 'a')",
+        "select measurement_id from h.cdm.measurement where regexp_matches(measurement_date, '2020')",
+        "select measurement_id from h.cdm.measurement \
+         where regexp_matches(CAST(measurement_date AS VARCHAR), '2020')",
     ] {
         unsupported(sql);
     }
@@ -914,14 +1488,152 @@ fn deferred_task_1_cases() {
     unsupported("select person_id from h.cdm.person group by (1)");
     unsupported("select person_id from h.cdm.person order by (1)");
     unsupported("select person_id from h.cdm.person order by ((2))");
-    // GROUP BY, HAVING and ORDER BY may read a select-list alias on DuckDB.
-    unsupported("select year_of_birth / 10 as person_id from h.cdm.person group by person_id");
+    // Select-list aliases in GROUP BY, HAVING and ORDER BY: see `select_list_aliases`.
     unsupported("select count(*) as person_id from h.cdm.person having person_id > 1");
     // A column's alias of its own name reads the same either way.
     assert_eq!(
         hana("select year_of_birth as year_of_birth from h.cdm.person order by year_of_birth"),
         r#"SELECT "PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."YEAR_OF_BIRTH" NULLS LAST"#
     );
+}
+
+#[test]
+fn select_list_aliases() {
+    // A bare ORDER BY alias is the select item, before a column of that name.
+    assert_eq!(
+        hana("select year_of_birth as person_id from h.cdm.person order by person_id"),
+        r#"SELECT "PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."YEAR_OF_BIRTH" NULLS LAST"#
+    );
+    assert_eq!(
+        hana("select -year_of_birth as y from h.cdm.person order by y desc"),
+        r#"SELECT -"PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY -"PERSON"."YEAR_OF_BIRTH" DESC NULLS LAST"#
+    );
+    // Inside an ORDER BY expression, the column comes first.
+    assert_eq!(
+        hana("select year_of_birth as person_id from h.cdm.person order by person_id + 0"),
+        r#"SELECT "PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY "PERSON"."PERSON_ID" + 0 NULLS LAST"#
+    );
+    // An aggregate's alias in ORDER BY.
+    assert_eq!(
+        hana(
+            "select gender_concept_id, count(*) as n from h.cdm.person \
+             group by gender_concept_id order by n, gender_concept_id"
+        ),
+        r#"SELECT "PERSON"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."GENDER_CONCEPT_ID" ORDER BY COUNT(*) NULLS LAST, "PERSON"."GENDER_CONCEPT_ID" NULLS LAST"#
+    );
+    // A bare GROUP BY name: the column first, else the select item.
+    assert_eq!(
+        hana("select person_id * 0 as person_id, count(*) from h.cdm.person group by person_id"),
+        r#"SELECT "PERSON"."PERSON_ID" * 0 AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."PERSON_ID""#
+    );
+    assert_eq!(
+        hana("select person_id * 0 as z, count(*) from h.cdm.person group by z"),
+        r#"SELECT "PERSON"."PERSON_ID" * 0 AS "c1", COUNT(*) AS "c2" FROM "CDM"."PERSON" GROUP BY "PERSON"."PERSON_ID" * 0"#
+    );
+    // The D2E shape: an ORDER BY alias in a derived table, kept by the statement.
+    let sql = hana(
+        r#"select b."value" from (select distinct (concept_id) as "value", count(*) as n from h.cdm.concept group by concept_id order by "value" asc nulls first) as b where b.n >= 1"#,
+    );
+    assert!(
+        sql.ends_with(r#" ORDER BY "b"."value" NULLS FIRST"#),
+        "{sql}"
+    );
+    // The same over text: HANA orders text differently.
+    unsupported(
+        r#"select b."value" from (select distinct (concept_code) as "value", count(distinct concept_id) as n from h.cdm.concept group by concept_code order by "value" asc nulls first) as b where b.n >= 1"#,
+    );
+    // DuckDB reads `(a)` as `a`.
+    assert_eq!(
+        hana("select -year_of_birth as person_id from h.cdm.person order by (person_id)"),
+        r#"SELECT -"PERSON"."YEAR_OF_BIRTH" AS "c1" FROM "CDM"."PERSON" ORDER BY -"PERSON"."YEAR_OF_BIRTH" NULLS LAST"#
+    );
+    for sql in [
+        // The alias inside an expression, with no column of that name.
+        "select -year_of_birth as y from h.cdm.person order by y + 0",
+        "select -year_of_birth as y, count(*) from h.cdm.person group by y + 0",
+        // An aggregate's alias in GROUP BY (an error on DuckDB), a window function's anywhere.
+        "select count(*) as n from h.cdm.person group by n",
+        "select person_id, rank() over (order by person_id) as r from h.cdm.person order by r",
+        // Two items of that name.
+        "select person_id as x, year_of_birth as x from h.cdm.person order by x",
+        // HAVING: HANA's reading is not verified.
+        "select gender_concept_id as g, count(*) from h.cdm.person group by gender_concept_id having g > 1",
+        "select gender_concept_id, count(*) as n from h.cdm.person group by gender_concept_id having n > 1",
+    ] {
+        unsupported(sql);
+    }
+}
+
+/// An inner ORDER BY is kept: written at the top where the statement keeps the order of its
+/// one table, else unsupported.
+#[test]
+fn inner_order() {
+    assert_eq!(
+        hana("select x.p from (select person_id as p from h.cdm.person order by p desc) as x where x.p > 1"),
+        r#"SELECT "x"."p" AS "c1" FROM (SELECT "PERSON"."PERSON_ID" AS "p" FROM "CDM"."PERSON") AS "x" WHERE "x"."p" > 1 ORDER BY "x"."p" DESC NULLS LAST"#
+    );
+    assert_eq!(
+        hana("with c as (select person_id from h.cdm.person order by person_id) select * from c"),
+        r#"WITH "c" AS (SELECT "PERSON"."PERSON_ID" AS "person_id" FROM "CDM"."PERSON") SELECT "c"."person_id" AS "c1" FROM "c" ORDER BY "c"."person_id" NULLS LAST"#
+    );
+    // Through a derived table of a derived table.
+    let sql = hana(
+        "select y.p from (select x.p from (select person_id as p from h.cdm.person order by p) as x) as y",
+    );
+    assert!(sql.ends_with(r#" ORDER BY "y"."p" NULLS LAST"#), "{sql}");
+    // An order of the statement's own supersedes it; IN reads no order.
+    ok("select x.p from (select person_id as p from h.cdm.person order by p) as x order by x.p desc");
+    ok("select person_id from h.cdm.person where person_id in \
+        (select x.p from (select person_id as p from h.cdm.person order by p) as x)");
+    for sql in [
+        // The statement does not keep the order.
+        "select count(*) from (select person_id as p from h.cdm.person order by p) as x",
+        "select x.p, count(*) from (select person_id as p from h.cdm.person order by p) as x group by x.p",
+        "select distinct x.p from (select person_id as p from h.cdm.person order by p) as x",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x, h.cdm.person as q",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         inner join h.cdm.person as q on q.person_id = x.p",
+        "select x.p, row_number() over (order by x.p) from (select person_id as p from h.cdm.person order by p) as x",
+        // A subquery, which DuckDB plans as a SEMI, ANTI or MARK join.
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         where x.p in (select person_id from h.cdm.person)",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         where x.p not in (select person_id from h.cdm.person)",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         where exists (select 1 from h.cdm.person as q where q.person_id = x.p)",
+        "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+         where not exists (select 1 from h.cdm.person as q where q.person_id = x.p)",
+        "with c as (select person_id as p from h.cdm.person order by p) \
+         select c.p from c where c.p > (select min(person_id) from h.cdm.person)",
+        "select x.p, (select max(person_id) from h.cdm.person) from \
+         (select person_id as p from h.cdm.person order by p) as x",
+        // Not on an output column, or of text.
+        "select x.p from (select person_id as p from h.cdm.person order by year_of_birth) as x",
+        "select x.c from (select concept_code as c from h.cdm.concept order by c) as x",
+    ] {
+        unsupported(sql);
+    }
+}
+
+/// The subquery that keeps an inner ORDER BY from the top is found nested in `AND`, `OR`,
+/// `NOT` or `CASE` of the reader's `WHERE`: each statement translates without the inner order
+/// (so the subquery itself is accepted) and is unsupported with it.
+#[test]
+fn inner_order_nested_where_subquery() {
+    for filter in [
+        "x.p > 1 and x.p in (select person_id from h.cdm.person)",
+        "x.p = 1 or exists (select 1 from h.cdm.person as q where q.person_id = x.p)",
+        "x.p > 1 and (x.p < 9 or not (x.p in (select person_id from h.cdm.person)))",
+        "case when x.p in (select person_id from h.cdm.person) then 1 else 0 end = 1",
+    ] {
+        ok(&format!(
+            "select x.p from (select person_id as p from h.cdm.person) as x where {filter}"
+        ));
+        unsupported(&format!(
+            "select x.p from (select person_id as p from h.cdm.person order by p) as x \
+             where {filter}"
+        ));
+    }
 }
 
 #[test]
@@ -1022,4 +1734,45 @@ fn bare_decimal_output_is_not_cast() {
         );
         assert!(!p.sql.contains("AS DOUBLE"), "{sql}: {}", p.sql);
     }
+}
+
+/// The `Debug` of a parameter value shows its kind and a text's length, never the value.
+#[test]
+fn parameter_values_are_redacted_in_debug() {
+    assert_eq!(
+        format!("{:?}", ParamValue::Text("secret")),
+        "Text(<6 bytes>)"
+    );
+    assert_eq!(
+        format!("{:?}", ParamValue::Integer(8532)),
+        "Integer(<redacted>)"
+    );
+    assert_eq!(format!("{:?}", ParamValue::Null), "Null");
+    let shown = format!(
+        "{:?}",
+        [ParamValue::Text("secret"), ParamValue::Integer(8532)]
+    );
+    assert!(
+        !shown.contains("secret") && !shown.contains("8532"),
+        "{shown}"
+    );
+}
+
+/// A parameter inside a GROUP BY item, or in the item a GROUP BY alias names, is unsupported:
+/// each `?` is its own expression to HANA.
+#[test]
+fn parameters_in_group_by_items() {
+    use DuckDbParamType as T;
+    for sql in [
+        "select concept_id + $1 as v, count(*) as n from h.cdm.concept group by concept_id + $1",
+        "select concept_id + $1 as v, count(*) as n from h.cdm.concept group by v",
+        "select count(*) as n from h.cdm.concept group by $1",
+    ] {
+        assert_unsupported(with_params(sql, &[T::Integer]), sql);
+    }
+    // A parameter beside the group is fine.
+    ok_params(
+        "select concept_id + $1 as v, count(*) as n from h.cdm.concept group by concept_id",
+        &[T::Integer],
+    );
 }

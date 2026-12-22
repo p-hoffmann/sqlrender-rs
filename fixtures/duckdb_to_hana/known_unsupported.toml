@@ -12,6 +12,9 @@
 ]
 
 [duckdb_to_hana]
+"DuckDB ORDER BY Text" = [
+  "hana-0004", "hana-0005",
+]
 "DuckDB SELECT without FROM" = [
   "hana-0787",
 ]
@@ -20,9 +23,6 @@
 ]
 "DuckDB column name ambiguous by case on HANA" = [
   "hana-0001", "hana-0002", "hana-0744", "hana-0786",
-]
-"DuckDB function regexp_matches (no verified HANA mapping)" = [
-  "hana-0004", "hana-0005",
 ]
 "DuckDB literal or NULL as a select-list item" = [
   "hana-0778",
@@ -128,14 +128,57 @@
 # HANA's rows. Gated like the rest: one that stops translating or agreeing fails.
 [twins_collapsed]
 "round-trip" = [
-  "hana-0118", "hana-0120", "hana-0123", "hana-0132", "hana-0168", "hana-0177", "hana-0194", "hana-0197",
-  "hana-0199", "hana-0202", "hana-0204", "hana-0211", "hana-0241", "hana-0243", "hana-0257", "hana-0263",
-  "hana-0265", "hana-0279", "hana-0282", "hana-0285", "hana-0290", "hana-0320", "hana-0323", "hana-0325",
-  "hana-0327", "hana-0332", "hana-0341", "hana-0343", "hana-0346", "hana-0349", "hana-0374", "hana-0377",
-  "hana-0379", "hana-0381", "hana-0384", "hana-0386", "hana-0407", "hana-0424", "hana-0427", "hana-0433",
-  "hana-0435", "hana-0459", "hana-0468", "hana-0470", "hana-0472", "hana-0474", "hana-0476", "hana-0493",
-  "hana-0495", "hana-0539", "hana-0594", "hana-0599", "hana-0602", "hana-0604", "hana-0606", "hana-0608",
-  "hana-0610", "hana-0612", "hana-0652", "hana-0666", "hana-0675", "hana-0704", "hana-0712", "hana-0717",
-  "hana-0731", "hana-0739", "hana-0745", "hana-0759", "hana-0761", "hana-0763", "hana-0765", "hana-0767",
-  "hana-0769", "hana-0771",
+  "hana-0001", "hana-0003", "hana-0007", "hana-0116", "hana-0117", "hana-0118", "hana-0119", "hana-0120",
+  "hana-0121", "hana-0122", "hana-0123", "hana-0124", "hana-0125", "hana-0127", "hana-0129", "hana-0130",
+  "hana-0132", "hana-0133", "hana-0134", "hana-0135", "hana-0136", "hana-0138", "hana-0139", "hana-0141",
+  "hana-0142", "hana-0144", "hana-0145", "hana-0147", "hana-0148", "hana-0150", "hana-0151", "hana-0154",
+  "hana-0156", "hana-0157", "hana-0159", "hana-0160", "hana-0163", "hana-0166", "hana-0168", "hana-0169",
+  "hana-0170", "hana-0171", "hana-0172", "hana-0173", "hana-0174", "hana-0175", "hana-0176", "hana-0177",
+  "hana-0178", "hana-0180", "hana-0182", "hana-0183", "hana-0184", "hana-0186", "hana-0189", "hana-0191",
+  "hana-0192", "hana-0193", "hana-0194", "hana-0195", "hana-0196", "hana-0197", "hana-0198", "hana-0199",
+  "hana-0200", "hana-0201", "hana-0202", "hana-0203", "hana-0204", "hana-0205", "hana-0207", "hana-0210",
+  "hana-0211", "hana-0212", "hana-0213", "hana-0214", "hana-0215", "hana-0217", "hana-0220", "hana-0223",
+  "hana-0226", "hana-0228", "hana-0230", "hana-0233", "hana-0235", "hana-0236", "hana-0237", "hana-0238",
+  "hana-0239", "hana-0240", "hana-0241", "hana-0242", "hana-0243", "hana-0244", "hana-0246", "hana-0248",
+  "hana-0249", "hana-0250", "hana-0252", "hana-0255", "hana-0257", "hana-0258", "hana-0260", "hana-0261",
+  "hana-0262", "hana-0263", "hana-0264", "hana-0265", "hana-0266", "hana-0268", "hana-0271", "hana-0273",
+  "hana-0274", "hana-0275", "hana-0276", "hana-0277", "hana-0278", "hana-0279", "hana-0280", "hana-0281",
+  "hana-0282", "hana-0283", "hana-0284", "hana-0285", "hana-0286", "hana-0288", "hana-0290", "hana-0291",
+  "hana-0292", "hana-0294", "hana-0296", "hana-0297", "hana-0300", "hana-0303", "hana-0305", "hana-0306",
+  "hana-0308", "hana-0309", "hana-0310", "hana-0311", "hana-0312", "hana-0314", "hana-0315", "hana-0316",
+  "hana-0318", "hana-0320", "hana-0321", "hana-0322", "hana-0323", "hana-0324", "hana-0325", "hana-0326",
+  "hana-0327", "hana-0328", "hana-0330", "hana-0332", "hana-0333", "hana-0335", "hana-0336", "hana-0337",
+  "hana-0338", "hana-0339", "hana-0340", "hana-0341", "hana-0342", "hana-0343", "hana-0344", "hana-0345",
+  "hana-0346", "hana-0347", "hana-0348", "hana-0349", "hana-0350", "hana-0352", "hana-0355", "hana-0358",
+  "hana-0360", "hana-0362", "hana-0363", "hana-0364", "hana-0366", "hana-0368", "hana-0369", "hana-0370",
+  "hana-0371", "hana-0372", "hana-0374", "hana-0375", "hana-0377", "hana-0378", "hana-0379", "hana-0380",
+  "hana-0381", "hana-0382", "hana-0383", "hana-0384", "hana-0385", "hana-0386", "hana-0387", "hana-0389",
+  "hana-0392", "hana-0394", "hana-0396", "hana-0399", "hana-0401", "hana-0402", "hana-0403", "hana-0404",
+  "hana-0405", "hana-0406", "hana-0407", "hana-0408", "hana-0410", "hana-0413", "hana-0415", "hana-0416",
+  "hana-0417", "hana-0418", "hana-0419", "hana-0420", "hana-0422", "hana-0424", "hana-0425", "hana-0426",
+  "hana-0427", "hana-0428", "hana-0429", "hana-0430", "hana-0431", "hana-0432", "hana-0433", "hana-0434",
+  "hana-0435", "hana-0436", "hana-0437", "hana-0439", "hana-0441", "hana-0442", "hana-0445", "hana-0446",
+  "hana-0448", "hana-0451", "hana-0453", "hana-0454", "hana-0455", "hana-0456", "hana-0457", "hana-0458",
+  "hana-0459", "hana-0460", "hana-0463", "hana-0466", "hana-0468", "hana-0469", "hana-0470", "hana-0471",
+  "hana-0472", "hana-0473", "hana-0474", "hana-0475", "hana-0476", "hana-0477", "hana-0479", "hana-0482",
+  "hana-0485", "hana-0487", "hana-0488", "hana-0489", "hana-0490", "hana-0491", "hana-0492", "hana-0493",
+  "hana-0494", "hana-0495", "hana-0496", "hana-0498", "hana-0501", "hana-0503", "hana-0504", "hana-0505",
+  "hana-0507", "hana-0510", "hana-0511", "hana-0513", "hana-0514", "hana-0515", "hana-0516", "hana-0518",
+  "hana-0519", "hana-0521", "hana-0522", "hana-0524", "hana-0525", "hana-0527", "hana-0528", "hana-0529",
+  "hana-0531", "hana-0532", "hana-0533", "hana-0534", "hana-0536", "hana-0537", "hana-0539", "hana-0540",
+  "hana-0542", "hana-0543", "hana-0545", "hana-0546", "hana-0549", "hana-0551", "hana-0552", "hana-0554",
+  "hana-0555", "hana-0557", "hana-0558", "hana-0560", "hana-0561", "hana-0563", "hana-0564", "hana-0566",
+  "hana-0567", "hana-0569", "hana-0570", "hana-0573", "hana-0576", "hana-0577", "hana-0579", "hana-0582",
+  "hana-0584", "hana-0585", "hana-0586", "hana-0587", "hana-0588", "hana-0589", "hana-0590", "hana-0591",
+  "hana-0592", "hana-0593", "hana-0594", "hana-0595", "hana-0597", "hana-0598", "hana-0599", "hana-0600",
+  "hana-0601", "hana-0602", "hana-0604", "hana-0606", "hana-0608", "hana-0610", "hana-0612", "hana-0652",
+  "hana-0653", "hana-0654", "hana-0655", "hana-0657", "hana-0658", "hana-0660", "hana-0661", "hana-0664",
+  "hana-0666", "hana-0667", "hana-0668", "hana-0670", "hana-0673", "hana-0675", "hana-0676", "hana-0677",
+  "hana-0679", "hana-0682", "hana-0685", "hana-0688", "hana-0690", "hana-0693", "hana-0696", "hana-0699",
+  "hana-0702", "hana-0704", "hana-0705", "hana-0707", "hana-0708", "hana-0710", "hana-0712", "hana-0713",
+  "hana-0715", "hana-0717", "hana-0718", "hana-0719", "hana-0721", "hana-0724", "hana-0726", "hana-0729",
+  "hana-0731", "hana-0732", "hana-0733", "hana-0734", "hana-0735", "hana-0737", "hana-0739", "hana-0740",
+  "hana-0741", "hana-0742", "hana-0743", "hana-0745", "hana-0746", "hana-0747", "hana-0749", "hana-0752",
+  "hana-0755", "hana-0758", "hana-0759", "hana-0760", "hana-0761", "hana-0763", "hana-0765", "hana-0767",
+  "hana-0769", "hana-0771", "hana-0788",
 ]
