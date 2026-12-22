@@ -737,10 +737,21 @@ mod tests {
     #[test]
     fn fragments_and_expansions_keep_their_stages() {
         let opts = Options::compatible(TranslateOptions::default());
-        // Not a statement: parsed again as `SELECT <fragment>`.
+        // An expression fragment: polyglot's T-SQL reader takes it as a statement, so it runs
+        // the stages once, without the `SELECT <fragment>` retry.
         let t = traced("ISNULL(a, 0)", Engine::SqlServer, Engine::DuckDb, &opts);
-        assert_eq!(count(&t, Parse), 2, "{t:?}");
-        assert_eq!((t.first(), t.last()), (Some(&Split), Some(&Bind)), "{t:?}");
+        assert_eq!(
+            t,
+            [
+                Split,
+                Protect,
+                Parse,
+                SourceNormalise,
+                Target,
+                Generate,
+                Bind
+            ]
+        );
         // DuckDB's one change per `ALTER TABLE`: each part parsed and generated on its own.
         let t = traced(
             "ALTER TABLE t ADD a INT, b INT",
