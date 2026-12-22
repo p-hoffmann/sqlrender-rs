@@ -3,6 +3,11 @@ on:
   pull_request:
   # Runs every job on a branch without a pull request of its own.
   workflow_dispatch:
+    inputs:
+      bless:
+        description: Rewrite fixtures/duckdb_to_hana/corpus_snapshot.txt and upload it as artifact `blessed`
+        type: boolean
+        default: false
 
 env:
   CARGO_BUILD_JOBS: 4
@@ -320,6 +325,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           DUCKDB_TO_HANA_GATE_OUT: ${{ runner.temp }}/duckdb-to-hana-gate
+          SNAPSHOT_BLESS: ${{ inputs.bless && '1' || '' }}
         run: |
           export DUCKDB_TO_HANA_SUMMARY="$GITHUB_STEP_SUMMARY"
           cargo test -p sqlrender-core --test duckdb_to_hana_corpus -- --include-ignored --nocapture
@@ -329,3 +335,9 @@ jobs:
           name: duckdb-to-hana-gate
           path: ${{ runner.temp }}/duckdb-to-hana-gate/
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.bless }}
+        with:
+          name: blessed
+          path: fixtures/duckdb_to_hana/corpus_snapshot.txt
+          if-no-files-found: error
