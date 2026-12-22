@@ -1606,7 +1606,13 @@ fn probe_translations_snapshot() {
             .iter()
             .zip(then.iter())
             .find(|(a, b)| a != b)
-            .map(|(a, _)| a.lines().next().unwrap_or("").trim_start_matches("== ").to_string())
+            .map(|(a, _)| {
+                a.lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim_start_matches("== ")
+                    .to_string()
+            })
             .unwrap_or_else(|| "(probes added or removed)".to_string());
         panic!(
             "the DuckDB to HANA translations differ from {path:?}; first differing probe: \
