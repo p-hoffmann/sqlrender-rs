@@ -21,6 +21,8 @@ pub use id::Engine;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 mod api;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+mod label;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 mod types;
 
 #[cfg(feature = "sqlrender")]

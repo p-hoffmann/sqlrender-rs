@@ -11,7 +11,7 @@ pub(super) const TEXT_ORDER: &str =
 /// wider (`BIGINT`, `HUGEINT`); and a HANA `TINYINT` column, a `SMALLINT` on DuckDB but unsigned
 /// (0 to 255) on HANA.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Width {
+pub(crate) enum Width {
     /// A HANA `TINYINT` column: compared, ordered, grouped and returned as it is, cast to a
     /// signed type (`CAST(t AS INTEGER)`), divided (`/` casts both sides to `DOUBLE`), but never
     /// computed with in its own type (`+`, `-`, `*`, unary `-`, `sum`, `avg`, or mixed with other
@@ -23,7 +23,7 @@ pub(super) enum Width {
 }
 
 /// Whether integers of `w` compute alike on DuckDB and HANA (see [`Width::Tiny`]).
-pub(super) fn computes(w: Width) -> bool {
+pub(crate) fn computes(w: Width) -> bool {
     w != Width::Tiny
 }
 
@@ -44,7 +44,7 @@ pub(super) const TINYINT: &str =
 
 /// What an operand is, as DuckDB computes with it (see the module documentation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Class {
+pub(crate) enum Class {
     Int(Width),
     /// A decimal literal (`DECIMAL` on DuckDB).
     Decimal,
@@ -78,7 +78,7 @@ pub(super) enum Class {
 
 /// The class of a HANA column of `DATA_TYPE_NAME` `data_type`, and whether it is written as
 /// `CAST(… AS DOUBLE)` (a `DECIMAL`, which DuckDB reads as `DOUBLE`).
-pub(super) fn class_of(data_type: &str) -> (Class, bool) {
+pub(crate) fn class_of(data_type: &str) -> (Class, bool) {
     let class = match data_type.trim().to_ascii_uppercase().as_str() {
         "TINYINT" => Class::Int(Width::Tiny),
         "SMALLINT" | "INTEGER" => Class::Int(Width::Narrow),
@@ -102,7 +102,7 @@ pub(super) fn known(c: Class) -> bool {
 }
 
 /// Whether DuckDB and HANA compare an `a` with a `b` alike.
-pub(super) fn comparable(a: Class, b: Class) -> bool {
+pub(crate) fn comparable(a: Class, b: Class) -> bool {
     use Class::{Decimal, Double, Int};
     match (a, b) {
         (Class::Null, c) | (c, Class::Null) => known(c),
@@ -121,13 +121,13 @@ pub(super) fn comparable(a: Class, b: Class) -> bool {
 /// make -0.0 of values without it (unary `-`, `*` and `/`: see "Allow-list"), so a group, a
 /// `DISTINCT` row, `min` and `max` of a zero show 0.0 on both engines (the probes
 /// `signed-zero-*`, `fixtures/duckdb_to_hana/probes.jsonl`).
-pub(super) fn exact(c: Class) -> bool {
+pub(crate) fn exact(c: Class) -> bool {
     !matches!(c, Class::Double | Class::Real)
 }
 
 /// Whether DuckDB and HANA group, sort and tell apart values of class `c` alike. Text only
 /// groups and tells apart alike: see [`sortable`].
-pub(super) fn orderable(c: Class) -> bool {
+pub(crate) fn orderable(c: Class) -> bool {
     c != Class::Null && comparable(c, c)
 }
 
@@ -135,13 +135,13 @@ pub(super) fn orderable(c: Class) -> bool {
 /// text. DuckDB orders `VARCHAR` by its UTF-8 bytes (code points); HANA orders by CESU-8 (UTF-16
 /// code units), which puts the characters U+E000 to U+FFFF after those past U+FFFF (`'～'`
 /// after `'😀'`). Two texts compare alike only when one is an ASCII literal ([`ascii_text`]).
-pub(super) fn sortable(c: Class) -> bool {
+pub(crate) fn sortable(c: Class) -> bool {
     orderable(c) && c != Class::Text
 }
 
 /// Whether `min` and `max` of class `c` agree: [`sortable`], and not `BOOLEAN`, of which HANA
 /// has no `MIN` or `MAX` (`[266] inconsistent datatype`).
-pub(super) fn extremum(c: Class) -> bool {
+pub(crate) fn extremum(c: Class) -> bool {
     sortable(c) && c != Class::Boolean
 }
 
@@ -174,7 +174,7 @@ pub(super) fn inequality_ok(a: &Expression, l: Class, b: &Expression, r: Class) 
 }
 
 /// The class of a `CASE` or `coalesce` whose results are of `classes`, if they agree.
-pub(super) fn unify(classes: &[Class]) -> Option<Class> {
+pub(crate) fn unify(classes: &[Class]) -> Option<Class> {
     let mut out = Class::Null;
     for &c in classes {
         out = match (out, c) {
@@ -193,7 +193,7 @@ pub(super) fn unify(classes: &[Class]) -> Option<Class> {
 
 /// Whether DuckDB and HANA return a value of class `c` alike (after the caller's cast to
 /// DuckDB's type of it).
-pub(super) fn outputs(c: Class) -> bool {
+pub(crate) fn outputs(c: Class) -> bool {
     !matches!(c, Class::Predicate | Class::Decimal | Class::Null)
 }
 

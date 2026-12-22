@@ -67,7 +67,7 @@ impl Scope<'_, '_> {
 /// BMP is one code point on DuckDB and two UTF-16 units on HANA), `$` (HANA's also matches
 /// before a final newline), other escapes (`\d`, `\b`, `\p{…}`, backreferences), lookaround,
 /// inline options, and lazy (`*?`) or possessive (`*+`) quantifiers.
-pub(super) fn portable_regex(pattern: &str) -> bool {
+pub(crate) fn portable_regex(pattern: &str) -> bool {
     #[derive(PartialEq, Clone, Copy)]
     enum Prev {
         /// The start of the pattern, a group or an alternative.

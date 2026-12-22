@@ -347,10 +347,10 @@ mod build;
 mod catalog;
 mod expr;
 mod params;
-mod regex;
+pub(crate) mod regex;
 mod scope;
 mod select;
-mod types;
+pub(crate) mod types;
 mod window;
 
 pub use catalog::{HanaCatalog, HanaColumn, HanaTable};
