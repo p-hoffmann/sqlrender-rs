@@ -4,3 +4,297 @@
 # [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
 # cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
 # differ is never listed: its fact or the translation is fixed.
+
+[unsupported]
+"select-columns-alias" = { declines = "HANA select-list item of Decimal" }
+"where-not-null-operand" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and DuckDB convert differently)" }
+"where-decimal-vs-decimal-literal" = { declines = "HANA comparison of Decimal and Decimal (HANA and DuckDB convert differently)" }
+"where-decimal-vs-int-literal" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and DuckDB convert differently)" }
+"where-double-vs-decimal-literal-eq" = { declines = "HANA comparison of Double and Decimal (HANA and DuckDB convert differently)" }
+"where-double-vs-decimal-literal-lt" = { declines = "HANA comparison of Double and Decimal (HANA and DuckDB convert differently)" }
+"where-double-vs-negative-decimal" = { declines = "HANA comparison of Double and Decimal (HANA and DuckDB convert differently)" }
+"where-double-vs-decimal-col" = { declines = "HANA comparison of Double and Decimal (HANA and DuckDB convert differently)" }
+"str-eq-unicode" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-eq-cjk" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-col-lt-col" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, DuckDB UTF-8)" }
+"date-eq-timestamp" = { declines = "HANA comparison of Date and Unknown (HANA and DuckDB convert differently)" }
+"date-lt-timestamp" = { declines = "HANA comparison of Date and Unknown (HANA and DuckDB convert differently)" }
+"date-gte-timestamp" = { declines = "HANA comparison of Date and Unknown (HANA and DuckDB convert differently)" }
+"order-decimal" = { declines = "HANA select-list item of Decimal" }
+"order-text" = { declines = "HANA ORDER BY Text" }
+"order-text-desc" = { declines = "HANA ORDER BY Text" }
+"left-join-condition-on-right" = { declines = "HANA comparison of Date and Unknown (HANA and DuckDB convert differently)" }
+"full-join-double-key" = { declines = "HANA comparison of Decimal and Double (HANA and DuckDB convert differently)" }
+"full-join-using" = { declines = "HANA JOIN … USING" }
+"full-join-date-vs-timestamp" = { declines = "HANA comparison of Date and Unknown (HANA and DuckDB convert differently)" }
+"str-vs-int-literal" = { declines = "HANA comparison of Text and Int(Narrow) (HANA and DuckDB convert differently)" }
+"int-vs-str-literal" = { declines = "HANA comparison of Int(Narrow) and Text (HANA and DuckDB convert differently)" }
+"date-vs-str-literal" = { declines = "HANA comparison of Date and Text (HANA and DuckDB convert differently)" }
+"timestamp-vs-str-literal" = { declines = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)" }
+"date-vs-int" = { declines = "HANA comparison of Date and Int(Narrow) (HANA and DuckDB convert differently)" }
+"bigint-literal" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"boolean-column-as-condition" = { declines = "HANA condition that is not a predicate" }
+"literal-select-item" = { declines = "HANA literal or NULL as a select-list item" }
+"order-by-position" = { declines = "HANA ORDER BY position" }
+"group-by-all" = { declines = "HANA GROUP BY ALL" }
+"table-function" = { declines = "HANA function in FROM" }
+"regexp" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"qualify" = { declines = "HANA SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"using-sample" = { declines = "HANA SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "HANA array_func expression (no verified DuckDB mapping)" }
+"struct-value" = { declines = "HANA map_func expression (no verified DuckDB mapping)" }
+"other-catalog" = { declines = "HANA table outside the DuckDB catalog" }
+"insert" = { declines = "HANA insert statement (only SELECT)" }
+"sum-decimal" = { declines = "HANA sum of Decimal" }
+"avg-int" = { declines = "HANA avg of Int(Narrow)" }
+"avg-decimal" = { declines = "HANA avg of Decimal" }
+"min-max-text" = { declines = "HANA min of Text" }
+"cast-int-to-varchar" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"cast-decimal-to-integer" = { declines = "HANA CAST of Decimal to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"cast-double-to-integer" = { declines = "HANA CAST of Double to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"cast-decimal-to-varchar" = { declines = "HANA CAST of Decimal to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"cast-double-to-varchar" = { declines = "HANA CAST of Double to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"cast-date-to-varchar" = { declines = "HANA CAST of Date to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"cast-timestamp-to-varchar" = { declines = "HANA CAST of Unknown to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"concat" = { declines = "HANA concat expression (no verified DuckDB mapping)" }
+"ilike" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"ilike-unicode" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"ilike-unicode-accent" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"lower" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"upper" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"length" = { declines = "HANA function LENGTH (no verified DuckDB mapping)" }
+"substring" = { declines = "HANA function SUBSTRING (no verified DuckDB mapping)" }
+"replace" = { declines = "HANA function REPLACE (no verified DuckDB mapping)" }
+"date-trunc-year" = { declines = "HANA function ADD_DAYS (no verified DuckDB mapping)" }
+"date-trunc-month-timestamp" = { declines = "HANA function ADD_DAYS (no verified DuckDB mapping)" }
+"year" = { declines = "HANA function YEAR (no verified DuckDB mapping)" }
+"date-diff-day" = { declines = "HANA function DAYS_BETWEEN (no verified DuckDB mapping)" }
+"coalesce" = { declines = "HANA function COALESCE (no verified DuckDB mapping)" }
+"window-row-number" = { declines = "HANA row_number() whose order is not total (ties numbered in any order)" }
+"window-row-number-ties" = { declines = "HANA row_number() whose order is not total (ties numbered in any order)" }
+"limit-double-key" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"window-avg" = { declines = "HANA avg of Int(Narrow)" }
+"window-min-max" = { declines = "HANA min of Text" }
+"window-max-decimal" = { declines = "HANA max of Decimal" }
+"window-rows-frame" = { declines = "HANA window frame other than the default or the whole partition" }
+"window-rank-no-order" = { declines = "HANA rank() or dense_rank() without ORDER BY or with arguments" }
+"window-sum-decimal" = { declines = "HANA sum of Decimal" }
+"window-count-distinct" = { declines = "HANA count(DISTINCT …) OVER (…)" }
+"window-ntile" = { declines = "HANA window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"int-division" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"int-division-by-zero" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"decimal-times-integer" = { declines = "HANA arithmetic on Decimal and Int(Narrow)" }
+"decimal-division" = { declines = "HANA CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
+"concat-over-5000" = { declines = "HANA concat expression (no verified DuckDB mapping)" }
+"replace-over-5000" = { declines = "HANA function REPLACE (no verified DuckDB mapping)" }
+"upper-lower-non-ascii" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"ilike-sharp-s" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"ilike-umlaut" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"length-substring-non-bmp" = { declines = "HANA function LENGTH (no verified DuckDB mapping)" }
+"like-underscore-non-bmp" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"nonascii-literal" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"date-vs-string-literal-cast" = { declines = "HANA comparison of Date and Text (HANA and DuckDB convert differently)" }
+"date-trunc-output" = { declines = "HANA function ADD_DAYS (no verified DuckDB mapping)" }
+"date-trunc-where" = { declines = "HANA function ADD_DAYS (no verified DuckDB mapping)" }
+"cast-varchar-int-date" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"decimal-as-double" = { declines = "HANA select-list item of Decimal" }
+"decimal-min-max" = { declines = "HANA min of Decimal" }
+"decimal-case-coalesce" = { declines = "HANA select-list item of Decimal" }
+"decimal-as-double-where" = { declines = "HANA comparison of Decimal and Decimal (HANA and DuckDB convert differently)" }
+"order-text-non-bmp" = { declines = "HANA ORDER BY Text" }
+"derived-decimal" = { declines = "HANA select-list item of Decimal" }
+"derived-lateral" = { declines = "HANA column unknown to DuckDB" }
+"derived-no-alias" = { declines = "HANA subquery in FROM without an alias" }
+"limit-ties-cut" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"limit-no-order" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"with-limit-ties-cut" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"in-subquery-order" = { declines = "HANA ORDER BY or LIMIT in an IN or EXISTS subquery" }
+"timestamp-literal-cast" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"TIMESTAMP\", parameters: [] } } (conversions differ)" }
+"timestamp-literal-typed" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"TIMESTAMP\", parameters: [] } } (conversions differ)" }
+"timestamp-literal-as-date" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"TIMESTAMP\", parameters: [] } } (conversions differ)" }
+"like-backslash" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"str-between-column" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, DuckDB UTF-8)" }
+"text-rank-order" = { declines = "HANA ORDER BY Text" }
+"text-max-window" = { declines = "HANA max of Text" }
+"tinyint-cast" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"tinyint-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"tinyint-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"tinyint-avg" = { declines = "HANA avg of Int(Narrow)" }
+"tinyint-coalesce-int" = { declines = "HANA function COALESCE (no verified DuckDB mapping)" }
+"smallint-arithmetic" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"real-vs-literal" = { declines = "HANA comparison of Real and Int(Narrow) (HANA and DuckDB convert differently)" }
+"real-arithmetic" = { declines = "HANA arithmetic on Real and Real" }
+"smalldecimal-select" = { declines = "HANA select-list item of Decimal" }
+"smalldecimal-compare" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and DuckDB convert differently)" }
+"smalldecimal-arithmetic" = { declines = "HANA arithmetic on Decimal and Int(Narrow)" }
+"smalldecimal-divide" = { declines = "HANA CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
+"smalldecimal-negate" = { declines = "HANA unary - of a DOUBLE (HANA negates 0.0 to 0.0, DuckDB to -0.0)" }
+"smalldecimal-order" = { declines = "HANA select-list item of Decimal" }
+"smalldecimal-min-max" = { declines = "HANA min of Decimal" }
+"varchar-cast" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"varchar-order" = { declines = "HANA ORDER BY Text" }
+"time-cast-varchar" = { declines = "HANA CAST of Unknown to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"time-vs-literal" = { declines = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)" }
+"seconddate-cast-date" = { declines = "HANA function YEAR (no verified DuckDB mapping)" }
+"timestamp-cast-date-diff" = { declines = "HANA function DAYS_BETWEEN (no verified DuckDB mapping)" }
+"boolean-min-max" = { declines = "HANA min of Boolean" }
+"signed-zero-negate" = { declines = "HANA unary - of a DOUBLE (HANA negates 0.0 to 0.0, DuckDB to -0.0)" }
+"signed-zero-multiply" = { declines = "HANA * of a DOUBLE other than by a positive integer literal (a zero product may be 0.0 on HANA, -0.0 on DuckDB)" }
+"signed-zero-times-negative" = { declines = "HANA * of a DOUBLE other than by a positive integer literal (a zero product may be 0.0 on HANA, -0.0 on DuckDB)" }
+"signed-zero-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"signed-zero-integer-by-literal" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"signed-zero-integer-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"regexp-literal" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-literal-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-option-c" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-empty" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-empty-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-quotes-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-letter-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-anchor-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-anchor-newline" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-anchor-non-bmp" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-alternation-groups" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-class-bounds" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-class-plus" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-class-non-bmp" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-group-quantifiers" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-optional" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-open-bound" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-escaped-dot" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-kelvin-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-long-s-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-class-kelvin-long-s-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-upper-class-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-ascii-ks-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-dotted-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-dotless-i-lower" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-dotless-i-upper" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-dotless-i-word" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-sharp-s-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-not" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-case" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-integer-text" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-in-join" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-value" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-dot" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-dollar" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-negated-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-perl-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-unicode-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-backreference" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-lookahead" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-inline-option" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-non-ascii-pattern" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-column-pattern" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-other-option" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-date" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"alias-order-by-expression-shadow" = { declines = "ORDER BY expression with a select-list alias" }
+"alias-order-by-expression-no-column" = { declines = "ORDER BY expression with a select-list alias" }
+"alias-group-by-alias" = { declines = "GROUP BY name that is only a select-list alias" }
+"alias-group-by-aggregate" = { declines = "GROUP BY name that is only a select-list alias" }
+"alias-having-shadows-column" = { declines = "HANA HAVING name of a select-list alias" }
+"alias-having-alias" = { declines = "HANA HAVING name of a select-list alias" }
+"alias-derived-text-order" = { declines = "HANA ORDER BY Text" }
+"alias-twice" = { declines = "HANA select-list alias used for more than one item" }
+"alias-window-order-by" = { declines = "HANA GROUP BY or ORDER BY alias of an aggregate or window function" }
+"regexp-two-unbounded" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"alias-order-by-star" = { declines = "ORDER BY name of a select-list alias that a column of * also has" }
+"inner-order-text" = { declines = "HANA ORDER BY Text" }
+"inner-order-aggregate-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-join-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-in" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-exists" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-not-output" = { declines = "HANA ORDER BY of a WITH query or derived table on other than its output columns" }
+"upper-map" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"lower-map" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"upper-dotless-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-dotless-i-word" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-long-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-sharp-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-ligatures" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-compatibility" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-dotted-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-kelvin" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"lower-dotted-i" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"lower-kelvin" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"lower-dotless-i-long-s" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"lower-sharp-s" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"lower-compatibility" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"upper-non-bmp" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-literal-reversed" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-literal-parens" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-neq" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-not" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-not-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-empty" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-trailing-space" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-null-case" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"lower-literal" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"lower-non-ascii" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"upper-cast-integer" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-coalesce" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-case-subject" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-corpus-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-in-join" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-constant" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-two-columns" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-column" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-non-ascii-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-inequality" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-like" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-in-subquery" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-in-column" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-group-by" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-order-by" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-date" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-timestamp" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"lower-literal-only" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
+"upper-cm-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-not-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-neq" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-not" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-reversed" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-upper-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-join-on" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-left-join-on" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-having" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-case-order-by" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-case-group-by" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-aggregate" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-in-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-not-in-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-neq-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-not-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-reversed-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-upper-literal-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-join-on-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-left-join-on-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-having-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-case-order-by-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-case-group-by-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-aggregate-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-map-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-lower-case-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-lower-case-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-lower-case-not-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-lower-of-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-cm-mixed-case" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"param-untyped" = { declines = "numbered parameter $2 in HANA input" }
+"cast-bigint-to-integer-bounds" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"cast-integer-to-smallint-bounds" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"SMALLINT\", parameters: [] } } (conversions differ)" }
+
+# The target fails where the source widens (DuckDB checks UTINYINT arithmetic, HANA computes
+# TINYINT in a wider type): the statement falls back to the source, as under "Errors".
+[target-error]
+"tinyint-negate" = { error = "Out of Range Error: Overflow" }
+"tinyint-subtract" = { error = "Out of Range Error: Overflow" }
+"tinyint-add-columns" = { error = "Out of Range Error: Overflow" }
+"tinyint-multiply" = { error = "Out of Range Error: Overflow" }
+
+[skipped]
+"strftime" = { reason = "no hana text: duckdb to hana: Unsupported: strftime requires a verified conversion to HANA semantics is not supported in hana" }
+"current-date" = { reason = "no hana text: duckdb to hana: Unsupported: current_date requires a verified conversion to HANA semantics is not supported in hana" }
+"cast-integer-to-tinyint-range" = { reason = "no hana text: duckdb to hana: Unsupported: DuckDB CAST to TINYINT (unsigned on HANA) is not supported in hana" }

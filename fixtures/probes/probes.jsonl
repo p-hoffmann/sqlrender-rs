@@ -87,8 +87,8 @@
 {"id": "group-by-order", "sql": "SELECT gender_concept_id FROM probe.persons GROUP BY gender_concept_id ORDER BY gender_concept_id DESC", "ordered": true}
 {"id": "with-query", "sql": "WITH x AS (SELECT id, i FROM probe.nums WHERE i IS NOT NULL) SELECT * FROM x WHERE i = 7"}
 {"id": "with-query-join", "sql": "WITH x AS (SELECT person_id FROM probe.persons WHERE year_of_birth < 1985) SELECT x.person_id, e.id FROM x INNER JOIN probe.events AS e ON x.person_id = e.person_id"}
-{"id": "identifier-case", "sql": "SELECT id, val FROM probe.mixed WHERE val = 'a'"}
-{"id": "identifier-case-upper", "sql": "SELECT ID, VAL FROM PROBE.MIXED ORDER BY ID", "sql_by": {"duckdb": "SELECT ID, VAL FROM H.PROBE.MIXED ORDER BY ID"}, "ordered": true}
+{"id": "identifier-case", "sql": "SELECT id, val FROM probe.mixed WHERE val = 'a'", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" WHERE \"Val\" = 'a'"}}
+{"id": "identifier-case-upper", "sql": "SELECT ID, VAL FROM PROBE.MIXED ORDER BY ID", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" ORDER BY \"Id\"", "duckdb": "SELECT ID, VAL FROM H.PROBE.MIXED ORDER BY ID"}, "ordered": true}
 {"id": "str-vs-int-literal", "sql": "SELECT id FROM probe.texts WHERE s = 5"}
 {"id": "int-vs-str-literal", "sql": "SELECT id FROM probe.nums WHERE i = '7'"}
 {"id": "date-vs-str-literal", "sql": "SELECT id FROM probe.events WHERE d = '2020-01-15'"}
@@ -161,8 +161,8 @@
 {"id": "limit-double-key", "sql": "SELECT f FROM probe.nums GROUP BY f ORDER BY f LIMIT 1", "note": "a DOUBLE key: -0.0 and 0.0 are one group or peers but differ bit for bit"}
 {"id": "window-count-partition-null", "sql": "SELECT id, count(*) OVER (PARTITION BY person_id), count(d) OVER (PARTITION BY person_id) FROM probe.events", "rows": "nonempty", "note": "a NULL partition key and NULL arguments"}
 {"id": "window-count-running-ties", "sql": "SELECT id, count(*) OVER (ORDER BY i), count(i) OVER (ORDER BY i DESC) FROM probe.nums", "rows": "nonempty", "note": "default frame with peers (i = 7 twice) and a NULL order key: RANGE on both engines"}
-{"id": "window-count-default-frame-explicit", "sql": "SELECT id, count(i) OVER (ORDER BY i RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM probe.nums", "rows": "nonempty", "note": "DuckDB's default frame written out, sent without a frame clause"}
-{"id": "window-whole-frame", "sql": "SELECT id, sum(i) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING), count(*) OVER (PARTITION BY flag ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM probe.nums", "rows": "nonempty", "note": "the whole partition, sent without the ORDER BY"}
+{"id": "window-count-default-frame-explicit", "sql": "SELECT id, count(i) OVER (ORDER BY i RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) FROM probe.nums", "sql_by": {"hana": "SELECT id, count(i) OVER (ORDER BY i) FROM probe.nums"}, "rows": "nonempty", "note": "DuckDB's default frame written out, sent without a frame clause"}
+{"id": "window-whole-frame", "sql": "SELECT id, sum(i) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING), count(*) OVER (PARTITION BY flag ORDER BY id RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM probe.nums", "sql_by": {"hana": "SELECT id, sum(i) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING), count(*) OVER (PARTITION BY flag ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) FROM probe.nums"}, "rows": "nonempty", "note": "the whole partition, sent without the ORDER BY"}
 {"id": "window-sum-running", "sql": "SELECT id, sum(i) OVER (PARTITION BY flag ORDER BY i DESC), sum(b) OVER (PARTITION BY flag) FROM probe.nums", "rows": "nonempty", "note": "peers, a NULL partition (flag) whose sum is NULL"}
 {"id": "window-avg", "sql": "SELECT id, avg(i) OVER (PARTITION BY flag), avg(i) OVER (ORDER BY i) FROM probe.nums", "rows": "nonempty", "note": "the DOUBLE quotient of windowed SUM and COUNT, bit for bit"}
 {"id": "window-min-max", "sql": "SELECT id, min(s) OVER (ORDER BY id), max(s) OVER () FROM probe.texts", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}

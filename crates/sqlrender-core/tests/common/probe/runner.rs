@@ -252,7 +252,8 @@ pub fn translator(pair: &PairConfig) -> Result<(), String> {
 
 /// The options of the pair's translation: under trex's topology the target's columns through
 /// trex's scan, named by position (as trex calls it); natively, each engine's own tables, the
-/// source's types in the catalog, names as written, `source_schema` the source session's.
+/// source's types in the catalog, names as written, `source_schema` the source session's. The
+/// parameters are written `$n` for a DuckDB target, `?` otherwise.
 fn options<'a>(
     pair: &PairConfig,
     catalog: &'a TargetCatalog,
@@ -277,7 +278,12 @@ fn options<'a>(
             },
         },
         params,
-        param_style: ParamStyle::Question,
+        // The DuckDB executor types each parameter by its `$n` (`exec_duckdb::typed_nulls`).
+        param_style: if pair.to == Engine::DuckDb {
+            ParamStyle::Dollar
+        } else {
+            ParamStyle::Question
+        },
         output: if trex {
             OutputNames::Positional
         } else {
@@ -332,6 +338,70 @@ pub fn param_types(probe: &Probe) -> Vec<DuckDbParamType> {
 /// translation's, for every pair: the walker takes the same types).
 pub fn neutral_param_types(probe: &Probe) -> Vec<NType> {
     param_types(probe).into_iter().map(NType::from).collect()
+}
+
+/// `sql`, the source's text of a probe with `params` parameters, with its parameter markers
+/// as the source engine writes them, and for each marker in order the probe's parameter (from
+/// 0) it binds; None where the text and the probe's parameters are kept as they are. HANA
+/// has `?` only, bound in the order they appear: each `$n` outside quotes and comments is
+/// written `?` binding parameter `n` (a `$n` repeated or out of order binds its value again);
+/// a `$n` past `params` leaves the text as it is. Another engine's text is kept.
+pub fn source_markers(sql: &str, source: Engine, params: usize) -> (String, Option<Vec<usize>>) {
+    let identity = || (sql.to_string(), None);
+    if source != Engine::Hana {
+        return identity();
+    }
+    let bytes = sql.as_bytes();
+    let (mut out, mut order) = (String::with_capacity(sql.len()), Vec::new());
+    let (mut i, mut copied) = (0, 0);
+    while i < bytes.len() {
+        let rest = &sql[i..];
+        let skip_to = move |end: &str, from: usize| {
+            rest[from..]
+                .find(end)
+                .map_or(sql.len(), |at| i + from + at + end.len())
+        };
+        match bytes[i] {
+            b'\'' => i = skip_to("'", 1),
+            b'"' => i = skip_to("\"", 1),
+            b'-' if rest.starts_with("--") => i = skip_to("\n", 2),
+            b'/' if rest.starts_with("/*") => i = skip_to("*/", 2),
+            b'$' if i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric()
+                    || bytes[i - 1] == b'_'
+                    || bytes[i - 1] == b'$') =>
+            {
+                let digits = rest[1..].bytes().take_while(u8::is_ascii_digit).count();
+                let n: usize = match rest[1..1 + digits].parse() {
+                    Ok(n) if (1..=params).contains(&n) => n,
+                    Ok(_) => return identity(),
+                    Err(_) => {
+                        i += 1;
+                        continue;
+                    }
+                };
+                out.push_str(&sql[copied..i]);
+                out.push('?');
+                order.push(n - 1);
+                i += 1 + digits;
+                copied = i;
+            }
+            _ => i += 1,
+        }
+    }
+    if order.is_empty() {
+        return identity();
+    }
+    out.push_str(&sql[copied..]);
+    (out, Some(order))
+}
+
+/// `values` for each marker of `order` ([`source_markers`]), or as they are.
+fn rebind<T: Clone>(values: Vec<T>, order: Option<&[usize]>) -> Vec<T> {
+    match order {
+        None => values,
+        Some(order) => order.iter().map(|&i| values[i].clone()).collect(),
+    }
 }
 
 /// The values as the pushdown checks them (an error names the type only).
@@ -462,7 +532,8 @@ impl Executor for Unconnected {
 struct Ready {
     /// The source's text, tables named as the source executor names them.
     source_sql: String,
-    /// The probe's parameter values, `$1` first.
+    /// The values of the source's parameter markers, in order (the probe's `$1` first, or one
+    /// per `?` of a source that has `?` only, see [`source_markers`]).
     binds: Vec<Bound>,
     /// The target's statement.
     sql: String,
@@ -489,6 +560,8 @@ fn prepare(
         from.names(s, t)
     })
     .map_err(Outcome::Skipped)?;
+    // The source's parameter markers, each with the probe's parameter it binds.
+    let (source_sql, order) = source_markers(&source_sql, pair.from, probe.params.len());
     for table in read.borrow().iter() {
         for engine in [pair.from, pair.to] {
             if skips
@@ -505,13 +578,8 @@ fn prepare(
     let catalog = catalog.as_ref().map_err(|e| Outcome::Fails(e.clone()))?;
     let names = from.names(SCHEMA, "t");
     let source_schema = names.len().checked_sub(2).map(|i| names[i].as_str());
-    let translated = match translate(
-        pair,
-        &source_sql,
-        catalog,
-        source_schema,
-        &neutral_param_types(probe),
-    ) {
+    let types = rebind(neutral_param_types(probe), order.as_deref());
+    let translated = match translate(pair, &source_sql, catalog, source_schema, &types) {
         Err(no_translation) => return Err(Outcome::Fails(no_translation)),
         Ok(Err(TranslateError::Unsupported { construct, .. })) => {
             return Err(Outcome::Declines(construct))
@@ -519,12 +587,13 @@ fn prepare(
         Ok(Err(e)) => return Err(Outcome::Fails(format!("not translated: {e:?}"))),
         Ok(Ok(translated)) => translated,
     };
-    let binds: Vec<Bound> = probe
+    let all: Vec<Bound> = probe
         .params
         .iter()
         .map(Bound::of)
         .collect::<Result<_, _>>()
         .map_err(Outcome::Fails)?;
+    let binds = rebind(all, order.as_deref());
     let admitted = translated
         .admits
         .admits(&param_values(&binds).map_err(Outcome::Fails)?);
