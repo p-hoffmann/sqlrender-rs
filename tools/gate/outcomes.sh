@@ -8,5 +8,5 @@ repo=${GH_REPO:-$(gh repo view --json nameWithOwner -q .nameWithOwner)}
 gh api "repos/$repo/actions/runs/$1/jobs?per_page=100" -q '.jobs[].id' | while read -r job; do
   gh api "repos/$repo/actions/jobs/$job/logs" | sed -E 's/^[0-9T:.-]+Z //'
 done \
-  | grep -E '^(  (agrees|unsupported|hana-error|not-admitted|FAILED|skipped) +[^ ]+|gate \[[a-z]+\] .*|.*: [0-9]+ probes, .*|pair [a-z]+>[a-z]+: .*)' \
+  | grep -E '^(  (agrees|unsupported|[a-z]+-error|not-admitted|FAILED|skipped) +[^ ]+|gate \[[a-z]+\] .*|.*: [0-9]+ probes, .*|pair [a-z]+>[a-z]+: .*)' \
   | sort || true
