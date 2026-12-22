@@ -213,11 +213,12 @@ mod gaps {
     }
 
     /// The source's own type of a column (the catalog's `source_type`) is the one the rules
-    /// read: text compared with an integer declines, though the target's column is an integer.
+    /// read: text compared with an integer declines, though the target's column is an integer
+    /// (the column is not selected: returned, it declines first as a select-list item).
     #[test]
     fn gap_catalog_source_types() {
         let compared = walked(
-            r#"SELECT "CODE" FROM "CDM"."CODES" WHERE "CODE" = 1"#,
+            r#"SELECT 1 FROM "CDM"."CODES" WHERE "CODE" = 1"#,
             ParamStyle::Question,
         );
         assert!(
