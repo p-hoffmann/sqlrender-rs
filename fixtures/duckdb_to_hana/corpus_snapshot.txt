@@ -18,15 +18,15 @@ collapsed: SELECT DISTINCT ("r"."CONCEPT_ID") AS "c1", "r"."CONCEPT_NAME" AS "c2
 collapsed binds=[]
 == hana-0004
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (C."ATTRIBUTE_VALUE") AS "value", COUNT(DISTINCT P."PATIENT_ID") AS "gr_cnt" FROM h."cdm"."FACT_TABLE" AS P INNER JOIN h."cdm"."DIM_TABLE" AS I ON I."PATIENT_ID" = P."PATIENT_ID" INNER JOIN h."cdm"."DIM_ATTRIBUTE_TABLE" AS C ON C."DIM_ID" = I."DIM_ID" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(C."ATTRIBUTE_VALUE" AS TEXT), '', 'i')) GROUP BY C."ATTRIBUTE_VALUE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
-[duckdb_to_hana] DuckDB ORDER BY Text
+[duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0005
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."DIM_VALUE") AS "value", COUNT(DISTINCT P."PATIENT_ID") AS "gr_cnt" FROM h."cdm"."FACT_TABLE" AS P INNER JOIN h."cdm"."DIM_TABLE" AS I ON I."PATIENT_ID" = P."PATIENT_ID" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."DIM_VALUE" AS TEXT), '', 'i')) GROUP BY I."DIM_VALUE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
-[duckdb_to_hana] DuckDB ORDER BY Text
+[duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0007
 SELECT DISTINCT (R.CONCEPT_ID) AS "value", R."CONCEPT_NAME" AS "text" FROM h."vocab"."CONCEPT" AS R WHERE R.DOMAIN_ID = 'Gender' AND (REGEXP_MATCHES(CAST(R.CONCEPT_NAME AS TEXT), 'x'' OR ''1''=''1', 'i')) ORDER BY "value" ASC NULLS FIRST

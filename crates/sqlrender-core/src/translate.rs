@@ -146,7 +146,11 @@ pub(crate) fn preserving_statements(
 /// - Each result column is cast to DuckDB's type of it, from that `DESCRIBE`. HANA's result
 ///   type may differ where every value converts exactly: HANA's `INTEGER` for DuckDB's `BIGINT`
 ///   or `HUGEINT`, and a HANA `DECIMAL` returned as it is, which must be converted to `DOUBLE`
-///   as trex's scan converts a `DECIMAL` column (hdbconnect's `BigDecimal` to `f64`).
+///   as trex's scan converts a `DECIMAL` column (hdbconnect's `BigDecimal` to `f64`). The cast
+///   must be DuckDB's own `CAST` (trex: `SELECT CAST("c1" AS <type>) …` over the scan): a
+///   top-level `CAST(x AS DECIMAL(p, s))` of a `DOUBLE` is returned as that `DOUBLE`, and the
+///   caller's cast is the conversion DuckDB would have made (see "Decimal output columns" in
+///   the module documentation).
 /// - A statement that fails on HANA (a division by zero, for one) is run on DuckDB instead.
 /// - The reverse is an accepted difference: where DuckDB fails at run time (an `INTEGER`
 ///   overflow, a `SUM` past `HUGEINT`), HANA may return a value.

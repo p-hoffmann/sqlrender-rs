@@ -5,6 +5,7 @@ use super::build::{
 use super::params::{case_mapped, has_parameter, upper_constant, upper_parameter};
 use super::scope::{parts, Clause, Col, Found, Mode, Scope, Source};
 use super::select::{plain_agg, plain_star};
+use super::text_guard::{ascii_lower, ascii_order_key, text_to_integer};
 use super::types::{
     comparable, computes, exact, extremum, inequality_ok, known, orderable, outputs, sortable,
     unify, Class, Width, CASE_MAPPING, DIVIDE, GROUP_BY_PARAMETER, MULTIPLY, NEGATIVE_ZERO,
@@ -59,6 +60,58 @@ impl Scope<'_, '_> {
             Expression::Column(c) => (Some(key(&c.name.name)), Expression::Column(c)),
             e => (None, e),
         };
+        let typed = match unparen(&this) {
+            Expression::Literal(l) => match l.as_ref() {
+                Literal::String(_) => Some(text_type()),
+                Literal::Number(n) if n.bytes().all(|b| b.is_ascii_digit()) => {
+                    Some(DataType::Int {
+                        length: None,
+                        integer_spelling: false,
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(to) = typed {
+            // An ASCII string literal or an integer literal (within INTEGER, as every integer
+            // literal the translation takes), typed (see "Output columns").
+            let (e, class) = self.expr(this, Clause::Other)?;
+            let name = match (name, mode) {
+                (Some(name), _) => name,
+                (None, Mode::Cte) => {
+                    return unsupported("DuckDB WITH query column without a name (alias it)")
+                }
+                (None, _) => String::new(),
+            };
+            items.push((
+                cast(e, to),
+                Col {
+                    name,
+                    class,
+                    as_double: false,
+                },
+            ));
+            return Ok(());
+        }
+        if mode == Mode::Top {
+            if let Some(inner) = decimal_output(&this) {
+                // See "Decimal output columns".
+                let (e, class) = self.expr(inner, Clause::Other)?;
+                if matches!(class, Class::Double | Class::Int(_)) {
+                    items.push((
+                        e,
+                        Col {
+                            name: name.unwrap_or_default(),
+                            class: Class::Unknown,
+                            as_double: false,
+                        },
+                    ));
+                    return Ok(());
+                }
+                return unsupported(format!("DuckDB CAST of {class:?} to DECIMAL"));
+            }
+        }
         if matches!(unparen(&this), Expression::Literal(_) | Expression::Null(_)) {
             // DuckDB's and HANA's types of a bare literal differ (and HANA has no NULL type).
             return unsupported("DuckDB literal or NULL as a select-list item");
@@ -389,9 +442,14 @@ impl Scope<'_, '_> {
             return unsupported(PARAMETER_KEY);
         }
         let (this, class) = self.expr(ord.this, clause)?;
-        if !sortable(class) {
+        // Text orders alike when it is printable ASCII (see "Text order").
+        let this = if class == Class::Text {
+            ascii_order_key(this)
+        } else if !sortable(class) {
             return unsupported(format!("DuckDB ORDER BY {class:?}"));
-        }
+        } else {
+            this
+        };
         let mut item = if ord.desc {
             Ordered::desc(this)
         } else {
@@ -719,12 +777,26 @@ impl Scope<'_, '_> {
             }
             E::Div(op) => {
                 let numeric = |c| matches!(c, Class::Int(_) | Class::Double);
-                let (left, l) = self.arg(op.left, clause, "/", numeric)?;
-                let (right, _) = self.arg(op.right, clause, "/", numeric)?;
-                if !matches!(l, Class::Int(_)) || !positive_integer(&right) {
+                if positive_integer(&op.right) {
+                    // An integer by a positive integer literal.
+                    if let Ok((left, Class::Int(_))) =
+                        self.arg(op.left.clone(), clause, "/", numeric)
+                    {
+                        let (right, _) = self.arg(op.right, clause, "/", numeric)?;
+                        return Ok((E::Div(Box::new(BinaryOp::new(left, right))), Class::Double));
+                    }
+                }
+                // A literal divisor other than a positive integer: no row divides alike.
+                if numeric_literal(&op.right)
+                    || matches!(unparen(&op.right), E::Neg(n) if numeric_literal(&n.this))
+                {
                     return unsupported(DIVIDE);
                 }
-                Ok((E::Div(Box::new(BinaryOp::new(left, right))), Class::Double))
+                // See "Division".
+                match self.guarded_division(op.left, op.right, clause)? {
+                    Some(quotient) => Ok(quotient),
+                    None => unsupported(DIVIDE),
+                }
             }
             E::Neg(op) => {
                 let (this, class) = self.operand(op.this, clause)?;
@@ -838,7 +910,12 @@ impl Scope<'_, '_> {
                 Class::Int(Width::Wide),
             )),
             E::Function(f) => self.function(*f, clause),
-            E::Upper(_) | E::Lower(_) => unsupported(CASE_MAPPING),
+            E::Lower(f) => {
+                // Printable ASCII text only (see "Case mapping").
+                let s = self.text(f.this, clause, "lower")?;
+                Ok((ascii_lower(s), Class::Text))
+            }
+            E::Upper(_) => unsupported(CASE_MAPPING),
             E::Parameter(p) => self.tr.parameter(&p),
             E::Placeholder(_) => unsupported(
                 "DuckDB ? parameter (DuckDB numbers it by its place in the text; use $n)",
@@ -950,6 +1027,16 @@ impl Scope<'_, '_> {
             // stays, as HANA still holds the column's own type.
             return Ok((this, from));
         }
+        if from == Text {
+            // Exact for canonical integer text, a HANA error otherwise (see "Text to integer").
+            let width = match c.to {
+                DataType::BigInt { .. } => Width::Wide,
+                _ => Width::Narrow,
+            };
+            if let Some(e) = text_to_integer(this.clone(), c.to.clone()) {
+                return Ok((e, Int(width)));
+            }
+        }
         let to = match (&c.to, from) {
             // An integer's or a DATE's text is short: NVARCHAR(5000) holds it.
             (
@@ -1027,6 +1114,9 @@ impl Scope<'_, '_> {
         if name == "regexp_matches" && matches!(count, 2 | 3) {
             return self.regexp_matches(f.args, clause);
         }
+        if name == "concat" && count >= 1 {
+            return self.concat(f.args, clause);
+        }
         let mut args = f.args.into_iter();
         let mut next = || args.next().expect("argument count checked");
         let (args, class) = match (name.as_str(), count) {
@@ -1050,4 +1140,62 @@ impl Scope<'_, '_> {
             class,
         ))
     }
+}
+
+fn text_type() -> DataType {
+    DataType::VarChar {
+        length: None,
+        parenthesized_length: false,
+    }
+}
+
+/// DuckDB's scale of `DECIMAL`, `DECIMAL(p)` or `DECIMAL(p, s)` (`NUMERIC` alike).
+fn decimal_scale(to: &DataType) -> Option<u32> {
+    match to {
+        DataType::Decimal {
+            precision: None,
+            scale: None,
+        } => Some(3),
+        DataType::Decimal {
+            precision: Some(_),
+            scale,
+        } => Some(scale.unwrap_or(0)),
+        _ => None,
+    }
+}
+
+/// `x` of an output column `CAST(x AS DECIMAL…)`, or `round(CAST(x AS DECIMAL(p, s)), k)` with
+/// an integer literal `k` of at least `s` (which leaves the value and type as they are); None
+/// for anything else.
+fn decimal_output(e: &Expression) -> Option<Expression> {
+    let (c, digits) = match unparen(e) {
+        Expression::Cast(c) => (c, None),
+        Expression::Function(f)
+            if key(&f.name) == "round"
+                && f.args.len() == 2
+                && !f.quoted
+                && f.qualified_name.is_empty()
+                && !f.distinct =>
+        {
+            let Expression::Cast(c) = unparen(&f.args[0]) else {
+                return None;
+            };
+            let Expression::Literal(l) = unparen(&f.args[1]) else {
+                return None;
+            };
+            let Literal::Number(k) = l.as_ref() else {
+                return None;
+            };
+            (c, Some(k.parse::<u32>().ok()?))
+        }
+        _ => return None,
+    };
+    if c.format.is_some() || c.default.is_some() {
+        return None;
+    }
+    let scale = decimal_scale(&c.to)?;
+    if digits.is_some_and(|k| k < scale) {
+        return None;
+    }
+    Some(c.this.clone())
 }

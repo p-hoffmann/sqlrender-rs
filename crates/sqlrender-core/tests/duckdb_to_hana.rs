@@ -548,7 +548,6 @@ fn parameters_under_upper() {
         "select concept_id from h.cdm.concept where $1 = upper(concept_code)",
         "select concept_id from h.cdm.concept where upper(concept_code) in ($1)",
         "select concept_id from h.cdm.concept where upper(concept_code) = lower($1)",
-        "select concept_id from h.cdm.concept where lower(concept_code) = lower($1)",
         "select upper($1) from h.cdm.concept",
     ] {
         assert_unsupported(with_params(sql, &[T::Varchar]), sql);
@@ -677,12 +676,18 @@ fn literal_types_are_bounded() {
 }
 
 #[test]
-fn bare_literals_in_the_select_list_are_unsupported() {
+fn bare_literals_in_the_select_list() {
+    // An ASCII string literal or an integer literal, typed as DuckDB types it.
+    assert_eq!(
+        hana("select 1, 'Days supply' as category from h.cdm.person"),
+        r#"SELECT CAST(1 AS INTEGER) AS "c1", CAST('Days supply' AS NVARCHAR(5000)) AS "c2" FROM "CDM"."PERSON""#
+    );
+    ok("with c as (select person_id, 'a' as k from h.cdm.person) select k from c where k = 'a'");
     for sql in [
-        "select 1 from h.cdm.person",
         "select null from h.cdm.person",
-        "select 'a' as a from h.cdm.person",
+        "select 'ä' as a from h.cdm.person",
         "select person_id, 1.5 from h.cdm.person",
+        "select 2147483648 from h.cdm.person",
         "with c as (select person_id, null as n from h.cdm.person) select person_id from c",
     ] {
         unsupported(sql);
@@ -893,9 +898,8 @@ fn casts() {
         r#"SELECT CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) AS "c1", CAST("MEASUREMENT"."MEASUREMENT_DATETIME" AS DATE) AS "c2", "MEASUREMENT"."UNIT_SOURCE_VALUE" AS "c3", "MEASUREMENT"."MEASUREMENT_DATETIME" AS "c4" FROM "CDM"."MEASUREMENT" WHERE CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE) >= DATE '2020-01-01' AND CAST('2021-01-01' AS DATE) > CAST("MEASUREMENT"."MEASUREMENT_DATE" AS DATE)"#
     );
     for sql in [
-        // DuckDB rounds a fraction, HANA truncates; text parses differently.
+        // DuckDB rounds a fraction, HANA truncates (text: see text_to_integer_casts).
         "select value_as_number::INTEGER from h.cdm.measurement",
-        "select unit_source_value::INTEGER from h.cdm.measurement",
         "select CAST(value_as_number AS VARCHAR) from h.cdm.measurement",
         // Already text on DuckDB, but still a DATE on HANA: not comparable with text.
         "select measurement_id from h.cdm.measurement where CAST(measurement_date AS VARCHAR) = '2020-01-01'",
@@ -903,7 +907,8 @@ fn casts() {
         "select CAST(unit_source_value AS DATE) from h.cdm.measurement",
         "select CAST('2020-1-1' AS DATE) from h.cdm.measurement",
         "select CAST(measurement_datetime AS TIMESTAMP) from h.cdm.measurement",
-        "select CAST(year_of_birth AS DECIMAL(10, 2)) from h.cdm.person",
+        // A DECIMAL other than as an output column (see decimal_output_columns).
+        "select person_id from h.cdm.person where CAST(year_of_birth AS DECIMAL(10, 2)) > 1",
         "select CAST(year_of_birth AS TINYINT) from h.cdm.person",
         "select CAST(year_of_birth AS REAL) from h.cdm.person",
         "select [year_of_birth] from h.cdm.person",
@@ -925,7 +930,6 @@ fn text_functions() {
     );
     for sql in [
         // Case mapping differs (DuckDB: upper('ß') = 'ẞ').
-        "select lower(concept_code) from h.cdm.concept",
         "select upper(concept_code) from h.cdm.concept",
         "select concept_id from h.cdm.concept where concept_code ilike 'a%'",
         "select concept_id from h.cdm.concept where concept_code not ilike 'a%'",
@@ -990,25 +994,13 @@ fn case_mapping() {
     for sql in [
         // As values.
         "select upper(concept_code) from h.cdm.concept",
-        "select lower(concept_code) from h.cdm.concept",
         "select count(*) from h.cdm.concept group by upper(concept_code)",
-        "select concept_id from h.cdm.concept order by lower(concept_code)",
         "select concept_id from h.cdm.concept where upper(concept_code) like 'A%'",
         "select concept_id from h.cdm.concept where upper(concept_code) < 'B'",
         "select concept_id from h.cdm.concept where upper(concept_code) between 'A' and 'B'",
         "select concept_id from h.cdm.concept where upper(concept_code) is null",
         "select concept_id from h.cdm.concept where trim(upper(concept_code)) = 'A'",
         "select concept_id from h.cdm.concept where upper(upper(concept_code)) = 'A'",
-        // lower: on HANA Express, LOWER(s) IN (…) in a WHERE matched U+0131 and U+017F as i
-        // and s, and not U+0130 or KELVIN SIGN (DuckDB the reverse).
-        "select concept_id from h.cdm.concept where lower(concept_code) = 'a'",
-        "select concept_id from h.cdm.concept where not (lower(concept_code) = 'a')",
-        "select concept_id from h.cdm.concept where 'abc' <> lower(concept_code)",
-        "select concept_id from h.cdm.concept where lower(concept_code) = upper('a')",
-        "select concept_id from h.cdm.concept where lower(concept_code) in ('a', 'b')",
-        "select concept_id from h.cdm.concept where lower(concept_code) not in ('c')",
-        "select case when lower(concept_code) = 'a' then 1 else 0 end from h.cdm.concept",
-        "select concept_id from h.cdm.concept where lower(cast(concept_id as varchar)) = '1'",
         // A constant with a lower-case letter, or lower of a literal (HANA may match a
         // filter on UPPER case-insensitively).
         "select concept_id from h.cdm.concept where upper(concept_code) = 'a'",
@@ -1017,8 +1009,6 @@ fn case_mapping() {
         "select concept_id from h.cdm.concept where upper(concept_code) not in ('kelvin')",
         "select concept_id from h.cdm.concept where upper(concept_code) = lower('A')",
         "select concept_id from h.cdm.concept where upper(concept_code) in (lower('A'))",
-        "select concept_id from h.cdm.concept where concept_code = lower('A')",
-        "select concept_id from h.cdm.concept where concept_code in (lower('A'))",
         // Neither side an ASCII constant.
         "select concept_id from h.cdm.concept where upper(concept_code) = upper(concept_code)",
         "select concept_id from h.cdm.concept where upper(concept_code) = concept_code",
@@ -1188,7 +1178,6 @@ fn arithmetic_and_division() {
     unsupported("select person_id from h.cdm.person where year_of_birth > -2.5e0");
     // A zero product or quotient may be -0.0 on DuckDB, 0.0 on HANA.
     for sql in [
-        "select year_of_birth / gender_concept_id from h.cdm.person",
         "select year_of_birth / 0 from h.cdm.person",
         "select year_of_birth / -2 from h.cdm.person",
         "select range_low / 2 from h.cdm.measurement",
@@ -1775,4 +1764,253 @@ fn parameters_in_group_by_items() {
         "select concept_id + $1 as v, count(*) as n from h.cdm.concept group by concept_id",
         &[T::Integer],
     );
+}
+
+/// `CAST(text AS SMALLINT | INTEGER | BIGINT)`: canonical integer text only, any other text a
+/// HANA error (see "Text to integer").
+#[test]
+fn text_to_integer_casts() {
+    let check = |s: &str, digits: usize, max: &str, min: &str| {
+        format!(
+            "CASE WHEN {s} LIKE_REGEXPR '^(0|-?[1-9][0-9]{{0,{}}})\\z' THEN {s} \
+             WHEN {s} LIKE_REGEXPR '^[1-9][0-9]{{{}}}\\z' AND {s} <= '{max}' THEN {s} \
+             WHEN {s} LIKE_REGEXPR '^-[1-9][0-9]{{{}}}\\z' AND {s} <= '-{min}' THEN {s} \
+             WHEN {s} IS NOT NULL THEN CONCAT({s}, 'x') END",
+            digits - 2,
+            digits - 1,
+            digits - 1
+        )
+    };
+    let code = r#""CONCEPT"."CONCEPT_CODE""#;
+    assert_eq!(
+        hana("select cast(concept_code as int) from h.cdm.concept"),
+        format!(
+            r#"SELECT CAST({} AS INTEGER) AS "c1" FROM "CDM"."CONCEPT""#,
+            check(code, 10, "2147483647", "2147483648")
+        )
+    );
+    assert_eq!(
+        hana("select concept_code::bigint from h.cdm.concept"),
+        format!(
+            r#"SELECT CAST({} AS BIGINT) AS "c1" FROM "CDM"."CONCEPT""#,
+            check(code, 19, "9223372036854775807", "9223372036854775808")
+        )
+    );
+    assert_eq!(
+        hana("select cast(concept_code as smallint) from h.cdm.concept"),
+        format!(
+            r#"SELECT CAST({} AS SMALLINT) AS "c1" FROM "CDM"."CONCEPT""#,
+            check(code, 5, "32767", "32768")
+        )
+    );
+    // WebAPI's shape: the check goes inside the CASE, at each result that is not NULL.
+    assert_eq!(
+        hana(
+            "select c.concept_id from h.cdm.concept c join h.cdm.person p \
+             on cast(case when p.year_of_birth = 406 then c.concept_code else null end as int) = p.person_id"
+        ),
+        format!(
+            r#"SELECT "c"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" AS "c" INNER JOIN "CDM"."PERSON" AS "p" ON CAST(CASE WHEN "p"."YEAR_OF_BIRTH" = 406 THEN {} ELSE NULL END AS INTEGER) = "p"."PERSON_ID""#,
+            check(r#""c"."CONCEPT_CODE""#, 10, "2147483647", "2147483648")
+        )
+    );
+    // A text parameter is text too; the class of the result is an integer.
+    ok_with_params(
+        "select concept_id from h.cdm.concept where cast($1 as int) + 1 = concept_id",
+        &[DuckDbParamType::Varchar],
+    );
+    for sql in [
+        // Other text-like classes and other targets.
+        "select cast(measurement_date as int) from h.cdm.measurement",
+        "select cast(value_source_value as int) from h.cdm.measurement",
+        "select cast(concept_code as tinyint) from h.cdm.concept",
+        "select cast(concept_code as double) from h.cdm.concept",
+        "select cast(concept_code as hugeint) from h.cdm.concept",
+    ] {
+        unsupported(sql);
+    }
+}
+
+fn ok_with_params(sql: &str, params: &[DuckDbParamType]) -> PushdownSql {
+    translate_duckdb_to_hana_with_params(sql, "h", None, &Catalog, params)
+        .unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+}
+
+/// `concat(…)`: NULLs skipped, integers as their text, the length checked (see "concat").
+#[test]
+fn concat_of_text_and_integers() {
+    let code = r#"COALESCE("CONCEPT"."CONCEPT_CODE", '')"#;
+    let id = r#"COALESCE(CAST("CONCEPT"."CONCEPT_ID" AS NVARCHAR(5000)), '')"#;
+    let dash = "COALESCE('-', '')";
+    let expected = format!(
+        r#"SELECT CASE WHEN LENGTH({code}) + LENGTH({dash}) + LENGTH({id}) <= 5000 THEN {code} || {dash} || {id} ELSE CAST(CAST(CONCAT('x', {code}) AS INTEGER) AS NVARCHAR(5000)) END AS "c1" FROM "CDM"."CONCEPT""#
+    );
+    assert_eq!(
+        hana("select concat(concept_code, '-', concept_id, null) from h.cdm.concept"),
+        expected
+    );
+    // A concat argument is read as its arguments.
+    assert_eq!(
+        hana("select concat(concat(concept_code, '-'), concept_id) from h.cdm.concept"),
+        expected
+    );
+    // Text in comparisons and GROUP BY, as any text.
+    ok("select concat(concept_code, 'x') as k, count(*) from h.cdm.concept group by concat(concept_code, 'x')");
+    for sql in [
+        "select concat(measurement_date, 'x') from h.cdm.measurement",
+        "select concat(value_as_number, 'x') from h.cdm.measurement",
+        "select concat(null, null) from h.cdm.person",
+        "select concat(concept_code, 'ä') from h.cdm.concept",
+    ] {
+        unsupported(sql);
+    }
+}
+
+/// A comma list mixed with JOIN: each comma item and its joins one group (see "Joins").
+#[test]
+fn comma_list_mixed_with_joins() {
+    assert_eq!(
+        hana(
+            "select p.person_id, c.concept_id from h.cdm.person p \
+             join h.cdm.observation_period op on op.person_id = p.person_id, h.cdm.concept c"
+        ),
+        r#"SELECT "p"."PERSON_ID" AS "c1", "c"."CONCEPT_ID" AS "c2" FROM "CDM"."PERSON" AS "p" INNER JOIN "CDM"."OBSERVATION_PERIOD" AS "op" ON "op"."PERSON_ID" = "p"."PERSON_ID" CROSS JOIN "CDM"."CONCEPT" AS "c""#
+    );
+    assert_eq!(
+        hana(
+            "select p.person_id from h.cdm.concept c, h.cdm.person p \
+             left join h.cdm.observation_period op on op.person_id = p.person_id"
+        ),
+        r#"SELECT "p"."PERSON_ID" AS "c1" FROM "CDM"."CONCEPT" AS "c" CROSS JOIN "CDM"."PERSON" AS "p" LEFT JOIN "CDM"."OBSERVATION_PERIOD" AS "op" ON "op"."PERSON_ID" = "p"."PERSON_ID""#
+    );
+    // Three groups; a FULL JOIN in the first.
+    ok(
+        "select p.person_id from h.cdm.person p full join h.cdm.observation_period op \
+        on op.person_id = p.person_id, h.cdm.concept c, h.cdm.measurement m \
+        join h.cdm.concept c2 on c2.concept_id = m.operator_concept_id",
+    );
+    for sql in [
+        // A FULL JOIN after a comma extends once per row of the earlier groups on DuckDB.
+        "select p.person_id from h.cdm.concept c, h.cdm.person p \
+         full join h.cdm.observation_period op on op.person_id = p.person_id",
+        // An ON reading an earlier group (lateral on DuckDB, an error under LEFT).
+        "select p.person_id from h.cdm.concept c, h.cdm.person p \
+         join h.cdm.observation_period op on op.person_id = c.concept_id",
+        "select p.person_id from h.cdm.concept c, h.cdm.person p \
+         left join h.cdm.observation_period op on op.person_id = c.concept_id",
+    ] {
+        unsupported(sql);
+    }
+}
+
+/// `/` of integers by an integer, and of an integral decimal literal times an integer (see
+/// "Division").
+#[test]
+fn guarded_division() {
+    let n = r#"CAST("PERSON"."YEAR_OF_BIRTH" AS BIGINT) * 100"#;
+    let d = r#""PERSON"."GENDER_CONCEPT_ID""#;
+    let expected = |n: &str| {
+        format!(
+            r#"SELECT CASE WHEN {n} IS NULL OR {d} IS NULL THEN NULL WHEN {n} >= -9007199254740992 AND {n} <= 9007199254740992 AND {d} >= 1 AND {d} <= 9007199254740992 THEN CAST({n} AS DOUBLE) / CAST({d} AS DOUBLE) ELSE CAST(CAST(CONCAT('x', CAST({d} AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE) END AS "c1" FROM "CDM"."PERSON""#
+        )
+    };
+    assert_eq!(
+        hana("select 100.0 * year_of_birth / gender_concept_id from h.cdm.person"),
+        expected(n)
+    );
+    assert_eq!(
+        hana("select year_of_birth * 100.00 / gender_concept_id from h.cdm.person"),
+        expected(n)
+    );
+    assert_eq!(
+        hana("select year_of_birth / gender_concept_id from h.cdm.person"),
+        expected(r#""PERSON"."YEAR_OF_BIRTH""#)
+    );
+    // Any integer divisor: a negative one fails the check on HANA.
+    ok("select year_of_birth / -gender_concept_id from h.cdm.person");
+    // A DOUBLE times a positive integer literal, as before.
+    ok("select 1000 * (1.0 * year_of_birth / person_id) from h.cdm.person");
+    for sql in [
+        "select 1.5 * year_of_birth / gender_concept_id from h.cdm.person",
+        "select 1.0 * value_as_number / measurement_id from h.cdm.measurement",
+        "select year_of_birth / value_as_number from h.cdm.person, h.cdm.measurement",
+        "select 1.0 * year_of_birth from h.cdm.person",
+    ] {
+        unsupported(sql);
+    }
+}
+
+/// A top-level `CAST(… AS DECIMAL)` (or `round` of it to at least its scale) is the `DOUBLE`:
+/// trex's outer cast is DuckDB's (see "Decimal output columns").
+#[test]
+fn decimal_output_columns() {
+    let quotient = hana("select 1.0 * year_of_birth / gender_concept_id from h.cdm.person");
+    for sql in [
+        "select round(cast(1.0 * year_of_birth / gender_concept_id as numeric), 5) from h.cdm.person",
+        "select round(cast(1.0 * year_of_birth / gender_concept_id as numeric), 3) from h.cdm.person",
+        "select cast(1.0 * year_of_birth / gender_concept_id as decimal(10, 2)) from h.cdm.person",
+    ] {
+        assert_eq!(hana(sql), quotient, "{sql}");
+    }
+    ok("select cast(year_of_birth as decimal(10, 0)) from h.cdm.person");
+    for sql in [
+        // Rounded to fewer digits than the scale, not an output column, ordered, DISTINCT.
+        "select round(cast(year_of_birth as numeric), 2) from h.cdm.person",
+        "select round(cast(year_of_birth as decimal(10, 2)), 1) from h.cdm.person",
+        "with t as (select cast(year_of_birth as numeric) as x from h.cdm.person) select x from t",
+        "select cast(year_of_birth as numeric) as x from h.cdm.person order by x",
+        "select distinct cast(year_of_birth as numeric) from h.cdm.person",
+        "select person_id from h.cdm.person where cast(year_of_birth as numeric) > 1",
+        "select cast(concept_code as numeric) from h.cdm.concept",
+    ] {
+        unsupported(sql);
+    }
+}
+
+/// A text `ORDER BY` key, and `lower` of text, only where the text is printable ASCII (see
+/// "Text order" and "Case mapping").
+#[test]
+fn ascii_checked_text() {
+    let code = r#""CONCEPT"."CONCEPT_CODE""#;
+    let checked = |value: &str| {
+        format!(
+            "CASE WHEN {code} LIKE_REGEXPR '^[ -~]*\\z' THEN {value} WHEN {code} IS NOT NULL THEN CAST(CAST(CONCAT('x', {code}) AS INTEGER) AS NVARCHAR(5000)) END"
+        )
+    };
+    assert_eq!(
+        hana("select concept_id from h.cdm.concept order by concept_code desc"),
+        format!(
+            r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" ORDER BY {} DESC NULLS LAST"#,
+            checked(code)
+        )
+    );
+    assert_eq!(
+        hana("select concept_id from h.cdm.concept where lower(concept_code) = 'condition type'"),
+        format!(
+            r#"SELECT "CONCEPT"."CONCEPT_ID" AS "c1" FROM "CDM"."CONCEPT" WHERE {} = 'condition type'"#,
+            checked(&format!("LOWER({code})"))
+        )
+    );
+    for sql in [
+        "select lower(concept_code) from h.cdm.concept",
+        "select concept_id from h.cdm.concept order by lower(concept_code)",
+        "select concept_id from h.cdm.concept where lower(concept_code) in ('a', 'b')",
+        "select concept_id from h.cdm.concept where lower(cast(concept_id as varchar)) = '1'",
+        "select concept_id from h.cdm.concept where concept_code = lower('A')",
+        "select rank() over (order by concept_code) from h.cdm.concept",
+    ] {
+        ok(sql);
+    }
+    ok_with_params(
+        "select concept_id from h.cdm.concept where lower(concept_code) = lower($1)",
+        &[DuckDbParamType::Varchar],
+    );
+    for sql in [
+        // min and max of text, and text of a HANA temporal column, stay declined.
+        "select min(concept_code) from h.cdm.concept",
+        "select lower(measurement_date) from h.cdm.measurement",
+        "select upper(concept_code) from h.cdm.concept",
+    ] {
+        unsupported(sql);
+    }
 }
