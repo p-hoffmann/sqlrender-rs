@@ -20,6 +20,12 @@
 //!   chronologically. A `TIMESTAMP` at midnight on DuckDB is a `DATE` on HANA: the same value,
 //!   not the same text.
 //! - `BOOLEAN` compares with `BOOLEAN`, but has no `MIN` or `MAX`.
+//!
+//! Consequences the walker draws: a `DECIMAL` column that reaches an output column unchanged
+//! is written without the `CAST` (only computing or comparing it needs one); a DuckDB `DATE`
+//! at midnight (`date_trunc` of a `DATE`) is neither cast to `VARCHAR` nor an output column
+//! (its text differs on HANA); and since text is ordered alike only against ASCII, `<`,
+//! `<=`, `>`, `>=` and `BETWEEN` take two texts only when one is a string literal.
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
@@ -37,7 +43,8 @@ use crate::engine::Engine;
 ///
 /// - `column_type`: `types::hana_column_type` (`CHAR`, `NCHAR` padded texts; `ALPHANUM`,
 ///   `SHORTTEXT`, LOBs opaque; `label.rs`); `types`: the names it knows.
-/// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: the module documentation, `tinyint-compare-literals`, `tinyint-compare-columns`); an integer of at most
+/// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: the module
+///   documentation, `tinyint-compare-literals`, `tinyint-compare-columns`); an integer of at most
 ///   32 bits and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`, `param-int-double`,
 ///   `smalldecimal-compare`); `REAL` with `REAL` (`real-compare-columns`); an integer and a
 ///   decimal to a decimal (`where-int-vs-negative-decimal`). Unverified, so `None`: a `BIGINT`

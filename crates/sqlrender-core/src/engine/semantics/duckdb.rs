@@ -35,8 +35,9 @@ use crate::engine::Engine;
 ///   both); an integer and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`,
 ///   `param-int-double`); `FLOAT` with `FLOAT` (`real-compare-columns`); an integer and a
 ///   decimal to a decimal holding both (`where-int-vs-negative-decimal`); a `DATE` and a
-///   `TIMESTAMP` to the `TIMESTAMP` of the date's midnight (`date-trunc-where`); text with text. Unverified, so `None`: `FLOAT` with an integer or a
-///   `DOUBLE` (`real-vs-literal` declines), a decimal with a float
+///   `TIMESTAMP` to the `TIMESTAMP` of the date's midnight (`date-trunc-where`); text with
+///   text. Unverified, so `None`: `FLOAT` with an integer or a `DOUBLE`
+///   (`real-vs-literal` declines), a decimal with a float
 ///   (`where-double-vs-decimal-literal-eq` declines), text with anything else
 ///   (`timestamp-literal-typed`, `date-vs-str-literal` decline).
 /// - `literals`: any UTF-8 string, `BIGINT` integers, decimals of 38 digits, `DATE` and

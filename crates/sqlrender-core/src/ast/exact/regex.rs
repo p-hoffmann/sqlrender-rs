@@ -1,6 +1,6 @@
 //! `regexp_matches` (the source's regular expression match) as the target's: see "Regular
 //! expressions". [`portable_regex`] stays for the tests that compare it with the pair's rule
-//! (`Pair::regex`) until the legacy predicates go.
+//! (`Pair::regex`).
 
 #![allow(dead_code)]
 
