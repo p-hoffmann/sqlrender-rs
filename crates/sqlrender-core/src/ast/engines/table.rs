@@ -167,7 +167,8 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::SqlRender,
             protect: Protect::HanaTokens,
             preserving_to: Targets::Only(&[Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]),
-            exact_to: &[],
+            // Proven by the probes of pair hana>duckdb (`fixtures/probes`).
+            exact_to: &[Engine::DuckDb, Engine::TrexDb],
             no_route: Some("HANA input (no verified mappings for this target)"),
         }),
         semantics: Some(&HANA),
@@ -425,6 +426,10 @@ mod tests {
             );
         }
         assert_eq!(route(E::Hana, E::DuckDb, None), Ok(Route::Preserving));
+        for to in [E::DuckDb, E::TrexDb] {
+            assert_eq!(route(E::Hana, to, Some(Mode::Exact)), Ok(Route::Exact));
+        }
+        assert!(route(E::Hana, E::PostgreSql, Some(Mode::Exact)).is_err());
         assert_eq!(
             route(E::Hana, E::Oracle, None),
             unsupported(
