@@ -35,8 +35,6 @@ pub(crate) mod semantics;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 mod types;
 
-#[cfg(feature = "sqlrender")]
-pub(crate) use api::join_statements;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 pub use api::{
     capabilities, translate, Admission, Catalog, Column, Fallback, NameScope, Options, OutputNames,

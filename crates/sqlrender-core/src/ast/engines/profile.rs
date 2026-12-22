@@ -43,7 +43,6 @@ pub(crate) struct SourceSide {
     /// `["duckdb"]`.
     pub names: &'static [&'static str],
     /// How the input is split into statements.
-    #[allow(dead_code)] // read by the staged pipeline (PR 4)
     pub split: Split,
     /// What is protected from the reader before parsing. A source with something to protect
     /// never goes to plain polyglot (`engine::translate`).
