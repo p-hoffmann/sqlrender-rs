@@ -1,0 +1,17 @@
+# Exact HANA → DuckDB over the Eunomia corpus (tests/hana_eunomia.rs, corpus_exact_on_duckdb):
+# the ratchet over the statements HANA ran (expected_rows status "ok").
+#
+# [declined]: statements Exact does not run — it declines them (the construct), or the fixed
+# parameter values of expected_rows/_meta.json are not admitted (Admission::admits).
+# [differs]: statements Exact runs whose rows are not HANA's bit for bit (or that fail on DuckDB).
+#
+# Each entry: <id> = { reason = "..." }. A [differs] entry may add
+#   significant_digits = N   the accepted tolerance: the statement must match with DOUBLE, REAL
+#                            and DECIMAL to N significant digits and integers by value
+#   error = "..."            text its difference must contain
+# No tolerance applies to a statement that is not listed with one. A listed statement that runs
+# (declined) or agrees (differs) fails the test until it is removed.
+
+[declined]
+
+[differs]

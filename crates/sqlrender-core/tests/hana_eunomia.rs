@@ -19,14 +19,23 @@
 //! `known_unsupported.toml`) fails for it. The summary goes to
 //! `HANA_EUNOMIA_SUMMARY` (Markdown, appended), each result to `HANA_EUNOMIA_OUT/<target>.jsonl`.
 //!
+//! `corpus_exact_on_duckdb` runs the same statements in `Exact` HANA → DuckDB and compares
+//! them with HANA's rows bit for bit, ratcheted by `fixtures/hana/exact_unsupported.toml`.
+//!
 //! Needs `PG_URL` (a database loaded with `<setup>/postgresql.sql`) and `EUNOMIA_SETUP` (the
 //! directory with `duckdb.sql`); run with `--include-ignored` (db-exec workflow).
 
 mod common;
-use common::hana_corpus::{constructs, expected, hana_dir, load, meta, translate_row, Row};
+use common::hana_corpus::{
+    constructs, error_class, expected, hana_dir, load, meta, translate_row, Row,
+};
 use duckdb::types::{TimeUnit, Value};
 use postgres::{Client, NoTls, SimpleQueryMessage};
 use serde_json::{json, Value as Json};
+use sqlrender_core::engine::{self as eng, views, Fallback, NType, NameScope, OutputNames};
+use sqlrender_core::{
+    translate_between, Engine as Db, Mode as TMode, Options, ParamStyle, ParamValue, TranslateError,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
@@ -133,13 +142,19 @@ struct Duck(duckdb::Connection);
 
 impl Duck {
     fn open(setup: &std::path::Path) -> Duck {
+        Duck::load(setup, "TEMP TABLE ")
+    }
+
+    /// The database with the plugin patient table created as `CREATE {kind}{PLUGIN_TABLE}`
+    /// (`kind` `TEMP TABLE `, or `TABLE cdm.` for a table in schema `cdm`).
+    fn load(setup: &std::path::Path, kind: &str) -> Duck {
         let conn = duckdb::Connection::open_in_memory().unwrap();
         let path = setup.join("duckdb.sql");
         let sql = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
         conn.execute_batch(&sql).expect("DuckDB load");
         conn.execute_batch(&format!(
             "SET search_path = 'cdm'; \
-             CREATE TEMP TABLE {PLUGIN_TABLE} AS SELECT * FROM cdm.\"person\" LIMIT 0; \
+             CREATE {kind}{PLUGIN_TABLE} AS SELECT * FROM cdm.\"person\" LIMIT 0; \
              INSERT INTO {PLUGIN_TABLE} {PLUGIN_ROWS}"
         ))
         .expect("DuckDB session setup");
@@ -157,8 +172,20 @@ impl Duck {
                 .map(|n| Output::Affected(n as u64))
                 .map_err(|e| e.to_string());
         }
+        self.query_bound(sql, &[], dml)
+    }
+
+    /// `sql` run with `values` bound to its parameters (`$1` first).
+    fn query_bound(&self, sql: &str, values: &[Value], dml: bool) -> Result<Output, String> {
         let mut stmt = self.0.prepare(sql).map_err(|e| e.to_string())?;
-        let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+        let params = duckdb::params_from_iter(values.iter().cloned());
+        if dml {
+            return stmt
+                .execute(params)
+                .map(|n| Output::Affected(n as u64))
+                .map_err(|e| e.to_string());
+        }
+        let mut rows = stmt.query(params).map_err(|e| e.to_string())?;
         let mut out = Vec::new();
         while let Some(row) = rows.next().map_err(|e| e.to_string())? {
             let n = row.as_ref().column_count();
@@ -169,6 +196,40 @@ impl Duck {
             out.push(cells);
         }
         Ok(Output::Rows(out))
+    }
+
+    /// `statements` run in one transaction that is rolled back, or committed if `keep`: each
+    /// but the last as a batch, the last with `values` bound; its output is the result.
+    fn run_bound(
+        &mut self,
+        statements: &[String],
+        values: &[Value],
+        dml: bool,
+        keep: bool,
+    ) -> Result<Output, String> {
+        let Some((last, before)) = statements.split_last() else {
+            return Err("no statement".to_string());
+        };
+        if !before.is_empty() && !values.is_empty() {
+            return Err(format!(
+                "{} statements with parameters (the harness binds one)",
+                statements.len()
+            ));
+        }
+        self.0
+            .execute_batch("BEGIN TRANSACTION")
+            .map_err(|e| e.to_string())?;
+        let result = before
+            .iter()
+            .try_for_each(|s| self.0.execute_batch(s).map_err(|e| e.to_string()))
+            .and_then(|()| self.query_bound(last, values, dml));
+        let end = if keep && result.is_ok() {
+            "COMMIT"
+        } else {
+            "ROLLBACK"
+        };
+        let _ = self.0.execute_batch(end);
+        result
     }
 }
 
@@ -326,13 +387,18 @@ const NULL_CELL: &str = "\u{0}NULL";
 
 /// A cell as compared: see the module docs. `ty` is HANA's column type.
 fn canonical(cell: Option<&str>, ty: &str) -> String {
+    canonical_digits(cell, ty, 10)
+}
+
+/// [`canonical`] with DOUBLE, REAL and DECIMAL values to `digits` significant digits.
+fn canonical_digits(cell: Option<&str>, ty: &str, digits: usize) -> String {
     let Some(s) = cell else {
         return NULL_CELL.to_string();
     };
     match ty {
         "DOUBLE" | "REAL" | "DECIMAL" | "SMALLDECIMAL" => match s.parse::<f64>() {
             Ok(0.0) => "0".to_string(),
-            Ok(v) => format!("{v:.9e}"),
+            Ok(v) => format!("{v:.prec$e}", prec = digits.saturating_sub(1)),
             Err(_) => s.to_string(),
         },
         "TINYINT" | "SMALLINT" | "INTEGER" | "BIGINT" => match s.parse::<i128>() {
@@ -559,6 +625,16 @@ enum Mode {
 /// How `out` is compared with HANA's result `exp` for HANA statement `hana_sql`, and why it
 /// differs, if it does.
 fn compare(exp: &Json, hana_sql: &str, out: &Output) -> (Mode, Result<(), String>) {
+    compare_with(exp, hana_sql, out, &canonical)
+}
+
+/// [`compare`] with each cell as `canonical` gives it (a cell and HANA's column type).
+fn compare_with(
+    exp: &Json,
+    hana_sql: &str,
+    out: &Output,
+    canonical: &dyn Fn(Option<&str>, &str) -> String,
+) -> (Mode, Result<(), String>) {
     let rows = match out {
         Output::Affected(n) => {
             return (
@@ -1189,6 +1265,616 @@ fn corpus_runs_on_eunomia() {
     assert!(
         problems.is_empty(),
         "{} differences from HANA's rows are not accepted:\n{}",
+        problems.len(),
+        problems.join("\n")
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Exact HANA → DuckDB (Task 6.3)
+// ---------------------------------------------------------------------------------------------
+
+/// The ratchet of the Exact pass: `[declined]` lists the statements Exact does not run
+/// (declined, or parameter values its admission rules refuse), `[differs]` the ones it runs
+/// whose rows are not HANA's bit for bit, each `id = { reason = "..." }`. A `[differs]` entry
+/// may name a tolerance, `significant_digits = N`: the statement must then match with the
+/// Preserving comparison at `N` significant digits (DOUBLE, REAL and DECIMAL to `N` digits,
+/// integers by value); and `error = "..."`: text its difference must contain.
+const EXACT_UNSUPPORTED: &str = "exact_unsupported.toml";
+
+/// The DuckDB schemas the corpus placeholders name (`_meta.json` `schemas`, lower-cased by
+/// tools/hana/eunomia_setup.py).
+const EXACT_SCHEMAS: [&str; 3] = ["cdm", "vocab", "results"];
+
+/// HANA's `DATA_TYPE_NAME` of a column DuckDB has as `duck` (its `information_schema`
+/// `data_type`), by the types tools/hana/eunomia_setup.py gives HANA's tables: `hana_type`
+/// (PostgreSQL DDL `integer`, `bigint`, `date`, `timestamp` as is, `numeric` → `DOUBLE`, `text`
+/// → `NVARCHAR(5000)`, `varchar(n)` → `NVARCHAR(n)`) and `derived` (the same names, `NCLOB` for
+/// `COHORT_DEFINITION_SYNTAX`, `VARCHAR(n)` for the UPSERT target), written for DuckDB by
+/// `sql_type` (`NVARCHAR(n)` and `NCLOB` → `VARCHAR`, `DOUBLE`, the rest as is). `None`: a type
+/// the script does not write.
+fn hana_type_name(schema: &str, table: &str, column: &str, duck: &str) -> Option<&'static str> {
+    if schema == "results"
+        && table.eq_ignore_ascii_case("COHORT_DEFINITION")
+        && column == "COHORT_DEFINITION_SYNTAX"
+        && duck == "VARCHAR"
+    {
+        return Some("NCLOB");
+    }
+    if table == "ConfigDbModels_UserDefaultConfig" && duck == "VARCHAR" {
+        return Some("VARCHAR");
+    }
+    Some(match duck {
+        "INTEGER" => "INTEGER",
+        "BIGINT" => "BIGINT",
+        "DATE" => "DATE",
+        "TIMESTAMP" => "TIMESTAMP",
+        "DOUBLE" => "DOUBLE",
+        "VARCHAR" => "NVARCHAR",
+        _ => return None,
+    })
+}
+
+/// DuckDB's tables of [`EXACT_SCHEMAS`] (`information_schema.columns`), each column of its
+/// DuckDB type and, as source type, HANA's ([`hana_type_name`]). Names are found ignoring case,
+/// as DuckDB binds them; a name two tables match binds none.
+struct DuckCatalog {
+    tables: Vec<(String, eng::Table)>,
+    /// `schema.table.column duck-type` of the columns [`hana_type_name`] does not map: their
+    /// source type is opaque, so Exact declines what computes on them.
+    unmapped: Vec<String>,
+}
+
+impl DuckCatalog {
+    fn read(conn: &duckdb::Connection) -> DuckCatalog {
+        let mut stmt = conn
+            .prepare(
+                "SELECT table_schema, table_name, column_name, data_type \
+                 FROM information_schema.columns \
+                 WHERE table_catalog = current_database() AND table_schema IN ('cdm', 'vocab', 'results') \
+                 ORDER BY table_schema, table_name, ordinal_position",
+            )
+            .expect("DuckDB catalog");
+        let columns: Vec<(String, String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .and_then(|rows| rows.collect())
+            .expect("DuckDB catalog");
+        let mut tables: Vec<(String, eng::Table)> = Vec::new();
+        let mut unmapped = Vec::new();
+        for (schema, table, column, duck) in columns {
+            let source_type = match hana_type_name(&schema, &table, &column, &duck) {
+                Some(hana) => eng::column_type(Db::Hana, hana).expect("HANA has semantics"),
+                None => {
+                    unmapped.push(format!("{schema}.{table}.{column} {duck}"));
+                    NType::Opaque(duck.clone())
+                }
+            };
+            let col = eng::Column {
+                name: column,
+                target_type: duck,
+                source_type: Some(source_type),
+            };
+            let same = matches!(tables.last(), Some((s, t)) if *s == schema && t.name == table);
+            if same {
+                tables.last_mut().unwrap().1.columns.push(col);
+            } else {
+                let t = eng::Table {
+                    name: table,
+                    columns: vec![col],
+                };
+                tables.push((schema, t));
+            }
+        }
+        DuckCatalog { tables, unmapped }
+    }
+}
+
+impl eng::Catalog for DuckCatalog {
+    fn schema(&self, name: &str) -> Option<String> {
+        EXACT_SCHEMAS
+            .iter()
+            .find(|s| s.eq_ignore_ascii_case(name))
+            .map(|s| s.to_string())
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<eng::Table> {
+        let mut found = self
+            .tables
+            .iter()
+            .filter(|(s, t)| s == schema && t.name.eq_ignore_ascii_case(name));
+        match (found.next(), found.next()) {
+            (Some((_, t)), None) => Some(t.clone()),
+            _ => None,
+        }
+    }
+}
+
+/// HANA `sql` with each schema placeholder (`$$SCHEMA$$`, …) replaced by the schema HANA ran
+/// it in (`_meta.json` `schemas`).
+fn with_schemas(sql: &str, schemas: &Json) -> String {
+    let mut out = sql.to_string();
+    for (placeholder, schema) in schemas.as_object().expect("_meta.json schemas") {
+        out = out.replace(placeholder.as_str(), schema.as_str().unwrap());
+    }
+    out
+}
+
+/// The type a corpus parameter type names, as HANA received the fixed value of
+/// `_meta.json` `params`: `integer` and `num` an integer, `text` and `time` (a text value,
+/// `2000-01-01 00:00:00`) a text.
+fn param_type(ty: &str) -> NType {
+    match ty {
+        "integer" | "num" => NType::Int {
+            bits: 64,
+            signed: true,
+        },
+        _ => NType::Text {
+            max_units: None,
+            fixed: false,
+        },
+    }
+}
+
+/// The fixed value (`_meta.json` `params`) of a parameter of corpus type `ty`.
+fn param_value<'a>(ty: &str, values: &'a Json) -> ParamValue<'a> {
+    match ty {
+        "integer" | "num" => ParamValue::Integer(values["integer"].as_i64().unwrap()),
+        "time" => ParamValue::Text(values["time"].as_str().unwrap()),
+        _ => ParamValue::Text(values["text"].as_str().unwrap()),
+    }
+}
+
+fn duck_param(v: ParamValue<'_>) -> Value {
+    match v {
+        ParamValue::Null => Value::Null,
+        ParamValue::Text(s) => Value::Text(s.to_string()),
+        ParamValue::Integer(n) => Value::BigInt(n),
+    }
+}
+
+/// A cell compared bit for bit: DOUBLE and REAL by their bits, DECIMAL by its digits (without
+/// trailing fraction zeros), every other value as text (a timestamp's fraction without
+/// trailing zeros, as DuckDB's cells are written). `ty` is HANA's column type.
+fn exact_canonical(cell: Option<&str>, ty: &str) -> String {
+    let Some(s) = cell else {
+        return NULL_CELL.to_string();
+    };
+    match ty {
+        "DOUBLE" => match s.parse::<f64>() {
+            Ok(v) => format!("f64 {:016x}", v.to_bits()),
+            Err(_) => s.to_string(),
+        },
+        "REAL" => match s.parse::<f32>() {
+            Ok(v) => format!("f32 {:08x}", v.to_bits()),
+            Err(_) => s.to_string(),
+        },
+        "DECIMAL" | "SMALLDECIMAL" => decimal_digits(s),
+        _ => trim_fraction(s),
+    }
+}
+
+/// A plain decimal numeral (`-12.340`) without trailing fraction zeros and with `0` for `-0`;
+/// anything else as is.
+fn decimal_digits(s: &str) -> String {
+    let (int, frac) = s.split_once('.').unwrap_or((s, ""));
+    let digits = int.strip_prefix('-').unwrap_or(int);
+    if digits.is_empty()
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+        || !frac.bytes().all(|b| b.is_ascii_digit())
+    {
+        return s.to_string();
+    }
+    let frac = frac.trim_end_matches('0');
+    let out = if frac.is_empty() {
+        int.to_string()
+    } else {
+        format!("{int}.{frac}")
+    };
+    if out.trim_start_matches('-').bytes().all(|b| b == b'0') {
+        "0".to_string()
+    } else {
+        out
+    }
+}
+
+/// A difference of a statement with parameters without the values it shows (a parameter's
+/// value may be among them): the text before the first `": "`.
+fn withheld(why: &str) -> String {
+    match why.split_once(": ") {
+        Some((head, _)) => format!("{head}: <values withheld: the statement has parameters>"),
+        None => why.to_string(),
+    }
+}
+
+/// One `[differs]` entry of [`EXACT_UNSUPPORTED`].
+struct ExactListed {
+    digits: Option<usize>,
+    error: Option<String>,
+}
+
+/// The ids of a section of [`EXACT_UNSUPPORTED`], and its `[differs]` entries.
+fn exact_listed() -> (BTreeSet<String>, BTreeMap<String, ExactListed>) {
+    let path = hana_dir().join(EXACT_UNSUPPORTED);
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let table: toml::Table = toml::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    let section = |name: &str| -> toml::Table {
+        match table.get(name) {
+            Some(toml::Value::Table(t)) => t.clone(),
+            Some(_) => panic!("[{name}] in {path:?} must be a table"),
+            None => toml::Table::new(),
+        }
+    };
+    let declined = section("declined").keys().cloned().collect();
+    let differs = section("differs")
+        .into_iter()
+        .map(|(id, e)| {
+            let digits = e.get("significant_digits").map(|d| {
+                let d = d.as_integer().unwrap_or(0);
+                assert!(
+                    (1..=17).contains(&d),
+                    "{id}: significant_digits must be 1 to 17"
+                );
+                d as usize
+            });
+            let error = e.get("error").and_then(|v| v.as_str()).map(str::to_string);
+            (id, ExactListed { digits, error })
+        })
+        .collect();
+    (declined, differs)
+}
+
+enum ExactStatus {
+    /// Exact did not run it: the construct it declined, or why not.
+    Declined(String),
+    /// It ran; the rows are HANA's bit for bit.
+    Agreed,
+    /// It ran; the difference, and whether it holds within the listed tolerance (`None`: no
+    /// tolerance listed).
+    Differs(String, Option<bool>),
+}
+
+/// The class of a decline for the summary: its construct up to the first `(` or `:`.
+fn decline_class(construct: &str) -> String {
+    let end = construct.find(['(', ':']).unwrap_or(construct.len());
+    construct[..end].trim().chars().take(80).collect()
+}
+
+/// `f` run, its panic message caught.
+fn caught(f: impl FnOnce() + std::panic::UnwindSafe) -> Option<String> {
+    std::panic::catch_unwind(f).err().map(|e| {
+        e.downcast_ref::<String>()
+            .cloned()
+            .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+            .unwrap_or_else(|| "panic".to_string())
+    })
+}
+
+/// The corpus in `Exact` HANA → DuckDB (`translate_between`, DuckDB's catalog with HANA's
+/// source types, [`views::NATIVE`], names as written, `$n` parameters bound to the fixed
+/// values of `_meta.json` where the admission rules admit them), run on DuckDB over the same
+/// Eunomia load and compared with HANA's rows bit for bit ([`exact_canonical`]; ORDER BY and
+/// changed rows as in [`compare`]). Ratcheted by [`EXACT_UNSUPPORTED`]; no tolerance is
+/// applied but one listed for the statement. The plugin patient table is a table in `cdm`
+/// (the one-part names of the corpus resolve in the session schema, `CDM`), and gets HANA's
+/// rows whatever Exact does: an INSERT into it that Exact does not run is run as translated in
+/// `Preserving`. Each outcome goes to `HANA_EUNOMIA_OUT/duckdb-exact.jsonl` (the SQL with its
+/// `$n` markers, no values; the first rows only for statements without parameters), the
+/// entries that would make the ratchet pass to `exact_unsupported.candidate.toml` there, and
+/// the counts to `HANA_EUNOMIA_SUMMARY`.
+#[test]
+#[ignore = "needs EUNOMIA_SETUP (tools/hana/eunomia_setup.py); run with --include-ignored"]
+fn corpus_exact_on_duckdb() {
+    let setup = PathBuf::from(std::env::var("EUNOMIA_SETUP").expect("EUNOMIA_SETUP must be set"));
+    let rows: Vec<Row> = load()
+        .into_iter()
+        .filter(|r| expected(&r.id)["status"] == "ok")
+        .collect();
+    let mut duck = Duck::load(&setup, "TABLE cdm.");
+    let catalog = DuckCatalog::read(&duck.0);
+    for table in REQUIRED_TABLES {
+        let sql = format!("SELECT COUNT(*) FROM eunomia.\"{table}\"");
+        match duck.run(&sql, false, false) {
+            Ok(Output::Rows(r)) if r[0][0].as_deref() != Some("0") => {}
+            _ => panic!("duckdb: Eunomia table {table} is empty or missing"),
+        }
+    }
+    let meta = meta();
+    let values = meta["params"].clone();
+    let schemas = meta["schemas"].clone();
+    let (listed_declined, listed_differs) = exact_listed();
+    let seed = format!(
+        "INSERT INTO {PLUGIN_TABLE} SELECT * FROM cdm.\"person\" WHERE \"PERSON_ID\" IN ({})",
+        PLUGIN_COHORT_PERSONS.map(|p| p.to_string()).join(", ")
+    );
+
+    let mut problems = Vec::new();
+    let mut details = String::new();
+    let mut outcomes: Vec<(String, ExactStatus)> = Vec::new();
+    for r in &rows {
+        let exp = expected(&r.id);
+        let dml = exp.get("affected_rows").is_some();
+        let hana_sql = with_schemas(&r.sql, &schemas);
+        let plugin_insert = r
+            .sql
+            .trim_start()
+            .to_ascii_uppercase()
+            .starts_with(&format!("INSERT INTO {PLUGIN_TABLE}").to_ascii_uppercase());
+        let nondeterministic = NONDETERMINISTIC_INSERTS.contains(&r.id.as_str());
+        let keep = plugin_insert && !nondeterministic;
+        let has_params = !r.params.is_empty();
+        let param_values: Vec<ParamValue> =
+            r.params.iter().map(|p| param_value(p, &values)).collect();
+        let opts = Options {
+            mode: TMode::Exact,
+            catalog: Some(&catalog),
+            view: &views::NATIVE,
+            names: NameScope {
+                catalog_alias: None,
+                default_schema: Some("CDM".to_string()),
+            },
+            params: r.params.iter().map(|p| param_type(p.as_str())).collect(),
+            param_style: ParamStyle::Dollar,
+            output: OutputNames::AsWritten,
+            fallback: Fallback::Decline,
+            ..Options::default()
+        };
+        let mut sql = None;
+        let mut sample: Vec<Vec<Option<String>>> = Vec::new();
+        let mut kept = false;
+        let status = match translate_between(&hana_sql, Db::Hana, Db::DuckDb, &opts) {
+            Err(TranslateError::Unsupported { construct, .. }) => ExactStatus::Declined(construct),
+            Err(e) => ExactStatus::Declined(format!("error: {}", error_class(&e.to_string()))),
+            Ok(t) if t.mode != TMode::Exact => {
+                ExactStatus::Declined(format!("ran in {:?}, not Exact", t.mode))
+            }
+            Ok(t) if !t.admits.admits(&param_values) => {
+                sql = Some(t.joined());
+                ExactStatus::Declined(
+                    "parameter values not admitted (Admission::admits)".to_string(),
+                )
+            }
+            Ok(t) => {
+                sql = Some(t.joined());
+                let bound: Vec<Value> = t
+                    .binds
+                    .iter()
+                    .map(|&i| duck_param(param_values[i]))
+                    .collect();
+                match duck.run_bound(&t.statements, &bound, dml, keep) {
+                    Err(e) => {
+                        let e = if has_params { error_class(&e) } else { e };
+                        ExactStatus::Differs(format!("error: {e}"), None)
+                    }
+                    Ok(out) => {
+                        kept = keep;
+                        if !has_params {
+                            sample = match &out {
+                                Output::Rows(rows) => rows.iter().take(20).cloned().collect(),
+                                Output::Affected(n) => vec![vec![Some(n.to_string())]],
+                            };
+                        }
+                        match compare_with(&exp, &hana_sql, &out, &exact_canonical).1 {
+                            Ok(()) => ExactStatus::Agreed,
+                            Err(why) => {
+                                let tolerated = listed_differs
+                                    .get(&r.id)
+                                    .and_then(|l| l.digits)
+                                    .map(|digits| {
+                                        let canon = |c: Option<&str>, ty: &str| {
+                                            canonical_digits(c, ty, digits)
+                                        };
+                                        compare_with(&exp, &hana_sql, &out, &canon).1.is_ok()
+                                    });
+                                let why = if has_params { withheld(&why) } else { why };
+                                ExactStatus::Differs(why, tolerated)
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        // HANA kept the rows of this INSERT: later statements read them.
+        if keep && !kept {
+            let kept_by_preserving = translate_row(r, "duckdb").and_then(|s| {
+                duck.run(&bind_literals(&s, &r.params, &values), true, true)
+                    .map(|_| ())
+            });
+            if kept_by_preserving.is_err() {
+                problems.push(format!(
+                    "{}: the plugin patient table does not get HANA's rows (neither Exact nor \
+                     Preserving runs the INSERT)",
+                    r.id
+                ));
+            }
+        }
+        if nondeterministic {
+            duck.run(&seed, true, true)
+                .unwrap_or_else(|e| panic!("duckdb: seed the plugin table: {e}"));
+        }
+        let (state, reason) = match &status {
+            ExactStatus::Declined(why) => ("declined", why.clone()),
+            ExactStatus::Agreed => ("agreed", String::new()),
+            ExactStatus::Differs(why, Some(true)) => ("within listed tolerance", why.clone()),
+            ExactStatus::Differs(why, _) => ("differs", why.clone()),
+        };
+        details.push_str(
+            &json!({
+                "id": r.id,
+                "state": state,
+                "reason": reason,
+                "params": r.params,
+                "sql": sql,
+                "rows": sample,
+            })
+            .to_string(),
+        );
+        details.push('\n');
+        outcomes.push((r.id.clone(), status));
+    }
+
+    // The ratchet, and what it cannot see: a listed tolerance or error that no longer holds,
+    // an entry for a statement that is not compared.
+    let ids: BTreeSet<&str> = outcomes.iter().map(|(id, _)| id.as_str()).collect();
+    let mut differs_ids: BTreeSet<&str> = BTreeSet::new();
+    for (id, status) in &outcomes {
+        if let ExactStatus::Differs(why, tolerated) = status {
+            differs_ids.insert(id.as_str());
+            if *tolerated == Some(false) {
+                problems.push(format!(
+                    "{id} differs beyond its listed significant_digits: {why}"
+                ));
+            }
+            if let Some(error) = listed_differs.get(id).and_then(|l| l.error.as_ref()) {
+                if !why.contains(error.as_str()) {
+                    problems.push(format!(
+                        "{id} differs, but not with the listed error {error:?}: {why}"
+                    ));
+                }
+            }
+        }
+    }
+    for id in listed_declined
+        .iter()
+        .filter(|id| !ids.contains(id.as_str()))
+    {
+        problems.push(format!(
+            "remove {id} from [declined] of {EXACT_UNSUPPORTED}: HANA did not run it"
+        ));
+    }
+    let translated: BTreeSet<&str> = outcomes
+        .iter()
+        .filter(|(_, s)| !matches!(s, ExactStatus::Declined(_)))
+        .map(|(id, _)| id.as_str())
+        .collect();
+    for id in listed_differs
+        .keys()
+        .filter(|id| !translated.contains(id.as_str()))
+    {
+        problems.push(format!(
+            "remove {id} from [differs] of {EXACT_UNSUPPORTED}: Exact does not run it"
+        ));
+    }
+    let known = hana_dir().join(EXACT_UNSUPPORTED);
+    let declined_results: Vec<(String, bool)> = outcomes
+        .iter()
+        .map(|(id, s)| (id.clone(), !matches!(s, ExactStatus::Declined(_))))
+        .collect();
+    let differs_results: Vec<(String, bool)> = outcomes
+        .iter()
+        .filter(|(_, s)| !matches!(s, ExactStatus::Declined(_)))
+        .map(|(id, s)| (id.clone(), matches!(s, ExactStatus::Agreed)))
+        .collect();
+    let k1 = known.clone();
+    let k2 = known;
+    problems.extend(caught(move || {
+        common::ratchet("declined", &declined_results, &k1)
+    }));
+    problems.extend(caught(move || {
+        common::ratchet("differs", &differs_results, &k2)
+    }));
+
+    // The entries that would make the ratchet pass, for review.
+    let mut candidate = toml::Table::new();
+    for (section, pick) in [("declined", true), ("differs", false)] {
+        let mut t = toml::Table::new();
+        for (id, s) in &outcomes {
+            let reason = match (s, pick) {
+                (ExactStatus::Declined(why), true) => why,
+                (ExactStatus::Differs(why, _), false) => why,
+                _ => continue,
+            };
+            let mut e = toml::Table::new();
+            let reason: String = reason
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(200)
+                .collect();
+            e.insert("reason".to_string(), toml::Value::String(reason));
+            t.insert(id.clone(), toml::Value::Table(e));
+        }
+        candidate.insert(section.to_string(), toml::Value::Table(t));
+    }
+    if let Some(dir) = std::env::var_os("HANA_EUNOMIA_OUT").map(PathBuf::from) {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("duckdb-exact.jsonl"), &details).unwrap();
+        std::fs::write(
+            dir.join("exact_unsupported.candidate.toml"),
+            toml::to_string(&candidate).unwrap(),
+        )
+        .unwrap();
+    }
+
+    let count = |f: &dyn Fn(&ExactStatus) -> bool| outcomes.iter().filter(|(_, s)| f(s)).count();
+    let declined = count(&|s: &ExactStatus| matches!(s, ExactStatus::Declined(_)));
+    let agreed = count(&|s: &ExactStatus| matches!(s, ExactStatus::Agreed));
+    let differing = count(&|s: &ExactStatus| matches!(s, ExactStatus::Differs(..)));
+    let tolerated = count(&|s: &ExactStatus| matches!(s, ExactStatus::Differs(_, Some(true))));
+    let listed = differs_ids
+        .iter()
+        .filter(|id| listed_differs.contains_key(**id))
+        .count();
+    let mut by_class: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, s) in &outcomes {
+        if let ExactStatus::Declined(why) = s {
+            *by_class.entry(decline_class(why)).or_default() += 1;
+        }
+    }
+    let mut classes: Vec<_> = by_class.into_iter().collect();
+    classes.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    let mut lines = vec![
+        "## HANA corpus on Eunomia: Exact HANA → DuckDB against HANA's rows (bit-exact)".to_string(),
+        String::new(),
+        format!(
+            "exact hana>duckdb: {} statements, {} translated, {agreed} agreed bit-exact, \
+             {declined} declined, {differing} differing ({listed} listed, {tolerated} within a \
+             listed tolerance)",
+            outcomes.len(),
+            translated.len()
+        ),
+        String::new(),
+        "| HANA ok | translated | agreed bit-exact | declined | differing | listed differing | within listed tolerance |".to_string(),
+        "|---|---|---|---|---|---|---|".to_string(),
+        format!(
+            "| {} | {} | {agreed} | {declined} | {differing} | {listed} | {tolerated} |",
+            outcomes.len(),
+            translated.len()
+        ),
+        String::new(),
+        "| declined construct | statements |".to_string(),
+        "|---|---|".to_string(),
+    ];
+    for (class, n) in classes {
+        lines.push(format!("| {} | {n} |", class.replace('|', "\\|")));
+    }
+    if !catalog.unmapped.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "Columns of a DuckDB type eunomia_setup.py does not write (opaque source type): {}",
+            catalog.unmapped.join(", ")
+        ));
+    }
+    lines.push(String::new());
+    lines.push(format!("Failing ({}):", problems.len()));
+    lines.extend(
+        problems
+            .iter()
+            .map(|p| format!("- {}", p.replace('\n', "\n  "))),
+    );
+    let summary = lines.join("\n");
+    println!("{summary}");
+    if let Some(path) = std::env::var_os("HANA_EUNOMIA_SUMMARY") {
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap();
+        writeln!(f, "{summary}").unwrap();
+    }
+    assert!(
+        problems.is_empty(),
+        "Exact HANA → DuckDB on Eunomia: {} problems:\n{}",
         problems.len(),
         problems.join("\n")
     );
