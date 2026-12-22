@@ -11,6 +11,7 @@ use super::Engine;
 
 /// Which modes a pair of engines has.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Capabilities {
     /// Whether [`Mode::Compatible`](super::Mode::Compatible) translates (OHDSI SQL to a
     /// SqlRender dialect).
@@ -20,7 +21,9 @@ pub struct Capabilities {
     /// Whether [`Mode::Exact`](super::Mode::Exact) translates (with a catalog).
     pub exact: bool,
     /// How the pair's rules, derived from both engines' semantics, judge each construct of a
-    /// fixed list (empty for a pair without semantics on both sides).
+    /// fixed list, every value of one type on both engines (no view converts it: an `Exact`
+    /// translation through a view, such as trex's HANA scan, judges its columns as the view
+    /// gives them); empty for a pair without semantics on both sides.
     pub constructs: Vec<(Construct, Verdict)>,
 }
 
@@ -38,6 +41,7 @@ pub enum Support {
 
 /// What a pair's rules say about a construct.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Verdict {
     /// Both engines give the same result as written.
     Agrees,
@@ -56,6 +60,7 @@ impl Verdict {
 
 /// How a construct is rewritten so that both engines agree.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Rewrite {
     /// Every order item gets an explicit `NULLS FIRST` or `NULLS LAST` (the engines' defaults
     /// differ).
@@ -66,14 +71,17 @@ pub enum Rewrite {
     CastResult(NType),
     /// `avg` is written as the sum over the count, each a `DOUBLE`, as the source computes it.
     SumOverCount,
-    /// The target's text is ordered in this collation.
+    /// The target's text is ordered in this collation. Reserved: no engine's semantics name a
+    /// collation that orders as another engine's text, so no rule gives it yet.
     Collate(&'static str),
     /// A `WITH` query's or derived table's order is written again where the source keeps it.
+    /// Reserved: the rules say when through a flag the walker reads, not through a verdict.
     Hoist,
 }
 
 /// A kind of value, for [`Construct`]: each stands for one type on both engines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TypeClass {
     /// A 32-bit integer.
     Int,
@@ -136,6 +144,7 @@ impl TypeClass {
 
 /// A construct whose translation a pair's rules judge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum Construct {
     /// `a = b` of the two classes.
     Compare(TypeClass, TypeClass),

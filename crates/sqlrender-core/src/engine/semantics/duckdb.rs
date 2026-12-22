@@ -16,7 +16,8 @@ use crate::engine::Engine;
 ///
 /// - `column_type`: DuckDB's type names and aliases (`TINYINT` … `UHUGEINT`, `FLOAT` 32 bits,
 ///   `DECIMAL` without a width `DECIMAL(18,3)`, `VARCHAR(n)` unbounded, `TIMESTAMP` 6
-///   fractional digits); every other type (`TIMESTAMPTZ`, lists, …) is opaque.
+///   fractional digits); every other type (`TIMESTAMPTZ`, lists, …) is opaque. `types`: the
+///   canonical names of those types.
 /// - `coerce`: integers to the wider (a signed and an unsigned one to a signed type that holds
 ///   both); an integer and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`,
 ///   `param-int-double`); `FLOAT` with `FLOAT` (`real-compare-columns`); an integer and a
@@ -74,6 +75,29 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
     engine: Engine::DuckDb,
     display: "DuckDB",
     column_type,
+    types: &[
+        "TINYINT",
+        "SMALLINT",
+        "INTEGER",
+        "BIGINT",
+        "HUGEINT",
+        "UTINYINT",
+        "USMALLINT",
+        "UINTEGER",
+        "UBIGINT",
+        "UHUGEINT",
+        "FLOAT",
+        "DOUBLE",
+        "DECIMAL",
+        "VARCHAR",
+        "BOOLEAN",
+        "DATE",
+        "TIME",
+        "TIMESTAMP",
+        "TIMESTAMP_S",
+        "TIMESTAMP_MS",
+        "TIMESTAMP_NS",
+    ],
     coerce,
     literals: Literals {
         string_ascii_only: false,

@@ -15,7 +15,7 @@ use crate::engine::Engine;
 /// `ast/duckdb_to_hana/mod.rs`, whose sections are named in quotes):
 ///
 /// - `column_type`: `types::hana_column_type` (`CHAR`, `NCHAR` padded texts; `ALPHANUM`,
-///   `SHORTTEXT`, LOBs opaque; `types.rs` `class_of`).
+///   `SHORTTEXT`, LOBs opaque; `types.rs` `class_of`); `types`: the names it knows.
 /// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: `mod.rs`
 ///   "Classes", `tinyint-compare-literals`, `tinyint-compare-columns`); an integer of at most
 ///   32 bits and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`, `param-int-double`,
@@ -81,6 +81,25 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
     engine: Engine::Hana,
     display: "HANA",
     column_type: hana_column_type,
+    types: &[
+        "TINYINT",
+        "SMALLINT",
+        "INTEGER",
+        "BIGINT",
+        "DECIMAL",
+        "SMALLDECIMAL",
+        "DOUBLE",
+        "REAL",
+        "VARCHAR",
+        "NVARCHAR",
+        "CHAR",
+        "NCHAR",
+        "DATE",
+        "TIME",
+        "SECONDDATE",
+        "TIMESTAMP",
+        "BOOLEAN",
+    ],
     coerce,
     literals: Literals {
         string_ascii_only: true,

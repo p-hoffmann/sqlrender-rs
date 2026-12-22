@@ -26,6 +26,9 @@ pub struct EngineSemantics {
     pub display: &'static str,
     /// The [`NType`] of a column of the engine's catalog type `name`.
     pub column_type: fn(&str) -> NType,
+    /// The engine's own type names, each a type [`EngineSemantics::column_type`] knows: the
+    /// types a `CAST` on the engine can name.
+    pub types: &'static [&'static str],
     /// The type a comparison (or a `CASE`, `coalesce` or `IN`) of an `a` and a `b` runs in on
     /// this engine: both are converted to it. `None` where the engine does not convert them
     /// implicitly, or where how it does is unverified.
@@ -412,6 +415,7 @@ pub struct FunctionFact {
 
 /// A function, independent of any engine's name for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum FnId {
     /// `count(*)`, `count(x)`.
     Count,
@@ -631,6 +635,15 @@ mod tests {
             );
         }
         assert_eq!(HANA.engine, Engine::Hana);
+        for s in [&DUCKDB, &HANA] {
+            for name in s.types {
+                assert!(
+                    !matches!((s.column_type)(name), NType::Opaque(_)),
+                    "{}: {name}",
+                    s.display
+                );
+            }
+        }
     }
 
     #[test]

@@ -605,33 +605,53 @@ impl Pair {
         }
     }
 
-    /// `CAST(a AS to)`, `to` the source's type: an integer to an integer; an integer or a float
-    /// to a float (correctly rounded on both), a decimal to a float where both engines round
-    /// it correctly; a float to an integer where both convert alike (verified); text to text
-    /// (no cast is written); an integer or a date of one type on both engines to text (cast to
-    /// the target's text type); a date, or a target date or timestamp the source sees as
-    /// ordered text, to a date. Nothing else.
+    /// `CAST(a AS to)`, `to` the source's type, for an operand of known types on both engines,
+    /// where the target has a type equal to `to` (one of its `EngineSemantics::types`):
+    ///
+    /// - to a signed integer of at least 16 bits, from an integer that is the same value on
+    ///   both (a value beyond `to` fails on the source: the error policy); not to an unsigned
+    ///   or 8-bit one, whose failures on the two engines are unverified (`overflow`); from a
+    ///   float only where both engines convert floats to integers alike (verified);
+    /// - to a 64-bit float, from an integer or a float (each engine rounds to the nearest
+    ///   `DOUBLE`), or from a decimal where both engines round it correctly; never to a 32-bit
+    ///   float (no conversion to one is verified);
+    /// - to text, from text (no cast is written), or from an integer or a date that is the
+    ///   same value on both (the target casts it to its `params.text_cast`);
+    /// - to a date, from a date or a timestamp that is the same value on both, or from a target
+    ///   date or timestamp the view gives as text ordered as the value.
+    ///
+    /// Not `NULL`, a predicate or anything else.
     pub fn cast(&self, a: &Operand, to: &NType) -> Verdict {
         use super::semantics::FloatToInt;
         let no = || {
             declines(format!(
-                "{} CAST of {:?} to {:?}",
+                "{} CAST of {:?} to {:?} (conversions differ)",
                 self.from.display,
                 class(a),
                 to
             ))
         };
-        let t = match a {
-            Operand::Null => return Verdict::Agrees,
-            Operand::Predicate => return no(),
-            Operand::Typed(t) => t,
+        let Operand::Typed(t) = a else {
+            return no();
         };
         let Some(dst) = self.computed(t) else {
             return no();
         };
+        let target_has = self
+            .to
+            .types
+            .iter()
+            .any(|n| (self.to.column_type)(n) == *to);
+        if !target_has || !self.typed_known(t) {
+            return no();
+        }
         let same = self.same_value(t, &dst);
+        let viewed_temporal = !same
+            && is_text(&t.src)
+            && matches!(dst, NType::Date | NType::Timestamp { .. })
+            && self.view.text_orders_as_value;
         match to {
-            NType::Int { .. } => match (&t.src, &dst) {
+            NType::Int { bits, signed: true } if *bits >= 16 && same => match (&t.src, &dst) {
                 (NType::Int { .. }, NType::Int { .. }) => Verdict::Agrees,
                 (NType::Float { .. }, NType::Float { .. })
                     if self.from.numeric.float_to_int == self.to.numeric.float_to_int
@@ -641,11 +661,11 @@ impl Pair {
                 }
                 _ => no(),
             },
-            NType::Float { .. } => match (&t.src, &dst) {
+            NType::Float { bits: 64 } if same => match (&t.src, &dst) {
                 (
                     NType::Int { .. } | NType::Float { .. },
                     NType::Int { .. } | NType::Float { .. },
-                ) if same => Verdict::Agrees,
+                ) => Verdict::Agrees,
                 (NType::Decimal { .. }, NType::Decimal { .. })
                     if self.from.numeric.decimal_to_float == Rounding::Correct
                         && self.to.numeric.decimal_to_float == Rounding::Correct =>
@@ -654,17 +674,19 @@ impl Pair {
                 }
                 _ => no(),
             },
-            NType::Text { .. } if is_text(&t.src) && self.typed_known(t) => Verdict::Agrees,
-            NType::Text { .. }
-                if t.src == dst && matches!(dst, NType::Int { .. } | NType::Date) =>
+            NType::Text { fixed: false, .. } if is_text(&t.src) => Verdict::Agrees,
+            NType::Text { fixed: false, .. }
+                if same
+                    && matches!(
+                        (&t.src, &dst),
+                        (NType::Int { .. }, NType::Int { .. }) | (NType::Date, NType::Date)
+                    ) =>
             {
                 Verdict::Rewrite(Rewrite::CastDst(self.to.params.text_cast.clone()))
             }
-            NType::Date => match (&t.src, &dst) {
-                (NType::Date, NType::Date) => Verdict::Agrees,
-                (NType::Text { .. }, NType::Date | NType::Timestamp { .. })
-                    if !same && self.view.text_orders_as_value =>
-                {
+            NType::Date if viewed_temporal => Verdict::Agrees,
+            NType::Date if same => match (&t.src, &dst) {
+                (NType::Date | NType::Timestamp { .. }, NType::Date | NType::Timestamp { .. }) => {
                     Verdict::Agrees
                 }
                 _ => no(),
@@ -739,12 +761,14 @@ impl Pair {
                 no("the engines map case differently")
             }
             FnId::Sum if numeric.0.sum_int != numeric.1.sum_int => {
-                let narrower = if numeric.1.sum_int.range_within(&numeric.0.sum_int) {
-                    &numeric.1.sum_int
+                // Cast to the narrower of the two sums; neither within the other: declined.
+                if numeric.1.sum_int.range_within(&numeric.0.sum_int) {
+                    Verdict::Rewrite(Rewrite::CastResult(numeric.1.sum_int.clone()))
+                } else if numeric.0.sum_int.range_within(&numeric.1.sum_int) {
+                    Verdict::Rewrite(Rewrite::CastResult(numeric.0.sum_int.clone()))
                 } else {
-                    &numeric.0.sum_int
-                };
-                Verdict::Rewrite(Rewrite::CastResult(narrower.clone()))
+                    no("the engines sum integers in unrelated types")
+                }
             }
             FnId::Avg
                 if numeric.0.avg_int != numeric.1.avg_int
@@ -823,7 +847,12 @@ impl Pair {
         args.iter().enumerate().all(|(i, a)| {
             let kind = operands[if variadic { 0 } else { i }];
             match kind {
-                ArgKind::Any => matches!(fact.id, FnId::Coalesce | FnId::Count) || self.known(a),
+                ArgKind::Any => match fact.id {
+                    // `count` of any value, not of a predicate; `coalesce` as `unify` says.
+                    FnId::Count => !matches!(a, Operand::Predicate),
+                    FnId::Coalesce => true,
+                    _ => self.known(a),
+                },
                 ArgKind::Integer => {
                     self.computes(a) && self.typed_arg(a, |s, d| is_int(s) && is_int(d))
                 }
@@ -1305,6 +1334,99 @@ mod legacy_equivalence {
                 }
             }
         }
+    }
+
+    /// Legacy `Scope::cast` (`expr.rs`) as a predicate: whether it translates `CAST` of an
+    /// operand of class `c` to the DuckDB type `to` (`SMALLINT`, `INTEGER`, `BIGINT`,
+    /// `DOUBLE`, `VARCHAR`, `DATE`; every other type declines). Its operand is never `NULL`,
+    /// a predicate or unknown (`Scope::operand`).
+    fn legacy_cast(c: Class, to: &NType) -> bool {
+        use Class::*;
+        if !legacy::known(c) || c == Null {
+            return false;
+        }
+        match to {
+            NType::Text {
+                max_units: None,
+                fixed: false,
+            } => matches!(
+                c,
+                Text | DateText | TimeText | SecondDateText | TimestampText | Int(_) | Date
+            ),
+            NType::Int {
+                bits: 16 | 32 | 64,
+                signed: true,
+            } => matches!(c, Int(_)),
+            NType::Float { bits: 64 } => matches!(c, Int(_) | Double | Real),
+            NType::Date => matches!(
+                c,
+                Date | Midnight | DateText | SecondDateText | TimestampText
+            ),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn cast_equals_legacy() {
+        let p = duckdb_hana();
+        let int = |bits, signed| NType::Int { bits, signed };
+        let targets = [
+            int(8, true),
+            int(16, true),
+            int(32, true),
+            int(64, true),
+            int(128, true),
+            int(8, false),
+            int(16, false),
+            int(32, false),
+            int(64, false),
+            NType::Float { bits: 32 },
+            NType::Float { bits: 64 },
+            NType::Decimal {
+                precision: Some(18),
+                scale: Some(3),
+            },
+            NType::Text {
+                max_units: None,
+                fixed: false,
+            },
+            NType::Bool,
+            NType::Date,
+            NType::Time,
+            NType::Timestamp { frac_digits: 6 },
+            NType::Timestamp { frac_digits: 0 },
+            NType::Opaque("TIMESTAMPTZ".into()),
+        ];
+        for (c, a) in operands() {
+            for to in &targets {
+                assert_eq!(
+                    p.cast(&a, to).agrees(),
+                    legacy_cast(c, to),
+                    "CAST of {c:?} to {to:?}"
+                );
+            }
+        }
+    }
+
+    /// Legacy `Scope::count`: `count(x)` of anything but a predicate, `count(DISTINCT x)` of
+    /// an orderable class.
+    #[test]
+    fn count_equals_legacy() {
+        let p = duckdb_hana();
+        for (c, a) in operands() {
+            let one = std::slice::from_ref(&a);
+            assert_eq!(
+                p.function(FnId::Count, one, None).agrees(),
+                c != Class::Predicate,
+                "count {c:?}"
+            );
+            assert_eq!(
+                p.function(FnId::CountDistinct, one, None).agrees(),
+                c != Class::Predicate && legacy::orderable(c),
+                "count(DISTINCT) {c:?}"
+            );
+        }
+        assert!(p.function(FnId::Count, &[], None).agrees());
     }
 
     #[test]

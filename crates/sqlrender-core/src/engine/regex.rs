@@ -28,6 +28,8 @@ const MAX_REPEATS: u32 = 1000;
 /// - `$` only where both match it at the same places (PCRE's also before a final newline);
 /// - at most one unbounded quantifier (`*`, `+`, `{m,}`) where either backtracks (nested or
 ///   adjacent unbounded repeats can take exponential time or hit a match limit).
+///
+/// The fixed subset is verified for RE2 and PCRE only: any other library matches nothing.
 pub(crate) fn portable(pattern: &str, from: &RegexFlavor, to: &RegexFlavor) -> bool {
     #[derive(PartialEq, Clone, Copy)]
     enum Prev {
@@ -44,6 +46,10 @@ pub(crate) fn portable(pattern: &str, from: &RegexFlavor, to: &RegexFlavor) -> b
     }
     const META: &[u8] = b".^$|?*+()[]{}\\";
     const LITERAL: &[u8] = b" !\"#%&',-/:;<=>@_`~";
+    let verified = |f: &RegexFlavor| matches!(f.name, "RE2" | "PCRE");
+    if !verified(from) || !verified(to) {
+        return false;
+    }
     let any_char = from.unit == to.unit;
     let dollar = from.dollar == to.dollar;
     let max_unbounded = if from.backtracks || to.backtracks {
