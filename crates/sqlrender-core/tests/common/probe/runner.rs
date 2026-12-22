@@ -366,6 +366,8 @@ pub fn source_markers(sql: &str, source: Engine, params: usize) -> (String, Opti
             b'"' => i = skip_to("\"", 1),
             b'-' if rest.starts_with("--") => i = skip_to("\n", 2),
             b'/' if rest.starts_with("/*") => i = skip_to("*/", 2),
+            // A `?` with `$n` markers would bind in neither's order.
+            b'?' => return identity(),
             b'$' if i == 0
                 || !(bytes[i - 1].is_ascii_alphanumeric()
                     || bytes[i - 1] == b'_'
@@ -386,7 +388,8 @@ pub fn source_markers(sql: &str, source: Engine, params: usize) -> (String, Opti
                 i += 1 + digits;
                 copied = i;
             }
-            _ => i += 1,
+            // Whole characters: `rest` starts on one.
+            _ => i += rest.chars().next().map_or(1, char::len_utf8),
         }
     }
     if order.is_empty() {

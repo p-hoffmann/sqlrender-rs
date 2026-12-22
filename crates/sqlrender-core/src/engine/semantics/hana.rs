@@ -77,7 +77,8 @@ use crate::engine::Engine;
 ///   `int-division`); -0.0 normalised to 0.0 (`mod.rs` "Allow-list"; `signed-zero-negate`,
 ///   `signed-zero-multiply`, `signed-zero-divide`: observed in runs their notes name); integer
 ///   overflow unverified (`mod.rs` "Errors": "may widen"; `smallint-arithmetic` stays in
-///   range); a float cast to an integer unverified (polyglot's normalization says it
+///   range); no narrow integer arithmetic known to fail (`narrow_arith_fails_bits` 0: the
+///   `tinyint-*` arithmetic probes return values on HANA); a float cast to an integer unverified (polyglot's normalization says it
 ///   truncates; `cast-double-to-integer` declines); `sum` of integers a `BIGINT`, failing
 ///   beyond it
 ///   (`expr.rs` `E::Sum`); `avg` of integers unverified (written as a `DOUBLE` quotient,
@@ -166,6 +167,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         int_div: IntDivision::Unverified,
         signed_zero: SignedZero::Normalized,
         overflow: Overflow::Unverified,
+        narrow_arith_fails_bits: 0,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
             bits: 64,

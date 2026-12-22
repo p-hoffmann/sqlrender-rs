@@ -87,7 +87,8 @@ mod gaps {
     use crate::error::TranslateError;
 
     /// Schema `CDM` (DuckDB's `cdm`) with `PERSON(PERSON_ID BIGINT, YEAR_OF_BIRTH INTEGER)` and
-    /// `EVENTS(ID INTEGER, S VARCHAR, D DATE)`, the source's types the same, and `CODES(CODE)`:
+    /// `EVENTS(ID INTEGER, S VARCHAR, D DATE)`, `SMALL(TI UTINYINT)` (HANA's `TINYINT`), the
+    /// source's types the same, and `CODES(CODE)`:
     /// an `INTEGER` on the target that the source holds as text.
     struct Cdm;
 
@@ -126,6 +127,18 @@ mod gaps {
                         column("s", "VARCHAR", text),
                         column("d", "DATE", NType::Date),
                     ],
+                })
+            } else if name.eq_ignore_ascii_case("small") {
+                Some(Table {
+                    name: "small".to_string(),
+                    columns: vec![column(
+                        "ti",
+                        "UTINYINT",
+                        NType::Int {
+                            bits: 8,
+                            signed: false,
+                        },
+                    )],
                 })
             } else if name.eq_ignore_ascii_case("codes") {
                 Some(Table {
@@ -208,7 +221,8 @@ mod gaps {
             ParamStyle::Question,
         );
         assert!(
-            matches!(compared, Err(TranslateError::Unsupported { .. })),
+            matches!(&compared, Err(TranslateError::Unsupported { construct, .. })
+                if construct.contains("comparison")),
             "{compared:?}"
         );
     }
@@ -351,5 +365,30 @@ mod gaps {
             }
             other => panic!("{dot}: {other:?}"),
         }
+    }
+
+    /// DuckDB computes `+`, `-`, `*` and unary `-` of a `UTINYINT` in 8 bits and fails past
+    /// them (`tinyint-negate`, `tinyint-subtract`, `tinyint-add-columns`, `tinyint-multiply`),
+    /// where HANA returns a value: a target error is not an equal result, so the pair declines
+    /// (as duckdb>hana does on HANA's `TINYINT`). Compared or returned, it still translates.
+    #[test]
+    fn gap_narrow_arith_on_target() {
+        for sql in [
+            r#"SELECT -"TI" FROM "CDM"."SMALL""#,
+            r#"SELECT "TI" - 1 FROM "CDM"."SMALL""#,
+            r#"SELECT "TI" + "TI" FROM "CDM"."SMALL""#,
+            r#"SELECT "TI" * 2 FROM "CDM"."SMALL""#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert_eq!(
+                    construct,
+                    "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)",
+                    "{sql}"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        let plain = r#"SELECT "TI" FROM "CDM"."SMALL" WHERE "TI" > 1"#;
+        walked(plain, ParamStyle::Question).unwrap_or_else(|e| panic!("{plain}: {e:?}"));
     }
 }

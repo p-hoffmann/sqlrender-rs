@@ -286,6 +286,17 @@ impl Scope<'_, '_> {
                      than as the column, or how is unverified)",
                 );
             }
+            // Written as the column: only where the source reads the column there too.
+            if clause == Clause::GroupBy
+                && !matches!(
+                    self.tr.pair.alias(AliasClause::GroupBy),
+                    AliasRule::ColumnFirst | AliasRule::NotAllowed
+                )
+            {
+                return self.tr.decline(
+                    "GROUP BY name of a select-list alias (the source may read the alias first)",
+                );
+            }
             if !self.own_column(&k) {
                 return self
                     .tr
@@ -634,6 +645,9 @@ impl Scope<'_, '_> {
         if self.tr.holds_fewer(&l) || self.tr.holds_fewer(&r) {
             return self.tr.declined(self.tr.pair.narrow_int_message());
         }
+        if self.tr.pair.arith_fails_on_target(&l) || self.tr.pair.arith_fails_on_target(&r) {
+            return self.tr.declined(self.tr.pair.narrow_arith_message());
+        }
         let Some(result) = self.arithmetic_result(arith, &l, &r) else {
             return self.tr.decline(format_args!(
                 "arithmetic on {:?} and {:?}",
@@ -937,6 +951,9 @@ impl Scope<'_, '_> {
                 let (this, op) = self.operand(op.this, clause)?;
                 if self.tr.holds_fewer(&op) {
                     return self.tr.declined(self.tr.pair.narrow_int_message());
+                }
+                if self.tr.pair.arith_fails_on_target(&op) {
+                    return self.tr.declined(self.tr.pair.narrow_arith_message());
                 }
                 // A numeric literal is an integer or a decimal on the source: never -0.0.
                 let literal = numeric_literal(&this);

@@ -2,11 +2,11 @@
 
 #[cfg(feature = "sqlrender")]
 use super::TargetSide;
-use super::{EngineProfile, Protect, SourceSide, Split, Targets};
+use super::{EngineProfile, ExactTo, Protect, SourceSide, Split, Targets};
 #[cfg(feature = "sqlrender")]
 use crate::ast::profile as side;
 use crate::engine::semantics::{DUCKDB, HANA};
-use crate::engine::{Engine, Mode};
+use crate::engine::{views, Engine, Mode, OutputNames};
 use crate::error::TranslateError;
 use polyglot_sql::DialectType;
 
@@ -26,7 +26,12 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::Whole,
             protect: Protect::None,
             preserving_to: Targets::None,
-            exact_to: &[Engine::Hana],
+            // trex reads HANA through its scan, and its result by position.
+            exact_to: &[ExactTo {
+                to: Engine::Hana,
+                view: views::TREX_HANA_SCAN.name,
+                output: OutputNames::Positional,
+            }],
             no_route: Some("DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"),
         }),
         semantics: Some(&DUCKDB),
@@ -167,8 +172,20 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::SqlRender,
             protect: Protect::HanaTokens,
             preserving_to: Targets::Only(&[Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]),
-            // Proven by the probes of pair hana>duckdb (`fixtures/probes`).
-            exact_to: &[Engine::DuckDb, Engine::TrexDb],
+            // Proven by the probes of pair hana>duckdb (`fixtures/probes`): each engine reads
+            // its own tables of the same names, the result named as written.
+            exact_to: &[
+                ExactTo {
+                    to: Engine::DuckDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+                ExactTo {
+                    to: Engine::TrexDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+            ],
             no_route: Some("HANA input (no verified mappings for this target)"),
         }),
         semantics: Some(&HANA),
@@ -247,7 +264,7 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
     };
     let compatible = side.compatible_reader.is_some() && Engine::all().contains(&to);
     let preserving = side.preserving_to.contains(to);
-    let exact = side.exact_to.contains(&to);
+    let exact = side.exact(to).is_some();
     let found = match mode {
         None => [
             (compatible, Route::Compatible),
@@ -261,6 +278,26 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
         Some(Mode::Exact) => exact.then_some(Route::Exact),
     };
     found.ok_or_else(|| no_route(from, to))
+}
+
+/// The targets of `from`'s `exact_to`, in order (none for an engine without a source side).
+#[cfg(feature = "sqlrender")]
+pub(crate) fn exact_targets(from: Engine) -> &'static [Engine] {
+    static TARGETS: std::sync::OnceLock<Vec<(Engine, Vec<Engine>)>> = std::sync::OnceLock::new();
+    TARGETS
+        .get_or_init(|| {
+            ENGINES
+                .iter()
+                .filter_map(|p| {
+                    let side = p.source.as_ref()?;
+                    Some((p.engine, side.exact_to.iter().map(|e| e.to).collect()))
+                })
+                .collect()
+        })
+        .iter()
+        .find(|(e, _)| *e == from)
+        .map(|(_, targets)| targets.as_slice())
+        .unwrap_or(&[])
 }
 
 /// The error for a pair without a route: [`TranslateError::Unsupported`] with the source

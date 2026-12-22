@@ -1039,6 +1039,27 @@ impl Pair {
         )
     }
 
+    /// Whether `a` is an integer the target computes `+`, `-`, `*` and unary `-` of in its own
+    /// type and fails past it (its `narrow_arith_fails_bits`), where the source may return a
+    /// value: a target error on ordinary values is not an equal result.
+    pub fn arith_fails_on_target(&self, a: &Operand) -> bool {
+        let Operand::Typed(t) = a else {
+            return false;
+        };
+        matches!(t.src, NType::Int { .. })
+            && self.computed(t).is_some_and(|dst| {
+                matches!(dst, NType::Int { bits, .. } if bits <= self.to.numeric.narrow_arith_fails_bits)
+            })
+    }
+
+    /// The message of [`arith_fails_on_target`](Pair::arith_fails_on_target).
+    pub(crate) fn narrow_arith_message(&self) -> String {
+        format!(
+            "{} arithmetic on an integer {} computes in {} bits (it fails past them)",
+            self.from.display, self.to.display, self.to.numeric.narrow_arith_fails_bits
+        )
+    }
+
     /// The message of a computation on an integer the target holds fewer values of than the
     /// source sees in it ([`computes`](Pair::computes) is false).
     pub(crate) fn narrow_int_message(&self) -> String {

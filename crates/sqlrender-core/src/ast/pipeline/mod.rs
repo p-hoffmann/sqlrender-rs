@@ -512,29 +512,8 @@ fn run_plain(
     ))
 }
 
-/// The conditions each pair's `Exact` translation is proven under (its probes' topology):
-/// the view through which the source sees the target's columns, and the output names, where
-/// they are fixed. A pair with an `Exact` route that is not listed runs under none.
-#[cfg(feature = "duckdb-to-hana")]
-const PROVEN: [(Engine, Engine, &str, Option<crate::engine::OutputNames>); 2] = [
-    // trex reads HANA through its scan, and its result by position.
-    (
-        Engine::DuckDb,
-        Engine::Hana,
-        crate::engine::views::TREX_HANA_SCAN.name,
-        Some(crate::engine::OutputNames::Positional),
-    ),
-    // Each engine reads its own tables of the same names.
-    (
-        Engine::Hana,
-        Engine::DuckDb,
-        crate::engine::views::NATIVE.name,
-        None,
-    ),
-];
-
 /// [`EnginePath::Direct`] for a pair with a proven translation (the source side's `exact_to`),
-/// under the conditions it is proven under ([`PROVEN`]).
+/// under the conditions it is proven under (its [`engines::ExactTo`]).
 #[cfg(feature = "duckdb-to-hana")]
 fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, TranslateError> {
     use crate::engine::semantics::Question;
@@ -546,9 +525,8 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
     };
     // Only a proven translation: never run the Exact stages for another pair, whatever the
     // plan says.
-    let pair = (plan.from.engine, plan.to.engine);
-    let proven = PROVEN.iter().find(|(f, t, _, _)| (*f, *t) == pair);
-    let (Ok(_), Some(&(_, _, view, output))) =
+    let proven = engines::source_side(from).and_then(|side| side.exact(to));
+    let (Ok(_), Some(&engines::ExactTo { view, output, .. })) =
         (engines::route(from, to, Some(Mode::Exact)), proven)
     else {
         return Err(TranslateError::Engine(format!(
@@ -566,12 +544,18 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
             to,
         ));
     }
-    if output.is_some_and(|output| opts.output != output) {
+    if opts.output != output {
         return Err(unsupported(
-            format!(
-                "{} to {} with output names as written (Exact names them c1 … cN)",
-                plan.from.display, plan.to.display
-            ),
+            match output {
+                crate::engine::OutputNames::Positional => format!(
+                    "{} to {} with output names as written (Exact names them c1 … cN)",
+                    plan.from.display, plan.to.display
+                ),
+                crate::engine::OutputNames::AsWritten => format!(
+                    "{} to {} with positional output names (Exact names them as written)",
+                    plan.from.display, plan.to.display
+                ),
+            },
             to,
         ));
     }
@@ -789,6 +773,67 @@ mod tests {
                 Generate,
                 Bind
             ]
+        );
+    }
+
+    /// A pair absent from its source's `exact_to` (HANA to PostgreSQL) has no Exact route: with
+    /// [`Fallback::Preserving`] it runs `Preserving`, else it is `Unsupported`.
+    #[test]
+    fn a_pair_without_exact_to_runs_preserving() {
+        let side = engines::source_side(Engine::Hana).expect("HANA reads");
+        assert!(side.exact(Engine::PostgreSql).is_none());
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            fallback: Fallback::Preserving,
+            ..Options::default()
+        };
+        let t = crate::engine::translate(
+            "SELECT PERSON_ID FROM CDM.PERSON",
+            Engine::Hana,
+            Engine::PostgreSql,
+            &opts,
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.mode, Mode::Preserving);
+        let declined = Options {
+            fallback: Fallback::Decline,
+            ..opts
+        };
+        assert!(matches!(
+            crate::engine::translate(
+                "SELECT PERSON_ID FROM CDM.PERSON",
+                Engine::Hana,
+                Engine::PostgreSql,
+                &declined
+            ),
+            Err(TranslateError::Unsupported { .. })
+        ));
+    }
+
+    /// HANA to DuckDB is proven with the output named as written: positional names decline.
+    #[test]
+    fn exact_to_pins_the_output_names() {
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            view: &views::NATIVE,
+            output: OutputNames::Positional,
+            ..Options::default()
+        };
+        assert_eq!(
+            crate::engine::translate(
+                "SELECT PERSON_ID FROM CDM.PERSON",
+                Engine::Hana,
+                Engine::DuckDb,
+                &opts
+            ),
+            Err(TranslateError::Unsupported {
+                construct: "HANA to DuckDB with positional output names (Exact names them as \
+                            written)"
+                    .to_string(),
+                target: Engine::DuckDb.name().to_string(),
+            })
         );
     }
 

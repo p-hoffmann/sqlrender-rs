@@ -210,6 +210,10 @@ pub struct Numeric {
     pub signed_zero: SignedZero,
     /// An integer result past its type.
     pub overflow: Overflow,
+    /// The widest integers (in bits) whose `+`, `-`, `*` and unary `-` the engine computes in
+    /// the operands' own type, raising an error where the result leaves it, on values that are
+    /// ordinary for the type (`0 - 1` of an unsigned one); 0 where none is known to.
+    pub narrow_arith_fails_bits: u8,
     /// A float cast to an integer.
     pub float_to_int: FloatToInt,
     /// The type of `sum` of integers.

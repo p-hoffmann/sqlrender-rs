@@ -57,7 +57,10 @@ use crate::engine::Engine;
 ///   `normalization/duckdb_to_hana.rs`); -0.0 kept (`signed-zero-*`); integer overflow
 ///   unverified (`mod.rs` "Errors" says it fails; no probe runs one, `smallint-arithmetic`
 ///   only notes it; the `Exact` error policy, source error ⇒ any target result, does not
-///   read this fact); a float cast to an integer unverified (polyglot's
+///   read this fact); `+`, `-`, `*`, unary `-` of 8-bit integers computed in their type, failing
+///   past it (DuckDB as the target, probes run 51179945098: `tinyint-negate`, `tinyint-subtract`,
+///   `tinyint-add-columns`, `tinyint-multiply` raise "Out of Range Error: Overflow … UINT8"
+///   where HANA returns a value); a float cast to an integer unverified (polyglot's
 ///   normalization says it rounds; `cast-double-to-integer` declines); `sum` of integers a
 ///   `HUGEINT`
 ///   (`expr.rs` `E::Sum`, `sum-int-type`); `avg` of integers of at most 32 bits the `DOUBLE`
@@ -145,6 +148,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         int_div: IntDivision::ToDouble,
         signed_zero: SignedZero::Preserved,
         overflow: Overflow::Unverified,
+        narrow_arith_fails_bits: 8,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
             bits: 128,

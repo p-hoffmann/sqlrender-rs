@@ -220,14 +220,10 @@
 "param-group-by-expression" = { declines = "HANA parameter in a GROUP BY item" }
 "param-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "cast-bigint-to-integer-bounds" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
-
-# The target fails where the source widens (DuckDB checks UTINYINT arithmetic, HANA computes
-# TINYINT in a wider type): the statement falls back to the source, as under "Errors".
-[target-error]
-"tinyint-negate" = { error = "Out of Range Error: Overflow" }
-"tinyint-subtract" = { error = "Out of Range Error: Overflow" }
-"tinyint-add-columns" = { error = "Out of Range Error: Overflow" }
-"tinyint-multiply" = { error = "Out of Range Error: Overflow" }
+"tinyint-negate" = { declines = "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)" }
+"tinyint-subtract" = { declines = "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)" }
+"tinyint-add-columns" = { declines = "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)" }
+"tinyint-multiply" = { declines = "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)" }
 
 [not-admitted]
 ids = [

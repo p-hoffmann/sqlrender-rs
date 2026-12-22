@@ -5,7 +5,7 @@ use crate::ast::profile::TempStrategy;
 #[cfg(feature = "sqlrender")]
 use crate::ast::{TextTransform, Transform};
 use crate::engine::semantics::EngineSemantics;
-use crate::engine::Engine;
+use crate::engine::{Engine, OutputNames};
 use polyglot_sql::DialectType;
 
 /// Everything the translator knows about one engine.
@@ -49,11 +49,32 @@ pub(crate) struct SourceSide {
     pub protect: Protect,
     /// The targets with a verified `Preserving` translation.
     pub preserving_to: Targets,
-    /// The targets with a proven `Exact` translation (it needs the target's catalog).
-    pub exact_to: &'static [Engine],
+    /// The targets with a proven `Exact` translation (it needs the target's catalog), each
+    /// with the conditions its probes prove it under. A target not listed has none.
+    pub exact_to: &'static [ExactTo],
     /// The construct of the `Unsupported` error for a target the source has no route to
     /// (`None`: a generic one).
     pub no_route: Option<&'static str>,
+}
+
+/// A target of a source's proven `Exact` translation, and the topology its probes run it in:
+/// `Exact` runs only under these conditions (`pipeline::run_direct`), so a new pair is data.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ExactTo {
+    /// The target.
+    pub to: Engine,
+    /// The view through which the source sees the target's columns ([`crate::engine::View`]'s
+    /// name).
+    pub view: &'static str,
+    /// How the result's columns are named.
+    pub output: OutputNames,
+}
+
+impl SourceSide {
+    /// The proven `Exact` translation to `to`, if any.
+    pub(crate) fn exact(&self, to: Engine) -> Option<&'static ExactTo> {
+        self.exact_to.iter().find(|e| e.to == to)
+    }
 }
 
 /// How a source's input is split into statements.
@@ -74,6 +95,14 @@ pub(crate) enum Protect {
     HanaTokens,
     /// Nothing.
     None,
+}
+
+impl Protect {
+    /// Whether this is what `params::protect` protects: `?` parameters numbered `$n` in the
+    /// order they appear, and `$$NAME$$` placeholders.
+    pub(crate) fn numbers_question_marks(self) -> bool {
+        self == Protect::HanaTokens
+    }
 }
 
 /// The targets a source translates to in one mode.

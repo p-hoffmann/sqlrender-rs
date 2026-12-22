@@ -240,9 +240,14 @@
 //!
 //! ## Errors
 //!
-//! A statement that fails on HANA falls back to DuckDB. The reverse is an accepted
-//! difference: where DuckDB fails at run time (`INTEGER` overflow of `+`, `-`, `*`, a `SUM`
-//! past `HUGEINT`), HANA may return a value (it may widen the type).
+//! Where the source fails at run time (DuckDB's `INTEGER` overflow of `+`, `-`, `*`, a `SUM`
+//! past `HUGEINT`) the target may return a value (it may widen the type): an accepted
+//! difference. The reverse is not exact: where the target fails on values that are ordinary
+//! for the type and the source returns one, the pair declines (the target's
+//! `narrow_arith_fails_bits`: arithmetic on a type the target computes in, failing past it,
+//! as `Pair::computes` declines it on a type the target holds fewer values of). Only trex's
+//! topology falls back to the source on a target error; the engine API has no fallback for
+//! run-time errors.
 //!
 //! HANA's `CAST(DECIMAL AS DOUBLE)` is not correctly rounded: for a decimal of more than 17
 //! significant digits it may differ by one unit in the last place from trex's scan, which
@@ -351,7 +356,6 @@ use super::params::protect::protect;
 use super::pipeline::{record, Plan, Stage};
 use super::spelling::normalise_pair;
 use crate::engine::rules::pair;
-use crate::engine::semantics::Question;
 use crate::engine::types::NType;
 use crate::engine::{Admission, Mode, Options, Translated, ValueRule};
 use crate::error::TranslateError;
@@ -398,7 +402,12 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
     // the order they appear has each written `$n` for its reader, as the walker reads them
     // (`params::protect`; a `$$NAME$$` placeholder becomes a quoted name no catalog has).
     let protected;
-    let sql = if pair.from.params.question == Question::Positional {
+    let numbers_question_marks = plan
+        .from
+        .source
+        .as_ref()
+        .is_some_and(|side| side.protect.numbers_question_marks());
+    let sql = if numbers_question_marks {
         protected = protect(sql, &Default::default(), 0, plan.to.engine)
             .map_err(|e| match e {
                 polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {

@@ -255,7 +255,9 @@ pub struct Column {
     /// The type the source engine sees, where the caller knows it (the source's own table of
     /// the same name: [`column_type`] of its type name); `None`: the one the [`Options::view`]
     /// gives. Under a view other than [`views::NATIVE`] an `Exact` translation declines a
-    /// table with a column that has one: it reads every column through the view.
+    /// table with a column that has one: it reads every column through the view. Under
+    /// [`views::NATIVE`], `None` takes the source's column to have the target's type; the
+    /// HANA to DuckDB probes prove the pair with every source type given.
     pub source_type: Option<NType>,
 }
 
@@ -300,9 +302,10 @@ pub fn capabilities(from: Engine, to: Engine) -> Capabilities {
 ///   source's `Unsupported` error.
 /// - [`Mode::Exact`] runs the pair's proven translation (DuckDB to HANA: exactly
 ///   `crate::translate_duckdb_to_hana_with_params` with [`views::TREX_HANA_SCAN`] and
-///   [`OutputNames::Positional`]; HANA to DuckDB with [`views::NATIVE`] and the source types
-///   in the catalog). Without [`Options::catalog`] it runs `Preserving` where the
-///   pair has a `Preserving` route, else it is the source's `Unsupported` error. A pair
+///   [`OutputNames::Positional`]; HANA to DuckDB with [`views::NATIVE`],
+///   [`OutputNames::AsWritten`] and the source types in the catalog; other options are
+///   `Unsupported`). Without [`Options::catalog`] it runs `Preserving` where the pair has a
+///   `Preserving` route, else it is the source's `Unsupported` error. A pair
 ///   without a proven translation is `Unsupported`
 ///   (`"<from> to <to> has no proven semantics (Exact)"`), and what the proven translation
 ///   declines stays declined, unless [`Options::fallback`] is [`Fallback::Preserving`] and
