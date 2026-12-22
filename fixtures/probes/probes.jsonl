@@ -100,7 +100,7 @@
 {"id": "order-by-position", "sql": "SELECT id FROM probe.nums ORDER BY 1"}
 {"id": "group-by-all", "sql": "SELECT i FROM probe.nums GROUP BY ALL"}
 {"id": "table-function", "sql": "SELECT * FROM read_csv('x.csv')", "sql_by": {"duckdb": "SELECT * FROM read_csv('x.csv')"}}
-{"id": "regexp", "sql": "SELECT id FROM probe.texts WHERE regexp_matches(s, '^a')"}
+{"id": "regexp", "sql": "SELECT id FROM probe.texts WHERE regexp_matches(s, '^a')", "sql_by": {"hana": "SELECT id FROM probe.texts WHERE s LIKE_REGEXPR '^a'"}}
 {"id": "strftime", "sql": "SELECT strftime(d, '%d/%m/%Y') FROM probe.events", "sql_by": {"hana": "SELECT TO_VARCHAR(d, 'DD/MM/YYYY') FROM probe.events"}}
 {"id": "qualify", "sql": "SELECT id FROM probe.nums QUALIFY row_number() OVER (ORDER BY id) = 1"}
 {"id": "using-sample", "sql": "SELECT id FROM probe.nums USING SAMPLE 2"}
@@ -307,38 +307,38 @@
 {"id": "signed-zero-divide", "sql": "SELECT a.id, b.id, a.f / b.f FROM probe.zeros AS a, probe.zeros AS b WHERE b.f <> 0", "note": "0.0 over -2.0: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
 {"id": "signed-zero-integer-by-literal", "sql": "SELECT id, (id - 1) / 2 FROM probe.zeros", "note": "0 / 2 is 0.0"}
 {"id": "signed-zero-integer-divide", "sql": "SELECT id, (id - 1) / (id - 3) FROM probe.zeros WHERE id <> 3", "note": "0 / -2: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
-{"id": "regexp-literal", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab')", "note": "a match anywhere on both; non-ASCII and characters past U+FFFF around the match"}
-{"id": "regexp-literal-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab', 'i')", "note": "the corpus's pattern and option"}
-{"id": "regexp-option-c", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'DIAB', 'c')"}
-{"id": "regexp-empty", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '')", "note": "every non-NULL value, the empty string too"}
-{"id": "regexp-empty-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '', 'i')", "note": "the corpus's empty search"}
-{"id": "regexp-quotes-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'x'' OR ''1''=''1', 'i')", "note": "the corpus's injection-shaped search text"}
-{"id": "regexp-letter-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'a', 'i')"}
-{"id": "regexp-anchor-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^diab', 'i')"}
-{"id": "regexp-anchor-newline", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^diab')", "note": "'x' newline 'diab': ^ is the start of the value only on both (no multi-line mode)"}
-{"id": "regexp-anchor-non-bmp", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^a')", "note": "'a😀b' and '𐀀diab😀': characters past U+FFFF after and before the anchor"}
-{"id": "regexp-alternation-groups", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '(dia|sug)(b|a)r?')"}
-{"id": "regexp-class-bounds", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '[a-c][0-9]{2,3}')"}
-{"id": "regexp-class-plus", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^[a-z]+[0-9]')"}
-{"id": "regexp-class-non-bmp", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'a[a-z0-9]*b')", "note": "an ASCII class does not match U+1F600 ('a😀b') on either"}
+{"id": "regexp-literal", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'diab'"}, "note": "a match anywhere on both; non-ASCII and characters past U+FFFF around the match"}
+{"id": "regexp-literal-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'diab' FLAG 'i'"}, "note": "the corpus's pattern and option"}
+{"id": "regexp-option-c", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'DIAB', 'c')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'DIAB'"}}
+{"id": "regexp-empty", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR ''"}, "note": "every non-NULL value, the empty string too"}
+{"id": "regexp-empty-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '' FLAG 'i'"}, "note": "the corpus's empty search"}
+{"id": "regexp-quotes-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'x'' OR ''1''=''1', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'x'' OR ''1''=''1' FLAG 'i'"}, "note": "the corpus's injection-shaped search text"}
+{"id": "regexp-letter-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'a', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'a' FLAG 'i'"}}
+{"id": "regexp-anchor-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^diab', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^diab' FLAG 'i'"}}
+{"id": "regexp-anchor-newline", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^diab')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^diab'"}, "note": "'x' newline 'diab': ^ is the start of the value only on both (no multi-line mode)"}
+{"id": "regexp-anchor-non-bmp", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^a')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^a'"}, "note": "'a😀b' and '𐀀diab😀': characters past U+FFFF after and before the anchor"}
+{"id": "regexp-alternation-groups", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '(dia|sug)(b|a)r?')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '(dia|sug)(b|a)r?'"}}
+{"id": "regexp-class-bounds", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '[a-c][0-9]{2,3}')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '[a-c][0-9]{2,3}'"}}
+{"id": "regexp-class-plus", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^[a-z]+[0-9]')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^[a-z]+[0-9]'"}}
+{"id": "regexp-class-non-bmp", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'a[a-z0-9]*b')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'a[a-z0-9]*b'"}, "note": "an ASCII class does not match U+1F600 ('a😀b') on either"}
 {"id": "regexp-group-quantifiers", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^(ab)*c|^(a|b)+1')", "note": "a quantified group: HANA's PCRE backtracks"}
-{"id": "regexp-optional", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'ab?c?1')"}
-{"id": "regexp-open-bound", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '[0-9]{2}|e{1,}t')"}
-{"id": "regexp-escaped-dot", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'a\\.b')"}
-{"id": "regexp-kelvin-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'kelvin', 'i')", "note": "RE2 folds k to U+212A KELVIN SIGN: HANA must too"}
-{"id": "regexp-long-s-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^sugar', 'i')", "note": "RE2 folds s to U+017F LONG S: HANA must too"}
-{"id": "regexp-class-kelvin-long-s-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^[j-l]el|^[r-t]u', 'i')", "note": "ranges holding k and s fold to U+212A and U+017F on RE2"}
-{"id": "regexp-upper-class-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^[J-L]EL|^[R-T]U', 'i')"}
-{"id": "regexp-ascii-ks-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'sky', 'i')", "note": "ASCII only: 'SKY' and 'sugar' (row 16) hold no U+212A or U+017F"}
-{"id": "regexp-dotted-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^i', 'i')", "note": "'İstanbul' does not match on RE2 (no fold of i to U+0130)"}
-{"id": "regexp-dotless-i-lower", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'i', 'i')", "note": "RE2 folds i to I only: 'dıab' (U+0131) and 'DİAB' (U+0130) do not match; HANA must agree"}
-{"id": "regexp-dotless-i-upper", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'I', 'i')", "note": "as regexp-dotless-i-lower, from the upper case"}
-{"id": "regexp-dotless-i-word", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^d[i]ab', 'i')", "note": "'dıab' and 'DİAB' do not match on RE2"}
-{"id": "regexp-sharp-s-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'strasse', 'i')", "rows": "empty", "note": "neither folds ß to ss"}
-{"id": "regexp-not", "sql": "SELECT id FROM probe.rx WHERE NOT regexp_matches(s, 'diab', 'i')", "note": "NULL stays out on both"}
-{"id": "regexp-case", "sql": "SELECT id, CASE WHEN regexp_matches(s, 'diab', 'i') THEN 1 ELSE 0 END FROM probe.rx", "note": "NULL: the ELSE on both"}
-{"id": "regexp-integer-text", "sql": "SELECT id FROM probe.nums WHERE regexp_matches(CAST(i AS VARCHAR), '^-|7')"}
-{"id": "regexp-in-join", "sql": "SELECT a.id, b.id FROM probe.rx AS a INNER JOIN probe.texts AS b ON a.id = b.id AND regexp_matches(b.s2, '^[A-Z]')"}
+{"id": "regexp-optional", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'ab?c?1')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'ab?c?1'"}}
+{"id": "regexp-open-bound", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '[0-9]{2}|e{1,}t')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '[0-9]{2}|e{1,}t'"}}
+{"id": "regexp-escaped-dot", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'a\\.b')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'a\\.b'"}}
+{"id": "regexp-kelvin-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'kelvin', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'kelvin' FLAG 'i'"}, "note": "RE2 folds k to U+212A KELVIN SIGN: HANA must too"}
+{"id": "regexp-long-s-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^sugar', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^sugar' FLAG 'i'"}, "note": "RE2 folds s to U+017F LONG S: HANA must too"}
+{"id": "regexp-class-kelvin-long-s-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^[j-l]el|^[r-t]u', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^[j-l]el|^[r-t]u' FLAG 'i'"}, "note": "ranges holding k and s fold to U+212A and U+017F on RE2"}
+{"id": "regexp-upper-class-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^[J-L]EL|^[R-T]U', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^[J-L]EL|^[R-T]U' FLAG 'i'"}}
+{"id": "regexp-ascii-ks-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'sky', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'sky' FLAG 'i'"}, "note": "ASCII only: 'SKY' and 'sugar' (row 16) hold no U+212A or U+017F"}
+{"id": "regexp-dotted-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^i', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^i' FLAG 'i'"}, "note": "'İstanbul' does not match on RE2 (no fold of i to U+0130)"}
+{"id": "regexp-dotless-i-lower", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'i', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'i' FLAG 'i'"}, "note": "RE2 folds i to I only: 'dıab' (U+0131) and 'DİAB' (U+0130) do not match; HANA must agree"}
+{"id": "regexp-dotless-i-upper", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'I', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'I' FLAG 'i'"}, "note": "as regexp-dotless-i-lower, from the upper case"}
+{"id": "regexp-dotless-i-word", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '^d[i]ab', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR '^d[i]ab' FLAG 'i'"}, "note": "'dıab' and 'DİAB' do not match on RE2"}
+{"id": "regexp-sharp-s-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'strasse', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'strasse' FLAG 'i'"}, "rows": "empty", "note": "neither folds ß to ss"}
+{"id": "regexp-not", "sql": "SELECT id FROM probe.rx WHERE NOT regexp_matches(s, 'diab', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE NOT s LIKE_REGEXPR 'diab' FLAG 'i'"}, "note": "NULL stays out on both"}
+{"id": "regexp-case", "sql": "SELECT id, CASE WHEN regexp_matches(s, 'diab', 'i') THEN 1 ELSE 0 END FROM probe.rx", "sql_by": {"hana": "SELECT id, CASE WHEN s LIKE_REGEXPR 'diab' FLAG 'i' THEN 1 ELSE 0 END FROM probe.rx"}, "note": "NULL: the ELSE on both"}
+{"id": "regexp-integer-text", "sql": "SELECT id FROM probe.nums WHERE regexp_matches(CAST(i AS VARCHAR), '^-|7')", "sql_by": {"hana": "SELECT id FROM probe.nums WHERE CAST(i AS NVARCHAR(5000)) LIKE_REGEXPR '^-|7'"}}
+{"id": "regexp-in-join", "sql": "SELECT a.id, b.id FROM probe.rx AS a INNER JOIN probe.texts AS b ON a.id = b.id AND regexp_matches(b.s2, '^[A-Z]')", "sql_by": {"hana": "SELECT a.id, b.id FROM probe.rx AS a INNER JOIN probe.texts AS b ON a.id = b.id AND b.s2 LIKE_REGEXPR '^[A-Z]'"}}
 {"id": "regexp-value", "sql": "SELECT id, regexp_matches(s, 'a') FROM probe.rx"}
 {"id": "regexp-dot", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'a.b')", "note": "'a😀b': one code point on DuckDB, two UTF-16 units on HANA"}
 {"id": "regexp-dollar", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab$')", "note": "HANA's $ also matches before a final newline"}

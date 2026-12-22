@@ -323,4 +323,33 @@ mod gaps {
             }
         }
     }
+
+    /// HANA's reader gives `s LIKE_REGEXPR pattern [FLAG 'i']` (`regexp-literal-i`,
+    /// `regexp-not`) as a predicate node, not as a call of HANA's name for the match: read as
+    /// that call, it translates as DuckDB's `regexp_matches` does to HANA; a pattern outside
+    /// the portable subset still declines (`regexp-dot`).
+    #[test]
+    fn gap_regex_predicate() {
+        for sql in [
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" LIKE_REGEXPR 'diab' FLAG 'i'"#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE NOT "S" LIKE_REGEXPR '^a'"#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" NOT LIKE_REGEXPR '^a'"#,
+        ] {
+            let t = walked(sql, ParamStyle::Question).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0]
+                    .to_ascii_lowercase()
+                    .contains("regexp_matches("),
+                "{:?}",
+                t.statements
+            );
+        }
+        let dot = r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" LIKE_REGEXPR 'a.b'"#;
+        match walked(dot, ParamStyle::Question) {
+            Err(TranslateError::Unsupported { construct, .. }) => {
+                assert!(construct.contains("portable subset"), "{construct}")
+            }
+            other => panic!("{dot}: {other:?}"),
+        }
+    }
 }

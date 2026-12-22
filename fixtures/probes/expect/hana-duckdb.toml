@@ -41,7 +41,6 @@
 "order-by-position" = { declines = "HANA ORDER BY position" }
 "group-by-all" = { declines = "HANA GROUP BY ALL" }
 "table-function" = { declines = "HANA function in FROM" }
-"regexp" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "qualify" = { declines = "HANA SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
 "using-sample" = { declines = "HANA SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
 "list-value" = { declines = "HANA array_func expression (no verified DuckDB mapping)" }
@@ -141,38 +140,7 @@
 "signed-zero-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "signed-zero-integer-by-literal" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "signed-zero-integer-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
-"regexp-literal" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-literal-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-option-c" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-empty" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-empty-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-quotes-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-letter-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-anchor-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-anchor-newline" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-anchor-non-bmp" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-alternation-groups" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-class-bounds" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-class-plus" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-class-non-bmp" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "regexp-group-quantifiers" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-optional" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-open-bound" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-escaped-dot" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-kelvin-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-long-s-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-class-kelvin-long-s-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-upper-class-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-ascii-ks-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-dotted-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-dotless-i-lower" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-dotless-i-upper" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-dotless-i-word" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-sharp-s-i" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-not" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-case" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-integer-text" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-in-join" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "regexp-value" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "regexp-dot" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "regexp-dollar" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
