@@ -68,7 +68,9 @@ jobs:
             esac
           done > "$RUNNER_TEMP/blessed-files.txt"
           cat "$RUNNER_TEMP/blessed-files.txt"
-          tar -cf - -T "$RUNNER_TEMP/blessed-files.txt" | tar -xf - -C "$RUNNER_TEMP/blessed"
+          if [ -s "$RUNNER_TEMP/blessed-files.txt" ]; then
+            tar -cf - -T "$RUNNER_TEMP/blessed-files.txt" | tar -xf - -C "$RUNNER_TEMP/blessed"
+          fi
           git diff -- fixtures > "$RUNNER_TEMP/blessed/blessed.diff"
       - uses: actions/upload-artifact@v4
         if: ${{ inputs.bless && !cancelled() }}
