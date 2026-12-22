@@ -4,7 +4,8 @@
 //!   (`duckdb` unless it says otherwise) and names the seeded tables `probe.<table>`; [`qualify`]
 //!   rewrites those names into an executor's. `sql_by` holds an engine's own text where the
 //!   written or translated one is wrong for it ([`text_for`]).
-//! - `pairs.toml`: the engine pairs the probes run on ([`PairConfig`], [`pairs`]).
+//! - `pairs.toml`: the engine pairs the probes run on ([`PairConfig`], [`pairs`]), and per
+//!   engine the seeded tables its seed leaves out (`[skip_tables]`, [`skip_tables`]).
 //! - `expect/<from>-<to>.toml`: what a pair does with the probes that do not agree
 //!   ([`Expectations`], [`expectations`]). A probe not listed there agrees.
 //! - `seed/<engine>.sql`: the seeded tables, one file per engine.
@@ -292,6 +293,9 @@ impl PairConfig {
 struct PairsFile {
     #[serde(default)]
     pair: Vec<RawPair>,
+    /// Per engine (slug), the seeded tables (as `probe.<table>` names them) its seed leaves out.
+    #[serde(default)]
+    skip_tables: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -357,6 +361,33 @@ pub fn parse_pairs(text: &str) -> Result<Vec<PairConfig>, String> {
 /// The pairs of `fixtures/probes/pairs.toml`.
 pub fn pairs() -> Vec<PairConfig> {
     parse_pairs(&read("pairs.toml")).unwrap_or_else(|e| panic!("pairs.toml: {e}"))
+}
+
+/// The `[skip_tables]` of a `pairs.toml` text, checked: per engine (slug), the seeded tables its
+/// seed leaves out (a type it lacks, say), each listed once. A probe reading such a table is
+/// skipped on that engine.
+pub fn parse_skip_tables(text: &str) -> Result<BTreeMap<String, BTreeSet<String>>, String> {
+    let file: PairsFile = toml::from_str(text).map_err(|e| e.to_string())?;
+    let mut out = BTreeMap::new();
+    for (slug, tables) in file.skip_tables {
+        engine_by_slug(&slug)?;
+        let mut set = BTreeSet::new();
+        for table in tables {
+            if table.trim().is_empty() {
+                return Err(format!("[skip_tables] {slug}: an empty table name"));
+            }
+            if !set.insert(table.clone()) {
+                return Err(format!("[skip_tables] {slug}: {table} listed twice"));
+            }
+        }
+        out.insert(slug, set);
+    }
+    Ok(out)
+}
+
+/// The `[skip_tables]` of `fixtures/probes/pairs.toml`, by engine slug.
+pub fn skip_tables() -> BTreeMap<String, BTreeSet<String>> {
+    parse_skip_tables(&read("pairs.toml")).unwrap_or_else(|e| panic!("pairs.toml: {e}"))
 }
 
 // ---------------------------------------------------------------------------------------------
