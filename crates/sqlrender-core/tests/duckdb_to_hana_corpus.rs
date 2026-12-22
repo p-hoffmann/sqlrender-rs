@@ -1297,6 +1297,100 @@ fn known_unsupported_is_well_formed() {
     }
 }
 
+/// The snapshot of the corpus round trip: for each `SELECT`, its DuckDB statement and its HANA
+/// statement (or the stage and construct that stop it) and the `?` binds. Parameter values
+/// never appear. Needs no HANA connection beyond `base`.
+fn corpus_snapshot(rows: &[Row], base: &Base) -> String {
+    // A pushdown as the snapshot's two lines: the HANA text (or the construct) and the binds.
+    fn lines(r: &Result<PushdownSql, String>) -> (String, String) {
+        match r {
+            Ok(push) => (push.sql.clone(), format!("{:?}", push.binds)),
+            Err(c) => (format!("[{DUCKDB_TO_HANA}] {c}"), "-".to_string()),
+        }
+    }
+    let mut out = String::new();
+    for row in rows {
+        let _ = writeln!(out, "== {}", row.id);
+        match pushdown_input(row) {
+            Err(Outcome::Unsupported(stage, c)) => {
+                let _ = writeln!(
+                    out,
+                    "[{stage}] {c}\n-\nbinds=-\ncollapsed: -\ncollapsed binds=-"
+                );
+            }
+            Err(Outcome::Failed(why)) => {
+                let _ = writeln!(
+                    out,
+                    "[harness] {why}\n-\nbinds=-\ncollapsed: -\ncollapsed binds=-"
+                );
+            }
+            Err(Outcome::Agrees(_)) => unreachable!("pushdown_input never agrees"),
+            Ok(input) => {
+                let strict = pushdown(&input, &Catalog::strict(base));
+                // With every case twin collapsed, as the collapsed gate resolves them; a
+                // statement the strict catalog does not decline at a name is the same.
+                let collapsed = match ambiguity(&input, base) {
+                    Some(a) => a.resolved,
+                    None => strict.clone(),
+                };
+                let ((sql, binds), (csql, cbinds)) = (lines(&strict), lines(&collapsed));
+                let _ = writeln!(
+                    out,
+                    "{}\n{sql}\nbinds={binds}\ncollapsed: {csql}\ncollapsed binds={cbinds}",
+                    input.sql
+                );
+            }
+        }
+    }
+    out
+}
+
+/// Compares `snapshot` with `fixtures/duckdb_to_hana/corpus_snapshot.txt` before any statement
+/// runs on HANA. `SNAPSHOT_BLESS` writes the file; a mismatch (or a missing file) writes the
+/// would-be file to `$DUCKDB_TO_HANA_GATE_OUT` and fails.
+fn check_corpus_snapshot(snapshot: &str) {
+    let path = common::fixtures_dir().join("duckdb_to_hana/corpus_snapshot.txt");
+    if std::env::var_os("SNAPSHOT_BLESS").is_some_and(|v| !v.is_empty()) {
+        std::fs::write(&path, snapshot).unwrap_or_else(|e| panic!("write {path:?}: {e}"));
+        println!("blessed {path:?}");
+        return;
+    }
+    let committed = std::fs::read_to_string(&path).ok();
+    if committed.as_deref() == Some(snapshot) {
+        return;
+    }
+    if let Some(dir) = std::env::var_os("DUCKDB_TO_HANA_GATE_OUT") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = std::path::Path::new(&dir).join("corpus_snapshot.txt");
+        std::fs::write(&out, snapshot).unwrap_or_else(|e| panic!("write {out:?}: {e}"));
+    }
+    match committed {
+        None => panic!(
+            "{path:?} is missing: bless it with SNAPSHOT_BLESS=1 (db-exec workflow_dispatch input \
+             `bless`)"
+        ),
+        Some(old) => {
+            let a: Vec<&str> = old.lines().collect();
+            let b: Vec<&str> = snapshot.lines().collect();
+            let at = a
+                .iter()
+                .zip(&b)
+                .position(|(x, y)| x != y)
+                .unwrap_or(a.len().min(b.len()));
+            panic!(
+                "the corpus round trip differs from {path:?} ({} lines committed, {} now; first \
+                 difference at line {}):\n  committed: {}\n  now:       {}\nthe would-be file is in \
+                 $DUCKDB_TO_HANA_GATE_OUT/corpus_snapshot.txt; bless with SNAPSHOT_BLESS=1 if intended",
+                a.len(),
+                b.len(),
+                at + 1,
+                a.get(at).unwrap_or(&"<end>"),
+                b.get(at).unwrap_or(&"<end>")
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "needs HANA_TEST_URL and the Eunomia CDM (tools/hana/hana_seed.py); run with --include-ignored"]
 fn corpus_round_trips_on_hana_express() {
@@ -1309,6 +1403,7 @@ fn corpus_round_trips_on_hana_express() {
         );
     }
     let rows = selects();
+    check_corpus_snapshot(&corpus_snapshot(&rows, &base));
     let mut inputs = BTreeMap::<&str, Input>::new();
     let outcomes: Vec<(&Row, Outcome)> = rows
         .iter()
