@@ -18,13 +18,14 @@ use crate::engine::Engine;
 ///   `DECIMAL` without a width `DECIMAL(18,3)`, `VARCHAR(n)` unbounded, `TIMESTAMP` 6
 ///   fractional digits); every other type (`TIMESTAMPTZ`, lists, …) is opaque.
 /// - `coerce`: integers to the wider (a signed and an unsigned one to a signed type that holds
-///   both); an integer and a float to the float (probe `real-vs-literal`: DuckDB compares
-///   `FLOAT` with an integer as `FLOAT`); an integer and a decimal to a decimal holding both
-///   (`where-decimal-vs-int-literal`); a `DOUBLE` and a decimal to `DOUBLE`
-///   (`where-double-vs-decimal-literal-eq`); a `DATE` and a `TIMESTAMP` to the `TIMESTAMP` of
-///   the date's midnight (`types.rs` `comparable`, `date-trunc-where`); text with text only, a
-///   `VARCHAR` against a `TIMESTAMP` or a date is not bound (`timestamp-literal-typed`,
-///   `date-vs-str-literal`).
+///   both); an integer and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`,
+///   `param-int-double`); `FLOAT` with `FLOAT` (`real-compare-columns`); an integer and a
+///   decimal to a decimal holding both (`where-int-vs-negative-decimal`); a `DATE` and a
+///   `TIMESTAMP` to the `TIMESTAMP` of the date's midnight (`types.rs` `comparable`,
+///   `date-trunc-where`); text with text. Unverified, so `None`: `FLOAT` with an integer or a
+///   `DOUBLE` (legacy prose, "Classes"; `real-vs-literal` declines), a decimal with a float
+///   (`where-double-vs-decimal-literal-eq` declines), text with anything else
+///   (`timestamp-literal-typed`, `date-vs-str-literal` decline).
 /// - `literals`: any UTF-8 string, `BIGINT` integers, decimals of 38 digits, `DATE` and
 ///   `TIMESTAMP` literals (DuckDB's reader).
 /// - `identifiers`: every name matched ignoring case, quoted or not (`mod.rs` "Names";
@@ -39,9 +40,12 @@ use crate::engine::Engine;
 /// - `nulls`: last in both directions (`mod.rs` "Order"; `order-nulls-asc`,
 ///   `order-nulls-desc`).
 /// - `numeric`: `/` of integers is a `DOUBLE` (`int-division`; polyglot's
-///   `normalization/duckdb_to_hana.rs`); -0.0 kept (`signed-zero-*`); integer overflow an
-///   error (`mod.rs` "Errors"); a float cast to an integer rounds (polyglot's
-///   `normalization/duckdb_to_hana.rs`, `CAST(x AS INTEGER)`); `sum` of integers a `HUGEINT`
+///   `normalization/duckdb_to_hana.rs`); -0.0 kept (`signed-zero-*`); integer overflow
+///   unverified (`mod.rs` "Errors" says it fails; no probe runs one, `smallint-arithmetic`
+///   only notes it; the `Exact` error policy, source error ⇒ any target result, does not
+///   read this fact); a float cast to an integer unverified (polyglot's
+///   normalization says it rounds; `cast-double-to-integer` declines); `sum` of integers a
+///   `HUGEINT`
 ///   (`expr.rs` `E::Sum`, `sum-int-type`); `avg` of integers of at most 32 bits the `DOUBLE`
 ///   sum over the `DOUBLE` count (`expr.rs` `E::Avg`, `avg-int`; wider ones are averaged in
 ///   `long double`); a `DECIMAL` read through trex's scan correctly rounded to `DOUBLE`
@@ -100,8 +104,8 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
     numeric: Numeric {
         int_div: IntDivision::ToDouble,
         signed_zero: SignedZero::Preserved,
-        overflow: Overflow::Error,
-        float_to_int: FloatToInt::Rounds,
+        overflow: Overflow::Unverified,
+        float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
             bits: 128,
             signed: true,
@@ -379,8 +383,8 @@ fn coerce(a: &NType, b: &NType) -> Option<NType> {
     use NType::*;
     Some(match (a, b) {
         (Int { bits, signed }, Int { bits: c, signed: t }) => join_ints((*bits, *signed), (*c, *t)),
-        (Int { .. }, Float { bits }) | (Float { bits }, Int { .. }) => Float { bits: *bits },
-        (Float { bits: x }, Float { bits: y }) => Float { bits: *x.max(y) },
+        (Int { .. }, Float { bits: 64 }) | (Float { bits: 64 }, Int { .. }) => Float { bits: 64 },
+        (Float { bits: x }, Float { bits: y }) if x == y => Float { bits: *x },
         (Int { bits, signed }, Decimal { precision, scale })
         | (Decimal { precision, scale }, Int { bits, signed }) => {
             return int_with_decimal(*bits, *signed, *precision, *scale)
@@ -395,9 +399,6 @@ fn coerce(a: &NType, b: &NType) -> Option<NType> {
                 scale: t,
             },
         ) => return join_decimals((*p, *s), (*q, *t)),
-        (Decimal { .. }, Float { bits: 64 }) | (Float { bits: 64 }, Decimal { .. }) => {
-            Float { bits: 64 }
-        }
         (Text { max_units: x, .. }, Text { max_units: y, .. }) => Text {
             max_units: longer(*x, *y),
             fixed: false,

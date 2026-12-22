@@ -13,7 +13,7 @@ pub enum NType {
         /// Whether negative values exist.
         signed: bool,
     },
-    /// An exact decimal; `None` parts are unknown (a literal).
+    /// An exact decimal; `None` parts are unknown.
     Decimal {
         /// The number of digits, if known.
         precision: Option<u8>,

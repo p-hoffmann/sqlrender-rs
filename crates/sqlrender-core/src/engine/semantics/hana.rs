@@ -17,14 +17,15 @@ use crate::engine::Engine;
 /// - `column_type`: `types::hana_column_type` (`CHAR`, `NCHAR` padded texts; `ALPHANUM`,
 ///   `SHORTTEXT`, LOBs opaque; `types.rs` `class_of`).
 /// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: `mod.rs`
-///   "Classes", `tinyint-*`); an integer of at most 32 bits and a `DOUBLE` to `DOUBLE`
-///   (`where-double-vs-int-literal`, `param-int-double`); an integer and a decimal to a
-///   decimal (`where-decimal-vs-int-literal`, `where-int-vs-negative-decimal`); a decimal and
-///   a `DOUBLE` to `DOUBLE`; text with a date or time chronologically, as the temporal
-///   (`mod.rs` "Classes"; `date-vs-str-literal`, `timestamp-vs-str-literal` decline on
-///   DuckDB's side). Unverified, so `None`: `REAL` with anything but `REAL` (`real-vs-literal`
-///   declines), `CHAR` and `NCHAR` (padding), a `DATE` with a `TIMESTAMP`
-///   (`date-eq-timestamp`, `seconddate-vs-timestamp` decline).
+///   "Classes", `tinyint-compare-literals`, `tinyint-compare-columns`); an integer of at most
+///   32 bits and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`, `param-int-double`,
+///   `smalldecimal-compare`); `REAL` with `REAL` (`real-compare-columns`); an integer and a
+///   decimal to a decimal (`where-int-vs-negative-decimal`). Unverified, so `None`: a `BIGINT`
+///   with a `DOUBLE` (only 32-bit integers are probed), `REAL` with anything but `REAL`
+///   (`real-vs-literal` declines), a decimal with a float (`where-double-vs-decimal-literal-eq`
+///   declines), text with a date or time (legacy prose, "Classes", says chronologically;
+///   `date-vs-str-literal`, `timestamp-vs-str-literal` decline), `CHAR` and `NCHAR` (padding),
+///   a `DATE` with a `TIMESTAMP` (`date-eq-timestamp`, `seconddate-vs-timestamp` decline).
 /// - `literals`: ASCII strings only (HANA reads a quoted literal as `VARCHAR`: `expr.rs`
 ///   `E::Literal`, `nonascii-literal`), `INTEGER` integers (`bigint-literal`), decimals of 18
 ///   digits, `DATE` literals (`date-literal`); `TIMESTAMP` literals unverified
@@ -46,9 +47,11 @@ use crate::engine::Engine;
 ///   `order-nulls-desc`).
 /// - `numeric`: `/` of integers unverified (never sent: both sides are cast to `DOUBLE`,
 ///   `int-division`); -0.0 normalised to 0.0 (`mod.rs` "Allow-list"; `signed-zero-negate`,
-///   `signed-zero-multiply`, `signed-zero-divide`); integer overflow may widen (`mod.rs`
-///   "Errors"); a float cast to an integer truncates (polyglot's
-///   `normalization/duckdb_to_hana.rs`); `sum` of integers a `BIGINT`, failing beyond it
+///   `signed-zero-multiply`, `signed-zero-divide`: observed in runs their notes name); integer
+///   overflow unverified (`mod.rs` "Errors": "may widen"; `smallint-arithmetic` stays in
+///   range); a float cast to an integer unverified (polyglot's normalization says it
+///   truncates; `cast-double-to-integer` declines); `sum` of integers a `BIGINT`, failing
+///   beyond it
 ///   (`expr.rs` `E::Sum`); `avg` of integers unverified (written as a `DOUBLE` quotient,
 ///   `avg-int`); `CAST(DECIMAL AS DOUBLE)` not correctly rounded (`mod.rs` "Errors",
 ///   `decimal-as-double`, `decimal-min-max`).
@@ -62,8 +65,8 @@ use crate::engine::Engine;
 ///   `regexp-dotless-i-lower`, `regexp-dotless-i-upper`, `regexp-dotless-i-word`,
 ///   `regexp-sharp-s-i` agree).
 /// - `queries`: no order kept from a `WITH` query or derived table (`mod.rs` "Inner order");
-///   a bare `ORDER BY` name the select item first (SQL's rule; the translation writes the
-///   item's expression, `alias-order-by-shadows-column`); no alias in `GROUP BY` (`mod.rs`
+///   a bare `ORDER BY` name unverified (the translation writes the item's expression, so
+///   `alias-order-by-shadows-column` never shows HANA an alias); no alias in `GROUP BY` (`mod.rs`
 ///   "Select-list aliases"); `HAVING` unverified (`alias-having-alias`,
 ///   `alias-having-shadows-column` decline); a parameter is never a position; the default
 ///   frame as DuckDB's (`mod.rs` "Windows"; `window-count-running-ties`,
@@ -108,8 +111,8 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
     numeric: Numeric {
         int_div: IntDivision::Unverified,
         signed_zero: SignedZero::Normalized,
-        overflow: Overflow::Widens,
-        float_to_int: FloatToInt::Truncates,
+        overflow: Overflow::Unverified,
+        float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
             bits: 64,
             signed: true,
@@ -131,7 +134,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
     },
     queries: QueryRules {
         keeps_inner_order: false,
-        order_by_alias: AliasRule::AliasFirst,
+        order_by_alias: AliasRule::Unverified,
         group_by_alias: AliasRule::NotAllowed,
         having_alias: AliasRule::Unverified,
         bare_param_key_is_position: false,
@@ -330,10 +333,13 @@ static FUNCTIONS: [FunctionFact; 19] = [
 /// The type HANA compares an `a` with a `b` in (see [`HANA`]).
 fn coerce(a: &NType, b: &NType) -> Option<NType> {
     use NType::*;
-    let temporal = |t: &NType| matches!(t, Date | Time | Timestamp { .. });
     Some(match (a, b) {
         (Int { bits, signed }, Int { bits: c, signed: t }) => join_ints((*bits, *signed), (*c, *t)),
-        (Int { .. }, Float { bits: 64 }) | (Float { bits: 64 }, Int { .. }) => Float { bits: 64 },
+        (Int { bits, .. }, Float { bits: 64 }) | (Float { bits: 64 }, Int { bits, .. })
+            if *bits <= 32 =>
+        {
+            Float { bits: 64 }
+        }
         (Float { bits: 32 }, Float { bits: 32 }) => Float { bits: 32 },
         (Float { bits: 64 }, Float { bits: 64 }) => Float { bits: 64 },
         (Int { bits, signed }, Decimal { precision, scale })
@@ -350,9 +356,6 @@ fn coerce(a: &NType, b: &NType) -> Option<NType> {
                 scale: t,
             },
         ) => return join_decimals((*p, *s), (*q, *t)),
-        (Decimal { .. }, Float { bits: 64 }) | (Float { bits: 64 }, Decimal { .. }) => {
-            Float { bits: 64 }
-        }
         (
             Text {
                 max_units: x,
@@ -366,7 +369,6 @@ fn coerce(a: &NType, b: &NType) -> Option<NType> {
             max_units: longer(*x, *y),
             fixed: false,
         },
-        (Text { fixed: false, .. }, t) | (t, Text { fixed: false, .. }) if temporal(t) => t.clone(),
         (Bool, Bool) => Bool,
         (Date, Date) => Date,
         (Time, Time) => Time,

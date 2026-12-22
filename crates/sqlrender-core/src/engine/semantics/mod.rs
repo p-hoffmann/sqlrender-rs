@@ -235,6 +235,8 @@ pub enum Overflow {
     Error,
     /// A value of a wider type.
     Widens,
+    /// Not verified.
+    Unverified,
 }
 
 /// A float cast to an integer.
@@ -244,6 +246,8 @@ pub enum FloatToInt {
     Rounds,
     /// Truncated toward zero.
     Truncates,
+    /// Not verified.
+    Unverified,
 }
 
 /// How `avg` of integers is computed.
@@ -617,6 +621,15 @@ mod tests {
             }
         );
         assert_eq!(DUCKDB.engine, Engine::DuckDb);
+        for s in [&DUCKDB, &HANA] {
+            assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
+            assert_eq!(
+                s.numeric.float_to_int,
+                FloatToInt::Unverified,
+                "{}",
+                s.display
+            );
+        }
         assert_eq!(HANA.engine, Engine::Hana);
     }
 
@@ -631,7 +644,26 @@ mod tests {
         assert_eq!(duck(&int(32, false), &int(32, true)), Some(int(64, true)));
         assert_eq!(hana(&int(8, false), &int(8, false)), Some(int(8, false)));
         assert_eq!(duck(&int(32, true), &double), Some(double.clone()));
-        assert_eq!(duck(&real, &int(32, true)), Some(real.clone()));
+        assert_eq!(duck(&real, &int(32, true)), None);
+        assert_eq!(duck(&real, &real), Some(real.clone()));
+        assert_eq!(duck(&real, &double), None);
+        assert_eq!(hana(&int(8, false), &double), Some(double.clone()));
+        assert_eq!(hana(&int(64, true), &double), None);
+        let decimal = NType::Decimal {
+            precision: Some(18),
+            scale: Some(18),
+        };
+        assert_eq!(duck(&decimal, &double), None);
+        assert_eq!(hana(&double, &decimal), None);
+        for coerce in [duck, hana] {
+            assert_eq!(
+                coerce(&int(64, true), &decimal),
+                Some(NType::Decimal {
+                    precision: Some(37),
+                    scale: Some(18)
+                })
+            );
+        }
         assert_eq!(hana(&int(32, true), &double), Some(double));
         assert_eq!(hana(&real, &int(32, true)), None);
         let ts = NType::Timestamp { frac_digits: 6 };
@@ -642,7 +674,7 @@ mod tests {
             fixed: false,
         };
         assert_eq!(duck(&text, &NType::Date), None);
-        assert_eq!(hana(&text, &NType::Date), Some(NType::Date));
+        assert_eq!(hana(&text, &NType::Date), None);
         let opaque = NType::Opaque("CLOB".into());
         assert_eq!(duck(&opaque, &opaque), None);
         assert_eq!(hana(&opaque, &opaque), None);
