@@ -1978,8 +1978,15 @@ mod legacy_equivalence {
     /// The `regexp_matches` patterns of the probes, with whether they are case-insensitive:
     /// each string literal second argument (`''` an escaped quote).
     fn probe_patterns() -> Vec<(String, bool)> {
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/duckdb_to_hana/probes.jsonl");
+        // The neutral probes once the probe harness has them, the DuckDB → HANA ones before.
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let path = [
+            root.join("probes/probes.jsonl"),
+            root.join("duckdb_to_hana/probes.jsonl"),
+        ]
+        .into_iter()
+        .find(|p| p.exists())
+        .expect("a probes.jsonl");
         let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
         let mut out = Vec::new();
         for line in text.lines().filter(|l| !l.trim().is_empty()) {

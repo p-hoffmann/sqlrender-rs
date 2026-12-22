@@ -4,14 +4,21 @@
 #![cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use sqlrender_core::engine::{OverrideKind, OverrideProbes, __override_kinds, __overrides};
 
-/// Each probe of `fixtures/duckdb_to_hana/probes.jsonl`: its id, SQL and expectation.
+/// Each DuckDB → HANA probe: its id, SQL and expectation (`agrees`, `unsupported`,
+/// `hana-error` or `not-admitted`). From the neutral probes (`fixtures/probes/probes.jsonl`
+/// with `expect/duckdb-hana.toml`) once the probe harness has them, else from
+/// `fixtures/duckdb_to_hana/probes.jsonl`.
 fn probes() -> Vec<(String, String, String)> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/duckdb_to_hana/probes.jsonl");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let neutral = root.join("probes/probes.jsonl");
+    if neutral.exists() {
+        return neutral_probes(&neutral, &root.join("probes/expect/duckdb-hana.toml"));
+    }
+    let path = root.join("duckdb_to_hana/probes.jsonl");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
     text.lines()
         .filter(|l| !l.trim().is_empty())
@@ -23,6 +30,51 @@ fn probes() -> Vec<(String, String, String)> {
                     .to_string()
             };
             (field("id"), field("sql"), field("expect"))
+        })
+        .collect()
+}
+
+/// The neutral probes with the DuckDB → HANA expectations: a probe in no section agrees.
+fn neutral_probes(path: &Path, expect: &Path) -> Vec<(String, String, String)> {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+    let expect = std::fs::read_to_string(expect).unwrap_or_else(|e| panic!("{expect:?}: {e}"));
+    let expect: toml::Table = expect.parse().unwrap_or_else(|e| panic!("{e}"));
+    let in_section = |section: &str, id: &str| {
+        expect
+            .get(section)
+            .and_then(|s| s.as_table())
+            .is_some_and(|s| s.contains_key(id))
+    };
+    // `[not-admitted]` lists its probes as `ids = [...]`.
+    let not_admitted = |id: &str| {
+        expect
+            .get("not-admitted")
+            .and_then(|s| s.get("ids"))
+            .and_then(|ids| ids.as_array())
+            .is_some_and(|ids| ids.iter().any(|i| i.as_str() == Some(id)))
+    };
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| {
+            let v: serde_json::Value = serde_json::from_str(l).expect("a probe");
+            let id = v["id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("probe without id: {l}"));
+            // DuckDB's spelling where the probe has one, else the neutral SQL.
+            let sql = v["sql_by"]["duckdb"]
+                .as_str()
+                .or_else(|| v["sql"].as_str())
+                .unwrap_or_else(|| panic!("probe without sql: {l}"));
+            let label = if in_section("unsupported", id) {
+                "unsupported"
+            } else if in_section("target-error", id) {
+                "hana-error"
+            } else if not_admitted(id) {
+                "not-admitted"
+            } else {
+                "agrees"
+            };
+            (id.to_string(), sql.to_string(), label.to_string())
         })
         .collect()
 }
