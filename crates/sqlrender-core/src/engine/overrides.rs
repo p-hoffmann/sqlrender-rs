@@ -237,12 +237,13 @@ mod tests {
         assert!(for_pair(Engine::Hana, Engine::DuckDb).is_empty());
     }
 
-    #[cfg(feature = "duckdb-to-hana")]
     #[test]
     fn case_mapping_keeps_its_text() {
         assert_eq!(
             CASE_MAPPING,
-            crate::ast::duckdb_to_hana::types::CASE_MAPPING
+            "DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII \
+             constants without lower-case letters (DuckDB and HANA map case differently beyond \
+             ASCII)"
         );
     }
 }

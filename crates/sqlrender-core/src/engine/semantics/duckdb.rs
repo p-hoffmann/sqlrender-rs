@@ -5,13 +5,13 @@ use super::{
     Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame, FunctionFact,
     Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric, Overflow,
     ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero, Temporal,
-    TextEquality, TextOrder, TextSemantics, TextUnit, Zone,
+    TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
 };
 use crate::engine::types::NType;
 use crate::engine::Engine;
 
 /// DuckDB. Each fact, and what justifies it (probe ids are in
-/// `fixtures/duckdb_to_hana/probes.jsonl`; `mod.rs` is `ast/duckdb_to_hana/mod.rs`, whose
+/// `fixtures/duckdb_to_hana/probes.jsonl`; `mod.rs` is `ast/exact/mod.rs`, whose
 /// sections are named in quotes):
 ///
 /// - `column_type`: DuckDB's type names and aliases (`TINYINT` … `UHUGEINT`, `FLOAT` 32 bits,
@@ -63,7 +63,7 @@ use crate::engine::Engine;
 ///   alias first (`alias-order-by-shadows-column`), `GROUP BY` and `HAVING` the column first
 ///   (`alias-group-by-shadows-column`, `alias-having-shadows-column`; `mod.rs` "Select-list
 ///   aliases"); a bare parameter key may be a position (`param-order-by`, `param-group-by`;
-///   `types.rs` `PARAMETER_KEY`); the default frame `RANGE … CURRENT ROW` with peers
+///   `expr.rs` `parameter_key`); the default frame `RANGE … CURRENT ROW` with peers
 ///   (`window-count-running-ties`, `window-count-default-frame-explicit`); `min`/`max` of a
 ///   `BOOLEAN` (`boolean-min-max` runs on DuckDB).
 /// - `params`: `$n`, `?` numbered by its place in the text (`param-question-mark`; `expr.rs`
@@ -71,6 +71,7 @@ use crate::engine::Engine;
 /// - `functions`: those `expr.rs` maps (`trim`, `year`, `month`, `day`, `date_trunc`,
 ///   `date_diff`, `regexp_matches`, the aggregates, `rank`, `dense_rank`, `row_number`,
 ///   `coalesce`) and `upper`, `lower` (`upper-*`, `lower-*`).
+/// - `wording`: `DOUBLE`; no integer holds fewer values than another engine sees in it.
 pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
     engine: Engine::DuckDb,
     display: "DuckDB",
@@ -168,6 +169,10 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         },
     },
     functions: &FUNCTIONS,
+    wording: Wording {
+        float64: "DOUBLE",
+        narrow_int: None,
+    },
 };
 
 const BIGINT: FnResult = FnResult::Type(NType::Int {
@@ -180,7 +185,7 @@ const TEXT: FnResult = FnResult::Type(NType::Text {
     fixed: false,
 });
 
-/// DuckDB's functions (`ast/duckdb_to_hana/expr.rs`; `count`, `sum`, `avg`, `year`, `month`,
+/// DuckDB's functions (`ast/exact/expr.rs`; `count`, `sum`, `avg`, `year`, `month`,
 /// `day` and `date_diff` give a `BIGINT`, `sum` of integers a `HUGEINT`).
 static FUNCTIONS: [FunctionFact; 19] = [
     // `count-star`, `count-column`.

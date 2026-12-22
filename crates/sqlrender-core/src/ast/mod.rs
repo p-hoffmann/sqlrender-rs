@@ -143,11 +143,11 @@
 //! `alter_table_include_column_keyword` off for DuckDB and SQLite
 //! (`ohdsi_dialect::writer_settings`).
 
-#[cfg(feature = "duckdb-to-hana")]
-pub(crate) mod duckdb_to_hana;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 #[cfg_attr(not(feature = "sqlrender"), allow(dead_code, unused_imports))]
 pub(crate) mod engines;
+#[cfg(feature = "duckdb-to-hana")]
+pub(crate) mod exact;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod hana_dialect;
 #[cfg(feature = "sqlrender")]

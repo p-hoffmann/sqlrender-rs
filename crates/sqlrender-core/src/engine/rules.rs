@@ -159,6 +159,15 @@ fn order_name(o: TextOrder) -> &'static str {
     }
 }
 
+/// How a zero of a computation is written in messages.
+fn zero_name(z: super::semantics::SignedZero) -> &'static str {
+    use super::semantics::SignedZero;
+    match z {
+        SignedZero::Preserved => "-0.0",
+        SignedZero::Normalized => "0.0",
+    }
+}
+
 fn declines(message: impl Into<Cow<'static, str>>) -> Verdict {
     Verdict::Declines(message.into())
 }
@@ -990,6 +999,55 @@ impl Pair {
         self.from.queries.keeps_inner_order && !self.to.queries.keeps_inner_order
     }
 
+    /// The message of unary `-` of a float that may give -0.0 on one engine only.
+    pub(crate) fn negative_zero_message(&self) -> String {
+        let (f, t) = (self.from.display, self.to.display);
+        format!(
+            "{f} unary - of a {} ({f} negates 0.0 to {}, {t} to {})",
+            self.from.wording.float64,
+            zero_name(self.from.numeric.signed_zero),
+            zero_name(self.to.numeric.signed_zero)
+        )
+    }
+
+    /// The message of `*` of a float whose zero product may be -0.0 on one engine only.
+    pub(crate) fn multiply_message(&self) -> String {
+        let (f, t) = (self.from.display, self.to.display);
+        format!(
+            "{f} * of a {} other than by a positive integer literal (a zero product may be {} \
+             on {f}, {} on {t})",
+            self.from.wording.float64,
+            zero_name(self.from.numeric.signed_zero),
+            zero_name(self.to.numeric.signed_zero)
+        )
+    }
+
+    /// The message of `/` whose zero quotient may be -0.0 on one engine only.
+    pub(crate) fn divide_message(&self) -> String {
+        let (f, t) = (self.from.display, self.to.display);
+        format!(
+            "{f} / other than of an integer by a positive integer literal (a zero quotient may \
+             be {} on {f}, {} on {t})",
+            zero_name(self.from.numeric.signed_zero),
+            zero_name(self.to.numeric.signed_zero)
+        )
+    }
+
+    /// The message of a computation on an integer the target holds fewer values of than the
+    /// source sees in it ([`computes`](Pair::computes) is false).
+    pub(crate) fn narrow_int_message(&self) -> String {
+        match self.to.wording.narrow_int {
+            Some(name) => format!(
+                "{} computation on a {} {name}",
+                self.from.display, self.to.display
+            ),
+            None => format!(
+                "{} computation on an integer {} holds fewer values of",
+                self.from.display, self.to.display
+            ),
+        }
+    }
+
     /// The longest text parameter both engines take as written, in the target's units (the
     /// source's limit counts only where its units are the target's).
     pub fn text_param_units(&self) -> Option<u32> {
@@ -1194,14 +1252,37 @@ mod tests {
              code units)"
         );
     }
+
+    #[test]
+    fn the_walker_messages_are_the_legacy_ones() {
+        let p = duckdb_hana();
+        assert_eq!(
+            p.negative_zero_message(),
+            "DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, HANA to 0.0)"
+        );
+        assert_eq!(
+            p.multiply_message(),
+            "DuckDB * of a DOUBLE other than by a positive integer literal (a zero product may \
+             be -0.0 on DuckDB, 0.0 on HANA)"
+        );
+        assert_eq!(
+            p.divide_message(),
+            "DuckDB / other than of an integer by a positive integer literal (a zero quotient \
+             may be -0.0 on DuckDB, 0.0 on HANA)"
+        );
+        assert_eq!(
+            p.narrow_int_message(),
+            "DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)"
+        );
+    }
 }
 
 /// The derived rules against the legacy DuckDB → HANA predicates they replace.
 #[cfg(all(test, feature = "duckdb-to-hana"))]
 mod legacy_equivalence {
     use super::*;
-    use crate::ast::duckdb_to_hana::regex::portable_regex;
-    use crate::ast::duckdb_to_hana::types::{self as legacy, Class, Width};
+    use crate::ast::exact::regex::portable_regex;
+    use crate::ast::exact::types::{self as legacy, Class, Width};
     use crate::engine::types::{hana_column_type, views};
     use polyglot_sql::Expression;
 
@@ -1427,11 +1508,6 @@ mod legacy_equivalence {
             );
         }
         assert!(p.function(FnId::Count, &[], None).agrees());
-    }
-
-    #[test]
-    fn text_order_message_is_legacy() {
-        assert_eq!(duckdb_hana().text_order_message(), legacy::TEXT_ORDER);
     }
 
     /// The `regexp_matches` patterns of the probes, with whether they are case-insensitive:

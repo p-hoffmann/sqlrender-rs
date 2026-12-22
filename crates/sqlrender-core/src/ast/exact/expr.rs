@@ -1,0 +1,1316 @@
+use super::build::{
+    agg, ascii_text, both, cast, column, count_of, double_type, int, is_date, is_number,
+    numeric_literal, paren, positive_integer, predicate, source_is, text, unary, unparen, FLOAT64,
+};
+use super::params::{case_mapped, has_parameter, upper_constant, upper_parameter};
+use super::scope::{Clause, Col, Found, Mode, Scope, Source};
+use super::select::{plain_agg, plain_star};
+use super::Result;
+use crate::engine::label::{class, Class, Width};
+use crate::engine::overrides::{Condition, OverrideConstruct, OverrideRule};
+use crate::engine::rules::{decimal_literal, ArithOp, LiteralKind};
+use crate::engine::semantics::FnId;
+use crate::engine::types::{NType, Operand, Typed};
+use crate::engine::{Rewrite, Verdict};
+use polyglot_sql::expressions::{
+    AggFunc, Between, BinaryOp, Case, Cast, Column, CountFunc, DataType, Exists, GroupBy, In,
+    IsNull, LikeOp, Literal, Ordered, TrimFunc, TrimPosition, UnaryOp, VarArgFunc, WindowFunction,
+};
+use polyglot_sql::traversal::ExpressionWalk;
+use polyglot_sql::Expression;
+
+impl Scope<'_, '_> {
+    /// A select-list item, appended to `items` with the name the source gives its column
+    /// ([`Translator::key`](super::scope::Translator::key)) and its operand, `*` and `t.*`
+    /// expanded.
+    pub(super) fn item(
+        &self,
+        e: Expression,
+        mode: Mode,
+        items: &mut Vec<(Expression, Col)>,
+    ) -> Result<()> {
+        let (name, this) = match e {
+            Expression::Star(star) => {
+                if !plain_star(&star) {
+                    return self.tr.decline("* with options");
+                }
+                let sources: Vec<&Source> = match &star.table {
+                    None => self.sources.iter().collect(),
+                    Some(t) => match self.source(&t.name) {
+                        Some(s) => vec![s],
+                        None => return self.tr.decline("t.* of a table not in scope"),
+                    },
+                };
+                for s in sources {
+                    for c in &s.columns {
+                        let col = Col {
+                            name: self.tr.key(&c.name),
+                            ..c.clone()
+                        };
+                        items.push((column(&s.qualifier, c), col));
+                    }
+                }
+                return Ok(());
+            }
+            Expression::Alias(a) => {
+                if !a.column_aliases.is_empty() {
+                    return self.tr.decline("alias with a column list");
+                }
+                (Some(self.tr.key(&a.alias.name)), a.this)
+            }
+            Expression::Column(c) => (Some(self.tr.key(&c.name.name)), Expression::Column(c)),
+            e => (None, e),
+        };
+        if matches!(unparen(&this), Expression::Literal(_) | Expression::Null(_)) {
+            // The engines' types of a bare literal differ (and HANA has no NULL type).
+            return self.tr.decline("literal or NULL as a select-list item");
+        }
+        let bare_column = matches!(this, Expression::Column(_));
+        let (e, op) = self.expr(this, Clause::Other)?;
+        let pair = self.tr.pair;
+        // A value of types without known semantics is returned only as a bare column.
+        if !pair.outputs(&op) || (!pair.known(&op) && !bare_column) {
+            return self
+                .tr
+                .decline(format_args!("select-list item of {:?}", class(&op)));
+        }
+        let name = match (name, mode) {
+            (Some(name), _) => name,
+            (None, Mode::Cte) => {
+                return self
+                    .tr
+                    .decline("WITH query column without a name (alias it)")
+            }
+            (None, _) => String::new(),
+        };
+        items.push((
+            e,
+            Col {
+                name,
+                op,
+                as_double: false,
+            },
+        ));
+        Ok(())
+    }
+
+    /// `e`, an output column, with the `CAST(… AS DOUBLE)` of a HANA `DECIMAL` column removed
+    /// where the output is that column's value unchanged: the column itself, `min` or `max` of
+    /// it, and `coalesce` or `CASE` whose every result is that same value or `NULL` (HANA's
+    /// result is then of the column's own type). HANA then returns the `DECIMAL`, which trex's
+    /// scan converts to `DOUBLE` as it converts the column on the DuckDB path. With `grouped`,
+    /// only inside `min` or `max`.
+    pub(super) fn bare_decimal(&self, e: &Expression, grouped: bool) -> Option<Expression> {
+        crate::stack::grow(|| self.bare_decimal_at(e, grouped))
+    }
+
+    pub(super) fn bare_decimal_at(&self, e: &Expression, grouped: bool) -> Option<Expression> {
+        use Expression as E;
+        match e {
+            E::Cast(c) if !grouped && matches!(c.to, DataType::Double { .. }) => match &c.this {
+                E::Column(col) if self.decimal_column(col) => Some(c.this.clone()),
+                _ => None,
+            },
+            E::Paren(p) => self.bare_decimal(&p.this, grouped).map(paren),
+            E::Min(a) => Some(E::Min(Box::new(agg(self.bare_decimal(&a.this, false)?)))),
+            E::Max(a) => Some(E::Max(Box::new(agg(self.bare_decimal(&a.this, false)?)))),
+            // A window's min or max: its argument as for min and max; not in a grouped query,
+            // where the argument must be written as GROUP BY writes it.
+            E::WindowFunction(w) if !grouped => {
+                let this = match &w.this {
+                    E::Min(a) => E::Min(Box::new(agg(self.bare_decimal(&a.this, false)?))),
+                    E::Max(a) => E::Max(Box::new(agg(self.bare_decimal(&a.this, false)?))),
+                    _ => return None,
+                };
+                Some(E::WindowFunction(Box::new(WindowFunction {
+                    this,
+                    ..(**w).clone()
+                })))
+            }
+            E::Coalesce(f) => Some(E::Coalesce(Box::new(VarArgFunc {
+                expressions: self.same_bare(f.expressions.iter(), grouped)?,
+                original_name: None,
+                inferred_type: None,
+            }))),
+            E::Case(c) => {
+                let results = c.whens.iter().map(|(_, then)| then).chain(c.else_.as_ref());
+                let mut bare = self.same_bare(results, grouped)?.into_iter();
+                let mut out = (**c).clone();
+                for (_, then) in &mut out.whens {
+                    *then = bare.next()?;
+                }
+                if let Some(else_) = &mut out.else_ {
+                    *else_ = bare.next()?;
+                }
+                Some(E::Case(Box::new(out)))
+            }
+            _ => None,
+        }
+    }
+
+    /// `results` through [`Self::bare_decimal`], if each is `NULL` or one and the same bare
+    /// value (at least once). Two different DECIMAL columns may be of different precision and
+    /// scale, which HANA's result type may not hold.
+    pub(super) fn same_bare<'e>(
+        &self,
+        results: impl Iterator<Item = &'e Expression>,
+        grouped: bool,
+    ) -> Option<Vec<Expression>> {
+        let mut value: Option<Expression> = None;
+        let mut out = Vec::new();
+        for r in results {
+            if matches!(r, Expression::Null(_)) {
+                out.push(r.clone());
+                continue;
+            }
+            let bare = self.bare_decimal(r, grouped)?;
+            match &value {
+                None => value = Some(bare.clone()),
+                Some(v) if *v == bare => {}
+                Some(_) => return None,
+            }
+            out.push(bare);
+        }
+        value.map(|_| out)
+    }
+
+    /// Whether `c` is a target column the view converts (a HANA `DECIMAL`, written
+    /// `CAST(… AS DOUBLE)`) of this scope's tables or of those around it.
+    pub(super) fn decimal_column(&self, c: &Column) -> bool {
+        crate::stack::grow(|| {
+            let Some(t) = &c.table else {
+                return false;
+            };
+            match self.sources.iter().find(|s| s.qualifier == t.name) {
+                Some(s) => s
+                    .columns
+                    .iter()
+                    .any(|col| col.as_double && col.name == c.name.name),
+                None => self.outer.is_some_and(|o| o.decimal_column(c)),
+            }
+        })
+    }
+
+    pub(super) fn source(&self, qualifier: &str) -> Option<&Source> {
+        let k = self.tr.key(qualifier);
+        self.sources.iter().find(|s| s.key == k)
+    }
+
+    /// The column `name` of `table` (or of any table), in this scope or the ones around it.
+    pub(super) fn find(&self, table: Option<&str>, name: &str) -> Result<Option<Found>> {
+        crate::stack::grow(|| self.find_at(table, name))
+    }
+
+    pub(super) fn find_at(&self, table: Option<&str>, name: &str) -> Result<Option<Found>> {
+        let in_source = |s: &Source| -> Result<Option<Found>> {
+            let mut found = s
+                .columns
+                .iter()
+                .filter(|col| self.tr.key(&col.name) == name);
+            match (found.next(), found.next()) {
+                (Some(col), None) => Ok(Some((
+                    column(&s.qualifier, col),
+                    col.op.clone(),
+                    s.qualifier.clone(),
+                ))),
+                (None, _) => Ok(None),
+                (Some(_), Some(_)) => self.tr.decline(format_args!(
+                    "column name ambiguous by case on {}",
+                    self.tr.to_name()
+                )),
+            }
+        };
+        let hit = match table {
+            Some(t) => match self.source(t) {
+                Some(s) => match in_source(s)? {
+                    Some(hit) => Some(hit),
+                    None => {
+                        return self
+                            .tr
+                            .decline(format_args!("column unknown to {}", self.tr.to_name()))
+                    }
+                },
+                None => None,
+            },
+            None => {
+                let mut hit = None;
+                for s in self.sources {
+                    if let Some(e) = in_source(s)? {
+                        if hit.is_some() {
+                            return self.tr.decline("column in more than one table");
+                        }
+                        hit = Some(e);
+                    }
+                }
+                hit
+            }
+        };
+        if hit.is_some() {
+            return Ok(hit);
+        }
+        let Some(outer) = self.outer else {
+            return Ok(None);
+        };
+        let hit = outer.find(table, name)?;
+        if let Some((_, _, qualifier)) = &hit {
+            // HANA would resolve the qualifier to this query's table of that name.
+            if self.sources.iter().any(|s| &s.qualifier == qualifier) {
+                return self
+                    .tr
+                    .decline("outer column whose table name a subquery reuses");
+            }
+        }
+        Ok(hit)
+    }
+
+    pub(super) fn column(&self, c: Column, clause: Clause) -> Result<(Expression, Operand)> {
+        if c.join_mark {
+            return self.tr.decline("(+) join marker");
+        }
+        let k = self.tr.key(&c.name.name);
+        if c.table.is_none() && clause != Clause::Other && self.aliases.contains(&k) {
+            // A bare alias of `ORDER BY` or `GROUP BY` is read by `alias_item`. Here the name
+            // is in an expression of `ORDER BY` or `GROUP BY`, or a bare `GROUP BY` name that is
+            // a column too, where the source reads a column of the query's own tables first
+            // (`Pair::alias`). Which `HAVING` reads on the target is not verified.
+            if clause == Clause::Having {
+                return self.tr.decline("HAVING name of a select-list alias");
+            }
+            if !self.own_column(&k) {
+                return self
+                    .tr
+                    .decline("GROUP BY or ORDER BY expression with a select-list alias");
+            }
+        }
+        match self.find(c.table.as_ref().map(|t| t.name.as_str()), &k)? {
+            Some((e, op, _)) => Ok((e, op)),
+            None => self
+                .tr
+                .decline(format_args!("column unknown to {}", self.tr.to_name())),
+        }
+    }
+
+    /// A condition (`WHERE`, `ON`, an operand of `AND`, `OR`, `NOT`).
+    pub(super) fn condition(&self, e: Expression) -> Result<Expression> {
+        self.condition_in(e, Clause::Other)
+    }
+
+    pub(super) fn condition_in(&self, e: Expression, clause: Clause) -> Result<Expression> {
+        match self.expr(e, clause)? {
+            (e, Operand::Predicate) => Ok(e),
+            _ => self.tr.decline("condition that is not a predicate"),
+        }
+    }
+
+    /// Whether a table of this query (not one around it) has a column `name`
+    /// ([`Translator::key`](super::scope::Translator::key)).
+    pub(super) fn own_column(&self, name: &str) -> bool {
+        self.sources
+            .iter()
+            .any(|s| s.columns.iter().any(|c| self.tr.key(&c.name) == name))
+    }
+
+    /// The select item `e` names, where DuckDB reads `e` as it (see "Select-list aliases"): `e`
+    /// a bare unqualified name that is a select-list alias, in `ORDER BY`, or in `GROUP BY`
+    /// where no table of the query has a column of that name (DuckDB reads the column first).
+    /// None where `e` is read as an expression.
+    pub(super) fn alias_item(&self, e: &Expression, clause: Clause) -> Result<Option<Expression>> {
+        // The source reads `(a)` as `a`.
+        let Expression::Column(c) = unparen(e) else {
+            return Ok(None);
+        };
+        let k = self.tr.key(&c.name.name);
+        if c.table.is_some() || c.join_mark || !self.aliases.contains(&k) {
+            return Ok(None);
+        }
+        match clause {
+            Clause::OrderBy => {}
+            Clause::GroupBy if !self.own_column(&k) => {}
+            _ => return Ok(None),
+        }
+        let mut named = self.items.iter().filter(|(name, _)| *name == k);
+        let item = match (named.next(), named.next()) {
+            (Some((_, item)), None) => item,
+            _ => {
+                return self
+                    .tr
+                    .decline("select-list alias used for more than one item")
+            }
+        };
+        let window = |e: &Expression| matches!(e, Expression::WindowFunction(_));
+        let aggregate = |e: &Expression| {
+            matches!(
+                e,
+                Expression::Count(_)
+                    | Expression::Sum(_)
+                    | Expression::Avg(_)
+                    | Expression::Min(_)
+                    | Expression::Max(_)
+                    | Expression::WindowFunction(_)
+                    | Expression::Select(_)
+                    | Expression::Subquery(_)
+            )
+        };
+        if item.contains(window) || (clause == Clause::GroupBy && item.contains(aggregate)) {
+            return self
+                .tr
+                .decline("GROUP BY or ORDER BY alias of an aggregate or window function");
+        }
+        Ok(Some(item.clone()))
+    }
+
+    /// The expressions of a `GROUP BY`, as written for the target, and whether all are equal
+    /// only when equal in bits (`Pair::same_bits`).
+    pub(super) fn group_by(&self, g: GroupBy) -> Result<(Vec<Expression>, bool)> {
+        if g.all.is_some() || g.totals {
+            return self.tr.decline("GROUP BY ALL");
+        }
+        let mut exprs = Vec::with_capacity(g.expressions.len());
+        let mut all_exact = true;
+        for e in g.expressions {
+            if matches!(unparen(&e), Expression::Literal(_)) {
+                return self.tr.decline("GROUP BY position");
+            }
+            if matches!(
+                unparen(&e),
+                Expression::Parameter(_) | Expression::Placeholder(_)
+            ) {
+                return self.parameter_key();
+            }
+            let (item, clause) = match self.alias_item(&e, Clause::GroupBy)? {
+                Some(item) => (item, Clause::Other),
+                None => (e, Clause::GroupBy),
+            };
+            if has_parameter(&item) {
+                return self.tr.decline("parameter in a GROUP BY item");
+            }
+            let (e, op) = self.expr(item, clause)?;
+            if !self.tr.pair.groups(&op).agrees() {
+                return self.tr.decline(format_args!("GROUP BY {:?}", class(&op)));
+            }
+            all_exact &= self.tr.pair.same_bits(&op);
+            exprs.push(e);
+        }
+        Ok((exprs, all_exact))
+    }
+
+    /// Whether `by` (expressions as written for the target) holds every `GROUP BY` expression of
+    /// this `SELECT`: no two of its rows are then equal in `by`, so an order by `by` is total.
+    /// Not when a key is a float (`Pair::same_bits`): a group of -0.0 and 0.0 may show either.
+    pub(super) fn total(&self, by: &[&Expression]) -> bool {
+        self.keys
+            .is_some_and(|keys| keys.iter().all(|k| by.contains(&k)))
+    }
+
+    /// An `ORDER BY` item, with the source's `NULL` order written out.
+    pub(super) fn ordered(&self, ord: Ordered, clause: Clause) -> Result<Ordered> {
+        if ord.with_fill.is_some() || ord.nulls_auto {
+            return self.tr.decline("ORDER BY option");
+        }
+        if matches!(unparen(&ord.this), Expression::Literal(_)) {
+            return self.tr.decline("ORDER BY position");
+        }
+        if matches!(
+            unparen(&ord.this),
+            Expression::Parameter(_) | Expression::Placeholder(_)
+        ) {
+            return self.parameter_key();
+        }
+        let (this, op) = self.expr(ord.this, clause)?;
+        if !self.tr.pair.orders(&op).agrees() {
+            return self.tr.decline(format_args!("ORDER BY {:?}", class(&op)));
+        }
+        // The source's default `NULL` order, always written (`Rewrite::NullsExplicit` where the
+        // engines' defaults differ).
+        let nulls = &self.tr.pair.from.nulls;
+        let default = if ord.desc {
+            nulls.desc_first
+        } else {
+            nulls.asc_first
+        };
+        let mut item = if ord.desc {
+            Ordered::desc(this)
+        } else {
+            Ordered::asc(this)
+        };
+        item.nulls_first = Some(ord.nulls_first.unwrap_or(default));
+        Ok(item)
+    }
+
+    /// A parameter as a bare `GROUP BY` or `ORDER BY` item, which the source may read as a
+    /// position.
+    pub(super) fn parameter_key<T>(&self) -> Result<T> {
+        self.tr.decline(format_args!(
+            "parameter as a GROUP BY or ORDER BY item ({} may read it as a position)",
+            self.tr.from_name()
+        ))
+    }
+
+    /// Two operands that compare alike.
+    pub(super) fn pair(
+        &self,
+        left: Expression,
+        right: Expression,
+        clause: Clause,
+    ) -> Result<BinaryOp> {
+        Ok(self.pair_classes(left, right, clause)?.0)
+    }
+
+    /// [`Self::pair`], and the operands.
+    pub(super) fn pair_classes(
+        &self,
+        left: Expression,
+        right: Expression,
+        clause: Clause,
+    ) -> Result<(BinaryOp, Operand, Operand)> {
+        let (left, l) = self.expr(left, clause)?;
+        let (right, r) = self.expr(right, clause)?;
+        if !self.tr.pair.compare(&l, &r).agrees() {
+            return self.tr.decline(format_args!(
+                "comparison of {:?} and {:?} ({} and {} convert differently)",
+                class(&l),
+                class(&r),
+                self.tr.from_name(),
+                self.tr.to_name()
+            ));
+        }
+        Ok((BinaryOp::new(left, right), l, r))
+    }
+
+    /// `=` or `<>`; with `upper` on a side, see "Case mapping".
+    pub(super) fn comparison(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
+        if case_mapped(&op.left) || case_mapped(&op.right) {
+            // `upper` against a constant, or `upper($n)` against `upper` of other text.
+            let constant = upper_constant(&op.left) || upper_constant(&op.right);
+            let parameter =
+                |a: &Expression, b: &Expression| upper_parameter(a).is_some() && case_mapped(b);
+            if !constant && !parameter(&op.left, &op.right) && !parameter(&op.right, &op.left) {
+                return self.case_mapping(FnId::Upper);
+            }
+            return Ok(Box::new(BinaryOp::new(
+                self.case_operand(op.left, clause)?,
+                self.case_operand(op.right, clause)?,
+            )));
+        }
+        Ok(Box::new(self.pair(op.left, op.right, clause)?))
+    }
+
+    /// An operand of a comparison of text with `upper` on a side (see "Case mapping"):
+    /// `upper(s)` of text `s`, or text (`lower` is declined where [`Self::expr`] reads it).
+    /// This is the only place `upper` is translated, in the form the pair's override admits
+    /// (`hana-upper-ascii-constant`): with it, every text parameter of the statement must have
+    /// an ASCII value where the override says so (the engines map the case of non-ASCII text
+    /// differently: `upper('ﬁ')`, `upper('ſ')`, `upper('ı')`, …), wherever the parameter is.
+    pub(super) fn case_operand(&self, e: Expression, clause: Clause) -> Result<Expression> {
+        match e {
+            Expression::Paren(p) => Ok(paren(self.case_operand(p.this, clause)?)),
+            Expression::Upper(f) => {
+                let Some(params_ascii) = self.upper_admitted() else {
+                    return self.case_mapping(FnId::Upper);
+                };
+                if params_ascii {
+                    self.tr.upper.set(true);
+                }
+                Ok(Expression::Upper(unary(
+                    self.text(f.this, clause, "upper")?,
+                )))
+            }
+            e => self.text(e, clause, "comparison with upper"),
+        }
+    }
+
+    /// Whether the pair admits `upper` in the form "Case mapping" describes, and if so whether
+    /// every text parameter must then be ASCII (the override's `params_ascii`).
+    pub(super) fn upper_admitted(&self) -> Option<bool> {
+        let rule = self
+            .tr
+            .pair
+            .override_rule(OverrideConstruct::Function(FnId::Upper));
+        match rule {
+            Some(OverrideRule::AllowOnly(Condition::UpperAgainstAsciiUpperConstant {
+                params_ascii,
+            })) => Some(params_ascii),
+            _ => None,
+        }
+    }
+
+    /// `upper` or `lower` (`f`) other than as the pair admits it: the pair's message.
+    pub(super) fn case_mapping<T>(&self, f: FnId) -> Result<T> {
+        match self.tr.pair.function(f, &[], None) {
+            Verdict::Declines(m) => self.tr.declined(m.into_owned()),
+            _ => self
+                .tr
+                .decline(format_args!("{f:?} other than in a comparison")),
+        }
+    }
+
+    /// `<`, `<=`, `>` or `>=`: also ordered alike (`Pair::inequality`).
+    pub(super) fn inequality(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
+        let (op, l, r) = self.pair_classes(op.left, op.right, clause)?;
+        let ordered = self
+            .tr
+            .pair
+            .inequality(&l, ascii_text(&op.left), &r, ascii_text(&op.right));
+        if !ordered.agrees() {
+            return self.tr.declined(self.tr.pair.text_order_message());
+        }
+        Ok(Box::new(op))
+    }
+
+    pub(super) fn logical(&self, op: BinaryOp, clause: Clause) -> Result<Box<BinaryOp>> {
+        Ok(Box::new(BinaryOp::new(
+            self.condition_in(op.left, clause)?,
+            self.condition_in(op.right, clause)?,
+        )))
+    }
+
+    /// An operand of `+`, `-`, `*`, `/`, `||` and of calls: not `NULL` or a predicate, of
+    /// types both engines know.
+    pub(super) fn operand(&self, e: Expression, clause: Clause) -> Result<(Expression, Operand)> {
+        let (e, op) = self.expr(e, clause)?;
+        if !self.tr.pair.known(&op) || op == Operand::Null {
+            return self.tr.decline(format_args!("operand of {:?}", class(&op)));
+        }
+        Ok((e, op))
+    }
+
+    /// `+`, `-` or `*`: the operation, its result, and its operands.
+    pub(super) fn arithmetic(
+        &self,
+        op: BinaryOp,
+        clause: Clause,
+    ) -> Result<(Box<BinaryOp>, Operand, Operand, Operand)> {
+        let (left, l) = self.operand(op.left, clause)?;
+        let (right, r) = self.operand(op.right, clause)?;
+        if self.tr.holds_fewer(&l) || self.tr.holds_fewer(&r) {
+            return self.tr.declined(self.tr.pair.narrow_int_message());
+        }
+        let Some(result) = self.arithmetic_result(&l, &r) else {
+            return self.tr.decline(format_args!(
+                "arithmetic on {:?} and {:?}",
+                class(&l),
+                class(&r)
+            ));
+        };
+        Ok((Box::new(BinaryOp::new(left, right)), result, l, r))
+    }
+
+    /// The operand `l op r` gives (`+`, `-`, `*`), where both engines compute it alike
+    /// (`Pair::arithmetic`): integers in the integer both convert them to; otherwise a 64-bit
+    /// float, of 64-bit floats and integers of at most 32 bits (which a `DOUBLE` holds
+    /// exactly; not a 32-bit float, whose arithmetic no probe verifies).
+    pub(super) fn arithmetic_result(&self, l: &Operand, r: &Operand) -> Option<Operand> {
+        let pair = self.tr.pair;
+        if !pair.arithmetic(ArithOp::Add, l, r, false).agrees() {
+            return None;
+        }
+        let int = |op: &Operand| {
+            matches!(op, Operand::Typed(t)
+                if matches!((&t.src, &t.dst), (NType::Int { .. }, NType::Int { .. })))
+        };
+        if int(l) && int(r) {
+            return pair.unify(&[l.clone(), r.clone()]);
+        }
+        let float = |op: &Operand| class(op) == Class::Double;
+        let narrow = |op: &Operand| class(op) == Class::Int(Width::Narrow);
+        let exact = (float(l) || narrow(l)) && (float(r) || narrow(r));
+        exact.then(|| both(FLOAT64))
+    }
+
+    /// The single operand of a call, which must be one `ok` accepts.
+    pub(super) fn arg(
+        &self,
+        e: Expression,
+        clause: Clause,
+        what: &str,
+        ok: impl Fn(&Operand) -> bool,
+    ) -> Result<(Expression, Operand)> {
+        let (e, op) = self.operand(e, clause)?;
+        if !ok(&op) {
+            return self.tr.decline(format_args!("{what} of {:?}", class(&op)));
+        }
+        Ok((e, op))
+    }
+
+    /// An operand that is text on both engines.
+    pub(super) fn text(&self, e: Expression, clause: Clause, what: &str) -> Result<Expression> {
+        Ok(self.arg(e, clause, what, is_text)?.0)
+    }
+
+    /// An operand that is a date on the target and a date (or its midnight) on the source.
+    pub(super) fn date(&self, e: Expression, clause: Clause, what: &str) -> Result<Expression> {
+        let date = |op: &Operand| {
+            matches!(op, Operand::Typed(t)
+                if t.dst == NType::Date
+                    && matches!(t.src, NType::Date | NType::Timestamp { .. }))
+        };
+        Ok(self.arg(e, clause, what, date)?.0)
+    }
+
+    /// A subquery (`IN`, `EXISTS`), seeing this scope's tables.
+    pub(super) fn subquery(&self, e: Expression, mode: Mode) -> Result<(Expression, Vec<Col>)> {
+        let Expression::Select(s) = e else {
+            return self
+                .tr
+                .decline(format_args!("{} as a subquery", e.variant_name()));
+        };
+        // The order of rows in IN or EXISTS is not read: an inner order is not needed.
+        let (s, cols, _) = self
+            .tr
+            .select(self.tr.parts(*s)?, self.ctes, mode, Some(self))?;
+        Ok((Expression::Select(Box::new(s)), cols))
+    }
+
+    /// An expression as written for the target, and its operand. One level of the
+    /// translation's recursion: on a new stack segment if little is left (see `stack.rs`), so
+    /// the deepest statement polyglot's guard accepts translates on any thread.
+    pub(super) fn expr(&self, e: Expression, clause: Clause) -> Result<(Expression, Operand)> {
+        crate::stack::grow(|| self.expr_at(e, clause))
+    }
+
+    /// A literal both engines read as written (`Pair::literal`), and its operand.
+    pub(super) fn literal(&self, l: Literal) -> Result<(Expression, Operand)> {
+        let pair = self.tr.pair;
+        let read = |kind: LiteralKind| pair.literal(&kind).agrees();
+        let op = match &l {
+            Literal::String(s) if read(LiteralKind::Text(s)) => Some(both(text())),
+            Literal::Number(n) if is_number(n) => {
+                if n.contains('.') {
+                    // Leading zeros are not digits of the value.
+                    let digits = n.trim_start_matches('0');
+                    decimal_literal(n)
+                        .filter(|_| read(LiteralKind::Decimal(digits)))
+                        .map(both)
+                } else {
+                    n.parse::<i128>()
+                        .ok()
+                        .filter(|&v| read(LiteralKind::Integer(v)))
+                        .map(|_| both(int(32)))
+                }
+            }
+            Literal::Date(d) if is_date(d) && read(LiteralKind::Date) => Some(both(NType::Date)),
+            _ => None,
+        };
+        match op {
+            Some(op) => Ok((Expression::Literal(Box::new(l)), op)),
+            None => self
+                .tr
+                .decline("literal outside INTEGER, 18 decimal digits or a DATE"),
+        }
+    }
+
+    pub(super) fn expr_at(&self, e: Expression, clause: Clause) -> Result<(Expression, Operand)> {
+        use Expression as E;
+        match e {
+            E::Column(c) => self.column(*c, clause),
+            E::Literal(l) => self.literal(*l),
+            E::Null(n) => Ok((E::Null(n), Operand::Null)),
+            E::Paren(p) => {
+                let (this, op) = self.expr(p.this, clause)?;
+                Ok((paren(this), op))
+            }
+            E::Eq(op) => predicate(E::Eq(self.comparison(*op, clause)?)),
+            E::Neq(op) => predicate(E::Neq(self.comparison(*op, clause)?)),
+            E::Lt(op) => predicate(E::Lt(self.inequality(*op, clause)?)),
+            E::Lte(op) => predicate(E::Lte(self.inequality(*op, clause)?)),
+            E::Gt(op) => predicate(E::Gt(self.inequality(*op, clause)?)),
+            E::Gte(op) => predicate(E::Gte(self.inequality(*op, clause)?)),
+            E::And(op) => predicate(E::And(self.logical(*op, clause)?)),
+            E::Or(op) => predicate(E::Or(self.logical(*op, clause)?)),
+            E::Not(op) => predicate(E::Not(Box::new(UnaryOp {
+                this: self.condition_in(op.this, clause)?,
+                inferred_type: None,
+            }))),
+            E::IsNull(n) => {
+                let (this, op) = self.expr(n.this, clause)?;
+                if op == Operand::Predicate {
+                    return self.tr.decline("IS NULL of a predicate");
+                }
+                predicate(E::IsNull(Box::new(IsNull {
+                    this,
+                    not: n.not,
+                    postfix_form: false,
+                })))
+            }
+            E::Between(b) => {
+                if b.symmetric.is_some() {
+                    return self.tr.decline("BETWEEN SYMMETRIC");
+                }
+                let (this, c) = self.expr(b.this, clause)?;
+                let (low, l) = self.expr(b.low, clause)?;
+                let (high, h) = self.expr(b.high, clause)?;
+                let pair = self.tr.pair;
+                if !pair.compare(&c, &l).agrees() || !pair.compare(&c, &h).agrees() {
+                    return self.tr.decline(format_args!(
+                        "BETWEEN of {:?}, {:?} and {:?}",
+                        class(&c),
+                        class(&l),
+                        class(&h)
+                    ));
+                }
+                let ordered = |x: &Operand, e: &Expression| {
+                    pair.inequality(&c, ascii_text(&this), x, ascii_text(e))
+                        .agrees()
+                };
+                if !ordered(&l, &low) || !ordered(&h, &high) {
+                    return self.tr.declined(pair.text_order_message());
+                }
+                predicate(E::Between(Box::new(Between {
+                    this,
+                    low,
+                    high,
+                    not: b.not,
+                    symmetric: None,
+                })))
+            }
+            E::In(i) => {
+                let i = *i;
+                if i.global || i.unnest.is_some() || i.is_field {
+                    return self.tr.decline("IN option");
+                }
+                if case_mapped(&i.this) {
+                    // `upper(s) [NOT] IN (…)` of constants (see "Case mapping").
+                    let constant =
+                        |e: &Expression| upper_constant(e) || upper_parameter(e).is_some();
+                    if i.query.is_some()
+                        || i.expressions.is_empty()
+                        || !i.expressions.iter().all(constant)
+                    {
+                        return self.case_mapping(FnId::Upper);
+                    }
+                    let this = self.case_operand(i.this, clause)?;
+                    let expressions = i
+                        .expressions
+                        .into_iter()
+                        .map(|e| self.case_operand(e, clause))
+                        .collect::<Result<Vec<_>>>()?;
+                    return predicate(E::In(Box::new(In {
+                        this,
+                        expressions,
+                        query: None,
+                        not: i.not,
+                        global: false,
+                        unnest: None,
+                        is_field: false,
+                    })));
+                }
+                let (this, op) = self.expr(i.this, clause)?;
+                let pair = self.tr.pair;
+                let mut expressions = Vec::with_capacity(i.expressions.len());
+                for e in i.expressions {
+                    let (e, c) = self.expr(e, clause)?;
+                    if !pair.compare(&op, &c).agrees() {
+                        return self.tr.decline(format_args!(
+                            "IN of {:?} and {:?}",
+                            class(&op),
+                            class(&c)
+                        ));
+                    }
+                    expressions.push(e);
+                }
+                let query = match i.query {
+                    None => None,
+                    Some(q) => {
+                        let (q, cols) = self.subquery(q, Mode::In)?;
+                        if !pair.compare(&op, &cols[0].op).agrees() {
+                            return self.tr.decline(format_args!(
+                                "IN of {:?} and {:?}",
+                                class(&op),
+                                class(&cols[0].op)
+                            ));
+                        }
+                        Some(q)
+                    }
+                };
+                if query.is_some() != expressions.is_empty() {
+                    return self.tr.decline("IN of a list and a query");
+                }
+                predicate(E::In(Box::new(In {
+                    this,
+                    expressions,
+                    query,
+                    not: i.not,
+                    global: false,
+                    unnest: None,
+                    is_field: false,
+                })))
+            }
+            E::Exists(x) => {
+                let (this, _) = self.subquery(x.this, Mode::Exists)?;
+                predicate(E::Exists(Box::new(Exists { this, not: x.not })))
+            }
+            E::Like(l) => predicate(E::Like(self.like(*l, clause)?)),
+            E::Add(op) => {
+                let (op, result, _, _) = self.arithmetic(*op, clause)?;
+                Ok((E::Add(op), result))
+            }
+            E::Sub(op) => {
+                let (op, result, _, _) = self.arithmetic(*op, clause)?;
+                Ok((E::Sub(op), result))
+            }
+            E::Mul(op) => {
+                let (op, result, l, r) = self.arithmetic(*op, clause)?;
+                // A zero product of a float may be -0.0 on one engine only, unless one side is
+                // a positive integer literal.
+                let positive = positive_integer(&op.left) || positive_integer(&op.right);
+                let float = source_is(&result, |n| matches!(n, NType::Float { .. }));
+                if float
+                    && !self
+                        .tr
+                        .pair
+                        .arithmetic(ArithOp::Mul, &l, &r, positive)
+                        .agrees()
+                {
+                    return self.tr.declined(self.tr.pair.multiply_message());
+                }
+                Ok((E::Mul(op), result))
+            }
+            E::Div(op) => {
+                let numeric = |op: &Operand| {
+                    source_is(op, |n| {
+                        matches!(n, NType::Int { .. } | NType::Float { bits: 64 })
+                    })
+                };
+                let (left, l) = self.arg(op.left, clause, "/", numeric)?;
+                let (right, _) = self.arg(op.right, clause, "/", numeric)?;
+                // A zero quotient may be -0.0 on one engine only: only an integer over a
+                // positive integer literal (both cast to `DOUBLE` by the pair's spelling, as the
+                // source divides integers).
+                if !source_is(&l, |n| matches!(n, NType::Int { .. })) || !positive_integer(&right) {
+                    return self.tr.declined(self.tr.pair.divide_message());
+                }
+                Ok((E::Div(Box::new(BinaryOp::new(left, right))), both(FLOAT64)))
+            }
+            E::Neg(op) => {
+                let (this, op) = self.operand(op.this, clause)?;
+                if self.tr.holds_fewer(&op) {
+                    return self.tr.declined(self.tr.pair.narrow_int_message());
+                }
+                // A numeric literal is an integer or a decimal on the source: never -0.0.
+                let literal = numeric_literal(&this);
+                let pair = self.tr.pair;
+                let zero = source_is(&op, |n| {
+                    matches!(n, NType::Float { bits: 64 } | NType::Decimal { .. })
+                });
+                if zero && !literal && !pair.negate(&op, false).agrees() {
+                    return self.tr.declined(pair.negative_zero_message());
+                }
+                let int = source_is(&op, |n| matches!(n, NType::Int { .. }));
+                if (!int && !literal) || !pair.negate(&op, literal).agrees() {
+                    return self.tr.decline(format_args!("unary - of {:?}", class(&op)));
+                }
+                Ok((
+                    E::Neg(Box::new(UnaryOp {
+                        this,
+                        inferred_type: None,
+                    })),
+                    op,
+                ))
+            }
+            E::Case(c) => self.case(*c, clause),
+            E::Coalesce(f) => {
+                let mut args = Vec::with_capacity(f.expressions.len());
+                let mut ops = Vec::with_capacity(f.expressions.len());
+                for e in f.expressions {
+                    let (e, op) = self.expr(e, clause)?;
+                    args.push(e);
+                    ops.push(op);
+                }
+                let Some(op) = self.tr.pair.unify(&ops) else {
+                    let classes: Vec<Class> = ops.iter().map(class).collect();
+                    return self.tr.decline(format_args!("coalesce of {classes:?}"));
+                };
+                Ok((
+                    E::Coalesce(Box::new(VarArgFunc {
+                        expressions: args,
+                        original_name: None,
+                        inferred_type: None,
+                    })),
+                    op,
+                ))
+            }
+            E::Cast(c) => self.cast(*c, clause),
+            E::Count(c) => self.count(*c, clause),
+            E::Sum(a) => self.sum(*a, clause, |sum| sum),
+            E::Avg(a) => {
+                let (this, _) = self.aggregate(*a, clause, FnId::Avg, "avg")?;
+                // The source's average: the integer sum as a DOUBLE over the count as a DOUBLE
+                // (`Rewrite::SumOverCount`).
+                let sum = cast(E::Sum(Box::new(agg(this.clone()))), double_type());
+                let count = cast(count_of(this), double_type());
+                Ok((
+                    paren(E::Div(Box::new(BinaryOp::new(sum, count)))),
+                    both(FLOAT64),
+                ))
+            }
+            E::Min(a) => {
+                let (this, op) = self.aggregate(*a, clause, FnId::Min, "min")?;
+                Ok((E::Min(Box::new(agg(this))), op))
+            }
+            E::Max(a) => {
+                let (this, op) = self.aggregate(*a, clause, FnId::Max, "max")?;
+                Ok((E::Max(Box::new(agg(this))), op))
+            }
+            E::WindowFunction(w) => self.window(*w, clause),
+            E::Trim(t) => {
+                if t.characters.is_some()
+                    || t.position != TrimPosition::Both
+                    || t.position_explicit
+                    || t.sql_standard_syntax
+                {
+                    return self.tr.decline("trim with characters or a side");
+                }
+                let pair = self.tr.pair;
+                let trims = |op: &Operand| {
+                    is_text(op)
+                        && pair
+                            .function(FnId::Trim, std::slice::from_ref(op), None)
+                            .agrees()
+                };
+                let (this, _) = self.arg(t.this, clause, "trim", trims)?;
+                Ok((
+                    E::Trim(Box::new(TrimFunc {
+                        this,
+                        characters: None,
+                        position: TrimPosition::Both,
+                        sql_standard_syntax: false,
+                        position_explicit: false,
+                        inferred_type: None,
+                    })),
+                    both(text()),
+                ))
+            }
+            E::Year(f) => Ok((
+                E::Year(unary(self.date(f.this, clause, "year")?)),
+                both(int(64)),
+            )),
+            E::Month(f) => Ok((
+                E::Month(unary(self.date(f.this, clause, "month")?)),
+                both(int(64)),
+            )),
+            E::Day(f) => Ok((
+                E::Day(unary(self.date(f.this, clause, "day")?)),
+                both(int(64)),
+            )),
+            E::Function(f) => self.function(*f, clause),
+            E::Upper(_) => self.case_mapping(FnId::Upper),
+            E::Lower(_) => self.case_mapping(FnId::Lower),
+            E::Parameter(p) => self.tr.parameter(&p),
+            E::Placeholder(_) => self.tr.decline(format_args!(
+                "? parameter ({} numbers it by its place in the text; use $n)",
+                self.tr.from_name()
+            )),
+            other => self.tr.decline(format_args!(
+                "{} expression (no verified {} mapping)",
+                other.variant_name(),
+                self.tr.to_name()
+            )),
+        }
+    }
+
+    pub(super) fn like(&self, l: LikeOp, clause: Clause) -> Result<Box<LikeOp>> {
+        if l.escape.is_some() || l.quantifier.is_some() {
+            return self.tr.decline("LIKE with ESCAPE or a quantifier");
+        }
+        // `_` is one character: a code point on DuckDB, possibly a UTF-16 unit on HANA. Whether
+        // either engine reads `\` as an escape without `ESCAPE` is not verified (`Pair::like`).
+        let pattern_ok = matches!(&l.right, Expression::Literal(p)
+            if matches!(p.as_ref(), Literal::String(s)
+                if !s.contains(['_', '\\']) && self.tr.pair.like(s).agrees()));
+        if !pattern_ok {
+            return self
+                .tr
+                .decline("LIKE pattern other than a literal without _ or \\");
+        }
+        Ok(Box::new(LikeOp {
+            left: self.text(l.left, clause, "LIKE")?,
+            right: self.text(l.right, clause, "LIKE pattern")?,
+            escape: None,
+            quantifier: None,
+            inferred_type: None,
+        }))
+    }
+
+    pub(super) fn case(&self, c: Case, clause: Clause) -> Result<(Expression, Operand)> {
+        crate::stack::grow(|| self.case_at(c, clause))
+    }
+
+    pub(super) fn case_at(&self, c: Case, clause: Clause) -> Result<(Expression, Operand)> {
+        let operand = match c.operand {
+            None => None,
+            Some(o) => Some(self.expr(o, clause)?),
+        };
+        let mut whens = Vec::with_capacity(c.whens.len());
+        let mut ops = Vec::with_capacity(c.whens.len() + 1);
+        for (when, then) in c.whens {
+            let when = match &operand {
+                None => self.condition_in(when, clause)?,
+                Some((_, op)) => {
+                    let (when, w) = self.expr(when, clause)?;
+                    if !self.tr.pair.compare(op, &w).agrees() {
+                        return self.tr.decline(format_args!(
+                            "CASE of {:?} WHEN {:?}",
+                            class(op),
+                            class(&w)
+                        ));
+                    }
+                    when
+                }
+            };
+            let (then, t) = self.expr(then, clause)?;
+            ops.push(t);
+            whens.push((when, then));
+        }
+        let else_ = match c.else_ {
+            None => None,
+            Some(e) => {
+                let (e, op) = self.expr(e, clause)?;
+                ops.push(op);
+                Some(e)
+            }
+        };
+        let Some(result) = self.tr.pair.unify(&ops) else {
+            let classes: Vec<Class> = ops.iter().map(class).collect();
+            return self.tr.decline(format_args!("CASE results of {classes:?}"));
+        };
+        Ok((
+            Expression::Case(Box::new(Case {
+                operand: operand.map(|(e, _)| e),
+                whens,
+                else_,
+                comments: Vec::new(),
+                inferred_type: None,
+            })),
+            result,
+        ))
+    }
+
+    pub(super) fn cast(&self, c: Cast, clause: Clause) -> Result<(Expression, Operand)> {
+        if c.format.is_some() || c.default.is_some() {
+            return self.tr.decline("CAST with a format or default");
+        }
+        // A `'yyyy-mm-dd'` literal as a DATE reads alike on both (`Pair::cast` does not see
+        // literals).
+        if c.to == DataType::Date {
+            if let Expression::Literal(l) = &c.this {
+                if matches!(l.as_ref(), Literal::String(s) if is_date(s)) {
+                    return Ok((cast(c.this, DataType::Date), both(NType::Date)));
+                }
+            }
+        }
+        let (this, from) = self.operand(c.this, clause)?;
+        let to = source_type(&c.to);
+        if matches!(to, Some(NType::Text { .. })) && is_text_source(&from) {
+            // Already text on the source (a target temporal as ISO text): no cast, and the
+            // operand stays, as the target still holds the column's own type.
+            return Ok((this, from));
+        }
+        let Some(to) = to.filter(|to| self.tr.pair.cast(&from, to).agrees()) else {
+            return self.tr.decline(format_args!(
+                "CAST of {:?} to {:?} (conversions differ)",
+                class(&from),
+                c.to
+            ));
+        };
+        Ok((cast(this, c.to), both(to)))
+    }
+
+    pub(super) fn count(&self, c: CountFunc, clause: Clause) -> Result<(Expression, Operand)> {
+        if c.filter.is_some() || c.ignore_nulls.is_some() {
+            return self.tr.decline("count with FILTER or IGNORE NULLS");
+        }
+        let this = match (c.star, c.this) {
+            (true, None) if !c.distinct => None,
+            (false, Some(this)) => {
+                let (this, op) = self.expr(this, clause)?;
+                let f = if c.distinct {
+                    FnId::CountDistinct
+                } else {
+                    FnId::Count
+                };
+                let counted = self
+                    .tr
+                    .pair
+                    .function(f, std::slice::from_ref(&op), None)
+                    .agrees();
+                if !counted {
+                    return self.tr.decline(format_args!("count of {:?}", class(&op)));
+                }
+                Some(this)
+            }
+            _ => return self.tr.decline("count form"),
+        };
+        Ok((
+            Expression::Count(Box::new(CountFunc {
+                this,
+                star: c.star,
+                distinct: c.distinct,
+                filter: None,
+                ignore_nulls: None,
+                original_name: None,
+                inferred_type: None,
+            })),
+            both(int(64)),
+        ))
+    }
+
+    /// The argument of `sum`, `avg`, `min` or `max` (`f`, named `what` in messages), which
+    /// both engines must compute alike (`Pair::function`).
+    pub(super) fn aggregate(
+        &self,
+        a: AggFunc,
+        clause: Clause,
+        f: FnId,
+        what: &str,
+    ) -> Result<(Expression, Operand)> {
+        if !plain_agg(&a) {
+            return self
+                .tr
+                .decline(format_args!("{what} with DISTINCT, FILTER or ORDER BY"));
+        }
+        let pair = self.tr.pair;
+        let ok = |op: &Operand| pair.function(f, std::slice::from_ref(op), None).agrees();
+        self.arg(a.this, clause, what, ok)
+    }
+
+    /// `sum(a)`, `over` applied to its `SUM` (a window's), cast to the type the pair's rule
+    /// says (`Rewrite::CastResult`: the source sums integers into a `HUGEINT`, the target fails
+    /// past `BIGINT`) and typed so on both engines.
+    pub(super) fn sum(
+        &self,
+        a: AggFunc,
+        clause: Clause,
+        over: impl FnOnce(Expression) -> Expression,
+    ) -> Result<(Expression, Operand)> {
+        let (this, op) = self.aggregate(a, clause, FnId::Sum, "sum")?;
+        let sum = over(Expression::Sum(Box::new(agg(this))));
+        let verdict = self
+            .tr
+            .pair
+            .function(FnId::Sum, std::slice::from_ref(&op), None);
+        match verdict {
+            Verdict::Rewrite(Rewrite::CastResult(to)) => match data_type(&to) {
+                Some(t) => Ok((cast(sum, t), both(to))),
+                None => self
+                    .tr
+                    .decline(format_args!("sum of {:?} (no cast to {to:?})", class(&op))),
+            },
+            _ => Ok((sum, op)),
+        }
+    }
+
+    /// A date part (`'year'`, …): a string literal, checked by the pair's spelling.
+    pub(super) fn unit_literal(&self, e: Expression) -> Result<Expression> {
+        match &e {
+            Expression::Literal(l) if matches!(l.as_ref(), Literal::String(_)) => Ok(e),
+            _ => self.tr.decline("date part other than a string literal"),
+        }
+    }
+
+    /// A call polyglot reads as a plain function, found by the source's names for it
+    /// (`FunctionFact::names`): `regexp_matches`, `date_trunc`, `date_diff`.
+    pub(super) fn function(
+        &self,
+        f: polyglot_sql::expressions::Function,
+        clause: Clause,
+    ) -> Result<(Expression, Operand)> {
+        let name = self.tr.key(&f.name);
+        if f.quoted || !f.qualified_name.is_empty() || f.distinct || f.no_parens {
+            return self.tr.decline(format_args!("function {name}"));
+        }
+        let pair = self.tr.pair;
+        let id = pair
+            .from
+            .functions
+            .iter()
+            .find(|x| x.names.iter().any(|n| *n == name))
+            .map(|x| x.id);
+        let count = f.args.len();
+        if id == Some(FnId::RegexpMatch) && matches!(count, 2 | 3) {
+            return self.regexp_matches(f.args, clause, &name);
+        }
+        let mut args = f.args.into_iter();
+        let mut next = || args.next().expect("argument count checked");
+        let (args, op) = match (id, count) {
+            (Some(FnId::DateTrunc), 2) => {
+                let unit = self.unit_literal(next())?;
+                let d = self.date(next(), clause, "date_trunc")?;
+                // The source's timestamp at midnight, the target's date: the same value.
+                let midnight = Operand::Typed(Typed {
+                    src: pair.from.temporal.date_trunc.clone(),
+                    dst: pair.to.temporal.date_trunc.clone(),
+                    cast_dst: None,
+                });
+                (vec![unit, d], midnight)
+            }
+            (Some(FnId::DateDiff), 3) => {
+                let unit = self.unit_literal(next())?;
+                let a = self.date(next(), clause, "date_diff")?;
+                let b = self.date(next(), clause, "date_diff")?;
+                (vec![unit, a, b], both(int(64)))
+            }
+            _ => {
+                return self.tr.decline(format_args!(
+                    "function {name} (no verified {} mapping)",
+                    self.tr.to_name()
+                ))
+            }
+        };
+        Ok((
+            Expression::Function(Box::new(polyglot_sql::expressions::Function::new(
+                name, args,
+            ))),
+            op,
+        ))
+    }
+}
+
+/// Whether `op` is text on both engines.
+pub(super) fn is_text(op: &Operand) -> bool {
+    let text = |n: &NType| matches!(n, NType::Text { fixed: false, .. });
+    matches!(op, Operand::Typed(t) if text(&t.src) && text(&t.dst))
+}
+
+/// Whether `op` is text on the source (unpadded): text, or a target temporal the view gives
+/// as text.
+pub(super) fn is_text_source(op: &Operand) -> bool {
+    source_is(op, |n| matches!(n, NType::Text { fixed: false, .. }))
+}
+
+/// The neutral type of a `CAST`'s target type, for the types whose casts the pair's rules
+/// judge (`VARCHAR`, `SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE`, `DATE`); `None` for any other.
+pub(super) fn source_type(t: &DataType) -> Option<NType> {
+    Some(match t {
+        DataType::VarChar { .. } | DataType::Text | DataType::String { .. } => text(),
+        DataType::SmallInt { .. } => int(16),
+        DataType::Int { .. } => int(32),
+        DataType::BigInt { .. } => int(64),
+        DataType::Double { .. } => FLOAT64,
+        DataType::Date => NType::Date,
+        _ => return None,
+    })
+}
+
+/// The type a result is cast to (`Rewrite::CastResult`), as written: the signed integers of
+/// 16 to 64 bits and a 64-bit float.
+pub(super) fn data_type(t: &NType) -> Option<DataType> {
+    Some(match t {
+        NType::Int {
+            bits: 16,
+            signed: true,
+        } => DataType::SmallInt { length: None },
+        NType::Int {
+            bits: 32,
+            signed: true,
+        } => DataType::Int {
+            length: None,
+            integer_spelling: true,
+        },
+        NType::Int {
+            bits: 64,
+            signed: true,
+        } => DataType::BigInt { length: None },
+        NType::Float { bits: 64 } => double_type(),
+        _ => return None,
+    })
+}

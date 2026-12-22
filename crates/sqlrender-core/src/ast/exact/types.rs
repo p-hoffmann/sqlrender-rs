@@ -1,11 +1,11 @@
-use super::build::unparen;
-use polyglot_sql::expressions::Literal;
-use polyglot_sql::Expression;
+//! The legacy operand classes and their predicates, which the walker asked before the pair's
+//! rules (`engine::rules`): only the tests that prove the derived rules equal to them read them
+//! now (Task 5.5 removes them).
 
-/// The construct of an inequality between two texts (see [`sortable`]).
-pub(crate) const TEXT_ORDER: &str =
-    "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, \
-     HANA UTF-16 code units)";
+#![allow(dead_code)]
+
+use super::build::ascii_text;
+use polyglot_sql::Expression;
 
 /// Whether DuckDB holds an integer in at most 32 bits (`SMALLINT`, `INTEGER`) or may hold it
 /// wider (`BIGINT`, `HUGEINT`); and a HANA `TINYINT` column, a `SMALLINT` on DuckDB but unsigned
@@ -26,21 +26,6 @@ pub(crate) enum Width {
 pub(crate) fn computes(w: Width) -> bool {
     w != Width::Tiny
 }
-
-/// The construct of a computation on a HANA `TINYINT` column (see [`Width::Tiny`]).
-pub(super) const NEGATIVE_ZERO: &str =
-    "DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, HANA to 0.0)";
-
-pub(super) const MULTIPLY: &str =
-    "DuckDB * of a DOUBLE other than by a positive integer literal (a zero \
-    product may be -0.0 on DuckDB, 0.0 on HANA)";
-
-pub(super) const DIVIDE: &str =
-    "DuckDB / other than of an integer by a positive integer literal (a zero \
-    quotient may be -0.0 on DuckDB, 0.0 on HANA)";
-
-pub(super) const TINYINT: &str =
-    "DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)";
 
 /// What an operand is, as DuckDB computes with it (see the module documentation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,28 +129,6 @@ pub(crate) fn sortable(c: Class) -> bool {
 pub(crate) fn extremum(c: Class) -> bool {
     sortable(c) && c != Class::Boolean
 }
-
-/// Whether `e`, as written for HANA, is a string literal: ASCII (see "Allow-list"), so it
-/// orders against any text alike on both engines (an ASCII character sorts before every other
-/// character in UTF-8 and in UTF-16).
-pub(super) fn ascii_text(e: &Expression) -> bool {
-    matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::String(_)))
-}
-
-/// The construct of `upper` or `lower` other than as "Case mapping" allows.
-pub(crate) const CASE_MAPPING: &str =
-    "DuckDB upper or lower other than upper of text compared by =, <> or \
-     IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently \
-     beyond ASCII)";
-
-/// The construct of a parameter as a bare `GROUP BY` or `ORDER BY` item.
-pub(super) const PARAMETER_KEY: &str =
-    "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read \
-     it as a position)";
-
-/// A `GROUP BY` item with a parameter in it (`x + $1`, or an alias naming such an item): each
-/// `?` is its own expression to HANA, which may not match a select item to the group.
-pub(super) const GROUP_BY_PARAMETER: &str = "DuckDB parameter in a GROUP BY item";
 
 /// Whether DuckDB and HANA order an `a` of class `l` against a `b` of class `r` alike, the two
 /// comparable: not two texts unless one is a string literal (see [`sortable`]).

@@ -1,6 +1,6 @@
 use super::scope::Col;
-use super::types::Class;
-use super::{unsupported, Result};
+use super::Result;
+use crate::engine::types::{NType, Operand, Typed};
 use polyglot_sql::expressions::{
     AggFunc, Cast, Column, CountFunc, DataType, Identifier, Literal, Null, Paren, UnaryFunc,
 };
@@ -91,14 +91,6 @@ pub(super) fn is_zero(e: &Expression) -> bool {
     }
 }
 
-/// A date part (`'year'`, …): a string literal, checked by the polyglot rewrite.
-pub(super) fn unit_literal(e: Expression) -> Result<Expression> {
-    match &e {
-        Expression::Literal(l) if matches!(l.as_ref(), Literal::String(_)) => Ok(e),
-        _ => unsupported("DuckDB date part other than a string literal"),
-    }
-}
-
 pub(super) fn unary(this: Expression) -> Box<UnaryFunc> {
     Box::new(UnaryFunc {
         this,
@@ -135,8 +127,45 @@ pub(super) fn count_of(this: Expression) -> Expression {
 }
 
 /// A predicate's translation.
-pub(super) fn predicate(e: Expression) -> Result<(Expression, Class)> {
-    Ok((e, Class::Predicate))
+pub(super) fn predicate(e: Expression) -> Result<(Expression, Operand)> {
+    Ok((e, Operand::Predicate))
+}
+
+/// A value of type `n` on both engines (a literal's, a call's result).
+pub(super) fn both(n: NType) -> Operand {
+    Operand::Typed(Typed {
+        src: n.clone(),
+        dst: n,
+        cast_dst: None,
+    })
+}
+
+/// A signed integer of `bits` bits.
+pub(super) fn int(bits: u8) -> NType {
+    NType::Int { bits, signed: true }
+}
+
+/// Text of no bound.
+pub(super) fn text() -> NType {
+    NType::Text {
+        max_units: None,
+        fixed: false,
+    }
+}
+
+/// A 64-bit float.
+pub(super) const FLOAT64: NType = NType::Float { bits: 64 };
+
+/// Whether `e`, as written for the target, is a string literal: ASCII (see "Allow-list"), so
+/// it orders against any text alike on both engines (an ASCII character sorts before every
+/// other character in UTF-8 and in UTF-16).
+pub(super) fn ascii_text(e: &Expression) -> bool {
+    matches!(unparen(e), Expression::Literal(l) if matches!(l.as_ref(), Literal::String(_)))
+}
+
+/// Whether `op` is of a type `ok` takes on the source (`false` for `NULL` and a predicate).
+pub(super) fn source_is(op: &Operand, ok: impl Fn(&NType) -> bool) -> bool {
+    matches!(op, Operand::Typed(t) if ok(&t.src))
 }
 
 /// A number literal of the same type on DuckDB and HANA: an integer within `INTEGER`

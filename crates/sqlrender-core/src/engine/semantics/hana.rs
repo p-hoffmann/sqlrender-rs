@@ -5,14 +5,14 @@ use super::{
     Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame, FunctionFact,
     Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric, Overflow,
     ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero, Temporal,
-    TextEquality, TextOrder, TextSemantics, TextUnit, Zone,
+    TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
 };
 use crate::engine::types::{hana_column_type, NType};
 use crate::engine::Engine;
 
 /// SAP HANA. Each fact, and what justifies it (probe ids are in
 /// `fixtures/duckdb_to_hana/probes.jsonl`, run on HANA Express by db-exec; `mod.rs` is
-/// `ast/duckdb_to_hana/mod.rs`, whose sections are named in quotes):
+/// `ast/exact/mod.rs`, whose sections are named in quotes):
 ///
 /// - `column_type`: `types::hana_column_type` (`CHAR`, `NCHAR` padded texts; `ALPHANUM`,
 ///   `SHORTTEXT`, LOBs opaque; `types.rs` `class_of`); `types`: the names it knows.
@@ -77,6 +77,8 @@ use crate::engine::Engine;
 /// - `functions`: the HANA spellings polyglot's `normalization/duckdb_to_hana.rs` writes
 ///   (`TRIM`, `YEAR`, `MONTH`, `DAYOFMONTH`, `DAYS_BETWEEN`, `LIKE_REGEXPR`, the aggregates,
 ///   the ranking functions, `COALESCE`), `UPPER` and `LOWER` (unverified beyond ASCII).
+/// - `wording`: `DOUBLE`; `TINYINT`, unsigned, the integer a source sees wider (the decline
+///   texts of `fixtures/duckdb_to_hana/snapshot.txt`).
 pub(crate) static HANA: EngineSemantics = EngineSemantics {
     engine: Engine::Hana,
     display: "HANA",
@@ -170,6 +172,10 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         },
     },
     functions: &FUNCTIONS,
+    wording: Wording {
+        float64: "DOUBLE",
+        narrow_int: Some("TINYINT (unsigned on HANA; cast it to INTEGER)"),
+    },
 };
 
 const BIGINT: FnResult = FnResult::Type(NType::Int {

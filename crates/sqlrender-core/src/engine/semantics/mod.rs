@@ -3,7 +3,7 @@
 //! a fact no probe confirms is `Unverified`, and a construct that depends on it declines.
 //!
 //! Each entry's documentation names, for every fact, the probes (in
-//! `fixtures/duckdb_to_hana/probes.jsonl`) or the legacy code (`ast::duckdb_to_hana`) that
+//! `fixtures/duckdb_to_hana/probes.jsonl`) or the legacy code (`ast::exact`) that
 //! justify it.
 
 #![allow(dead_code)] // read by the derived pair rules
@@ -53,6 +53,18 @@ pub struct EngineSemantics {
     pub params: ParamSyntax,
     /// The functions whose meaning is known, each [`FnId`] at most once.
     pub functions: &'static [FunctionFact],
+    /// How decline messages name the engine's types.
+    pub wording: Wording,
+}
+
+/// How decline messages name an engine's types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wording {
+    /// The engine's 64-bit float type: `"DOUBLE"`.
+    pub float64: &'static str,
+    /// The engine's integer type that holds fewer values than a source sees in it, and what to
+    /// do about it (HANA: its unsigned `TINYINT`, a signed `SMALLINT` to DuckDB); `None`: none.
+    pub narrow_int: Option<&'static str>,
 }
 
 /// The literals an engine reads as their text says.
