@@ -162,6 +162,9 @@ impl HanaCatalog for TargetCatalog {
 /// The target's catalog without the target: derived from the source's seeded tables `native`
 /// (its own names and types), where the pair has a derivation (DuckDB to HANA:
 /// [`as_hana`], `Catalog::like_hana` of the old runner).
+///
+/// PR 6: a match arm for duckdb>hana only, as is [`translate`]; the generic engine API
+/// replaces both, so that a new pair is data (`pairs.toml`, `expect/`), not runner code.
 pub fn offline_catalog(pair: &PairConfig, native: Vec<Table>) -> Result<TargetCatalog, String> {
     match (pair.from, pair.to) {
         (Engine::DuckDb, Engine::Hana) => Ok(TargetCatalog {
@@ -176,30 +179,38 @@ pub fn offline_catalog(pair: &PairConfig, native: Vec<Table>) -> Result<TargetCa
     }
 }
 
+/// Whether the runner translates for the pair in its mode (`Err` says why not): its catalog
+/// alias for duckdb>hana.
+///
+/// PR 6: hard-wired to duckdb>hana (`translate_duckdb_to_hana_with_params`, and the
+/// `DuckDbParamType`/`ParamValue` of [`param_types`] and the admission check); route it through
+/// the generic engine API, so that PR 7's pairs need no runner code.
+pub fn translator(pair: &PairConfig) -> Result<&str, String> {
+    match (pair.from, pair.to, pair.mode) {
+        (Engine::DuckDb, Engine::Hana, Mode::Exact) => pair
+            .catalog_alias
+            .as_deref()
+            .ok_or_else(|| format!("pair {}: no `catalog_alias`", pair.name())),
+        (_, _, mode) => Err(format!(
+            "no translation for pair {} in mode {mode:?}",
+            pair.name()
+        )),
+    }
+}
+
 /// The translation of `sql` (the source's text, tables named as the source executor names
 /// them) for the pair, with the parameters' types; `Err` when the pair has no translation in its
-/// mode.
+/// mode ([`translator`]).
 pub fn translate(
     pair: &PairConfig,
     sql: &str,
     catalog: &TargetCatalog,
     types: &[DuckDbParamType],
 ) -> Result<Result<PushdownSql, TranslateError>, String> {
-    match (pair.from, pair.to, pair.mode) {
-        (Engine::DuckDb, Engine::Hana, Mode::Exact) => {
-            let alias = pair
-                .catalog_alias
-                .as_deref()
-                .ok_or_else(|| format!("pair {}: no `catalog_alias`", pair.name()))?;
-            Ok(translate_duckdb_to_hana_with_params(
-                sql, alias, None, catalog, types,
-            ))
-        }
-        (_, _, mode) => Err(format!(
-            "no translation for pair {} in mode {mode:?}",
-            pair.name()
-        )),
-    }
+    let alias = translator(pair)?;
+    Ok(translate_duckdb_to_hana_with_params(
+        sql, alias, None, catalog, types,
+    ))
 }
 
 /// The types of a probe's parameters, as the DuckDB to HANA translation takes them.
@@ -243,18 +254,19 @@ fn redacted(e: String, binds: &[Bound]) -> String {
 /// For a probe that would agree: a top-level `ORDER BY` in the translation needs `ordered`
 /// (compare row sequences) or `ties` with the reason in `note`, so that no written order goes
 /// unchecked.
-pub fn order_check(probe: &Probe, target_sql: &str) -> Option<String> {
+pub fn order_check(probe: &Probe, target: Engine, target_sql: &str) -> Option<String> {
+    let target = display(target);
     let top = top_level_order_by(target_sql);
     let noted = probe.note.as_deref().is_some_and(|n| !n.trim().is_empty());
     match (top, probe.ordered, probe.ties) {
         (_, true, true) => Some("both `ordered` and `ties`".into()),
         (true, false, false) => Some(format!(
-            "the HANA SQL has a top-level ORDER BY: set `ordered`, or `ties` with the reason \
-             in `note`\n    HANA SQL: {target_sql}"
+            "the {target} SQL has a top-level ORDER BY: set `ordered`, or `ties` with the \
+             reason in `note`\n    {target} SQL: {target_sql}"
         )),
         (true, false, true) if !noted => Some("`ties` without the reason in `note`".into()),
         (false, _, true) => Some(format!(
-            "`ties`, but the HANA SQL has no top-level ORDER BY\n    HANA SQL: {target_sql}"
+            "`ties`, but the {target} SQL has no top-level ORDER BY\n    {target} SQL: {target_sql}"
         )),
         _ => None,
     }
@@ -373,9 +385,9 @@ fn prepare(
             }
         }
     }
-    let catalog = catalog.as_ref().map_err(|e| Outcome::Skipped(e.clone()))?;
+    let catalog = catalog.as_ref().map_err(|e| Outcome::Fails(e.clone()))?;
     let pushdown = match translate(pair, &source_sql, catalog, &param_types(probe)) {
-        Err(no_translation) => return Err(Outcome::Skipped(no_translation)),
+        Err(no_translation) => return Err(Outcome::Fails(no_translation)),
         Ok(Err(TranslateError::Unsupported { construct, .. })) => {
             return Err(Outcome::Declines(construct))
         }
@@ -390,7 +402,7 @@ fn prepare(
         .map_err(Outcome::Fails)?;
     let admitted = pushdown.admits(&param_values(&binds).map_err(Outcome::Fails)?);
     if admitted {
-        if let Some(failed) = order_check(probe, &pushdown.sql) {
+        if let Some(failed) = order_check(probe, pair.to, &pushdown.sql) {
             return Err(Outcome::Fails(failed));
         }
     }
@@ -655,6 +667,12 @@ pub fn run_pair(
         None => from.source_view(pair.topology, &Unconnected(pair.to)),
     };
     view.unwrap_or_else(|e| panic!("pair {name}: {e}"));
+    // A pair the runner cannot translate for, or (offline) has no catalog for, is a configuration
+    // error: one line, not an outcome per probe.
+    translator(pair).unwrap_or_else(|e| panic!("{e}"));
+    if let Err(e) = &catalog {
+        panic!("pair {name}: {e}");
+    }
     let skips = skip_tables();
     let mut outcomes = Vec::with_capacity(probes.len());
     for probe in probes {
@@ -719,6 +737,18 @@ pub fn gate(
     outcomes: &[(String, Outcome)],
     exp: &Expectations,
 ) -> Result<(), String> {
+    gate_as(pair, outcomes, exp, false)
+}
+
+/// [`gate`]; with `translation_only` (outcomes of [`run_pair`] without a target), a probe listed
+/// under `[target-error]` that agrees is accepted: its target error shows only on the target,
+/// which did not run (as the old offline check accepted `hana-error` probes).
+pub fn gate_as(
+    pair: &PairConfig,
+    outcomes: &[(String, Outcome)],
+    exp: &Expectations,
+    translation_only: bool,
+) -> Result<(), String> {
     let file = expect_file(pair);
     let mut problems: Vec<String> = Vec::new();
     let listed: BTreeMap<&str, &str> = exp.listed().into_iter().collect();
@@ -762,7 +792,16 @@ pub fn gate(
             _ => {}
         }
     }
-    problems.extend(ratchet(pair, outcomes, exp, &file));
+    let ratcheted: Vec<(String, Outcome)> = outcomes
+        .iter()
+        .filter(|(id, o)| {
+            !(translation_only
+                && *o == Outcome::Agrees
+                && exp.target_error.contains_key(id.as_str()))
+        })
+        .cloned()
+        .collect();
+    problems.extend(ratchet(pair, &ratcheted, exp, &file));
     if problems.is_empty() {
         Ok(())
     } else {
@@ -797,12 +836,11 @@ fn ratchet(
     }
     let mut doc = toml::Table::new();
     doc.insert(SECTION.to_string(), toml::Value::Table(known));
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or_default();
+    // Unique within the process (gates of one pair may run in parallel threads) and across.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let path = std::env::temp_dir().join(format!(
-        "sqlrender-probes-{}-{}-{}-{nanos}.toml",
+        "sqlrender-probes-{}-{}-{}-{n}.toml",
         std::process::id(),
         pair.from.slug(),
         pair.to.slug()

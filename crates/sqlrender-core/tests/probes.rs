@@ -829,9 +829,11 @@ mod snapshot {
 mod matrix {
     use super::common::probe::cells::Cell;
     use super::common::probe::exec_duckdb::DuckDb;
-    use super::common::probe::format::{expectations, pairs, parse_probe, probes, Probe, Topology};
+    use super::common::probe::format::{
+        expectations, pairs, parse_expectations, parse_probe, probes, Probe, Topology,
+    };
     use super::common::probe::runner::{
-        gate, report, report_as, report_text, run_pair, selected_pairs, Outcome,
+        gate, gate_as, report, report_as, report_text, run_pair, selected_pairs, Outcome,
     };
     use super::common::probe::{connect, seed_for, Bound, Executor, Rows, Table};
     use serde_json::json;
@@ -855,11 +857,35 @@ mod matrix {
             let mut duck = connect(Engine::DuckDb).expect("DuckDB always connects");
             let outcomes = run_pair(&pair, &probes, duck.as_mut(), None);
             report_as(&pair, &outcomes, " (translation only)");
-            if let Err(e) = gate(&pair, &outcomes, &expectations(pair.from, pair.to)) {
+            if let Err(e) = gate_as(&pair, &outcomes, &expectations(pair.from, pair.to), true) {
                 problems.push(e);
             }
         }
         assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+    }
+
+    /// A probe listed under `[target-error]` agrees offline (the target, where its error shows,
+    /// did not run): the translation-only gate accepts it. On both engines, the same agreement
+    /// means the target no longer errs: "remove" it. Unlisted, it agrees everywhere.
+    #[test]
+    fn offline_gate_accepts_listed_target_errors() {
+        let pair = pairs()
+            .into_iter()
+            .find(|p| p.name() == "duckdb>hana")
+            .expect("pair duckdb>hana in pairs.toml");
+        let exp = parse_expectations("[target-error]\n\"a\" = { error = \"[339]\" }\n").unwrap();
+        let agrees = vec![("a".to_string(), Outcome::Agrees)];
+        assert_eq!(gate_as(&pair, &agrees, &exp, true), Ok(()));
+        let online = gate(&pair, &agrees, &exp).expect_err("a listed target error that agrees");
+        assert!(online.contains("remove a"), "{online}");
+        let errs = vec![(
+            "a".to_string(),
+            Outcome::TargetError("[339] invalid number".to_string()),
+        )];
+        assert_eq!(gate(&pair, &errs, &exp), Ok(()));
+        let unlisted = parse_expectations("").unwrap();
+        assert_eq!(gate_as(&pair, &agrees, &unlisted, true), Ok(()));
+        assert_eq!(gate(&pair, &agrees, &unlisted), Ok(()));
     }
 
     /// The slot of `engine` in `engines`.
@@ -1035,6 +1061,18 @@ mod matrix {
             "secret-overflow fails on DuckDB, its message withheld"
         );
         assert_eq!(offline[1].1, Outcome::Agrees, "secret-echo translates");
+        // Not vacuous: DuckDB's own error of that overflow (no values bound, so nothing withheld)
+        // quotes the operand the int32 parameter carries.
+        match duck.query(
+            "SELECT id, i + 2147483647 AS v FROM h.probe.nums WHERE id = 1",
+            &[],
+        ) {
+            Ok(_) => panic!("the INTEGER overflow did not fail on DuckDB"),
+            Err(raw) => assert!(
+                raw.contains("2147483647"),
+                "DuckDB's overflow error does not quote its operand: {raw}"
+            ),
+        }
         shown.push(format!("{offline:?}"));
         let (text, summary) = report_text(&pair, &offline, "");
         shown.extend([text, summary]);
