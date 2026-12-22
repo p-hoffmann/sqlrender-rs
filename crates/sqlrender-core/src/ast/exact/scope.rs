@@ -50,7 +50,7 @@ impl Translator<'_> {
     }
 
     /// The source engine's name, for messages.
-    pub(super) fn from_name(&self) -> &'static str {
+    pub(super) fn source_display(&self) -> &'static str {
         self.pair.from.display
     }
 

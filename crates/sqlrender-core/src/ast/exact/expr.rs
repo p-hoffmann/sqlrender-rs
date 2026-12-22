@@ -442,7 +442,7 @@ impl Scope<'_, '_> {
     pub(super) fn parameter_key<T>(&self) -> Result<T> {
         self.tr.decline(format_args!(
             "parameter as a GROUP BY or ORDER BY item ({} may read it as a position)",
-            self.tr.from_name()
+            self.tr.source_display()
         ))
     }
 
@@ -470,7 +470,7 @@ impl Scope<'_, '_> {
                 "comparison of {:?} and {:?} ({} and {} convert differently)",
                 class(&l),
                 class(&r),
-                self.tr.from_name(),
+                self.tr.source_display(),
                 self.tr.to_name()
             ));
         }
@@ -998,7 +998,7 @@ impl Scope<'_, '_> {
             E::Parameter(p) => self.tr.parameter(&p),
             E::Placeholder(_) => self.tr.decline(format_args!(
                 "? parameter ({} numbers it by its place in the text; use $n)",
-                self.tr.from_name()
+                self.tr.source_display()
             )),
             other => self.tr.decline(format_args!(
                 "{} expression (no verified {} mapping)",
