@@ -316,8 +316,11 @@ jobs:
           in="$RUNNER_TEMP/eunomia-in"
           python -I tools/hana/hana_seed.py --eunomia "$in/csv" --ddl53 "$in/cdm5.3.sql" --ddl54 "$in/cdm5.4.sql"
       # `--include-ignored` runs the probes on HANA; `--nocapture` prints every probe's outcome.
-      - run: |
+      - env:
+          BLESS: ${{ inputs.bless }}
+        run: |
           export DUCKDB_TO_HANA_SUMMARY="$GITHUB_STEP_SUMMARY"
+          if [ "$BLESS" = true ]; then export SNAPSHOT_BLESS=1; fi
           cargo test -p sqlrender-core --test exec_duckdb_to_hana -- --include-ignored --nocapture
       # The corpus round trip, gated by fixtures/duckdb_to_hana/known_unsupported.toml; its
       # coverage goes to the job summary. A failing gate uploads the file it would accept.
@@ -341,5 +344,7 @@ jobs:
         if: ${{ !cancelled() && inputs.bless }}
         with:
           name: blessed
-          path: fixtures/duckdb_to_hana/corpus_snapshot.txt
+          path: |
+            fixtures/duckdb_to_hana/snapshot.txt
+            fixtures/duckdb_to_hana/corpus_snapshot.txt
           if-no-files-found: ignore
