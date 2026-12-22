@@ -48,14 +48,13 @@ pub enum SourceDialect {
     DuckDb,
 }
 
+/// A fixed list: the engine table may give more engines a source side without changing the
+/// names `translate_from` accepts or its error text.
 const SOURCES: [SourceDialect; 3] = [
     SourceDialect::SqlServer,
     SourceDialect::Hana,
     SourceDialect::DuckDb,
 ];
-
-/// The only target of DuckDB input.
-const DUCKDB_TARGETS: [TargetDialect; 1] = [TargetDialect::Hana];
 
 impl SourceDialect {
     /// The dialect's name: `"sql server"`, `"hana"` or `"duckdb"`.
@@ -75,12 +74,18 @@ impl SourceDialect {
     /// The targets this source translates to: every supported dialect for OHDSI SQL;
     /// PostgreSQL, DuckDB and TrexDB for HANA, the targets whose HANA mappings are verified
     /// against HANA (every other target is [`crate::TranslateError::Unsupported`]); HANA alone
-    /// for DuckDB.
+    /// for DuckDB. Read from the engine table: the source side's Compatible targets, else its
+    /// Preserving ones, else its Exact ones.
     pub fn targets(&self) -> &'static [TargetDialect] {
-        match self {
-            Self::SqlServer => supported_dialects(),
-            Self::Hana => &crate::ast::hana_dialect::VERIFIED_TARGETS,
-            Self::DuckDb => &DUCKDB_TARGETS,
+        use crate::ast::engines::{source_named, Targets};
+        let (_, side) = source_named(self.name()).expect("every source dialect has a source side");
+        if side.compatible_reader.is_some() {
+            return supported_dialects();
+        }
+        match side.preserving_to {
+            Targets::AllSqlRender => supported_dialects(),
+            Targets::Only(targets) => targets,
+            Targets::None => side.exact_to,
         }
     }
 }

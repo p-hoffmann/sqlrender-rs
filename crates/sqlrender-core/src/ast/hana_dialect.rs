@@ -34,10 +34,10 @@
 //!
 //! ## Verified targets
 //!
-//! Only PostgreSQL, DuckDB and TrexDB ([`VERIFIED_TARGETS`]) read HANA: their mappings are
-//! checked against HANA Express (`fixtures/hana/probes.jsonl`, the corpus on Eunomia). Every
-//! other target rejects HANA input as a whole, construct `HANA input`. `MERGE` and `UPDATE …
-//! FROM` are rejected on every target.
+//! Only PostgreSQL, DuckDB and TrexDB (the HANA source side's `preserving_to`, in
+//! `engines::table`) read HANA: their mappings are checked against HANA Express
+//! (`fixtures/hana/probes.jsonl`, the corpus on Eunomia). Every other target rejects HANA input
+//! as a whole, construct `HANA input`. `MERGE` and `UPDATE … FROM` are rejected on every target.
 //!
 //! ## Known differences from HANA
 //!
@@ -74,7 +74,7 @@ use super::params::bind::{
     bind, kept_every_placeholder, question_marks, unprotect, Binding, BindingGuard,
 };
 use super::params::protect::protect;
-use super::{ohdsi_dialect, ActiveGuard, Pipeline, TransformCtx};
+use super::{engines, ohdsi_dialect, ActiveGuard, Pipeline, TransformCtx};
 use crate::dialect::TargetDialect;
 use crate::error::TranslateError;
 use crate::options::{ParamStyle, TranslateOptions};
@@ -130,21 +130,18 @@ fn check_statement_kinds(stmt: &str, target: TargetDialect) -> polyglot_sql::Res
     Ok(())
 }
 
-/// The targets whose HANA mappings are verified against HANA. polyglot decides HANA support
-/// by its base dialect, and plain SQL differs elsewhere too (Oracle reads `''` as NULL, SQL
-/// Server compares text without case), so every other target rejects HANA input.
-pub(crate) const VERIFIED_TARGETS: [TargetDialect; 3] = [
-    TargetDialect::PostgreSql,
-    TargetDialect::DuckDb,
-    TargetDialect::TrexDb,
-];
-
+/// Rejects a target whose HANA mappings are not verified against HANA (outside the HANA source
+/// side's `preserving_to`), with that side's `no_route` construct. polyglot decides HANA
+/// support by its base dialect, and plain SQL differs elsewhere too (Oracle reads `''` as NULL,
+/// SQL Server compares text without case), so every other target rejects HANA input.
 fn reject_unverified_target(target: TargetDialect) -> polyglot_sql::Result<()> {
-    if VERIFIED_TARGETS.contains(&target) {
+    let hana = engines::source_side(TargetDialect::Hana).expect("HANA has a source side");
+    if hana.preserving_to.contains(target) {
         return Ok(());
     }
     Err(polyglot_sql::Error::unsupported(
-        "HANA input (no verified mappings for this target)",
+        hana.no_route
+            .expect("HANA's source side names its no_route"),
         target.name(),
     ))
 }

@@ -12,10 +12,8 @@ use polyglot_sql::DialectType;
 pub(crate) struct EngineProfile {
     /// The engine the profile is for; engines that share it name the canonical one (TrexDB's
     /// profile says DuckDB).
-    #[allow(dead_code)] // read by the tests only, so far
     pub engine: Engine,
     /// The engine's name as people write it: `"DuckDB"`, `"SQL Server"`, `"HANA"`.
-    #[allow(dead_code)] // read by the tests only, so far
     pub display: &'static str,
     /// The polyglot dialect the engine's SQL is read and written through.
     pub base: DialectType,
@@ -23,6 +21,79 @@ pub(crate) struct EngineProfile {
     /// engine that is not a SqlRender dialect (HANA).
     #[cfg(feature = "sqlrender")]
     pub target: Option<&'static TargetSide>,
+    /// The engine as a source: how its SQL is read and where it translates to. `None` for an
+    /// engine whose SQL is not read yet.
+    pub source: Option<SourceSide>,
+}
+
+/// Everything the translator knows about reading one engine's SQL.
+#[derive(Debug)]
+pub(crate) struct SourceSide {
+    /// The polyglot dialect that reads the engine's SQL in `Preserving` and `Exact` mode:
+    /// `"tsql"`, `"hana"`, `"duckdb"`.
+    pub reader: &'static str,
+    /// The dialect that reads it in `Compatible` (SqlRender) mode: `Some("ohdsi")` for SQL
+    /// Server (OHDSI SQL), `None` for every other engine.
+    pub compatible_reader: Option<&'static str>,
+    /// The names `translate_from` knows the source by: `["sql server"]`, `["hana"]`,
+    /// `["duckdb"]`.
+    pub names: &'static [&'static str],
+    /// How the input is split into statements.
+    #[allow(dead_code)] // read by the staged pipeline (PR 4)
+    pub split: Split,
+    /// What is protected from the reader before parsing.
+    #[allow(dead_code)] // read by the staged pipeline (PR 4)
+    pub protect: Protect,
+    /// The targets with a verified `Preserving` translation.
+    pub preserving_to: Targets,
+    /// The targets with a proven `Exact` translation (it needs the target's catalog).
+    pub exact_to: &'static [Engine],
+    /// The construct of the `Unsupported` error for a target the source has no route to
+    /// (`None`: a generic one).
+    pub no_route: Option<&'static str>,
+}
+
+/// How a source's input is split into statements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Split {
+    /// SqlRender's `splitSql` (`split_sql_terminated`), with its hint comments.
+    SqlRender,
+    /// The input is one statement.
+    Whole,
+}
+
+/// What is protected from the source's reader before parsing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Protect {
+    /// OHDSI SQL's `@parameters` and the other SqlRender text the T-SQL reader cannot parse.
+    OhdsiText,
+    /// HANA's `?` parameters and `$$NAME$$` schema placeholders (`params::protect`).
+    HanaTokens,
+    /// Nothing.
+    None,
+}
+
+/// The targets a source translates to in one mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Targets {
+    /// Every SqlRender dialect ([`Engine::all()`]).
+    #[allow(dead_code)] // no source side has it yet
+    AllSqlRender,
+    /// These targets.
+    Only(&'static [Engine]),
+    /// None.
+    None,
+}
+
+impl Targets {
+    /// Whether `to` is one of the targets.
+    pub fn contains(&self, to: Engine) -> bool {
+        match self {
+            Self::AllSqlRender => Engine::all().contains(&to),
+            Self::Only(targets) => targets.contains(&to),
+            Self::None => false,
+        }
+    }
 }
 
 /// Everything the OHDSI pipeline needs to know about one SqlRender target.

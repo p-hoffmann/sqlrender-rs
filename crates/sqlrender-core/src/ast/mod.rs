@@ -444,19 +444,19 @@ pub(crate) fn transpile_general(
     };
     // Register first, so which names are known never depends on earlier calls.
     ohdsi_dialect::ensure_registered().map_err(engine)?;
-    if read.eq_ignore_ascii_case(ohdsi_dialect::NAME) {
-        // The SqlRender pipeline for the SqlRender target `write` names, statement by statement
-        // exactly as `translate` does it.
+    if let Some((from, route)) = engines::transpile_source(read) {
+        // The `translate_from` path of the source the table reads with `read` (`"ohdsi"`: the
+        // SqlRender pipeline exactly as `translate` runs it; `"hana"`: HANA's verified
+        // mappings), statement by statement, for the SqlRender target `write` names.
         let target = TargetDialect::from_name(write)?;
         let opts = crate::TranslateOptions::default();
-        return crate::translate::translate_statements(sql, target, &opts).map(|(out, _)| out);
-    }
-    if read.eq_ignore_ascii_case(hana_dialect::NAME) {
-        // One HANA contract: the `translate_from(sql, "hana", write)` path, statement by
-        // statement.
-        let target = TargetDialect::from_name(write)?;
-        let opts = crate::TranslateOptions::default();
-        return crate::translate::hana_statements(sql, target, &opts).map(|(out, _)| out);
+        let (out, _) = match route {
+            engines::Route::Compatible => {
+                crate::translate::translate_statements(sql, target, &opts)?
+            }
+            _ => crate::translate::preserving_statements(from, sql, target, &opts)?,
+        };
+        return Ok(out);
     }
     for name in [read, write] {
         // The OHDSI dialects are internal: only `read == "ohdsi"` selects them.
