@@ -1,0 +1,80 @@
+name: focus
+# Runs one chosen `cargo test` invocation, so a single test can be run (or blessed) from CI.
+on:
+  workflow_dispatch:
+    inputs:
+      args:
+        description: Arguments to `cargo test`, e.g. -p sqlrender-core --test ratchet
+        type: string
+        required: true
+      bless:
+        description: Run with SNAPSHOT_BLESS=1 and upload the changed fixtures as artifact `blessed`
+        type: boolean
+        default: false
+      services:
+        description: Services to start
+        type: choice
+        options:
+          - none
+          - postgres
+        default: none
+
+env:
+  CARGO_BUILD_JOBS: 4
+
+jobs:
+  focus:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Start PostgreSQL
+        if: ${{ inputs.services == 'postgres' }}
+        run: |
+          docker run -d --name postgres -e POSTGRES_PASSWORD=pg -p 5432:5432 \
+            --health-cmd "pg_isready -U postgres" --health-interval 5s \
+            --health-timeout 5s --health-retries 10 postgres:16
+          for i in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' postgres)" = healthy ] && exit 0
+            sleep 2
+          done
+          docker logs postgres | tail -20
+          exit 1
+      - name: cargo test
+        env:
+          ARGS: ${{ inputs.args }}
+          BLESS: ${{ inputs.bless }}
+          SERVICES: ${{ inputs.services }}
+        run: |
+          if [ "$SERVICES" = postgres ]; then
+            export PG_URL=postgres://postgres:pg@localhost:5432/postgres
+          fi
+          if [ "$BLESS" = true ]; then
+            export SNAPSHOT_BLESS=1
+          fi
+          # shellcheck disable=SC2086
+          cargo test $ARGS
+      - name: Collect blessed fixtures
+        if: ${{ inputs.bless && !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/blessed"
+          git status --porcelain -- fixtures | cut -c4- | while IFS= read -r f; do
+            case "$f" in
+              */) find "$f" -type f ;;
+              *) echo "$f" ;;
+            esac
+          done > "$RUNNER_TEMP/blessed-files.txt"
+          cat "$RUNNER_TEMP/blessed-files.txt"
+          if [ -s "$RUNNER_TEMP/blessed-files.txt" ]; then
+            tar -cf - -T "$RUNNER_TEMP/blessed-files.txt" | tar -xf - -C "$RUNNER_TEMP/blessed"
+          fi
+          git diff -- fixtures > "$RUNNER_TEMP/blessed/blessed.diff"
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.bless && !cancelled() }}
+        with:
+          name: blessed
+          path: ${{ runner.temp }}/blessed/
+          if-no-files-found: ignore

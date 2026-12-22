@@ -1,0 +1,11 @@
+name: probes
+# The differential probe matrix. Registered here so it can be dispatched on branches; the
+# harness itself replaces this job.
+on:
+  workflow_dispatch:
+
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "No probe matrix on this ref."

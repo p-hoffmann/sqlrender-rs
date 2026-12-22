@@ -17,6 +17,7 @@ on:
       - Cargo.lock
       - fixtures/**
       - .github/workflows/r-package.yml
+  workflow_dispatch:
 
 env:
   CARGO_BUILD_JOBS: 4
