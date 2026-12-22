@@ -1,9 +1,10 @@
-//! The any-to-any entry point: [`translate`] and [`capabilities`], routed through the engine
-//! table (`ast::engines`) to the existing paths.
+//! The any-to-any entry point: [`translate`] and [`capabilities`], planned from the engine
+//! table (`ast::engines`) and run by the staged pipeline (`ast::pipeline`).
 
 use super::types::{views, NType, View};
 use super::{Engine, Mode, ParamStyle, ParamValue};
 use crate::ast::engines;
+use crate::ast::pipeline::{self, PreservingRoute};
 use crate::error::TranslateError;
 #[cfg(feature = "sqlrender")]
 use crate::options::TranslateOptions;
@@ -54,9 +55,13 @@ pub struct Options<'a> {
     /// How the source's names reach the catalog.
     pub names: NameScope,
     /// The source type of each positional parameter (`$1`, `?1`, …), in order; empty: none.
+    /// Read by [`Mode::Exact`] only: another mode declines a non-empty list (HANA input's
+    /// parameter types are SqlRender's `param_types`, in [`Options::sqlrender`]).
     pub params: Vec<NType>,
     /// How parameters are written in the output. The only parameter style a translation
-    /// reads: [`TranslateOptions::param_style`] is not.
+    /// reads: [`TranslateOptions::param_style`] is not. A route that cannot write it declines
+    /// ([`Mode::Exact`] writes `?` only; polyglot's `Preserving` route declines input with a
+    /// parameter).
     pub param_style: ParamStyle,
     /// How the result's columns are named.
     pub output: OutputNames,
@@ -65,7 +70,8 @@ pub struct Options<'a> {
     /// SqlRender's options: the session id and temp emulation schema of `Compatible` mode,
     /// and, for HANA input, the schema placeholders, upsert keys and the types of HANA's `?`
     /// parameters ([`TranslateOptions::param_types`]). Its `param_style` is not read (see
-    /// [`Options::param_style`]).
+    /// [`Options::param_style`]). polyglot's `Preserving` route declines any other option set
+    /// here; [`Mode::Exact`] does not read them.
     #[cfg(feature = "sqlrender")]
     pub sqlrender: TranslateOptions,
 }
@@ -141,7 +147,7 @@ impl Translated {
 }
 
 /// `statements` joined with `;\n`, with a final `;` iff `terminated`.
-pub(crate) fn join_statements(statements: &[String], terminated: bool) -> String {
+fn join_statements(statements: &[String], terminated: bool) -> String {
     let mut joined = statements.join(";\n");
     if terminated {
         joined.push(';');
@@ -278,7 +284,7 @@ pub fn capabilities(from: Engine, to: Engine) -> Capabilities {
     Capabilities {
         compatible: cfg!(feature = "sqlrender")
             && engines::route(from, to, Some(Mode::Compatible)).is_ok(),
-        preserving: match preserving_route(from, to) {
+        preserving: match pipeline::preserving_route(from, to) {
             Some(PreservingRoute::Verified) => Support::Verified,
             Some(PreservingRoute::Polyglot { .. }) => Support::Polyglot,
             None => Support::No,
@@ -309,323 +315,27 @@ pub fn capabilities(from: Engine, to: Engine) -> Capabilities {
 ///   declines stays declined, unless [`Options::fallback`] is [`Fallback::Preserving`] and
 ///   the pair has a `Preserving` route: then that runs. [`Translated::mode`] is the mode
 ///   that ran.
+///
+/// An option the route that runs cannot honour is [`TranslateError::Unsupported`], naming the
+/// option, never ignored: [`Options::params`] outside `Exact`, `Options::sqlrender` and input
+/// with a parameter on polyglot's `Preserving` route, an [`Options::param_style`] other than
+/// [`ParamStyle::Question`] in `Exact`.
 pub fn translate(
     sql: &str,
     from: Engine,
     to: Engine,
     opts: &Options<'_>,
 ) -> Result<Translated, TranslateError> {
-    match opts.mode {
-        Mode::Compatible => {
-            if engines::source_side(from).is_some_and(|side| side.compatible_reader.is_some()) {
-                run_compatible(sql, to, opts)
-            } else {
-                Err(unsupported(
-                    "Compatible mode (SqlRender) reads OHDSI SQL only",
-                    to,
-                ))
-            }
+    let plan = pipeline::plan(from, to, opts.mode, opts)?;
+    let result = pipeline::run(sql, &plan, opts);
+    // What the proven translation declines runs `Preserving` where the caller asks and the
+    // pair has a route.
+    let declined = matches!(result, Err(TranslateError::Unsupported { .. }));
+    if declined && plan.mode == Mode::Exact && opts.fallback == Fallback::Preserving {
+        if let Some(route) = pipeline::preserving_route(from, to) {
+            let plan = pipeline::preserving(route, from, to, opts)?;
+            return pipeline::run(sql, &plan, opts);
         }
-        Mode::Preserving => match preserving_route(from, to) {
-            Some(route) => run_preserving(route, sql, from, to, opts),
-            // A source with verified targets declines each statement for another target
-            // itself, as `crate::translate_from` does (blank input still translates, and the
-            // options are checked first); its SQL never goes to plain polyglot.
-            None if engines::source_side(from)
-                .is_some_and(|side| matches!(side.preserving_to, engines::Targets::Only(_))) =>
-            {
-                run_preserving(PreservingRoute::Verified, sql, from, to, opts)
-            }
-            None => Err(engines::no_route(from, to)),
-        },
-        Mode::Exact => exact(sql, from, to, opts),
     }
-}
-
-/// [`Mode::Exact`]: the proven translation, or `Preserving` as [`translate`] says.
-fn exact(
-    sql: &str,
-    from: Engine,
-    to: Engine,
-    opts: &Options<'_>,
-) -> Result<Translated, TranslateError> {
-    let preserving = preserving_route(from, to);
-    let Some(catalog) = opts.catalog else {
-        return match preserving {
-            Some(route) => run_preserving(route, sql, from, to, opts),
-            None => Err(engines::no_route(from, to)),
-        };
-    };
-    let fallback = match (opts.fallback, preserving) {
-        (Fallback::Preserving, Some(route)) => Some(route),
-        _ => None,
-    };
-    if engines::route(from, to, Some(Mode::Exact)).is_err() {
-        return match fallback {
-            Some(route) => run_preserving(route, sql, from, to, opts),
-            None => Err(unsupported(
-                format!(
-                    "{} to {} has no proven semantics (Exact)",
-                    engines::profile(from).display,
-                    engines::profile(to).display
-                ),
-                to,
-            )),
-        };
-    }
-    match (run_exact(sql, from, to, catalog, opts), fallback) {
-        (Err(TranslateError::Unsupported { .. }), Some(route)) => {
-            run_preserving(route, sql, from, to, opts)
-        }
-        (result, _) => result,
-    }
-}
-
-/// How a pair translates in `Preserving` mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(feature = "sqlrender"), allow(dead_code))] // no Preserving route without it
-enum PreservingRoute {
-    /// The source side's verified mappings (`ast::engines::route`).
-    Verified,
-    /// polyglot's transpilation from `read` to `write`.
-    Polyglot {
-        read: polyglot_sql::DialectType,
-        write: polyglot_sql::DialectType,
-    },
-}
-
-/// The pair's `Preserving` route: the verified one, else polyglot's for two engines with a
-/// polyglot dialect each, never to HANA, and never from a source whose SQL needs protecting
-/// before a reader sees it (HANA's `?` and `$$NAME$$`, OHDSI SQL's `@parameters`).
-#[cfg(feature = "sqlrender")]
-fn preserving_route(from: Engine, to: Engine) -> Option<PreservingRoute> {
-    if engines::route(from, to, Some(Mode::Preserving)).is_ok() {
-        return Some(PreservingRoute::Verified);
-    }
-    // HANA output comes only from Exact or the verified paths.
-    if to == Engine::Hana {
-        return None;
-    }
-    // Plain polyglot only for a source without a side, or one with nothing to protect
-    // (DuckDB); HANA and SQL Server (OHDSI SQL) input goes through their own paths only.
-    if engines::source_side(from).is_some_and(|side| side.protect != engines::Protect::None) {
-        return None;
-    }
-    Some(PreservingRoute::Polyglot {
-        read: polyglot_dialect(from)?,
-        write: polyglot_dialect(to)?,
-    })
-}
-
-/// Without the `sqlrender` feature there is no `Preserving` route.
-#[cfg(not(feature = "sqlrender"))]
-fn preserving_route(_from: Engine, _to: Engine) -> Option<PreservingRoute> {
-    None
-}
-
-/// The polyglot dialect that is `e`'s own: its profile's, but for the engines SqlRender writes
-/// through another engine's dialect (Impala, Netezza, IRIS).
-#[cfg(feature = "sqlrender")]
-fn polyglot_dialect(e: Engine) -> Option<polyglot_sql::DialectType> {
-    match e {
-        Engine::Impala | Engine::Netezza | Engine::Iris => None,
-        _ => Some(engines::profile(e).base),
-    }
-}
-
-/// [`Mode::Compatible`]: the SqlRender pipeline, as `crate::translate` runs it.
-#[cfg(feature = "sqlrender")]
-fn run_compatible(sql: &str, to: Engine, opts: &Options<'_>) -> Result<Translated, TranslateError> {
-    let (statements, terminated) =
-        crate::translate::compatible_statements(sql, to, &sqlrender_options(opts))?;
-    Ok(untyped(statements, terminated, Mode::Compatible))
-}
-
-/// Without the `sqlrender` feature there is no `Compatible` mode.
-#[cfg(not(feature = "sqlrender"))]
-fn run_compatible(
-    _sql: &str,
-    to: Engine,
-    _opts: &Options<'_>,
-) -> Result<Translated, TranslateError> {
-    Err(unsupported(
-        "Compatible mode (built without the sqlrender feature)",
-        to,
-    ))
-}
-
-/// [`Mode::Preserving`] through `route`.
-#[cfg(feature = "sqlrender")]
-fn run_preserving(
-    route: PreservingRoute,
-    sql: &str,
-    from: Engine,
-    to: Engine,
-    opts: &Options<'_>,
-) -> Result<Translated, TranslateError> {
-    let (statements, terminated) = match route {
-        PreservingRoute::Verified => {
-            crate::translate::preserving_statements(from, sql, to, &sqlrender_options(opts))?
-        }
-        PreservingRoute::Polyglot { read, write } => (
-            crate::ast::transpile_plain(sql, read, write, to.name())?,
-            sql.trim_end().ends_with(';'),
-        ),
-    };
-    Ok(untyped(statements, terminated, Mode::Preserving))
-}
-
-/// Without the `sqlrender` feature there is no `Preserving` route.
-#[cfg(not(feature = "sqlrender"))]
-fn run_preserving(
-    _route: PreservingRoute,
-    _sql: &str,
-    from: Engine,
-    to: Engine,
-    _opts: &Options<'_>,
-) -> Result<Translated, TranslateError> {
-    Err(engines::no_route(from, to))
-}
-
-/// SqlRender's options of `opts`, with `opts.param_style`.
-#[cfg(feature = "sqlrender")]
-fn sqlrender_options(opts: &Options<'_>) -> TranslateOptions {
-    TranslateOptions {
-        param_style: opts.param_style,
-        ..opts.sqlrender.clone()
-    }
-}
-
-/// A translation without binds, rules or a column count.
-#[cfg(feature = "sqlrender")]
-fn untyped(statements: Vec<String>, terminated: bool, mode: Mode) -> Translated {
-    Translated {
-        statements,
-        terminated,
-        binds: Vec::new(),
-        admits: Admission::default(),
-        columns: None,
-        mode,
-    }
-}
-
-/// [`Mode::Exact`] for a pair with a proven translation: DuckDB over HANA, through trex's
-/// HANA scan.
-#[cfg(feature = "duckdb-to-hana")]
-fn run_exact(
-    sql: &str,
-    from: Engine,
-    to: Engine,
-    catalog: &dyn Catalog,
-    opts: &Options<'_>,
-) -> Result<Translated, TranslateError> {
-    use crate::ast::duckdb_to_hana::{self, DuckDbParamType};
-    debug_assert_eq!(
-        (engines::profile(from).engine, to),
-        (Engine::DuckDb, Engine::Hana)
-    );
-    if opts.view.name != views::TREX_HANA_SCAN.name {
-        return Err(unsupported(
-            format!(
-                "DuckDB reading HANA through the {} view (Exact is proven for {} only)",
-                opts.view.name,
-                views::TREX_HANA_SCAN.name
-            ),
-            to,
-        ));
-    }
-    if opts.output != OutputNames::Positional {
-        return Err(unsupported(
-            "DuckDB to HANA with output names as written (Exact names them c1 … cN)",
-            to,
-        ));
-    }
-    let params: Vec<DuckDbParamType> = opts.params.iter().cloned().map(Into::into).collect();
-    let scan = ScanCatalog {
-        catalog,
-        typed: std::cell::Cell::new(false),
-    };
-    let names = &opts.names;
-    let result = crate::translate::guarded(std::panic::AssertUnwindSafe(|| {
-        duckdb_to_hana::translate(
-            sql,
-            names.catalog_alias.as_deref().unwrap_or(""),
-            names.default_schema.as_deref(),
-            &scan,
-            &params,
-        )
-    }))?;
-    if scan.typed.get() {
-        return Err(unsupported(
-            "a catalog column with its own source type (Exact reads every column through the view)",
-            to,
-        ));
-    }
-    let pushdown = result?;
-    Ok(Translated {
-        statements: vec![pushdown.sql],
-        terminated: false,
-        binds: pushdown.binds,
-        admits: Admission {
-            rules: pushdown.params.iter().map(ValueRule::from).collect(),
-        },
-        columns: Some(pushdown.columns),
-        mode: Mode::Exact,
-    })
-}
-
-/// Without the `duckdb-to-hana` feature no pair has a proven translation.
-#[cfg(not(feature = "duckdb-to-hana"))]
-fn run_exact(
-    _sql: &str,
-    from: Engine,
-    to: Engine,
-    _catalog: &dyn Catalog,
-    _opts: &Options<'_>,
-) -> Result<Translated, TranslateError> {
-    Err(engines::no_route(from, to))
-}
-
-/// A [`Catalog`] as the DuckDB → HANA translation reads it: each column of the HANA type the
-/// catalog gives, seen through trex's scan. A table with a column of its own source type is
-/// not found, and `typed` is set.
-#[cfg(feature = "duckdb-to-hana")]
-struct ScanCatalog<'a> {
-    catalog: &'a dyn Catalog,
-    typed: std::cell::Cell<bool>,
-}
-
-#[cfg(feature = "duckdb-to-hana")]
-impl crate::ast::duckdb_to_hana::HanaCatalog for ScanCatalog<'_> {
-    fn schema(&self, name: &str) -> Option<String> {
-        self.catalog.schema(name)
-    }
-
-    fn table(&self, schema: &str, name: &str) -> Option<crate::ast::duckdb_to_hana::HanaTable> {
-        use crate::ast::duckdb_to_hana::{HanaColumn, HanaTable};
-        let table = self.catalog.table(schema, name)?;
-        if table.columns.iter().any(|c| c.source_type.is_some()) {
-            self.typed.set(true);
-            return None;
-        }
-        Some(HanaTable {
-            name: table.name,
-            columns: table
-                .columns
-                .into_iter()
-                .map(|c| HanaColumn {
-                    name: c.name,
-                    data_type: c.target_type,
-                })
-                .collect(),
-        })
-    }
-}
-
-/// `Unsupported` `construct`, naming `to`.
-fn unsupported(construct: impl Into<String>, to: Engine) -> TranslateError {
-    TranslateError::Unsupported {
-        construct: construct.into(),
-        target: to.name().to_string(),
-    }
+    result
 }

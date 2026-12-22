@@ -1,14 +1,13 @@
-//! The public translate pipeline: validate, split, hints, per-statement AST translation.
+//! The public translate entry points, over the staged pipeline (`ast::pipeline`), and the
+//! guard around every entry into polyglot.
 
 #[cfg(feature = "sqlrender")]
-use crate::ast;
-#[cfg(feature = "sqlrender")]
-use crate::ast::TransformCtx;
+use crate::ast::pipeline::{self, Kept};
 #[cfg(feature = "sqlrender")]
 use crate::dialect::{SourceDialect, TargetDialect};
-use crate::error::TranslateError;
 #[cfg(feature = "sqlrender")]
-use crate::hints;
+use crate::engine::{Engine, Mode, Options};
+use crate::error::TranslateError;
 #[cfg(feature = "sqlrender")]
 use crate::options::{global_session_id, temp_prefix, validate_session_id, TranslateOptions};
 #[cfg(feature = "sqlrender")]
@@ -28,8 +27,9 @@ pub fn translate(
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
-    let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
-    Ok(join(out, terminated))
+    let opts = Options::compatible(opts.clone());
+    let plan = pipeline::plan(Engine::SqlServer, target, Mode::Compatible, &opts)?;
+    Ok(pipeline::run(sql, &plan, &opts)?.joined())
 }
 
 #[cfg(feature = "sqlrender")]
@@ -68,9 +68,9 @@ pub fn translate_from(
     match route {
         Route::Compatible => translate(sql, to, opts),
         Route::Preserving => {
-            let (out, terminated) = preserving_statements(from, sql, to, opts)?;
-            let out: Vec<Kept> = out.into_iter().map(Some).collect();
-            Ok(join(out, terminated))
+            let opts = Options::preserving(opts.clone());
+            let plan = pipeline::plan(from, to, Mode::Preserving, &opts)?;
+            Ok(pipeline::run(sql, &plan, &opts)?.joined())
         }
         // Exact needs the target's catalog, which this function does not take (DuckDB to
         // HANA: `translate_duckdb_to_hana`).
@@ -93,111 +93,50 @@ fn as_written(e: TranslateError, target: &str) -> TranslateError {
 #[cfg(feature = "sqlrender")]
 /// The Preserving translation of each statement of `sql`, read as `from`'s SQL (split as
 /// [`translate`] splits), and whether the last input statement ended in `;`. HANA's is the one
-/// verified Preserving reader ([`hana_statements`]). Used by [`translate_from`] and
-/// [`crate::transpile()`].
+/// verified Preserving reader. For [`crate::transpile()`]`(sql, "hana", …)`.
 pub(crate) fn preserving_statements(
-    from: crate::engine::Engine,
+    from: Engine,
     sql: &str,
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<(Vec<String>, bool), TranslateError> {
-    match from {
-        crate::engine::Engine::Hana => hana_statements(sql, target, opts),
-        other => unreachable!("{} has no verified Preserving reader", other.name()),
-    }
+    let opts = Options::preserving(opts.clone());
+    let plan = pipeline::plan(from, target, Mode::Preserving, &opts)?;
+    let (out, terminated) = pipeline::statements(sql, &plan, &opts)?;
+    Ok((out.into_iter().flatten().collect(), terminated))
 }
 
 #[cfg(feature = "sqlrender")]
-/// The translation of each statement of HANA `sql` (split as [`translate`] splits), and
-/// whether the last input statement ended in `;`. A blank statement is `""`. HANA's
-/// [`preserving_statements`], for [`translate_from`] and [`crate::transpile()`]`(sql, "hana", …)`.
-pub(crate) fn hana_statements(
-    sql: &str,
-    target: TargetDialect,
-    opts: &TranslateOptions,
-) -> Result<(Vec<String>, bool), TranslateError> {
-    let ctx = context(target, opts)?;
-    let parts = split_sql_terminated(sql);
-    let mut out = Vec::with_capacity(parts.len());
-    let mut params = 0;
-    for (i, (stmt, _)) in parts.iter().enumerate() {
-        out.push(if stmt.trim().is_empty() {
-            String::new()
-        } else {
-            let before = params;
-            let (sql, n) = guarded(|| {
-                ast::hana_dialect::translate_statement(stmt, &ctx, opts, before, i + 1)
-            })??;
-            params += n;
-            sql
-        });
-    }
-    let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
-    Ok((out, terminated))
-}
-
-#[cfg(feature = "sqlrender")]
-/// One translated statement. `None`: a non-blank statement the target drops entirely (its
-/// translation is empty, such as Snowflake's `UPDATE STATISTICS`); SqlRender's pattern
-/// consumes such a statement with its `;`. A blank statement (`;;`) is `Some("")` and keeps its
-/// `;`, as before.
-type Kept = Option<String>;
-
-#[cfg(feature = "sqlrender")]
-/// The translated statements joined with `;\n`, ending in `;` iff the input did; dropped
-/// statements are left out with their `;`.
-fn join(out: Vec<Kept>, terminated: bool) -> String {
-    let (kept, ends_in_semicolon) = kept_statements(out, terminated);
-    crate::engine::join_statements(&kept, ends_in_semicolon)
-}
-
-#[cfg(feature = "sqlrender")]
-/// The statements of `out` that are kept, and whether their join ends in `;`: iff the input
-/// did, but where the last statement is dropped, iff any is kept.
-fn kept_statements(out: Vec<Kept>, terminated: bool) -> (Vec<String>, bool) {
-    // Every statement but the last ended in `;`, so a kept statement before a dropped last
-    // one still has its `;`.
-    let last_dropped = out.last().is_some_and(Option::is_none);
-    let kept: Vec<String> = out.into_iter().flatten().collect();
-    let ends_in_semicolon = if last_dropped {
-        !kept.is_empty()
-    } else {
-        terminated
-    };
-    (kept, ends_in_semicolon)
-}
-
-#[cfg(feature = "sqlrender")]
-/// [`translate`]'s statements: those the target keeps, and whether their join ends in `;`
-/// ([`crate::engine::Translated::joined`] gives [`translate`]'s text). For
-/// [`crate::engine::translate`] in Compatible mode.
-pub(crate) fn compatible_statements(
-    sql: &str,
-    target: TargetDialect,
-    opts: &TranslateOptions,
-) -> Result<(Vec<String>, bool), TranslateError> {
-    let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
-    Ok(kept_statements(out, terminated))
-}
-
-#[cfg(feature = "sqlrender")]
-/// The translation of each statement of `sql` (split, hints, expansion, AST translation),
-/// without the statements the target drops, and whether the last input statement ended in
-/// `;`. Each string is what [`translate_single_statement`] gives for that statement: no
-/// trailing `;`, except after an Oracle PL/SQL block's `END`. Used by
+/// The translation of each statement of OHDSI `sql` for `target` (split, hints, expansion,
+/// AST translation), without the statements the target drops, and whether the last input
+/// statement ended in `;`. Each string is what [`translate_single_statement`] gives for that
+/// statement: no trailing `;`, except after an Oracle PL/SQL block's `END`. Used by
 /// [`crate::transpile()`]`(sql, "ohdsi", …)`.
 pub(crate) fn translate_statements(
     sql: &str,
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<(Vec<String>, bool), TranslateError> {
-    let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
+    let (out, terminated) = compatible_statements(sql, target, opts)?;
     let out = out
         .into_iter()
         .flatten()
         .map(|s| block_terminated(s, target))
         .collect();
     Ok((out, terminated))
+}
+
+#[cfg(feature = "sqlrender")]
+/// The `Compatible` pipeline's statements of OHDSI `sql` for `target` (a dropped statement is
+/// `None`), and whether the last input statement ended in `;`.
+fn compatible_statements(
+    sql: &str,
+    target: TargetDialect,
+    opts: &TranslateOptions,
+) -> Result<(Vec<Kept>, bool), TranslateError> {
+    let opts = Options::compatible(opts.clone());
+    let plan = pipeline::plan(Engine::SqlServer, target, Mode::Compatible, &opts)?;
+    pipeline::statements(sql, &plan, &opts)
 }
 
 #[cfg(feature = "sqlrender")]
@@ -210,17 +149,6 @@ fn block_terminated(mut s: String, target: TargetDialect) -> String {
 }
 
 #[cfg(feature = "sqlrender")]
-fn statements_with(sql: &str, ctx: &TransformCtx) -> Result<(Vec<Kept>, bool), TranslateError> {
-    let parts = split_sql_terminated(sql);
-    let mut out = Vec::with_capacity(parts.len());
-    for (i, (stmt, terminated)) in parts.iter().enumerate() {
-        out.push(translate_one(stmt, *terminated, ctx, i + 1)?);
-    }
-    let terminated = parts.last().is_some_and(|(_, terminated)| *terminated);
-    Ok((out, terminated))
-}
-
-#[cfg(feature = "sqlrender")]
 /// Like [`translate`] for exactly one statement; the result has no trailing `;`, except that
 /// an Oracle PL/SQL block keeps the `;` after its `END` (as SqlRender's `splitSql` does). A
 /// statement the target drops entirely (such as Snowflake's `UPDATE STATISTICS`) gives `""`.
@@ -229,31 +157,37 @@ pub fn translate_single_statement(
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
-    let ctx = context(target, opts)?;
-    let parts = split_sql_terminated(sql);
-    if parts.len() > 1 {
+    // The options and the target are checked first.
+    context(target, opts)?;
+    if split_sql_terminated(sql).len() > 1 {
         return Err(TranslateError::MultipleStatements(format!(
             "SQL contains more than one statement: {sql}"
         )));
     }
-    match parts.first() {
-        // A dropped statement is empty here: there is no `;` to leave out.
-        Some((stmt, terminated)) => {
-            let out = translate_one(stmt, *terminated, &ctx, 1)?.unwrap_or_default();
-            Ok(block_terminated(out, target))
-        }
-        None => Ok(String::new()),
+    // A dropped statement is empty here: there is no `;` to leave out.
+    let (out, _) = compatible_statements(sql, target, opts)?;
+    let out = out.into_iter().next().flatten().unwrap_or_default();
+    Ok(block_terminated(out, target))
+}
+
+#[cfg(feature = "sqlrender")]
+/// The error for OHDSI SQL or HANA input to `target`, which is not a SqlRender dialect (HANA).
+pub(crate) fn not_a_sqlrender_target(target: Engine) -> TranslateError {
+    TranslateError::Unsupported {
+        construct: "OHDSI SQL or HANA input (HANA is a target of DuckDB input only)".to_string(),
+        target: target.name().to_string(),
     }
 }
 
 #[cfg(feature = "sqlrender")]
-fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCtx, TranslateError> {
-    if target == TargetDialect::Hana {
-        return Err(TranslateError::Unsupported {
-            construct: "OHDSI SQL or HANA input (HANA is a target of DuckDB input only)"
-                .to_string(),
-            target: target.name().to_string(),
-        });
+/// The per-call context of the OHDSI and HANA paths for `target`: its session id checked, its
+/// temp prefix. A target that is not a SqlRender dialect is [`not_a_sqlrender_target`].
+pub(crate) fn context(
+    target: TargetDialect,
+    opts: &TranslateOptions,
+) -> Result<crate::ast::TransformCtx, TranslateError> {
+    if crate::ast::engines::profile(target).target.is_none() {
+        return Err(not_a_sqlrender_target(target));
     }
     let session_id = match &opts.session_id {
         Some(id) => {
@@ -262,7 +196,7 @@ fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCt
         }
         None => global_session_id().to_string(),
     };
-    Ok(TransformCtx {
+    Ok(crate::ast::TransformCtx {
         session_id,
         temp_prefix: temp_prefix(opts),
         target,
@@ -274,50 +208,27 @@ fn context(target: TargetDialect, opts: &TranslateOptions) -> Result<TransformCt
 }
 
 /// [`translate`] for any target that has a profile, supported or not (unit tests of targets
-/// still being brought up).
+/// still being brought up; [`translate`] itself does not check).
 #[cfg(all(test, feature = "sqlrender"))]
 pub(crate) fn translate_any_target(
     sql: &str,
     target: TargetDialect,
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
-    let (out, terminated) = statements_with(sql, &context(target, opts)?)?;
-    Ok(join(out, terminated))
+    translate(sql, target, opts)
 }
 
 #[cfg(feature = "sqlrender")]
-fn translate_one(
-    stmt: &str,
-    terminated: bool,
-    ctx: &TransformCtx,
-    n: usize,
-) -> Result<Kept, TranslateError> {
-    let (hint_lines, body) = hints::extract_hints(stmt);
-    let hint_lines = hints::kept(&hint_lines, ctx.target);
-    if body.trim().is_empty() {
-        return Ok(Some(hints::reattach(&hint_lines, String::new())));
-    }
-    let ctx = TransformCtx {
-        hints: hint_lines.clone(),
-        terminated,
-        ..ctx.clone()
-    };
-    let translated = guarded(|| ast::translate_statement(&body, &ctx, n))??;
-    if translated.is_empty() && hint_lines.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(hints::reattach(&hint_lines, translated)))
-}
-
-#[cfg(feature = "sqlrender")]
-/// Test hook: one statement through the `"ohdsi"` dialect with an empty OHDSI pipeline.
+/// Test hook: one statement through the `"ohdsi"` dialect with no OHDSI transform
+/// (`Stages::EMPTY`).
 #[doc(hidden)]
 pub fn __translate_statement_empty_pipeline(
     stmt: &str,
     target: TargetDialect,
 ) -> Result<String, TranslateError> {
     let ctx = context(target, &TranslateOptions::default())?;
-    guarded(|| ast::translate_statement_with(stmt, &ctx, ast::Pipeline::EMPTY, 1))?
+    let plan = pipeline::ohdsi_plan(target, pipeline::Stages::EMPTY);
+    guarded(|| crate::ast::translate_statement_with(stmt, &ctx, &plan, 1))?
 }
 
 thread_local! {

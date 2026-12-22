@@ -358,8 +358,10 @@ pub use params::{DuckDbParamType, ParamRule, ParamValue, PushdownSql, MAX_TEXT_P
 
 use super::is_parse_error;
 use super::params::place::place;
+use super::pipeline::{record, Plan, Stage};
+use super::spelling::normalise_pair;
 use crate::error::TranslateError;
-use polyglot_sql::{DialectType, Expression};
+use polyglot_sql::Expression;
 use scope::Translator;
 use std::cell::Cell;
 
@@ -379,14 +381,22 @@ fn key(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
+/// The parse to bind stages of `plan` (DuckDB to HANA, [`EnginePath::Direct`]) on `sql`, as
+/// calls: DuckDB's parser, the one `SELECT` taken, the semantic pass ([`Translator`]), the
+/// pair's spelling ([`normalise_pair`]), and HANA's generator with each `?` placed
+/// ([`place`]).
+///
+/// [`EnginePath::Direct`]: super::pipeline::EnginePath::Direct
 pub(crate) fn translate(
     sql: &str,
+    plan: &Plan,
     catalog_alias: &str,
     default_schema: Option<&str>,
     catalog: &dyn HanaCatalog,
     params: &[DuckDbParamType],
 ) -> Result<PushdownSql> {
-    let statements = super::parse_builtin(sql, DialectType::DuckDB).map_err(|e| {
+    record(Stage::Parse);
+    let statements = super::parse_builtin(sql, plan.from.base).map_err(|e| {
         if is_parse_error(&e) {
             TranslateError::Parse {
                 statement: 1,
@@ -396,6 +406,8 @@ pub(crate) fn translate(
             super::engine_error(&e)
         }
     })?;
+    // DuckDB's reader needs no normalisation: the stage takes the statement's one `SELECT`.
+    record(Stage::SourceNormalise);
     let statement = match <[Expression; 1]>::try_from(statements) {
         Ok([statement]) => statement,
         Err(_) => return unsupported("DuckDB input of other than one statement"),
@@ -406,6 +418,7 @@ pub(crate) fn translate(
             statement.variant_name()
         ));
     };
+    record(Stage::Semantic);
     let translator = Translator {
         catalog_alias,
         default_schema,
@@ -415,15 +428,22 @@ pub(crate) fn translate(
         upper: Cell::new(false),
     };
     let (select, names) = translator.query(*select)?;
-    let hana = polyglot_sql::dialects::duckdb_to_hana(Expression::Select(Box::new(select)))
-        .map_err(|e| match e {
-            polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {
-                construct: feature,
-                target: TARGET.to_string(),
-            },
-            other => super::engine_error(&other),
-        })?;
-    let (sql, binds) = place(hana, DialectType::HANA)?;
+    record(Stage::Target);
+    let hana = normalise_pair(
+        Expression::Select(Box::new(select)),
+        plan.from.engine,
+        plan.to.engine,
+    )
+    .map_err(|e| match e {
+        polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {
+            construct: feature,
+            target: TARGET.to_string(),
+        },
+        other => super::engine_error(&other),
+    })?;
+    record(Stage::Generate);
+    record(Stage::Bind);
+    let (sql, binds) = place(hana, plan.to.base)?;
     // With any `upper` in the statement, every text parameter takes ASCII values only (see
     // "Case mapping"): a parameter may reach `upper` through a derived table, a `WITH` column
     // or an expression, which the AST does not trace back to it.
