@@ -5,7 +5,10 @@
 //! which the rest of this documentation describes; HANA SQL to DuckDB runs the same walker by
 //! that pair's rules, each engine reading its own tables (the catalog gives the source's types),
 //! HANA's `?` numbered for its reader first (`params::protect`), and the parameters written as
-//! the target reads them (`?`, or `$n` in order of appearance).
+//! the target reads them (`?`, or `$n` in order of appearance). A call is found by the
+//! source's names for it, whether its reader gives a typed node or a plain function
+//! (`calls.rs`), and a `CAST` to a type in the source's own spelling is read by the source's
+//! type facts (`expr.rs` `engine_cast_type`).
 //!
 //! The statement is parsed by polyglot's DuckDB reader and rebuilt node by node; what is
 //! rebuilt then goes through polyglot's DuckDB → HANA rewrites
@@ -326,6 +329,7 @@
 //! `NULLS LAST`.
 
 mod build;
+mod calls;
 mod expr;
 mod params;
 pub(crate) mod regex;
@@ -415,12 +419,16 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
             super::engine_error(&e)
         }
     })?;
-    // The source's reader needs no normalisation: the stage takes the statement's one `SELECT`.
+    // The stage takes the statement's one `SELECT`, its calls in the walker's nodes.
     record(Stage::SourceNormalise);
     let statement = match <[Expression; 1]>::try_from(statements) {
         Ok([statement]) => statement,
         Err(_) => return translator.decline("input of other than one statement"),
     };
+    // A call the reader gives as a plain function, as the typed node the walker reads
+    // (`calls.rs`).
+    let statement = crate::stack::grow(|| translator.typed_calls(statement))
+        .map_err(|e| super::engine_error(&e))?;
     let Expression::Select(select) = statement else {
         return translator.decline(format!(
             "{} statement (only SELECT)",

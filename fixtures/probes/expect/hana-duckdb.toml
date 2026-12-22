@@ -62,16 +62,14 @@
 "ilike" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
 "ilike-unicode" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
 "ilike-unicode-accent" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
-"lower" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"upper" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"lower" = { declines = "HANA function Lower of [] (unverified)" }
+"upper" = { declines = "HANA function Upper of [] (unverified)" }
 "length" = { declines = "HANA function LENGTH (no verified DuckDB mapping)" }
 "substring" = { declines = "HANA function SUBSTRING (no verified DuckDB mapping)" }
 "replace" = { declines = "HANA function REPLACE (no verified DuckDB mapping)" }
 "date-trunc-year" = { declines = "HANA function ADD_DAYS (no verified DuckDB mapping)" }
 "date-trunc-month-timestamp" = { declines = "HANA function ADD_DAYS (no verified DuckDB mapping)" }
-"year" = { declines = "HANA function YEAR (no verified DuckDB mapping)" }
 "date-diff-day" = { declines = "HANA function DAYS_BETWEEN (no verified DuckDB mapping)" }
-"coalesce" = { declines = "HANA function COALESCE (no verified DuckDB mapping)" }
 "window-row-number" = { declines = "HANA row_number() whose order is not total (ties numbered in any order)" }
 "window-row-number-ties" = { declines = "HANA row_number() whose order is not total (ties numbered in any order)" }
 "limit-double-key" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
@@ -89,7 +87,7 @@
 "decimal-division" = { declines = "HANA CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
 "concat-over-5000" = { declines = "HANA concat expression (no verified DuckDB mapping)" }
 "replace-over-5000" = { declines = "HANA function REPLACE (no verified DuckDB mapping)" }
-"upper-lower-non-ascii" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"upper-lower-non-ascii" = { declines = "HANA function Upper of [] (unverified)" }
 "ilike-sharp-s" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
 "ilike-umlaut" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
 "length-substring-non-bmp" = { declines = "HANA function LENGTH (no verified DuckDB mapping)" }
@@ -120,7 +118,7 @@
 "tinyint-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "tinyint-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "tinyint-avg" = { declines = "HANA avg of Int(Narrow)" }
-"tinyint-coalesce-int" = { declines = "HANA function COALESCE (no verified DuckDB mapping)" }
+"tinyint-coalesce-int" = { declines = "coalesce of [" }
 "smallint-arithmetic" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "real-vs-literal" = { declines = "HANA comparison of Real and Int(Narrow) (HANA and DuckDB convert differently)" }
 "real-arithmetic" = { declines = "HANA arithmetic on Real and Real" }
@@ -135,7 +133,6 @@
 "varchar-order" = { declines = "HANA ORDER BY Text" }
 "time-cast-varchar" = { declines = "HANA CAST of Unknown to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 "time-vs-literal" = { declines = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)" }
-"seconddate-cast-date" = { declines = "HANA function YEAR (no verified DuckDB mapping)" }
 "timestamp-cast-date-diff" = { declines = "HANA function DAYS_BETWEEN (no verified DuckDB mapping)" }
 "boolean-min-max" = { declines = "HANA min of Boolean" }
 "signed-zero-negate" = { declines = "HANA unary - of a DOUBLE (HANA negates 0.0 to 0.0, DuckDB to -0.0)" }
@@ -206,127 +203,125 @@
 "inner-order-where-in" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
 "inner-order-where-exists" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
 "inner-order-not-output" = { declines = "HANA ORDER BY of a WITH query or derived table on other than its output columns" }
-"upper-map" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"lower-map" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"upper-dotless-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-dotless-i-word" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-long-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-sharp-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-ligatures" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-compatibility" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-dotted-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-kelvin" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"lower-dotted-i" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"lower-kelvin" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"lower-dotless-i-long-s" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"lower-sharp-s" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"lower-compatibility" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"upper-non-bmp" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-literal-reversed" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-literal-parens" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-neq" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-not" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-not-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-empty" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-trailing-space" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-null-case" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"lower-literal" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"lower-non-ascii" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"upper-cast-integer" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-coalesce" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-case-subject" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-corpus-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-in-join" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-constant" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-two-columns" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-column" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-non-ascii-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-inequality" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-like" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-in-subquery" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-in-column" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-group-by" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-order-by" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-date" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-timestamp" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"lower-literal-only" = { declines = "HANA function LOWER (no verified DuckDB mapping)" }
-"upper-cm-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-not-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-neq" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-not" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-reversed" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-upper-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-join-on" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-left-join-on" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-having" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-case-order-by" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-case-group-by" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-aggregate" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-in-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-not-in-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-neq-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-not-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-reversed-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-upper-literal-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-join-on-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-left-join-on-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-having-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-case-order-by-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-case-group-by-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-aggregate-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-map-row" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-lower-case-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-lower-case-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-lower-case-not-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-lower-of-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"upper-cm-mixed-case" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-text-coalesce" = { declines = "HANA function COALESCE (no verified DuckDB mapping)" }
-"param-text-coalesce-null" = { declines = "HANA function COALESCE (no verified DuckDB mapping)" }
+"upper-map" = { declines = "HANA function Upper of [] (unverified)" }
+"lower-map" = { declines = "HANA function Lower of [] (unverified)" }
+"upper-dotless-i" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-dotless-i-word" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-long-s" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-ligatures" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-compatibility" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-dotted-i" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-kelvin" = { declines = "HANA function Upper of [] (unverified)" }
+"lower-dotted-i" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-kelvin" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-dotless-i-long-s" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-sharp-s" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-compatibility" = { declines = "HANA function Lower of [] (unverified)" }
+"upper-non-bmp" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-literal-reversed" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-literal-parens" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-neq" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-not" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-not-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-empty" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-trailing-space" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-null-case" = { declines = "HANA function Upper of [] (unverified)" }
+"lower-literal" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-non-ascii" = { declines = "HANA function Lower of [] (unverified)" }
+"upper-cast-integer" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-coalesce" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-case-subject" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-corpus-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-in-join" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-constant" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-two-columns" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-column" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-non-ascii-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-inequality" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-like" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-in-subquery" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-in-column" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-group-by" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-order-by" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-date" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-timestamp" = { declines = "HANA function Upper of [] (unverified)" }
+"lower-literal-only" = { declines = "HANA function Lower of [] (unverified)" }
+"upper-cm-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-not-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-neq" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-not" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-reversed" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-upper-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-join-on" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-left-join-on" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-having" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-case-order-by" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-case-group-by" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-aggregate" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-in-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-not-in-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-neq-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-not-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-reversed-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-upper-literal-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-join-on-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-left-join-on-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-having-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-case-order-by-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-case-group-by-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-aggregate-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-map-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-lower-case-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-lower-case-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-lower-case-not-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-lower-of-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-mixed-case" = { declines = "HANA function Upper of [] (unverified)" }
 "param-int-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "param-avg" = { declines = "HANA avg of Int(Narrow)" }
 "param-avg-null" = { declines = "HANA avg of Int(Narrow)" }
-"param-upper-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-ss" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-kelvin" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-k" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-fi" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-ff" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-st" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-sugar" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-ss-capital" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-i-capital" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-istanbul" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-strasse" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-empty" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-null" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-row-table" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-reversed" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-neq" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-not" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-not-in" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-case" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-join-on" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-having" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-corpus" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-both" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-of-value" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-of-value-sharp-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-of-value-kelvin" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-dotted-capital-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-dotless-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-sharp-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-kelvin-sign" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-long-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-ligature-fi" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"param-upper-i" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-ss" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-kelvin" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-k" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-fi" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-ff" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-st" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-sugar" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-ss-capital" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-i-capital" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-istanbul" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-strasse" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-empty" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-null" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-row-table" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-reversed" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-neq" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-not" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-in" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-not-in" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-case" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-join-on" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-having" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-corpus" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-both" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-kelvin" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-dotted-capital-i" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-dotless-i" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-kelvin-sign" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-long-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-ligature-fi" = { declines = "HANA function Upper of [] (unverified)" }
 "param-limit" = { declines = "HANA LIMIT other than an INTEGER literal" }
 "param-offset" = { declines = "HANA OFFSET other than an INTEGER literal" }
 "param-order-by" = { declines = "HANA parameter as a GROUP BY or ORDER BY item (HANA may read it as a position)" }
 "param-group-by" = { declines = "HANA parameter as a GROUP BY or ORDER BY item (HANA may read it as a position)" }
-"param-upper-bare" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"param-upper-bare" = { declines = "HANA function Upper of [] (unverified)" }
 "param-text-order" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, DuckDB UTF-8)" }
 "param-like" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
 "param-text-vs-int" = { declines = "HANA comparison of Int(Narrow) and Text (HANA and DuckDB convert differently)" }
@@ -334,21 +329,21 @@
 "param-other-type" = { declines = "HANA parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
 "param-hugeint" = { declines = "HANA parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
 "param-untyped" = { declines = "numbered parameter $2 in HANA input" }
-"param-upper-of-value-ligature-fi" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-of-value-long-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-of-value-dotted-capital-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-of-value-capital-sharp-s" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-of-value-fullwidth-a" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-of-value-ascii" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"param-upper-of-value-ligature-fi" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-long-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-dotted-capital-i" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-capital-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-fullwidth-a" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-ascii" = { declines = "HANA function Upper of [] (unverified)" }
 "param-regexp-subject-kelvin" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "param-regexp-subject-long-s" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "param-regexp-subject-null" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"param-upper-derived-ascii" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-derived-ligature" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-with-long-s" = { declines = "HANA function COALESCE (no verified DuckDB mapping)" }
-"param-upper-vs-column" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-vs-lower-case-literal" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
-"param-upper-vs-bare-parameter" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
+"param-upper-derived-ascii" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-derived-ligature" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-with-long-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-vs-column" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-vs-lower-case-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-vs-bare-parameter" = { declines = "HANA function Upper of [] (unverified)" }
 "param-group-by-expression" = { declines = "HANA parameter in a GROUP BY item" }
 "param-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "cast-bigint-to-integer-bounds" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }

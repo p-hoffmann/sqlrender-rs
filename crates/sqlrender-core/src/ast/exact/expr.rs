@@ -1321,7 +1321,8 @@ impl Scope<'_, '_> {
     }
 
     /// A call polyglot reads as a plain function, found by the source's names for it
-    /// (`FunctionFact::names`): `regexp_matches`, `date_trunc`, `date_diff`.
+    /// (`Translator::function_id`): `regexp_matches`, `date_trunc`, `date_diff`. One the
+    /// walker reads as a typed node is that node already (`calls.rs`).
     pub(super) fn function(
         &self,
         f: polyglot_sql::expressions::Function,
@@ -1332,12 +1333,7 @@ impl Scope<'_, '_> {
             return self.tr.decline(format_args!("function {name}"));
         }
         let pair = self.tr.pair;
-        let id = pair
-            .from
-            .functions
-            .iter()
-            .find(|x| x.names.iter().any(|n| *n == name))
-            .map(|x| x.id);
+        let id = self.tr.function_id(&f.name);
         let count = f.args.len();
         if id == Some(FnId::RegexpMatch) && matches!(count, 2 | 3) {
             return self.regexp_matches(f.args, clause, &name);

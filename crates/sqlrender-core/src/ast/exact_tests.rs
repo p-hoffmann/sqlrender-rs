@@ -86,9 +86,9 @@ mod gaps {
     };
     use crate::error::TranslateError;
 
-    /// Schema `CDM` (DuckDB's `cdm`) with `PERSON(PERSON_ID BIGINT, YEAR_OF_BIRTH INTEGER)`,
-    /// the source's types the same, and `CODES(CODE)`: an `INTEGER` on the target that the
-    /// source holds as text.
+    /// Schema `CDM` (DuckDB's `cdm`) with `PERSON(PERSON_ID BIGINT, YEAR_OF_BIRTH INTEGER)` and
+    /// `EVENTS(ID INTEGER, S VARCHAR, D DATE)`, the source's types the same, and `CODES(CODE)`:
+    /// an `INTEGER` on the target that the source holds as text.
     struct Cdm;
 
     impl Catalog for Cdm {
@@ -112,6 +112,19 @@ mod gaps {
                     columns: vec![
                         column("person_id", "BIGINT", int(64)),
                         column("year_of_birth", "INTEGER", int(32)),
+                    ],
+                })
+            } else if name.eq_ignore_ascii_case("events") {
+                let text = NType::Text {
+                    max_units: None,
+                    fixed: false,
+                };
+                Some(Table {
+                    name: "events".to_string(),
+                    columns: vec![
+                        column("id", "INTEGER", int(32)),
+                        column("s", "VARCHAR", text),
+                        column("d", "DATE", NType::Date),
                     ],
                 })
             } else if name.eq_ignore_ascii_case("codes") {
@@ -269,6 +282,23 @@ mod gaps {
                 }
                 other => panic!("{sql}: {other:?}"),
             }
+        }
+    }
+
+    /// HANA's reader gives `COALESCE`, `YEAR`, `MONTH` and `DAYOFMONTH` as plain functions
+    /// where DuckDB's gives typed nodes (`coalesce`, `year`, …): found by HANA's names for
+    /// them, they translate as DuckDB's do (`coalesce`, `year`). A function the walker has no
+    /// mapping for still declines (`LENGTH`).
+    #[test]
+    fn gap_function_shapes() {
+        let sql = r#"SELECT "ID", COALESCE("S", 'x') AS "C", YEAR("D") AS "Y", MONTH("D") AS "M", DAYOFMONTH("D") AS "DD" FROM "CDM"."EVENTS""#;
+        walked(sql, ParamStyle::Question).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        let length = r#"SELECT "ID", LENGTH("S") AS "L" FROM "CDM"."EVENTS""#;
+        match walked(length, ParamStyle::Question) {
+            Err(TranslateError::Unsupported { construct, .. }) => {
+                assert!(construct.contains("function LENGTH"), "{construct}")
+            }
+            other => panic!("{length}: {other:?}"),
         }
     }
 }
