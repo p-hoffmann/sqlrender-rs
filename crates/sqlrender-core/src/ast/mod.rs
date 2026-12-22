@@ -150,6 +150,8 @@ pub(crate) mod engines;
 pub(crate) mod hana_dialect;
 #[cfg(feature = "sqlrender")]
 mod ohdsi_dialect;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+mod params;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod profile;
 #[cfg(feature = "sqlrender")]

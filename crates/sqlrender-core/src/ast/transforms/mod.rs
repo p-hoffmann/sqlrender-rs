@@ -72,7 +72,7 @@ pub(crate) const MARKERS: &[&str] = &[
     super::ohdsi_dialect::NOT_TRUE_PARKED,
     super::ohdsi_dialect::NOT_FALSE_PARKED,
     super::ohdsi_dialect::LATERAL_ON_TRUE,
-    super::hana_dialect::PLACEHOLDER_MARK,
+    super::params::protect::PLACEHOLDER_MARK,
 ];
 
 #[cfg(test)]
