@@ -6,6 +6,8 @@
 # PROBE_ENGINES fails the run.
 #   - an engine's own files (engine/semantics/<e>.rs, probe/exec_<e>.rs, fixtures/probes/seed/<e>.sql,
 #     fixtures/probes/expect/*<e>*.toml) select that engine;
+#   - DuckDB's own files (semantics/duckdb.rs, exec_duckdb.rs, seed/duckdb.sql) and pairs.toml,
+#     the reference side of every pair, select every engine (`duckdb` itself is never listed);
 #   - the shared machinery (other files under engine/, ast/exact/, ast/pipeline/, ast/params/,
 #     the probe runner, format, cells and mod, tests/probes.rs, probes.jsonl, Cargo.lock) selects every engine;
 #   - anything else selects none: `[]`.
@@ -37,12 +39,14 @@ declare -A hit=()
 classify() {
   local path=$1 e b
   case "$path" in
-    "$crate"/src/engine/semantics/mod.rs) all=1 ;;
+    # DuckDB is the reference side of every pair: its files select every engine.
+    "$crate"/src/engine/semantics/mod.rs | "$crate"/src/engine/semantics/duckdb.rs) all=1 ;;
     "$crate"/src/engine/semantics/*.rs)
       e=$(basename "$path" .rs); hit[$e]=1 ;;
     "$crate"/src/engine/*) all=1 ;;
     "$crate"/src/ast/exact/* | "$crate"/src/ast/pipeline/* | "$crate"/src/ast/params/*) all=1 ;;
     "$probe_dir"/runner.rs | "$probe_dir"/format.rs | "$probe_dir"/cells.rs | "$probe_dir"/mod.rs | "$crate"/tests/probes.rs) all=1 ;;
+    "$probe_dir"/exec_duckdb.rs | fixtures/probes/seed/duckdb.sql | fixtures/probes/pairs.toml) all=1 ;;
     "$probe_dir"/exec_*.rs)
       e=$(basename "$path" .rs); e=${e#exec_}
       case "$e" in postgres) e=postgresql ;; mssql) e=sqlserver ;; esac

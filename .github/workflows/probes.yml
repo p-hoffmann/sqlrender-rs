@@ -14,6 +14,9 @@ on:
   schedule:
     - cron: "0 2 * * *"
 
+permissions:
+  contents: read
+
 env:
   CARGO_BUILD_JOBS: 4
 
@@ -35,11 +38,19 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             engines=$(tools/probes/touched_engines.sh "$BASE_SHA")
           elif [ "$EVENT" = workflow_dispatch ] && [ "$REQUESTED" != all ]; then
-            # A comma list of slugs, as a JSON array.
-            case "$REQUESTED" in
-              *[!a-z,]* | "") echo "engines: lower-case slugs separated by commas, or all"; exit 1 ;;
-            esac
-            engines=$(printf '%s' "$REQUESTED" | sed 's/[^,][^,]*/"&"/g; s/^/[/; s/$/]/')
+            # A comma list of slugs, as a JSON array; only engines with an executor are valid.
+            set -f
+            known=$(tools/probes/touched_engines.sh all)
+            engines=
+            for e in $(printf '%s' "$REQUESTED" | tr ',' ' '); do
+              case "$known" in
+                *\"$e\"*) ;;
+                *) echo "engines: $e is not one of $known"; exit 1 ;;
+              esac
+              case ",$engines," in *,\"$e\",*) continue ;; esac
+              engines="${engines:+$engines,}\"$e\""
+            done
+            engines="[$engines]"
           else
             engines=$(tools/probes/touched_engines.sh all)
           fi
@@ -94,6 +105,7 @@ jobs:
           if [ -e crates/sqlrender-core/tests/common/probe/exec_postgres.rs ]; then
             engines="$engines,postgresql"
           fi
-          export PROBE_ENGINES="$engines,$ENGINE"
+          case ",$engines," in *,"$ENGINE",*) ;; *) engines="$engines,$ENGINE" ;; esac
+          export PROBE_ENGINES="$engines"
           export PROBE_SUMMARY="$GITHUB_STEP_SUMMARY"
           cargo test -p sqlrender-core --test probes -- --include-ignored --nocapture
