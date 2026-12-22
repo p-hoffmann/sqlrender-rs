@@ -1561,6 +1561,63 @@ fn probes_on_duckdb() {
     report("DuckDB → HANA probes, DuckDB only", &outcomes);
 }
 
+/// The translation of every probe, pinned byte for byte (never a parameter value): each later
+/// refactor must leave `fixtures/duckdb_to_hana/snapshot.txt` unchanged. Re-bless with
+/// `SNAPSHOT_BLESS=1` and review the diff.
+#[test]
+fn probe_translations_snapshot() {
+    let duck = duckdb_seeded();
+    let catalog = Catalog::like_hana(&duck);
+    let mut text = String::new();
+    for probe in probes() {
+        writeln!(text, "== {}", probe.id).unwrap();
+        match translate(&probe, &catalog) {
+            Ok(p) => {
+                writeln!(text, "{}", p.sql).unwrap();
+                let params: Vec<String> = p
+                    .params
+                    .iter()
+                    .map(|r| format!("{:?}/{}/{}", r.param_type, r.used, r.ascii))
+                    .collect();
+                writeln!(
+                    text,
+                    "columns={} binds={:?} params=[{}]",
+                    p.columns,
+                    p.binds,
+                    params.join(", ")
+                )
+                .unwrap();
+            }
+            Err(e) => writeln!(text, "error: {e}").unwrap(),
+        }
+    }
+    let path = fixture("snapshot.txt");
+    if std::env::var_os("SNAPSHOT_BLESS").is_some() {
+        std::fs::write(&path, &text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        return;
+    }
+    let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!("{path:?} is missing: bless it with SNAPSHOT_BLESS=1 and review the file")
+    });
+    if text != expected {
+        let now: Vec<&str> = text.split("\n== ").collect();
+        let then: Vec<&str> = expected.split("\n== ").collect();
+        let first = now
+            .iter()
+            .zip(then.iter())
+            .find(|(a, b)| a != b)
+            .map(|(a, _)| a.lines().next().unwrap_or("").trim_start_matches("== ").to_string())
+            .unwrap_or_else(|| "(probes added or removed)".to_string());
+        panic!(
+            "the DuckDB to HANA translations differ from {path:?}; first differing probe: \
+             {first} ({} probes now, {} in the snapshot); re-bless with SNAPSHOT_BLESS=1 if \
+             intended",
+            now.len(),
+            then.len()
+        );
+    }
+}
+
 /// trex reads HANA `DATE`, `SECONDDATE` and `TIMESTAMP` columns as `VARCHAR` text. A
 /// `TIMESTAMP` literal compared with such a column (the corpus's inlined `time` parameter,
 /// `d >= CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)`) is not converted by DuckDB:
