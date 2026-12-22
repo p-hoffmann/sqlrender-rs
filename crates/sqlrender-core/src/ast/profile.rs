@@ -1,16 +1,16 @@
-//! Target profiles: per SqlRender target, the polyglot dialect it is written through and the
-//! OHDSI transforms that run for it. The pipeline (`super::pipeline`), the write dialect
+//! Target sides: per SqlRender target, the OHDSI write dialect and the OHDSI transforms that
+//! run for it, one [`TargetSide`] each. The engine table (`super::engines`) holds them, with the
+//! polyglot dialect each is written through; the pipeline (`super::pipeline`), the write dialect
 //! (`super::polyglot_target`) and the write-dialect registration (`super::ohdsi_dialect`) all
-//! read this table; nothing else in the crate matches on the target to pick a pipeline.
+//! read them from there; nothing else in the crate matches on the target to pick a pipeline.
 
+use super::engines::TargetSide;
 use super::transforms::{
     bigquery, concat, containers, date_guard, dates, functions, hints, hive, impala, iris, netezza,
     oracle, postgresql, redshift, set_ops, snowflake, spark, spelling, sqlite, statements,
     temp_tables, tsql, types,
 };
-use super::{TextTransform, Transform};
-use crate::dialect::TargetDialect;
-use polyglot_sql::DialectType;
+use super::Transform;
 
 /// How a target gets SQL Server's `#temp` tables.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,27 +66,6 @@ pub(crate) enum TempDrop {
     Target,
 }
 
-/// Everything the pipeline needs to know about one target.
-#[derive(Debug)]
-pub(crate) struct TargetProfile {
-    /// The polyglot dialect the write dialect is based on.
-    pub base: DialectType,
-    /// The OHDSI write dialect's name: `"ohdsi-<name with spaces as ->"`.
-    pub writer: &'static str,
-    /// polyglot's built-in write dialect, for a transpile without the OHDSI hooks.
-    pub plain: &'static str,
-    /// How `#temp` tables are written (read by `temp_tables::rewrite`).
-    pub temp: TempStrategy,
-    /// Run on the statement text before parsing, in order.
-    pub text: &'static [TextTransform],
-    /// Run on the parsed T-SQL AST, before polyglot's own rewrites, in order.
-    pub source: &'static [Transform],
-    /// Run before the target dialect's own transform, in order.
-    pub pre_target: &'static [Transform],
-    /// Run right before generation, in order.
-    pub target: &'static [Transform],
-}
-
 /// The M1 source transforms (duckdb, trexdb, postgresql), in application order.
 const M1_SOURCE: &[Transform] = &[
     statements::check,
@@ -135,8 +114,7 @@ const POSTGRESQL_TARGET: &[Transform] = &[
 ];
 
 /// duckdb and trexdb.
-static DUCKDB: TargetProfile = TargetProfile {
-    base: DialectType::DuckDB,
+pub(crate) static DUCKDB: TargetSide = TargetSide {
     writer: "ohdsi-duckdb",
     plain: "duckdb",
     temp: TempStrategy::Native,
@@ -146,8 +124,7 @@ static DUCKDB: TargetProfile = TargetProfile {
     target: M1_TARGET,
 };
 
-static POSTGRESQL: TargetProfile = TargetProfile {
-    base: DialectType::PostgreSQL,
+pub(crate) static POSTGRESQL: TargetSide = TargetSide {
     writer: "ohdsi-postgresql",
     plain: "postgresql",
     temp: TempStrategy::Native,
@@ -163,8 +140,7 @@ static POSTGRESQL: TargetProfile = TargetProfile {
 /// polyglot skips the read dialect's transform when the write dialect has the same base
 /// (T-SQL → T-SQL), so the source hook never runs here: the source rewrites run as
 /// pre-target transforms, which see the tree as parsed.
-static SQLSERVER: TargetProfile = TargetProfile {
-    base: DialectType::TSQL,
+pub(crate) static SQLSERVER: TargetSide = TargetSide {
     writer: "ohdsi-sqlserver",
     plain: "tsql",
     temp: TempStrategy::Native,
@@ -187,8 +163,7 @@ static SQLSERVER: TargetProfile = TargetProfile {
 
 /// sqlite and sqlite extended; transforms tell them apart through `ctx.target` (see
 /// `transforms::sqlite`). Temp tables live in SQLite's `temp` schema.
-static SQLITE: TargetProfile = TargetProfile {
-    base: DialectType::SQLite,
+pub(crate) static SQLITE: TargetSide = TargetSide {
     writer: "ohdsi-sqlite",
     plain: "sqlite",
     temp: TempStrategy::Native,
@@ -231,8 +206,7 @@ static SQLITE: TargetProfile = TargetProfile {
 /// Redshift: the PostgreSQL passes where SqlRender's rules agree, with Redshift's own rules
 /// (see `transforms::redshift`); shared passes branch on `ctx.target` where it spells a rule
 /// differently. Temp tables keep their `#`; CTEs stay after `INSERT INTO` (no `unhoist`).
-static REDSHIFT: TargetProfile = TargetProfile {
-    base: DialectType::Redshift,
+pub(crate) static REDSHIFT: TargetSide = TargetSide {
     writer: "ohdsi-redshift",
     plain: "redshift",
     temp: TempStrategy::Native,
@@ -272,8 +246,7 @@ static REDSHIFT: TargetProfile = TargetProfile {
 /// Snowflake: SqlRender's Snowflake rules (see `transforms::snowflake`) with the shared passes
 /// where they agree. Temp tables get the session prefix; CTEs stay after `INSERT INTO` (no
 /// `unhoist`).
-static SNOWFLAKE: TargetProfile = TargetProfile {
-    base: DialectType::Snowflake,
+pub(crate) static SNOWFLAKE: TargetSide = TargetSide {
     writer: "ohdsi-snowflake",
     plain: "snowflake",
     temp: TempStrategy::Native,
@@ -308,8 +281,7 @@ static SNOWFLAKE: TargetProfile = TargetProfile {
 /// Oracle: SqlRender's Oracle rules (see `transforms::oracle`) with the shared passes where
 /// they agree. Temp tables are emulated (`<schema>.<session id>name`, see
 /// `transforms::temp_tables`); CTEs stay after `INSERT INTO` (no `unhoist`).
-static ORACLE: TargetProfile = TargetProfile {
-    base: DialectType::Oracle,
+pub(crate) static ORACLE: TargetSide = TargetSide {
     writer: "ohdsi-oracle",
     plain: "oracle",
     temp: TempStrategy::Emulated {
@@ -348,8 +320,7 @@ static ORACLE: TargetProfile = TargetProfile {
 /// Spark (Databricks): SqlRender's Spark rules (see `transforms::spark`) with the shared
 /// passes where they agree. Temp tables are emulated (`<schema>.<session id>name`, see
 /// `transforms::temp_tables`), on Delta tables; CTEs stay after `INSERT INTO` (no `unhoist`).
-static SPARK: TargetProfile = TargetProfile {
-    base: DialectType::Spark,
+pub(crate) static SPARK: TargetSide = TargetSide {
     writer: "ohdsi-spark",
     plain: "spark",
     temp: TempStrategy::Emulated {
@@ -391,8 +362,7 @@ static SPARK: TargetProfile = TargetProfile {
 /// BigQuery: SqlRender's `translatebigQuery` and its BigQuery rules (see `transforms::bigquery`)
 /// with the shared passes where they agree. Temp tables are emulated (`<schema>.<session
 /// id>name`, see `transforms::temp_tables`); CTEs stay after `INSERT INTO` (no `unhoist`).
-static BIGQUERY: TargetProfile = TargetProfile {
-    base: DialectType::BigQuery,
+pub(crate) static BIGQUERY: TargetSide = TargetSide {
     writer: "ohdsi-bigquery",
     plain: "bigquery",
     temp: TempStrategy::Emulated {
@@ -433,8 +403,7 @@ static BIGQUERY: TargetProfile = TargetProfile {
 /// Hive: SqlRender's hive rules (see `transforms::hive`) with the shared passes where they
 /// agree. Temp tables are Hive's own (`CREATE TEMPORARY TABLE`); CTEs stay after
 /// `INSERT INTO` (no `unhoist`).
-static HIVE: TargetProfile = TargetProfile {
-    base: DialectType::Hive,
+pub(crate) static HIVE: TargetSide = TargetSide {
     writer: "ohdsi-hive",
     plain: "hive",
     temp: TempStrategy::Native,
@@ -471,8 +440,7 @@ static HIVE: TargetProfile = TargetProfile {
 /// they agree, written through polyglot's Hive (with the Hive writer's settings). Temp tables
 /// are emulated (`<schema>.<session id>name`, see `transforms::temp_tables`), without a drop
 /// first; a global temp name stays as written. CTEs stay after `INSERT INTO` (no `unhoist`).
-static IMPALA: TargetProfile = TargetProfile {
-    base: DialectType::Hive,
+pub(crate) static IMPALA: TargetSide = TargetSide {
     writer: IMPALA_WRITER,
     plain: "hive",
     temp: TempStrategy::Emulated {
@@ -520,8 +488,7 @@ pub(crate) const IRIS_WRITER: &str = "ohdsi-iris";
 /// Netezza: SqlRender's netezza rules (see `transforms::netezza`) with the shared passes where
 /// they agree, written through polyglot's PostgreSQL. Temp tables are Netezza's own (`#`
 /// dropped, `CREATE TEMP TABLE`); CTEs stay after `INSERT INTO` (no `unhoist`).
-static NETEZZA: TargetProfile = TargetProfile {
-    base: DialectType::PostgreSQL,
+pub(crate) static NETEZZA: TargetSide = TargetSide {
     writer: NETEZZA_WRITER,
     plain: "postgresql",
     temp: TempStrategy::Native,
@@ -559,8 +526,7 @@ static NETEZZA: TargetProfile = TargetProfile {
 /// (`<schema>.<session id>name`, see `transforms::temp_tables`), the schema before every `#`
 /// as SqlRender's text rule writes it, and made by `CREATE GLOBAL TEMPORARY TABLE`; CTEs stay
 /// before `INSERT INTO` (`unhoist`), as SqlRender keeps them.
-static IRIS: TargetProfile = TargetProfile {
-    base: DialectType::Generic,
+pub(crate) static IRIS: TargetSide = TargetSide {
     writer: IRIS_WRITER,
     plain: "generic",
     temp: TempStrategy::Emulated {
@@ -600,57 +566,22 @@ static IRIS: TargetProfile = TargetProfile {
     ],
 };
 
-/// Every profile once, e.g. to register each write dialect.
-pub(crate) static PROFILES: [&TargetProfile; 13] = [
-    &DUCKDB,
-    &POSTGRESQL,
-    &SQLSERVER,
-    &SQLITE,
-    &REDSHIFT,
-    &SNOWFLAKE,
-    &ORACLE,
-    &SPARK,
-    &BIGQUERY,
-    &HIVE,
-    &IMPALA,
-    &NETEZZA,
-    &IRIS,
-];
-
-/// The profile for `t`: every SqlRender dialect has one ([`TargetDialect::Hana`] is not one).
-pub(crate) fn profile(t: TargetDialect) -> &'static TargetProfile {
-    use TargetDialect as T;
-    match t {
-        T::DuckDb | T::TrexDb => &DUCKDB,
-        T::PostgreSql => &POSTGRESQL,
-        T::SqlServer | T::Pdw | T::Synapse => &SQLSERVER,
-        T::Sqlite | T::SqliteExtended => &SQLITE,
-        T::Redshift => &REDSHIFT,
-        T::Snowflake => &SNOWFLAKE,
-        T::Oracle => &ORACLE,
-        T::Spark => &SPARK,
-        T::BigQuery => &BIGQUERY,
-        T::Hive => &HIVE,
-        T::Impala => &IMPALA,
-        T::Netezza => &NETEZZA,
-        T::Iris => &IRIS,
-        // Not a SqlRender dialect: `translate::context` rejects it before any profile is used.
-        T::Hana => unreachable!("HANA is a target of DuckDB input only"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::engines::target_side;
     use crate::ast::transforms::test_util::tr;
+    use crate::dialect::TargetDialect;
+    use polyglot_sql::DialectType;
 
     #[test]
     fn every_target_has_a_profile() {
         for t in crate::supported_dialects() {
-            let p = profile(*t);
+            let p = target_side(*t);
+            let base = crate::ast::engines::profile(*t).base;
             // The T-SQL family's source rewrites run before the target (see SQLSERVER).
             assert!(
-                !p.source.is_empty() || p.base == DialectType::TSQL,
+                !p.source.is_empty() || base == DialectType::TSQL,
                 "{}",
                 t.name()
             );
@@ -658,8 +589,8 @@ mod tests {
         }
         // trexdb translates exactly like duckdb.
         assert!(std::ptr::eq(
-            profile(TargetDialect::TrexDb),
-            profile(TargetDialect::DuckDb)
+            target_side(TargetDialect::TrexDb),
+            target_side(TargetDialect::DuckDb)
         ));
     }
 
@@ -728,7 +659,7 @@ mod tests {
         );
         assert_eq!(spark("DROP TABLE #t;"), "DROP TABLE abcdefght;");
         assert_eq!(
-            profile(TargetDialect::Spark).temp,
+            target_side(TargetDialect::Spark).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::IfExists,
                 global: TempGlobal::Emulated,
@@ -762,7 +693,7 @@ mod tests {
              select abcdefghabcdefghg.a from abcdefghabcdefghg;"
         );
         assert_eq!(
-            profile(TargetDialect::BigQuery).temp,
+            target_side(TargetDialect::BigQuery).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::IfExists,
                 global: TempGlobal::Emulated,
@@ -820,7 +751,7 @@ mod tests {
             "CREATE TABLE ##g (a INT);\nSELECT ##g.a FROM ##g;"
         );
         assert_eq!(
-            profile(TargetDialect::Impala).temp,
+            target_side(TargetDialect::Impala).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::Keep,
                 global: TempGlobal::AsWritten,
@@ -878,7 +809,7 @@ mod tests {
             hive("CREATE TABLE ##g (a INT); SELECT ##g.a FROM ##g; DROP TABLE ##g;"),
             "CREATE TEMPORARY TABLE IF NOT EXISTS g (a INT);\nSELECT g.a FROM g;\nDROP TABLE g;"
         );
-        assert_eq!(profile(TargetDialect::Hive).temp, TempStrategy::Native);
+        assert_eq!(target_side(TargetDialect::Hive).temp, TempStrategy::Native);
     }
 
     /// SqlRender 1.20.0's iris output (fixtures `test-translate-iris:9`, `:22`, `:23`, the
@@ -974,7 +905,7 @@ mod tests {
             "SELECT * FROM s.ts.abcdefght;"
         );
         assert_eq!(
-            profile(TargetDialect::Iris).temp,
+            target_side(TargetDialect::Iris).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::Target,
                 global: TempGlobal::Emulated,
@@ -987,7 +918,7 @@ mod tests {
     fn writer_names_are_registered() {
         crate::ast::ohdsi_dialect::ensure_registered().unwrap();
         for t in TargetDialect::all() {
-            let p = profile(*t);
+            let p = target_side(*t);
             assert!(
                 polyglot_sql::Dialect::get_by_name(p.writer).is_some(),
                 "{}: writer {} is not registered",
@@ -1017,17 +948,17 @@ mod tests {
             TargetDialect::Snowflake,
             TargetDialect::Oracle,
         ] {
-            let _ = profile(t);
+            let _ = target_side(t);
         }
         for (a, b) in [
             (TargetDialect::Pdw, TargetDialect::SqlServer),
             (TargetDialect::Synapse, TargetDialect::SqlServer),
             (TargetDialect::SqliteExtended, TargetDialect::Sqlite),
         ] {
-            assert!(std::ptr::eq(profile(a), profile(b)));
+            assert!(std::ptr::eq(target_side(a), target_side(b)));
         }
         assert_eq!(
-            profile(TargetDialect::Oracle).temp,
+            target_side(TargetDialect::Oracle).temp,
             TempStrategy::Emulated {
                 drop: TempDrop::Target,
                 global: TempGlobal::AsWritten,

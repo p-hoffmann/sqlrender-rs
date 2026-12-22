@@ -32,7 +32,8 @@
 //! one made here in the same session are the same table. Oracle 12.2 and later allow 128-byte
 //! names; on older versions a name over 30 bytes fails there, as SqlRender's does.
 
-use crate::ast::profile::{profile, TempDrop, TempGlobal, TempPrefix, TempStrategy};
+use crate::ast::engines::target_side;
+use crate::ast::profile::{TempDrop, TempGlobal, TempPrefix, TempStrategy};
 use crate::ast::TransformCtx;
 use polyglot_sql::expressions::{Identifier, TableRef};
 use polyglot_sql::traversal::transform_all;
@@ -78,7 +79,7 @@ pub(crate) fn rewrite(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Result
 
 /// The target's [`TempDrop`], [`TempGlobal`] and [`TempPrefix`] if it emulates temp tables.
 fn emulated_strategy(ctx: &TransformCtx) -> Option<(TempDrop, TempGlobal, TempPrefix)> {
-    match profile(ctx.target).temp {
+    match target_side(ctx.target).temp {
         TempStrategy::Emulated {
             drop,
             global,

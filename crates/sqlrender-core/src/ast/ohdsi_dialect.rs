@@ -42,13 +42,14 @@
 //!
 //! polyglot runs the *target* dialect's `preprocess` + per-node transform after its
 //! cross-dialect normalisation, then generates. A write dialect based on a built-in dialect
-//! (the profile's `base`) with `preprocess_fn` = OHDSI pre-target pipeline, built-in target
+//! (the engine profile's `base`) with `preprocess_fn` = OHDSI pre-target pipeline, built-in target
 //! transform, then the OHDSI target pipeline, and `transform_fn` = identity therefore sees
 //! exactly the tree the generator will print. Its generator settings differ from the built-in
 //! ones only where SqlRender's spelling is equally valid on the target (see
 //! [`writer_settings`]).
 
-use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER, PROFILES};
+use super::engines::{target_sides, ENGINES};
+use super::profile::{IMPALA_WRITER, IRIS_WRITER, NETEZZA_WRITER};
 use super::Side;
 use crate::TargetDialect;
 use polyglot_sql::expressions::{
@@ -65,7 +66,7 @@ pub(super) const NAME: &str = "ohdsi";
 /// Whether `name` is one of the dialects this module registers with polyglot.
 pub(super) fn is_internal(name: &str) -> bool {
     std::iter::once(NAME)
-        .chain(PROFILES.iter().map(|p| p.writer))
+        .chain(target_sides().map(|s| s.writer))
         .any(|n| n.eq_ignore_ascii_case(name))
 }
 
@@ -76,9 +77,10 @@ pub(super) fn ensure_registered() -> polyglot_sql::Result<()> {
     REGISTERED
         .get_or_init(|| {
             register_reader()?;
-            PROFILES
+            ENGINES
                 .iter()
-                .try_for_each(|p| register_writer(p.writer, p.base))
+                .filter_map(|p| p.target.map(|s| (s.writer, p.base)))
+                .try_for_each(|(writer, base)| register_writer(writer, base))
         })
         .clone()
         .map_err(polyglot_sql::Error::Internal)
@@ -503,7 +505,7 @@ mod tests {
     /// markers and parses as the target's SQL.
     #[test]
     fn boolean_literals_are_the_targets() {
-        use crate::ast::profile::profile;
+        use crate::ast::engines::target_side;
         use crate::TargetDialect as T;
         assert_eq!(
             pg("INSERT INTO t (b) VALUES (TRUE)"),
@@ -540,7 +542,7 @@ mod tests {
             } else {
                 upper.contains("B = TRUE OR C = FALSE")
             };
-            let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+            let parses = polyglot_sql::parse_by_name(&out, target_side(*target).plain).is_ok();
             if !ok || !parses || out.contains("ohdsi") {
                 wrong.push(format!("{target:?}: {out}"));
             }
@@ -606,7 +608,7 @@ mod tests {
     /// `1` / `0`. Every output is free of markers and parses as the target's SQL.
     #[test]
     fn boolean_tests_are_kept() {
-        use crate::ast::profile::profile;
+        use crate::ast::engines::target_side;
         use crate::TargetDialect as T;
         let sql =
             "SELECT a FROM t WHERE b IS TRUE AND c IS NOT TRUE OR d IS FALSE OR e IS NOT FALSE";
@@ -637,7 +639,7 @@ mod tests {
                 .iter()
                 .all(|ps| ps.iter().any(|p| upper.contains(p)))
             };
-            let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+            let parses = polyglot_sql::parse_by_name(&out, target_side(*target).plain).is_ok();
             if !ok || !parses || out.contains("ohdsi") {
                 wrong.push(format!("{target:?}: {out}"));
             }
@@ -652,7 +654,7 @@ mod tests {
     /// SQL.
     #[test]
     fn boolean_literal_forms_on_every_target() {
-        use crate::ast::profile::profile;
+        use crate::ast::engines::target_side;
         use crate::TargetDialect as T;
         let forms = [
             "SELECT a FROM t WHERE TRUE",
@@ -676,7 +678,7 @@ mod tests {
                 } else {
                     upper.contains("TRUE") && !upper.contains("1 = 1")
                 };
-                let parses = polyglot_sql::parse_by_name(&out, profile(*target).plain).is_ok();
+                let parses = polyglot_sql::parse_by_name(&out, target_side(*target).plain).is_ok();
                 if !literal || !parses || out.contains("ohdsi") || out.contains("<> 0") {
                     wrong.push(format!("{target:?}: {sql}\n  got {out}"));
                 }

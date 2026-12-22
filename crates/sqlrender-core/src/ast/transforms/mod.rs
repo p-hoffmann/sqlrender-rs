@@ -1,5 +1,5 @@
 //! OHDSI transforms. Which ones run for a target, and in which order, is its
-//! [`TargetProfile`](super::profile::TargetProfile).
+//! [`TargetSide`](super::engines::TargetSide).
 //!
 //! *Source* transforms run on the parsed T-SQL AST before polyglot's own tsql → target
 //! rewrites; *target* transforms run on polyglot's result right before generation (see the

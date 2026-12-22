@@ -41,6 +41,7 @@ pub mod bindings;
 mod check;
 #[cfg(feature = "sqlrender")]
 pub mod dialect;
+pub mod engine;
 pub mod error;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod hints;
@@ -67,7 +68,7 @@ pub use ast::duckdb_to_hana::{
 #[cfg(feature = "sqlrender")]
 pub use check::translate_check;
 #[cfg(feature = "sqlrender")]
-pub use dialect::{supported_dialects, temp_table_prefix, SourceDialect, TargetDialect};
+pub use dialect::{supported_dialects, temp_table_prefix, Engine, SourceDialect, TargetDialect};
 pub use error::{RenderError, TranslateError};
 #[cfg(feature = "sqlrender")]
 pub use options::{

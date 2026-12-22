@@ -269,7 +269,7 @@ fn question_marks(
     if count == 0 {
         return Ok(out);
     }
-    let tokens = Dialect::get(super::profile::profile(target).base).tokenize(&out)?;
+    let tokens = Dialect::get(super::engines::profile(target).base).tokenize(&out)?;
     let offsets = char_offsets(&out);
     let span =
         |t: &polyglot_sql::Token| Some((*offsets.get(t.span.start)?, *offsets.get(t.span.end)?));

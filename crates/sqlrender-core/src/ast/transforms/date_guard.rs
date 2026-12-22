@@ -476,8 +476,8 @@ pub(crate) fn as_written(e: Expression, ctx: &TransformCtx) -> polyglot_sql::Res
 mod tests {
     use super::*;
     use crate::ast::transforms::test_util::tr;
+    use crate::engine::Engine::*;
     use crate::TranslateOptions;
-    use TargetDialect::*;
 
     #[test]
     fn tsql_parts() {
