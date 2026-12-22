@@ -522,10 +522,13 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
     let Some(catalog) = opts.catalog else {
         return Err(engines::no_route(from, to));
     };
-    debug_assert_eq!(
-        (plan.from.engine, plan.to.engine),
-        (Engine::DuckDb, Engine::Hana)
-    );
+    // The one proven translation: never run it for another pair, whatever the plan says.
+    if (plan.from.engine, plan.to.engine) != (Engine::DuckDb, Engine::Hana) {
+        return Err(TranslateError::Engine(format!(
+            "internal error: the Exact stages of DuckDB to HANA planned for {} to {}",
+            plan.from.display, plan.to.display
+        )));
+    }
     if opts.view.name != views::TREX_HANA_SCAN.name {
         return Err(unsupported(
             format!(
@@ -546,6 +549,13 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
         return Err(unsupported(
             "Options::param_style other than Question in Exact mode (it writes each parameter \
              as `?`, with Translated::binds)",
+            to,
+        ));
+    }
+    if sqlrender_options_set(opts) {
+        return Err(unsupported(
+            "Options::sqlrender in Exact mode (SqlRender's options apply to OHDSI SQL and HANA \
+             input only)",
             to,
         ));
     }
@@ -585,6 +595,23 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
         columns: Some(pushdown.columns),
         mode: Mode::Exact,
     })
+}
+
+/// Whether `opts` sets any of SqlRender's options (its `param_style` aside, which is never
+/// read: [`Options::param_style`] is).
+#[cfg(all(feature = "duckdb-to-hana", feature = "sqlrender"))]
+fn sqlrender_options_set(opts: &Options<'_>) -> bool {
+    let unset = TranslateOptions {
+        param_style: opts.sqlrender.param_style,
+        ..TranslateOptions::default()
+    };
+    opts.sqlrender != unset
+}
+
+/// Without the `sqlrender` feature there are no SqlRender options.
+#[cfg(all(feature = "duckdb-to-hana", not(feature = "sqlrender")))]
+fn sqlrender_options_set(_opts: &Options<'_>) -> bool {
+    false
 }
 
 /// Without the `duckdb-to-hana` feature no pair has a proven translation.
@@ -731,6 +758,26 @@ mod tests {
                 Generate,
                 Bind
             ]
+        );
+    }
+
+    /// The Exact stages of DuckDB to HANA never run for another pair, even in a release build.
+    #[test]
+    fn direct_stages_refuse_another_pair() {
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            view: &views::TREX_HANA_SCAN,
+            output: OutputNames::Positional,
+            ..Options::default()
+        };
+        let plan = new_plan(Engine::Hana, Engine::DuckDb, Mode::Exact, Stages::direct());
+        assert_eq!(
+            run("SELECT 1 FROM DUMMY", &plan, &opts),
+            Err(TranslateError::Engine(
+                "internal error: the Exact stages of DuckDB to HANA planned for HANA to DuckDB"
+                    .to_string()
+            ))
         );
     }
 

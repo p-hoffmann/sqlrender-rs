@@ -562,3 +562,27 @@ fn params_outside_exact_are_declined() {
         ))
     );
 }
+
+/// Exact reads none of SqlRender's options: setting one is declined, not ignored (its
+/// `param_style` copy aside, which no mode reads).
+#[test]
+fn exact_declines_sqlrender_options() {
+    let sql = "select person_id from h.cdm.person";
+    let set = Options {
+        sqlrender: TranslateOptions::new().with_session_id("abcdefgh"),
+        ..exact(&Cdm, &[])
+    };
+    assert_eq!(
+        translate_between(sql, Engine::DuckDb, Engine::Hana, &set),
+        Err(unsupported(
+            "Options::sqlrender in Exact mode (SqlRender's options apply to OHDSI SQL and HANA \
+             input only)",
+            "hana",
+        ))
+    );
+    let style_only = Options {
+        sqlrender: TranslateOptions::new().with_param_style(ParamStyle::Dollar),
+        ..exact(&Cdm, &[])
+    };
+    assert!(translate_between(sql, Engine::DuckDb, Engine::Hana, &style_only).is_ok());
+}
