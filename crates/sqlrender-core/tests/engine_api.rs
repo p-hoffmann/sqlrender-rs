@@ -218,7 +218,7 @@ fn exact_equals_pushdown() {
         let got = translate_between(sql, Engine::DuckDb, Engine::Hana, &exact(&Cdm, params));
         match (got, want) {
             (Ok(got), Ok(want)) => {
-                assert_eq!(got.statements, [want.sql.clone()], "{sql}");
+                assert_eq!(got.statements, std::slice::from_ref(&want.sql), "{sql}");
                 assert!(!got.terminated, "{sql}");
                 assert_eq!(got.columns, Some(want.columns), "{sql}");
                 assert_eq!(got.binds, want.binds, "{sql}");
