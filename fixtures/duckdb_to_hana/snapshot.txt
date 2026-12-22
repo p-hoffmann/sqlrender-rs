@@ -1,0 +1,1543 @@
+== select-star
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" AS "c2", "NUMS"."B" AS "c3", "NUMS"."D" AS "c4", "NUMS"."F" AS "c5", "NUMS"."FLAG" AS "c6" FROM "PROBE"."NUMS"
+columns=6 binds=[] params=[]
+== select-columns-alias
+SELECT "n"."ID" AS "c1", "n"."D" AS "c2" FROM "PROBE"."NUMS" AS "n"
+columns=2 binds=[] params=[]
+== select-table-star
+SELECT "p"."PERSON_ID" AS "c1", "p"."NAME" AS "c2", "p"."GENDER_CONCEPT_ID" AS "c3", "p"."YEAR_OF_BIRTH" AS "c4" FROM "PROBE"."PERSONS" AS "p"
+columns=4 binds=[] params=[]
+== select-boolean-column
+SELECT "NUMS"."ID" AS "c1", "NUMS"."FLAG" AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[] params=[]
+== select-timestamp-column
+SELECT "EVENTS"."ID" AS "c1", "EVENTS"."TS" AS "c2" FROM "PROBE"."EVENTS"
+columns=2 binds=[] params=[]
+== select-date-column
+SELECT "EVENTS"."ID" AS "c1", "EVENTS"."D" AS "c2" FROM "PROBE"."EVENTS"
+columns=2 binds=[] params=[]
+== empty-result
+SELECT "EMPTY_T"."ID" AS "c1", "EMPTY_T"."V" AS "c2" FROM "PROBE"."EMPTY_T"
+columns=2 binds=[] params=[]
+== empty-result-where
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."I" = 999
+columns=2 binds=[] params=[]
+== where-int-eq
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" = 7
+columns=1 binds=[] params=[]
+== where-int-neq-skips-null
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" <> 7
+columns=1 binds=[] params=[]
+== where-is-null
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" IS NULL
+columns=1 binds=[] params=[]
+== where-is-not-null
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" IS NOT NULL
+columns=1 binds=[] params=[]
+== where-and-or-not
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE NOT ("NUMS"."I" = 7) OR "NUMS"."B" IS NULL
+columns=1 binds=[] params=[]
+== where-not-null-operand
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE NOT ("NUMS"."I" > 0 AND CAST("NUMS"."D" AS DOUBLE) > 0)
+columns=1 binds=[] params=[]
+== where-int-col-vs-col
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" > "NUMS"."B"
+columns=1 binds=[] params=[]
+== where-bigint-vs-int-literal
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."B" > 2
+columns=1 binds=[] params=[]
+== where-decimal-vs-decimal-literal
+error: unsupported on hana: DuckDB comparison of Double and Decimal (DuckDB and HANA convert differently)
+== where-decimal-vs-int-literal
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE CAST("NUMS"."D" AS DOUBLE) = 0
+columns=1 binds=[] params=[]
+== where-double-vs-decimal-literal-eq
+error: unsupported on hana: DuckDB comparison of Double and Decimal (DuckDB and HANA convert differently)
+== where-double-vs-decimal-literal-lt
+error: unsupported on hana: DuckDB comparison of Double and Decimal (DuckDB and HANA convert differently)
+== where-double-vs-int-literal
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."F" = 3
+columns=1 binds=[] params=[]
+== where-double-vs-negative-decimal
+error: unsupported on hana: DuckDB comparison of Double and Decimal (DuckDB and HANA convert differently)
+== where-int-vs-negative-decimal
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" > -2.5
+columns=1 binds=[] params=[]
+== where-double-vs-decimal-col
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."F" > CAST("NUMS"."D" AS DOUBLE)
+columns=1 binds=[] params=[]
+== where-null-literal
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" = NULL
+columns=1 binds=[] params=[]
+== str-eq-literal
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = 'apple'
+columns=1 binds=[] params=[]
+== str-eq-is-case-sensitive
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = 'Apple'
+columns=1 binds=[] params=[]
+== str-eq-unicode
+error: unsupported on hana: DuckDB literal outside INTEGER, 18 decimal digits or a DATE
+== str-eq-cjk
+error: unsupported on hana: DuckDB literal outside INTEGER, 18 decimal digits or a DATE
+== str-eq-trailing-space
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = 'zebra'
+columns=1 binds=[] params=[]
+== str-eq-with-trailing-space
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = 'zebra '
+columns=1 binds=[] params=[]
+== str-eq-empty
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = ''
+columns=1 binds=[] params=[]
+== str-neq-literal
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" <> 'apple'
+columns=1 binds=[] params=[]
+== str-lt-literal
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" < 'b'
+columns=1 binds=[] params=[]
+== str-gt-literal-unicode
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" > 'z'
+columns=1 binds=[] params=[]
+== str-gte-uppercase
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" >= 'Z'
+columns=1 binds=[] params=[]
+== str-col-vs-col
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = "TEXTS"."S2"
+columns=1 binds=[] params=[]
+== str-col-lt-col
+error: unsupported on hana: DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, HANA UTF-16 code units)
+== date-eq-timestamp
+error: unsupported on hana: DuckDB comparison of DateText and TimestampText (DuckDB and HANA convert differently)
+== date-lt-timestamp
+error: unsupported on hana: DuckDB comparison of DateText and TimestampText (DuckDB and HANA convert differently)
+== date-gte-timestamp
+error: unsupported on hana: DuckDB comparison of DateText and TimestampText (DuckDB and HANA convert differently)
+== order-nulls-asc
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."I" NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== order-nulls-desc
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."I" DESC NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== order-nulls-first-explicit
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."I" NULLS FIRST, "NUMS"."ID" DESC NULLS LAST
+columns=2 binds=[] params=[]
+== order-nulls-last-desc-explicit
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."I" DESC NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== order-decimal
+SELECT "NUMS"."ID" AS "c1", "NUMS"."D" AS "c2" FROM "PROBE"."NUMS" ORDER BY CAST("NUMS"."D" AS DOUBLE) NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== order-double-desc
+SELECT "NUMS"."ID" AS "c1", "NUMS"."F" AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."F" DESC NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== order-text
+error: unsupported on hana: DuckDB ORDER BY Text
+== order-text-desc
+error: unsupported on hana: DuckDB ORDER BY Text
+== order-date
+SELECT "EVENTS"."ID" AS "c1", "EVENTS"."D" AS "c2" FROM "PROBE"."EVENTS" ORDER BY "EVENTS"."D" NULLS LAST, "EVENTS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== order-timestamp-desc
+SELECT "EVENTS"."ID" AS "c1", "EVENTS"."TS" AS "c2" FROM "PROBE"."EVENTS" ORDER BY "EVENTS"."TS" DESC NULLS LAST, "EVENTS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== inner-join
+SELECT "p"."NAME" AS "c1", "e"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" INNER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID"
+columns=2 binds=[] params=[]
+== left-join
+SELECT "p"."PERSON_ID" AS "c1", "e"."ID" AS "c2", "e"."D" AS "c3" FROM "PROBE"."PERSONS" AS "p" LEFT JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID"
+columns=3 binds=[] params=[]
+== left-join-condition-on-right
+error: unsupported on hana: DuckDB comparison of DateText and TimestampText (DuckDB and HANA convert differently)
+== cross-join-empty
+SELECT "p"."PERSON_ID" AS "c1", "x"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" CROSS JOIN "PROBE"."EMPTY_T" AS "x"
+columns=2 binds=[] params=[]
+== cross-join
+SELECT "p"."PERSON_ID" AS "c1", "m"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" CROSS JOIN "PROBE"."NUMS" AS "m" WHERE "m"."I" = 7
+columns=2 binds=[] params=[]
+== comma-join
+SELECT "p"."NAME" AS "c1", "e"."D" AS "c2" FROM "PROBE"."PERSONS" AS "p", "PROBE"."EVENTS" AS "e" WHERE "p"."PERSON_ID" = "e"."PERSON_ID"
+columns=2 binds=[] params=[]
+== full-join
+SELECT "p"."PERSON_ID" AS "c1", "p"."NAME" AS "c2", "e"."ID" AS "c3", "e"."D" AS "c4" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID"
+columns=4 binds=[] params=[]
+== full-outer-join-unmatched-both-sides
+SELECT "a"."ID" AS "c1", "a"."I" AS "c2", "t"."ID" AS "c3", "t"."SI" AS "c4" FROM "PROBE"."NUMS" AS "a" FULL OUTER JOIN "PROBE"."TYPES" AS "t" ON "a"."I" = "t"."SI"
+columns=4 binds=[] params=[]
+== full-join-duplicate-keys
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."NUMS" AS "a" FULL OUTER JOIN "PROBE"."NUMS" AS "b" ON "a"."I" = "b"."I"
+columns=2 binds=[] params=[]
+== full-join-empty-right
+SELECT "p"."PERSON_ID" AS "c1", "x"."ID" AS "c2", "x"."V" AS "c3" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EMPTY_T" AS "x" ON "p"."PERSON_ID" = "x"."ID"
+columns=3 binds=[] params=[]
+== full-join-empty-left
+SELECT "x"."ID" AS "c1", "p"."PERSON_ID" AS "c2" FROM "PROBE"."EMPTY_T" AS "x" FULL OUTER JOIN "PROBE"."PERSONS" AS "p" ON "x"."ID" = "p"."PERSON_ID"
+columns=2 binds=[] params=[]
+== full-join-on-constant
+WITH "m" AS (SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "g", COUNT(*) AS "c" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID"), "t" AS (SELECT COUNT(*) AS "n" FROM "PROBE"."PERSONS") SELECT "m"."g" AS "c1", "m"."c" AS "c2", "t"."n" AS "c3" FROM "m" FULL OUTER JOIN "t" ON 1 = 1
+columns=3 binds=[] params=[]
+== full-join-on-constant-empty-side
+WITH "m" AS (SELECT "EMPTY_T"."ID" AS "g", COUNT(*) AS "c" FROM "PROBE"."EMPTY_T" GROUP BY "EMPTY_T"."ID"), "t" AS (SELECT COUNT(*) AS "n" FROM "PROBE"."PERSONS") SELECT "m"."g" AS "c1", "m"."c" AS "c2", "t"."n" AS "c3" FROM "m" FULL OUTER JOIN "t" ON 1 = 1
+columns=3 binds=[] params=[]
+== full-join-on-constant-both-empty
+WITH "m" AS (SELECT "EMPTY_T"."ID" AS "g" FROM "PROBE"."EMPTY_T"), "t" AS (SELECT "EMPTY_T"."ID" AS "n" FROM "PROBE"."EMPTY_T") SELECT "m"."g" AS "c1", "t"."n" AS "c2" FROM "m" FULL OUTER JOIN "t" ON 1 = 1
+columns=2 binds=[] params=[]
+== full-join-derived
+SELECT "a"."pid" AS "c1", "a"."n" AS "c2", "b"."pid" AS "c3", "b"."y" AS "c4" FROM (SELECT "EVENTS"."PERSON_ID" AS "pid", COUNT(*) AS "n" FROM "PROBE"."EVENTS" GROUP BY "EVENTS"."PERSON_ID") AS "a" FULL OUTER JOIN (SELECT "PERSONS"."PERSON_ID" AS "pid", "PERSONS"."YEAR_OF_BIRTH" AS "y" FROM "PROBE"."PERSONS" WHERE "PERSONS"."YEAR_OF_BIRTH" > 1978) AS "b" ON "a"."pid" = "b"."pid"
+columns=4 binds=[] params=[]
+== full-join-in-with
+WITH "f" AS (SELECT "p"."PERSON_ID" AS "pid", "e"."ID" AS "eid" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID") SELECT "f"."pid" AS "c1", COUNT("f"."eid") AS "c2" FROM "f" GROUP BY "f"."pid"
+columns=2 binds=[] params=[]
+== full-join-aggregates
+SELECT COUNT(*) AS "c1", COUNT("p"."PERSON_ID") AS "c2", COUNT("e"."ID") AS "c3", COUNT(DISTINCT "e"."PERSON_ID") AS "c4", CAST(SUM("e"."ID") AS BIGINT) AS "c5" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID"
+columns=5 binds=[] params=[]
+== full-join-group-by-null-extended
+SELECT "e"."PERSON_ID" AS "c1", COUNT("p"."PERSON_ID") AS "c2", COUNT(*) AS "c3" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" GROUP BY "e"."PERSON_ID"
+columns=3 binds=[] params=[]
+== full-join-where-null-extended
+SELECT "p"."PERSON_ID" AS "c1", "e"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" WHERE "p"."PERSON_ID" IS NULL OR "e"."ID" IS NULL
+columns=2 binds=[] params=[]
+== full-join-ordered
+SELECT "p"."PERSON_ID" AS "c1", "e"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" ORDER BY "p"."PERSON_ID" NULLS LAST, "e"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== full-join-then-left-join
+SELECT "p"."PERSON_ID" AS "c1", "e"."ID" AS "c2", "n"."I" AS "c3" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" LEFT JOIN "PROBE"."NUMS" AS "n" ON "n"."ID" = "e"."ID"
+columns=3 binds=[] params=[]
+== full-join-twice
+SELECT "p"."PERSON_ID" AS "c1", "e"."ID" AS "c2", "n"."ID" AS "c3" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" FULL OUTER JOIN "PROBE"."NUMS" AS "n" ON "n"."ID" = "p"."PERSON_ID" + 2
+columns=3 binds=[] params=[]
+== full-join-condition-on-one-side
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."NUMS" AS "a" FULL OUTER JOIN "PROBE"."NUMS" AS "b" ON "a"."ID" = "b"."ID" AND "b"."I" > 0
+columns=2 binds=[] params=[]
+== full-join-non-equi
+SELECT "a"."ID" AS "c1", "p"."PERSON_ID" AS "c2" FROM "PROBE"."NUMS" AS "a" FULL OUTER JOIN "PROBE"."PERSONS" AS "p" ON "a"."I" < "p"."PERSON_ID"
+columns=2 binds=[] params=[]
+== full-join-text-key
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."TEXTS" AS "a" FULL OUTER JOIN "PROBE"."TEXTS" AS "b" ON "a"."S" = "b"."S2"
+columns=2 binds=[] params=[]
+== full-join-in-derived-table
+SELECT "x"."pid" AS "c1", "x"."eid" AS "c2" FROM (SELECT "p"."PERSON_ID" AS "pid", "e"."ID" AS "eid" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID") AS "x"
+columns=2 binds=[] params=[]
+== full-join-double-key
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2", "a"."D" AS "c3", "b"."F" AS "c4" FROM "PROBE"."NUMS" AS "a" FULL OUTER JOIN "PROBE"."NUMS" AS "b" ON CAST("a"."D" AS DOUBLE) = "b"."F"
+columns=4 binds=[] params=[]
+== full-join-date-key
+SELECT "e"."ID" AS "c1", "o"."ID" AS "c2" FROM "PROBE"."EVENTS" AS "e" FULL OUTER JOIN "PROBE"."OLD_DATES" AS "o" ON "e"."D" = "o"."D"
+columns=2 binds=[] params=[]
+== full-join-group-order-limit
+SELECT "e"."PERSON_ID" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" GROUP BY "e"."PERSON_ID" ORDER BY "e"."PERSON_ID" NULLS FIRST LIMIT 2
+columns=2 binds=[] params=[]
+== full-join-using
+error: unsupported on hana: DuckDB JOIN … USING
+== full-join-subquery-in-on
+error: unsupported on hana: DuckDB subquery in a FULL JOIN condition
+== full-join-in-subquery
+error: unsupported on hana: DuckDB FULL JOIN in an IN or EXISTS subquery
+== full-join-date-vs-timestamp
+error: unsupported on hana: DuckDB comparison of DateText and TimestampText (DuckDB and HANA convert differently)
+== group-by-null-group
+SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "c1" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID"
+columns=1 binds=[] params=[]
+== group-by-two
+SELECT "EVENTS"."PERSON_ID" AS "c1", "EVENTS"."D" AS "c2" FROM "PROBE"."EVENTS" GROUP BY "EVENTS"."PERSON_ID", "EVENTS"."D"
+columns=2 binds=[] params=[]
+== group-by-order
+SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "c1" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID" ORDER BY "PERSONS"."GENDER_CONCEPT_ID" DESC NULLS LAST
+columns=1 binds=[] params=[]
+== with-query
+WITH "x" AS (SELECT "NUMS"."ID" AS "id", "NUMS"."I" AS "i" FROM "PROBE"."NUMS" WHERE "NUMS"."I" IS NOT NULL) SELECT "x"."id" AS "c1", "x"."i" AS "c2" FROM "x" WHERE "x"."i" = 7
+columns=2 binds=[] params=[]
+== with-query-join
+WITH "x" AS (SELECT "PERSONS"."PERSON_ID" AS "person_id" FROM "PROBE"."PERSONS" WHERE "PERSONS"."YEAR_OF_BIRTH" < 1985) SELECT "x"."person_id" AS "c1", "e"."ID" AS "c2" FROM "x" INNER JOIN "PROBE"."EVENTS" AS "e" ON "x"."person_id" = "e"."PERSON_ID"
+columns=2 binds=[] params=[]
+== identifier-case
+SELECT "Mixed"."Id" AS "c1", "Mixed"."Val" AS "c2" FROM "PROBE"."Mixed" WHERE "Mixed"."Val" = 'a'
+columns=2 binds=[] params=[]
+== identifier-case-upper
+SELECT "Mixed"."Id" AS "c1", "Mixed"."Val" AS "c2" FROM "PROBE"."Mixed" ORDER BY "Mixed"."Id" NULLS LAST
+columns=2 binds=[] params=[]
+== str-vs-int-literal
+error: unsupported on hana: DuckDB comparison of Text and Int(Narrow) (DuckDB and HANA convert differently)
+== int-vs-str-literal
+error: unsupported on hana: DuckDB comparison of Int(Narrow) and Text (DuckDB and HANA convert differently)
+== date-vs-str-literal
+error: unsupported on hana: DuckDB comparison of DateText and Text (DuckDB and HANA convert differently)
+== timestamp-vs-str-literal
+error: unsupported on hana: DuckDB comparison of TimestampText and Text (DuckDB and HANA convert differently)
+== date-vs-int
+error: unsupported on hana: DuckDB comparison of DateText and Int(Narrow) (DuckDB and HANA convert differently)
+== bigint-literal
+error: unsupported on hana: DuckDB literal outside INTEGER, 18 decimal digits or a DATE
+== boolean-column-as-condition
+error: unsupported on hana: DuckDB condition that is not a predicate
+== literal-select-item
+error: unsupported on hana: DuckDB literal or NULL as a select-list item
+== order-by-position
+error: unsupported on hana: DuckDB ORDER BY position
+== group-by-all
+error: unsupported on hana: DuckDB GROUP BY ALL
+== table-function
+error: unsupported on hana: DuckDB function in FROM
+== regexp
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" LIKE_REGEXPR '^a'
+columns=1 binds=[] params=[]
+== strftime
+error: unsupported on hana: DuckDB function strftime (no verified HANA mapping)
+== qualify
+error: unsupported on hana: DuckDB SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET
+== using-sample
+error: unsupported on hana: DuckDB SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET
+== list-value
+error: unsupported on hana: DuckDB array_func expression (no verified HANA mapping)
+== struct-value
+error: unsupported on hana: DuckDB map_func expression (no verified HANA mapping)
+== other-catalog
+error: unsupported on hana: DuckDB table outside the HANA catalog
+== insert
+error: unsupported on hana: DuckDB insert statement (only SELECT)
+== limit-offset
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" ORDER BY "NUMS"."ID" NULLS LAST LIMIT 2 OFFSET 1
+columns=1 binds=[] params=[]
+== count-star
+SELECT COUNT(*) AS "c1" FROM "PROBE"."NUMS"
+columns=1 binds=[] params=[]
+== count-column
+SELECT COUNT("NUMS"."I") AS "c1" FROM "PROBE"."NUMS"
+columns=1 binds=[] params=[]
+== count-distinct
+SELECT COUNT(DISTINCT "NUMS"."I") AS "c1" FROM "PROBE"."NUMS"
+columns=1 binds=[] params=[]
+== count-star-empty
+SELECT COUNT(*) AS "c1" FROM "PROBE"."EMPTY_T"
+columns=1 binds=[] params=[]
+== sum-int-type
+SELECT CAST(SUM("NUMS"."I") AS BIGINT) AS "c1" FROM "PROBE"."NUMS"
+columns=1 binds=[] params=[]
+== sum-bigint
+SELECT CAST(SUM("NUMS"."B") AS BIGINT) AS "c1" FROM "PROBE"."NUMS"
+columns=1 binds=[] params=[]
+== sum-decimal
+error: unsupported on hana: DuckDB sum of Double
+== sum-empty
+SELECT CAST(SUM("EMPTY_T"."ID") AS BIGINT) AS "c1" FROM "PROBE"."EMPTY_T"
+columns=1 binds=[] params=[]
+== avg-int
+SELECT (CAST(SUM("NUMS"."I") AS DOUBLE) / CAST(COUNT("NUMS"."I") AS DOUBLE)) AS "c1" FROM "PROBE"."NUMS"
+columns=1 binds=[] params=[]
+== avg-decimal
+error: unsupported on hana: DuckDB avg of Double
+== min-max-int
+SELECT MIN("NUMS"."I") AS "c1", MAX("NUMS"."I") AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[] params=[]
+== min-max-text
+error: unsupported on hana: DuckDB min of Text
+== min-max-date
+SELECT MIN("EVENTS"."D") AS "c1", MAX("EVENTS"."TS") AS "c2" FROM "PROBE"."EVENTS"
+columns=2 binds=[] params=[]
+== group-by-count
+SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID"
+columns=2 binds=[] params=[]
+== cast-int-to-varchar
+SELECT "NUMS"."ID" AS "c1", CAST("NUMS"."I" AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[] params=[]
+== cast-decimal-to-integer
+error: unsupported on hana: DuckDB CAST of Double to Int { length: None, integer_spelling: true } (conversions differ)
+== cast-double-to-integer
+error: unsupported on hana: DuckDB CAST of Double to Int { length: None, integer_spelling: true } (conversions differ)
+== cast-decimal-to-varchar
+error: unsupported on hana: DuckDB CAST of Double to VarChar { length: None, parenthesized_length: false } (conversions differ)
+== cast-double-to-varchar
+error: unsupported on hana: DuckDB CAST of Double to VarChar { length: None, parenthesized_length: false } (conversions differ)
+== cast-date-to-varchar
+SELECT "EVENTS"."ID" AS "c1", "EVENTS"."D" AS "c2" FROM "PROBE"."EVENTS"
+columns=2 binds=[] params=[]
+== cast-timestamp-to-varchar
+SELECT "EVENTS"."ID" AS "c1", "EVENTS"."TS" AS "c2" FROM "PROBE"."EVENTS"
+columns=2 binds=[] params=[]
+== concat
+error: unsupported on hana: DuckDB concat expression (no verified HANA mapping)
+== like
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" LIKE 'a%'
+columns=1 binds=[] params=[]
+== ilike
+error: unsupported on hana: DuckDB i_like expression (no verified HANA mapping)
+== ilike-unicode
+error: unsupported on hana: DuckDB i_like expression (no verified HANA mapping)
+== ilike-unicode-accent
+error: unsupported on hana: DuckDB i_like expression (no verified HANA mapping)
+== lower
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== length
+error: unsupported on hana: DuckDB length expression (no verified HANA mapping)
+== substring
+error: unsupported on hana: DuckDB substring expression (no verified HANA mapping)
+== trim
+SELECT "TEXTS"."ID" AS "c1", TRIM("TEXTS"."S") AS "c2" FROM "PROBE"."TEXTS"
+columns=2 binds=[] params=[]
+== replace
+error: unsupported on hana: DuckDB function replace (no verified HANA mapping)
+== date-trunc-year
+error: unsupported on hana: DuckDB TIMESTAMP of date_trunc as an output column (a DATE on HANA)
+== date-trunc-month-timestamp
+error: unsupported on hana: DuckDB CAST of TimestampText to Timestamp { precision: None, timezone: false } (conversions differ)
+== year
+SELECT "EVENTS"."ID" AS "c1", YEAR(CAST("EVENTS"."D" AS DATE)) AS "c2" FROM "PROBE"."EVENTS"
+columns=2 binds=[] params=[]
+== date-diff-day
+SELECT "e"."ID" AS "c1", DAYS_BETWEEN(CAST("e"."D" AS DATE), CAST("f"."D" AS DATE)) AS "c2" FROM "PROBE"."EVENTS" AS "e" INNER JOIN "PROBE"."EVENTS" AS "f" ON "e"."PERSON_ID" = "f"."PERSON_ID"
+columns=2 binds=[] params=[]
+== current-date
+error: unsupported on hana: DuckDB function current_date
+== date-literal
+SELECT "EVENTS"."ID" AS "c1" FROM "PROBE"."EVENTS" WHERE CAST("EVENTS"."D" AS DATE) >= DATE '2020-03-01'
+columns=1 binds=[] params=[]
+== coalesce
+SELECT "NUMS"."ID" AS "c1", COALESCE("NUMS"."I", 0) AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[] params=[]
+== case
+SELECT "NUMS"."ID" AS "c1", CASE WHEN "NUMS"."I" > 5 THEN 'big' WHEN "NUMS"."I" IS NULL THEN NULL ELSE 'small' END AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[] params=[]
+== in-list
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" IN (2, 7)
+columns=1 binds=[] params=[]
+== in-subquery
+SELECT "PERSONS"."PERSON_ID" AS "c1" FROM "PROBE"."PERSONS" WHERE "PERSONS"."PERSON_ID" IN (SELECT "EVENTS"."PERSON_ID" AS "person_id" FROM "PROBE"."EVENTS")
+columns=1 binds=[] params=[]
+== not-in-subquery-null
+SELECT "PERSONS"."PERSON_ID" AS "c1" FROM "PROBE"."PERSONS" WHERE "PERSONS"."PERSON_ID" NOT IN (SELECT "EVENTS"."PERSON_ID" AS "person_id" FROM "PROBE"."EVENTS")
+columns=1 binds=[] params=[]
+== exists
+SELECT "p"."PERSON_ID" AS "c1" FROM "PROBE"."PERSONS" AS "p" WHERE EXISTS(SELECT 1 FROM "PROBE"."EVENTS" AS "e" WHERE "e"."PERSON_ID" = "p"."PERSON_ID")
+columns=1 binds=[] params=[]
+== window-row-number
+error: unsupported on hana: DuckDB row_number() whose order is not total (ties numbered in any order)
+== window-row-number-ties
+error: unsupported on hana: DuckDB row_number() whose order is not total (ties numbered in any order)
+== window-row-number-grouped
+SELECT "EVENTS"."PERSON_ID" AS "c1", "EVENTS"."D" AS "c2", ROW_NUMBER() OVER (PARTITION BY "EVENTS"."PERSON_ID" ORDER BY "EVENTS"."D" DESC NULLS LAST) AS "c3" FROM "PROBE"."EVENTS" GROUP BY "EVENTS"."PERSON_ID", "EVENTS"."D" ORDER BY "EVENTS"."PERSON_ID" NULLS LAST, "EVENTS"."D" NULLS LAST
+columns=3 binds=[] params=[]
+== window-row-number-grouped-desc-nulls-first
+SELECT "EVENTS"."PERSON_ID" AS "c1", "EVENTS"."D" AS "c2", ROW_NUMBER() OVER (PARTITION BY "EVENTS"."PERSON_ID" ORDER BY "EVENTS"."D" DESC NULLS FIRST) AS "c3" FROM "PROBE"."EVENTS" GROUP BY "EVENTS"."PERSON_ID", "EVENTS"."D" ORDER BY "EVENTS"."PERSON_ID" NULLS LAST, "EVENTS"."D" NULLS LAST
+columns=3 binds=[] params=[]
+== window-row-number-grouped-desc-null-key
+SELECT "EVENTS"."PERSON_ID" AS "c1", ROW_NUMBER() OVER (ORDER BY "EVENTS"."PERSON_ID" DESC NULLS LAST) AS "c2" FROM "PROBE"."EVENTS" GROUP BY "EVENTS"."PERSON_ID" ORDER BY "EVENTS"."PERSON_ID" NULLS LAST
+columns=2 binds=[] params=[]
+== limit-double-key
+error: unsupported on hana: DuckDB LIMIT or OFFSET without an ORDER BY that orders every row
+== window-count-partition-null
+SELECT "EVENTS"."ID" AS "c1", COUNT(*) OVER (PARTITION BY "EVENTS"."PERSON_ID") AS "c2", COUNT("EVENTS"."D") OVER (PARTITION BY "EVENTS"."PERSON_ID") AS "c3" FROM "PROBE"."EVENTS"
+columns=3 binds=[] params=[]
+== window-count-running-ties
+SELECT "NUMS"."ID" AS "c1", COUNT(*) OVER (ORDER BY "NUMS"."I" NULLS LAST) AS "c2", COUNT("NUMS"."I") OVER (ORDER BY "NUMS"."I" DESC NULLS LAST) AS "c3" FROM "PROBE"."NUMS"
+columns=3 binds=[] params=[]
+== window-count-default-frame-explicit
+SELECT "NUMS"."ID" AS "c1", COUNT("NUMS"."I") OVER (ORDER BY "NUMS"."I" NULLS LAST) AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[] params=[]
+== window-whole-frame
+SELECT "NUMS"."ID" AS "c1", CAST(SUM("NUMS"."I") OVER () AS BIGINT) AS "c2", COUNT(*) OVER (PARTITION BY "NUMS"."FLAG") AS "c3" FROM "PROBE"."NUMS"
+columns=3 binds=[] params=[]
+== window-sum-running
+SELECT "NUMS"."ID" AS "c1", CAST(SUM("NUMS"."I") OVER (PARTITION BY "NUMS"."FLAG" ORDER BY "NUMS"."I" DESC NULLS LAST) AS BIGINT) AS "c2", CAST(SUM("NUMS"."B") OVER (PARTITION BY "NUMS"."FLAG") AS BIGINT) AS "c3" FROM "PROBE"."NUMS"
+columns=3 binds=[] params=[]
+== window-avg
+SELECT "NUMS"."ID" AS "c1", (CAST(SUM("NUMS"."I") OVER (PARTITION BY "NUMS"."FLAG") AS DOUBLE) / CAST(COUNT("NUMS"."I") OVER (PARTITION BY "NUMS"."FLAG") AS DOUBLE)) AS "c2", (CAST(SUM("NUMS"."I") OVER (ORDER BY "NUMS"."I" NULLS LAST) AS DOUBLE) / CAST(COUNT("NUMS"."I") OVER (ORDER BY "NUMS"."I" NULLS LAST) AS DOUBLE)) AS "c3" FROM "PROBE"."NUMS"
+columns=3 binds=[] params=[]
+== window-min-max
+error: unsupported on hana: DuckDB min of Text
+== window-min-max-temporal
+SELECT "EVENTS"."ID" AS "c1", MAX("EVENTS"."D") OVER (PARTITION BY "EVENTS"."PERSON_ID") AS "c2", MIN("EVENTS"."TS") OVER (PARTITION BY "EVENTS"."PERSON_ID" ORDER BY "EVENTS"."D" NULLS LAST) AS "c3" FROM "PROBE"."EVENTS"
+columns=3 binds=[] params=[]
+== window-max-decimal
+SELECT "DECS"."ID" AS "c1", MAX("DECS"."X") OVER () AS "c2", MIN("DECS"."X") OVER (ORDER BY "DECS"."ID" NULLS LAST) AS "c3" FROM "PROBE"."DECS"
+columns=3 binds=[] params=[]
+== window-rank
+SELECT "NUMS"."ID" AS "c1", RANK() OVER (ORDER BY "NUMS"."I" NULLS LAST) AS "c2", DENSE_RANK() OVER (PARTITION BY "NUMS"."FLAG" ORDER BY "NUMS"."I" DESC NULLS FIRST) AS "c3" FROM "PROBE"."NUMS"
+columns=3 binds=[] params=[]
+== window-current-user
+SELECT "NUMS"."ID" AS "c1", COUNT(1) OVER () AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[] params=[]
+== window-over-grouped
+SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2", COUNT(1) OVER () AS "c3" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID"
+columns=3 binds=[] params=[]
+== window-in-with
+WITH "m" AS (SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "g", COUNT(1) OVER () AS "gr_cnt" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID") SELECT "m"."g" AS "c1" FROM "m" WHERE "m"."gr_cnt" >= 1
+columns=1 binds=[] params=[]
+== window-empty
+SELECT "EMPTY_T"."ID" AS "c1", COUNT(*) OVER () AS "c2", RANK() OVER (ORDER BY "EMPTY_T"."ID" NULLS LAST) AS "c3" FROM "PROBE"."EMPTY_T"
+columns=3 binds=[] params=[]
+== window-rows-frame
+error: unsupported on hana: DuckDB window frame other than the default or the whole partition
+== window-rank-no-order
+error: unsupported on hana: DuckDB rank() or dense_rank() without ORDER BY or with arguments
+== window-sum-decimal
+error: unsupported on hana: DuckDB sum of Double
+== window-count-distinct
+error: unsupported on hana: DuckDB count(DISTINCT …) OVER (…)
+== window-ntile
+error: unsupported on hana: DuckDB window function other than count, sum, avg, min, max, row_number, rank and dense_rank
+== int-division
+SELECT "NUMS"."ID" AS "c1", CAST("NUMS"."I" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[] params=[]
+== int-division-by-zero
+error: unsupported on hana: DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on HANA)
+== decimal-times-integer
+SELECT "NUMS"."ID" AS "c1", CAST("NUMS"."D" AS DOUBLE) * 4 AS "c2", 2 * CAST("NUMS"."D" AS DOUBLE) AS "c3" FROM "PROBE"."NUMS"
+columns=3 binds=[] params=[]
+== decimal-division
+error: unsupported on hana: DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on HANA)
+== integer-arithmetic
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" + 1 AS "c2", "NUMS"."I" * 2 AS "c3", "NUMS"."I" - "NUMS"."B" AS "c4" FROM "PROBE"."NUMS"
+columns=4 binds=[] params=[]
+== concat-over-5000
+error: unsupported on hana: DuckDB concat expression (no verified HANA mapping)
+== replace-over-5000
+error: unsupported on hana: DuckDB function replace (no verified HANA mapping)
+== upper-lower-non-ascii
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== ilike-sharp-s
+error: unsupported on hana: DuckDB i_like expression (no verified HANA mapping)
+== ilike-umlaut
+error: unsupported on hana: DuckDB i_like expression (no verified HANA mapping)
+== length-substring-non-bmp
+error: unsupported on hana: DuckDB length expression (no verified HANA mapping)
+== like-underscore-non-bmp
+error: unsupported on hana: DuckDB LIKE pattern other than a literal without _ or \
+== like-percent
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" LIKE '%e%'
+columns=1 binds=[] params=[]
+== nonascii-literal
+error: unsupported on hana: DuckDB literal outside INTEGER, 18 decimal digits or a DATE
+== date-vs-string-literal-cast
+error: unsupported on hana: DuckDB comparison of DateText and Text (DuckDB and HANA convert differently)
+== date-trunc-output
+error: unsupported on hana: DuckDB TIMESTAMP of date_trunc as an output column (a DATE on HANA)
+== date-trunc-where
+SELECT "OLD_DATES"."ID" AS "c1" FROM "PROBE"."OLD_DATES" WHERE ADD_DAYS(CAST("OLD_DATES"."D" AS DATE), 1 - DAYOFYEAR(CAST("OLD_DATES"."D" AS DATE))) = CAST("OLD_DATES"."D" AS DATE)
+columns=1 binds=[] params=[]
+== cast-varchar-int-date
+SELECT "OLD_DATES"."ID" AS "c1", CAST("OLD_DATES"."ID" - 3 AS NVARCHAR(5000)) AS "c2", CAST(CAST("OLD_DATES"."D" AS DATE) AS NVARCHAR(5000)) AS "c3" FROM "PROBE"."OLD_DATES"
+columns=3 binds=[] params=[]
+== decimal-as-double
+SELECT "DECS"."ID" AS "c1", "DECS"."X" AS "c2" FROM "PROBE"."DECS"
+columns=2 binds=[] params=[]
+== decimal-min-max
+SELECT MIN("DECS"."X") AS "c1", MAX("DECS"."X") AS "c2", COUNT(*) AS "c3" FROM "PROBE"."DECS"
+columns=3 binds=[] params=[]
+== decimal-case-coalesce
+SELECT "DECS"."ID" AS "c1", CASE WHEN "DECS"."ID" > 2 THEN "DECS"."X" END AS "c2", COALESCE("DECS"."X", NULL) AS "c3" FROM "PROBE"."DECS"
+columns=3 binds=[] params=[]
+== decimal-as-double-where
+error: unsupported on hana: DuckDB comparison of Double and Decimal (DuckDB and HANA convert differently)
+== order-text-non-bmp
+error: unsupported on hana: DuckDB ORDER BY Text
+== derived-grouped
+SELECT "b"."g" AS "c1", "b"."n" AS "c2" FROM (SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "g", COUNT(*) AS "n" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID") AS "b" WHERE "b"."n" >= 1
+columns=2 binds=[] params=[]
+== derived-distinct-basequery
+SELECT "basequery"."v" AS "c1" FROM (SELECT DISTINCT ("e"."PERSON_ID") AS "v", COUNT(DISTINCT "e"."ID") AS "gr_cnt" FROM "PROBE"."EVENTS" AS "e" GROUP BY "e"."PERSON_ID") AS "basequery" WHERE "basequery"."gr_cnt" >= 1
+columns=1 binds=[] params=[]
+== derived-join
+SELECT "p"."NAME" AS "c1", "e"."cnt" AS "c2" FROM "PROBE"."PERSONS" AS "p" LEFT JOIN (SELECT "EVENTS"."PERSON_ID" AS "pid", COUNT(*) AS "cnt" FROM "PROBE"."EVENTS" GROUP BY "EVENTS"."PERSON_ID") AS "e" ON "e"."pid" = "p"."PERSON_ID"
+columns=2 binds=[] params=[]
+== derived-decimal
+SELECT "t"."x" AS "c1", "t"."id" AS "c2" FROM (SELECT "DECS"."ID" AS "id", "DECS"."X" AS "x" FROM "PROBE"."DECS") AS "t"
+columns=2 binds=[] params=[]
+== derived-nested
+SELECT "a"."v" AS "c1" FROM (SELECT "t"."v" AS "v" FROM (SELECT "NUMS"."I" AS "v" FROM "PROBE"."NUMS") AS "t" WHERE "t"."v" IS NOT NULL) AS "a"
+columns=1 binds=[] params=[]
+== derived-empty
+SELECT "t"."id" AS "c1" FROM (SELECT "EMPTY_T"."ID" AS "id" FROM "PROBE"."EMPTY_T") AS "t"
+columns=1 binds=[] params=[]
+== derived-lateral
+error: unsupported on hana: DuckDB column unknown to HANA
+== derived-no-alias
+error: unsupported on hana: DuckDB subquery in FROM without an alias
+== limit-ties-identical-rows
+SELECT "NUMS"."I" AS "c1" FROM "PROBE"."NUMS" ORDER BY "NUMS"."I" DESC NULLS LAST LIMIT 2
+columns=1 binds=[] params=[]
+== limit-ties-cut
+error: unsupported on hana: DuckDB LIMIT or OFFSET without an ORDER BY that orders every row
+== limit-no-order
+error: unsupported on hana: DuckDB LIMIT or OFFSET without an ORDER BY that orders every row
+== limit-zero
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" LIMIT 0
+columns=1 binds=[] params=[]
+== limit-grouped
+SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID" ORDER BY "PERSONS"."GENDER_CONCEPT_ID" DESC NULLS LAST LIMIT 2 OFFSET 1
+columns=2 binds=[] params=[]
+== with-order-no-limit
+WITH "x" AS (SELECT "NUMS"."ID" AS "id", "NUMS"."I" AS "i" FROM "PROBE"."NUMS") SELECT "x"."id" AS "c1" FROM "x" ORDER BY "x"."i" NULLS LAST
+columns=1 binds=[] params=[]
+== with-order-limit
+WITH "x" AS (SELECT "EVENTS"."PERSON_ID" AS "person_id" FROM "PROBE"."EVENTS" GROUP BY "EVENTS"."PERSON_ID" ORDER BY "EVENTS"."PERSON_ID" NULLS FIRST LIMIT 2) SELECT "x"."person_id" AS "c1" FROM "x" ORDER BY "x"."person_id" NULLS FIRST
+columns=1 binds=[] params=[]
+== derived-order-limit
+SELECT "t"."d" AS "c1" FROM (SELECT "EVENTS"."D" AS "d" FROM "PROBE"."EVENTS" ORDER BY "EVENTS"."D" DESC NULLS LAST LIMIT 3) AS "t" ORDER BY "t"."d" DESC NULLS LAST
+columns=1 binds=[] params=[]
+== with-limit-ties-cut
+error: unsupported on hana: DuckDB LIMIT or OFFSET without an ORDER BY that orders every row
+== in-subquery-order
+error: unsupported on hana: DuckDB ORDER BY or LIMIT in an IN or EXISTS subquery
+== timestamp-literal-cast
+error: unsupported on hana: DuckDB CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)
+== timestamp-literal-typed
+error: unsupported on hana: DuckDB literal outside INTEGER, 18 decimal digits or a DATE
+== timestamp-literal-as-date
+error: unsupported on hana: DuckDB CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)
+== like-backslash
+error: unsupported on hana: DuckDB LIKE pattern other than a literal without _ or \
+== text-group-by-non-bmp
+SELECT "TEXTS"."S" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."TEXTS" GROUP BY "TEXTS"."S"
+columns=2 binds=[] params=[]
+== text-distinct-non-bmp
+SELECT DISTINCT "TEXTS"."S2" AS "c1" FROM "PROBE"."TEXTS"
+columns=1 binds=[] params=[]
+== text-partition-non-bmp
+SELECT "TEXTS"."ID" AS "c1", COUNT(*) OVER (PARTITION BY "TEXTS"."S2") AS "c2" FROM "PROBE"."TEXTS"
+columns=2 binds=[] params=[]
+== str-between-literals-non-bmp
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" BETWEEN 'a' AND 'z'
+columns=1 binds=[] params=[]
+== str-gt-literal-non-bmp
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" >= 'a'
+columns=1 binds=[] params=[]
+== str-between-column
+error: unsupported on hana: DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, HANA UTF-16 code units)
+== text-rank-order
+error: unsupported on hana: DuckDB ORDER BY Text
+== text-max-window
+error: unsupported on hana: DuckDB max of Text
+== tinyint-select
+SELECT "TYPES"."ID" AS "c1", "TYPES"."TI" AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== tinyint-compare-literals
+SELECT "TYPES"."ID" AS "c1" FROM "PROBE"."TYPES" WHERE "TYPES"."TI" > 100 OR "TYPES"."TI" = -1 OR "TYPES"."TI" < 300
+columns=1 binds=[] params=[]
+== tinyint-compare-columns
+SELECT "TYPES"."ID" AS "c1" FROM "PROBE"."TYPES" WHERE "TYPES"."TI" > "TYPES"."SI" OR "TYPES"."TI" = "TYPES"."ID"
+columns=1 binds=[] params=[]
+== tinyint-order
+SELECT "TYPES"."ID" AS "c1", "TYPES"."TI" AS "c2" FROM "PROBE"."TYPES" ORDER BY "TYPES"."TI" DESC NULLS LAST, "TYPES"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== tinyint-aggregates
+SELECT MIN("TYPES"."TI") AS "c1", MAX("TYPES"."TI") AS "c2", COUNT("TYPES"."TI") AS "c3", COUNT(DISTINCT "TYPES"."TI") AS "c4" FROM "PROBE"."TYPES"
+columns=4 binds=[] params=[]
+== tinyint-group-by
+SELECT "TYPES"."TI" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."TYPES" GROUP BY "TYPES"."TI"
+columns=2 binds=[] params=[]
+== tinyint-cast
+SELECT "TYPES"."ID" AS "c1", CAST("TYPES"."TI" AS INTEGER) - 300 AS "c2", -CAST("TYPES"."TI" AS SMALLINT) AS "c3", CAST("TYPES"."TI" AS NVARCHAR(5000)) AS "c4", CAST("TYPES"."TI" AS DOUBLE) AS "c5" FROM "PROBE"."TYPES"
+columns=5 binds=[] params=[]
+== tinyint-divide
+SELECT "TYPES"."ID" AS "c1", CAST("TYPES"."TI" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2" FROM "PROBE"."TYPES" WHERE "TYPES"."TI" > 0
+columns=2 binds=[] params=[]
+== tinyint-divide-by-column
+error: unsupported on hana: DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on HANA)
+== tinyint-window
+SELECT "TYPES"."ID" AS "c1", MAX("TYPES"."TI") OVER (PARTITION BY "TYPES"."TI") AS "c2", RANK() OVER (ORDER BY "TYPES"."TI" NULLS LAST) AS "c3" FROM "PROBE"."TYPES"
+columns=3 binds=[] params=[]
+== tinyint-negate
+error: unsupported on hana: DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)
+== tinyint-subtract
+error: unsupported on hana: DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)
+== tinyint-add-columns
+error: unsupported on hana: DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)
+== tinyint-multiply
+error: unsupported on hana: DuckDB computation on a HANA TINYINT (unsigned on HANA; cast it to INTEGER)
+== tinyint-sum
+error: unsupported on hana: DuckDB sum of Int(Tiny)
+== tinyint-avg
+error: unsupported on hana: DuckDB avg of Int(Tiny)
+== tinyint-coalesce-int
+error: unsupported on hana: DuckDB coalesce of [Int(Tiny), Int(Narrow)]
+== smallint-select
+SELECT "TYPES"."ID" AS "c1", "TYPES"."SI" AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== smallint-arithmetic
+SELECT "TYPES"."ID" AS "c1", "TYPES"."SI" + 1 AS "c2", "TYPES"."SI" - "TYPES"."SI" AS "c3", "TYPES"."SI" * 2 AS "c4", -"TYPES"."SI" AS "c5", CAST("TYPES"."SI" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c6" FROM "PROBE"."TYPES" WHERE "TYPES"."SI" BETWEEN -1000 AND 1000
+columns=6 binds=[] params=[]
+== smallint-order-aggregates
+SELECT "TYPES"."SI" AS "c1", COUNT(*) AS "c2", MIN("TYPES"."ID") AS "c3" FROM "PROBE"."TYPES" GROUP BY "TYPES"."SI" ORDER BY "TYPES"."SI" NULLS FIRST
+columns=3 binds=[] params=[]
+== smallint-compare
+SELECT "TYPES"."ID" AS "c1" FROM "PROBE"."TYPES" WHERE "TYPES"."SI" < -100 OR "TYPES"."SI" = 3
+columns=1 binds=[] params=[]
+== real-select
+SELECT "TYPES"."ID" AS "c1", "TYPES"."R" AS "c2", "TYPES"."R2" AS "c3" FROM "PROBE"."TYPES"
+columns=3 binds=[] params=[]
+== real-compare-columns
+SELECT "TYPES"."ID" AS "c1" FROM "PROBE"."TYPES" WHERE "TYPES"."R" < "TYPES"."R2" OR "TYPES"."R" = "TYPES"."R2"
+columns=1 binds=[] params=[]
+== real-order
+SELECT "TYPES"."ID" AS "c1", "TYPES"."R" AS "c2" FROM "PROBE"."TYPES" ORDER BY "TYPES"."R" NULLS LAST, "TYPES"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== real-aggregates
+SELECT MIN("TYPES"."R") AS "c1", MAX("TYPES"."R2") AS "c2", COUNT(DISTINCT "TYPES"."R") AS "c3" FROM "PROBE"."TYPES"
+columns=3 binds=[] params=[]
+== real-group-by
+SELECT "TYPES"."R" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."TYPES" GROUP BY "TYPES"."R"
+columns=2 binds=[] params=[]
+== real-cast-double
+SELECT "TYPES"."ID" AS "c1", CAST("TYPES"."R" AS DOUBLE) AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== real-vs-literal
+error: unsupported on hana: DuckDB comparison of Real and Int(Narrow) (DuckDB and HANA convert differently)
+== real-arithmetic
+error: unsupported on hana: DuckDB arithmetic on Real and Real
+== smalldecimal-select
+SELECT "TYPES"."ID" AS "c1", "TYPES"."SD" AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== smalldecimal-compare
+SELECT "TYPES"."ID" AS "c1" FROM "PROBE"."TYPES" WHERE CAST("TYPES"."SD" AS DOUBLE) > 0 OR CAST("TYPES"."SD" AS DOUBLE) = 0
+columns=1 binds=[] params=[]
+== smalldecimal-arithmetic
+SELECT "TYPES"."ID" AS "c1", CAST("TYPES"."SD" AS DOUBLE) * 2 AS "c2", CAST("TYPES"."SD" AS DOUBLE) + "TYPES"."ID" AS "c3" FROM "PROBE"."TYPES"
+columns=3 binds=[] params=[]
+== smalldecimal-divide
+error: unsupported on hana: DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on HANA)
+== smalldecimal-negate
+error: unsupported on hana: DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, HANA to 0.0)
+== smalldecimal-order
+SELECT "TYPES"."ID" AS "c1", "TYPES"."SD" AS "c2" FROM "PROBE"."TYPES" ORDER BY CAST("TYPES"."SD" AS DOUBLE) DESC NULLS LAST, "TYPES"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== smalldecimal-min-max
+SELECT MIN("TYPES"."SD") AS "c1", MAX("TYPES"."SD") AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== varchar-select
+SELECT "TYPES"."ID" AS "c1", "TYPES"."VC" AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== varchar-compare
+SELECT "TYPES"."ID" AS "c1" FROM "PROBE"."TYPES" WHERE "TYPES"."VC" = 'apple' OR "TYPES"."VC" < 'B' OR "TYPES"."VC" = "TYPES"."NVC"
+columns=1 binds=[] params=[]
+== varchar-group-by
+SELECT "TYPES"."VC" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."TYPES" GROUP BY "TYPES"."VC"
+columns=2 binds=[] params=[]
+== varchar-trim-like
+SELECT "TYPES"."ID" AS "c1", TRIM("TYPES"."VC") AS "c2" FROM "PROBE"."TYPES" WHERE "TYPES"."VC" LIKE '%a%'
+columns=2 binds=[] params=[]
+== varchar-cast
+SELECT "TYPES"."ID" AS "c1", "TYPES"."VC" AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== varchar-order
+error: unsupported on hana: DuckDB ORDER BY Text
+== time-select
+SELECT "TYPES"."ID" AS "c1", "TYPES"."T" AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== time-order
+SELECT "TYPES"."ID" AS "c1", "TYPES"."T" AS "c2" FROM "PROBE"."TYPES" ORDER BY "TYPES"."T" DESC NULLS LAST, "TYPES"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== time-aggregates
+SELECT MIN("TYPES"."T") AS "c1", MAX("TYPES"."T") AS "c2", COUNT(DISTINCT "TYPES"."T") AS "c3" FROM "PROBE"."TYPES"
+columns=3 binds=[] params=[]
+== time-compare-columns
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."TYPES" AS "a" INNER JOIN "PROBE"."TYPES" AS "b" ON "a"."T" < "b"."T"
+columns=2 binds=[] params=[]
+== time-group-by
+SELECT "TYPES"."T" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."TYPES" GROUP BY "TYPES"."T"
+columns=2 binds=[] params=[]
+== time-cast-varchar
+SELECT "TYPES"."ID" AS "c1", "TYPES"."T" AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== time-vs-literal
+error: unsupported on hana: DuckDB comparison of TimeText and Text (DuckDB and HANA convert differently)
+== seconddate-select
+SELECT "TYPES"."ID" AS "c1", "TYPES"."SDT" AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== seconddate-order
+SELECT "TYPES"."ID" AS "c1", "TYPES"."SDT" AS "c2" FROM "PROBE"."TYPES" ORDER BY "TYPES"."SDT" NULLS LAST, "TYPES"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== seconddate-aggregates
+SELECT MIN("TYPES"."SDT") AS "c1", MAX("TYPES"."SDT") AS "c2" FROM "PROBE"."TYPES"
+columns=2 binds=[] params=[]
+== seconddate-compare-columns
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."TYPES" AS "a" INNER JOIN "PROBE"."TYPES" AS "b" ON "a"."SDT" >= "b"."SDT"
+columns=2 binds=[] params=[]
+== seconddate-group-by
+SELECT "TYPES"."SDT" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."TYPES" GROUP BY "TYPES"."SDT"
+columns=2 binds=[] params=[]
+== seconddate-cast-date
+SELECT "TYPES"."ID" AS "c1", CAST("TYPES"."SDT" AS DATE) AS "c2", YEAR(CAST("TYPES"."SDT" AS DATE)) AS "c3" FROM "PROBE"."TYPES"
+columns=3 binds=[] params=[]
+== seconddate-date-compare
+SELECT "TYPES"."ID" AS "c1" FROM "PROBE"."TYPES" WHERE CAST("TYPES"."SDT" AS DATE) >= DATE '2000-01-01'
+columns=1 binds=[] params=[]
+== seconddate-vs-timestamp
+error: unsupported on hana: DuckDB comparison of SecondDateText and TimestampText (DuckDB and HANA convert differently)
+== timestamp-cast-date
+SELECT "EVENTS"."ID" AS "c1", CAST("EVENTS"."TS" AS DATE) AS "c2" FROM "PROBE"."EVENTS"
+columns=2 binds=[] params=[]
+== timestamp-cast-date-compare
+SELECT "EVENTS"."ID" AS "c1" FROM "PROBE"."EVENTS" WHERE CAST("EVENTS"."TS" AS DATE) = CAST("EVENTS"."D" AS DATE)
+columns=1 binds=[] params=[]
+== timestamp-cast-date-diff
+SELECT "EVENTS"."ID" AS "c1", DAYS_BETWEEN(CAST("EVENTS"."D" AS DATE), CAST("EVENTS"."TS" AS DATE)) AS "c2" FROM "PROBE"."EVENTS"
+columns=2 binds=[] params=[]
+== boolean-order
+SELECT "NUMS"."ID" AS "c1", "NUMS"."FLAG" AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."FLAG" DESC NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== boolean-min-max
+error: unsupported on hana: DuckDB min of Boolean
+== boolean-count-distinct
+SELECT COUNT(DISTINCT "NUMS"."FLAG") AS "c1" FROM "PROBE"."NUMS"
+columns=1 binds=[] params=[]
+== boolean-distinct-group
+SELECT DISTINCT "NUMS"."FLAG" AS "c1" FROM "PROBE"."NUMS"
+columns=1 binds=[] params=[]
+== boolean-compare-columns
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."NUMS" AS "a" INNER JOIN "PROBE"."NUMS" AS "b" ON "a"."FLAG" < "b"."FLAG"
+columns=2 binds=[] params=[]
+== signed-zero-select
+SELECT "ZEROS"."ID" AS "c1", "ZEROS"."F" AS "c2" FROM "PROBE"."ZEROS"
+columns=2 binds=[] params=[]
+== signed-zero-negate
+error: unsupported on hana: DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, HANA to 0.0)
+== signed-zero-group-by
+SELECT "ZEROS"."F" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."ZEROS" GROUP BY "ZEROS"."F"
+columns=2 binds=[] params=[]
+== signed-zero-distinct
+SELECT DISTINCT "ZEROS"."F" AS "c1" FROM "PROBE"."ZEROS"
+columns=1 binds=[] params=[]
+== signed-zero-min-max
+SELECT MIN("ZEROS"."F") AS "c1", MAX("ZEROS"."F") AS "c2" FROM "PROBE"."ZEROS" WHERE "ZEROS"."F" < 1
+columns=2 binds=[] params=[]
+== signed-zero-times-integer
+SELECT "ZEROS"."ID" AS "c1", "ZEROS"."F" * 2 AS "c2", 3 * "ZEROS"."F" AS "c3" FROM "PROBE"."ZEROS"
+columns=3 binds=[] params=[]
+== signed-zero-multiply
+error: unsupported on hana: DuckDB * of a DOUBLE other than by a positive integer literal (a zero product may be -0.0 on DuckDB, 0.0 on HANA)
+== signed-zero-times-negative
+error: unsupported on hana: DuckDB * of a DOUBLE other than by a positive integer literal (a zero product may be -0.0 on DuckDB, 0.0 on HANA)
+== signed-zero-divide
+error: unsupported on hana: DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on HANA)
+== signed-zero-integer-by-literal
+SELECT "ZEROS"."ID" AS "c1", CAST(("ZEROS"."ID" - 1) AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2" FROM "PROBE"."ZEROS"
+columns=2 binds=[] params=[]
+== signed-zero-integer-divide
+error: unsupported on hana: DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on HANA)
+== regexp-literal
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'diab'
+columns=1 binds=[] params=[]
+== regexp-literal-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'diab' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-option-c
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'DIAB'
+columns=1 binds=[] params=[]
+== regexp-empty
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR ''
+columns=1 binds=[] params=[]
+== regexp-empty-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-quotes-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'x'' OR ''1''=''1' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-letter-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'a' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-anchor-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^diab' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-anchor-newline
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^diab'
+columns=1 binds=[] params=[]
+== regexp-anchor-non-bmp
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^a'
+columns=1 binds=[] params=[]
+== regexp-alternation-groups
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '(dia|sug)(b|a)r?'
+columns=1 binds=[] params=[]
+== regexp-class-bounds
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '[a-c][0-9]{2,3}'
+columns=1 binds=[] params=[]
+== regexp-class-plus
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^[a-z]+[0-9]'
+columns=1 binds=[] params=[]
+== regexp-class-non-bmp
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'a[a-z0-9]*b'
+columns=1 binds=[] params=[]
+== regexp-group-quantifiers
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-optional
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'ab?c?1'
+columns=1 binds=[] params=[]
+== regexp-open-bound
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '[0-9]{2}|e{1,}t'
+columns=1 binds=[] params=[]
+== regexp-escaped-dot
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'a\.b'
+columns=1 binds=[] params=[]
+== regexp-kelvin-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'kelvin' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-long-s-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^sugar' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-class-kelvin-long-s-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^[j-l]el|^[r-t]u' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-upper-class-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^[J-L]EL|^[R-T]U' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-ascii-ks-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'sky' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-dotted-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^i' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-dotless-i-lower
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'i' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-dotless-i-upper
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'I' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-dotless-i-word
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR '^d[i]ab' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-sharp-s-i
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'strasse' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-not
+SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE NOT "RX"."S" LIKE_REGEXPR 'diab' FLAG 'i'
+columns=1 binds=[] params=[]
+== regexp-case
+SELECT "RX"."ID" AS "c1", CASE WHEN "RX"."S" LIKE_REGEXPR 'diab' FLAG 'i' THEN 1 ELSE 0 END AS "c2" FROM "PROBE"."RX"
+columns=2 binds=[] params=[]
+== regexp-integer-text
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE CAST("NUMS"."I" AS NVARCHAR(5000)) LIKE_REGEXPR '^-|7'
+columns=1 binds=[] params=[]
+== regexp-in-join
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."RX" AS "a" INNER JOIN "PROBE"."TEXTS" AS "b" ON "a"."ID" = "b"."ID" AND "b"."S2" LIKE_REGEXPR '^[A-Z]'
+columns=2 binds=[] params=[]
+== regexp-value
+error: unsupported on hana: DuckDB select-list item of Predicate
+== regexp-dot
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-dollar
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-negated-class
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-perl-class
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-unicode-class
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-backreference
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-lookahead
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-inline-option
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-non-ascii-pattern
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-column-pattern
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== regexp-other-option
+error: unsupported on hana: DuckDB regexp_matches options other than 'c' or 'i'
+== regexp-date
+error: unsupported on hana: DuckDB regexp_matches of DateText
+== alias-order-by-shadows-column
+SELECT "NUMS"."ID" AS "c1", -"NUMS"."I" AS "c2" FROM "PROBE"."NUMS" ORDER BY -"NUMS"."I" NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== alias-order-by-expression-shadow
+SELECT "NUMS"."ID" AS "c1", -"NUMS"."I" AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."I" + 0 NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== alias-order-by-expression-no-column
+error: unsupported on hana: DuckDB GROUP BY or ORDER BY expression with a select-list alias
+== alias-order-by-aggregate
+SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID" ORDER BY COUNT(*) NULLS LAST, "PERSONS"."GENDER_CONCEPT_ID" NULLS LAST
+columns=2 binds=[] params=[]
+== alias-group-by-shadows-column
+SELECT "NUMS"."I" * 0 AS "c1", COUNT(*) AS "c2" FROM "PROBE"."NUMS" GROUP BY "NUMS"."I"
+columns=2 binds=[] params=[]
+== alias-group-by-alias
+SELECT "NUMS"."I" * 0 AS "c1", COUNT(*) AS "c2" FROM "PROBE"."NUMS" GROUP BY "NUMS"."I" * 0
+columns=2 binds=[] params=[]
+== alias-group-by-aggregate
+error: unsupported on hana: DuckDB GROUP BY or ORDER BY alias of an aggregate or window function
+== alias-having-shadows-column
+error: unsupported on hana: DuckDB HAVING name of a select-list alias
+== alias-having-alias
+error: unsupported on hana: DuckDB HAVING name of a select-list alias
+== alias-derived-limit
+SELECT "x"."id" AS "c1" FROM (SELECT -"NUMS"."ID" AS "id" FROM "PROBE"."NUMS" ORDER BY -"NUMS"."ID" NULLS LAST LIMIT 2) AS "x" ORDER BY "x"."id" NULLS LAST
+columns=1 binds=[] params=[]
+== alias-derived-text-order
+error: unsupported on hana: DuckDB ORDER BY Text
+== alias-distinct-order-by
+SELECT DISTINCT -"NUMS"."I" AS "c1" FROM "PROBE"."NUMS" ORDER BY -"NUMS"."I" NULLS LAST
+columns=1 binds=[] params=[]
+== alias-twice
+error: unsupported on hana: DuckDB select-list alias used for more than one item
+== alias-window-order-by
+error: unsupported on hana: DuckDB GROUP BY or ORDER BY alias of an aggregate or window function
+== regexp-two-unbounded
+error: unsupported on hana: DuckDB regexp_matches pattern other than a literal of the portable subset
+== alias-order-by-parenthesised
+SELECT "NUMS"."ID" AS "c1", -"NUMS"."I" AS "c2" FROM "PROBE"."NUMS" ORDER BY -"NUMS"."I" NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[] params=[]
+== alias-order-by-star
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" AS "c2", "NUMS"."B" AS "c3", "NUMS"."D" AS "c4", "NUMS"."F" AS "c5", "NUMS"."FLAG" AS "c6", -"NUMS"."I" AS "c7" FROM "PROBE"."NUMS" ORDER BY -"NUMS"."I" NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=7 binds=[] params=[]
+== inner-order-derived-where
+SELECT "x"."v" AS "c1" FROM (SELECT -"NUMS"."ID" AS "v" FROM "PROBE"."NUMS") AS "x" WHERE "x"."v" < -1 ORDER BY "x"."v" NULLS LAST
+columns=1 binds=[] params=[]
+== inner-order-with
+WITH "q" AS (SELECT "NUMS"."ID" AS "id", "NUMS"."I" AS "i" FROM "PROBE"."NUMS") SELECT "q"."id" AS "c1" FROM "q" ORDER BY "q"."i" DESC NULLS FIRST, "q"."id" NULLS LAST
+columns=1 binds=[] params=[]
+== inner-order-d2e-shape
+SELECT "b"."v" AS "c1" FROM (SELECT DISTINCT ("EVENTS"."PERSON_ID") AS "v", COUNT(*) AS "n" FROM "PROBE"."EVENTS" GROUP BY "EVENTS"."PERSON_ID") AS "b" WHERE "b"."n" >= 1 ORDER BY "b"."v" NULLS FIRST
+columns=1 binds=[] params=[]
+== inner-order-nested
+SELECT "y"."v" AS "c1" FROM (SELECT "x"."v" AS "v" FROM (SELECT -"NUMS"."ID" AS "v" FROM "PROBE"."NUMS") AS "x") AS "y" ORDER BY "y"."v" NULLS LAST
+columns=1 binds=[] params=[]
+== inner-order-text
+error: unsupported on hana: DuckDB ORDER BY Text
+== inner-order-aggregate-reader
+error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep
+== inner-order-join-reader
+error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep
+== inner-order-where-in
+error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep
+== inner-order-where-exists
+error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep
+== inner-order-not-output
+error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table on other than its output columns
+== upper-map
+SELECT "CM"."ID" AS "c1", CASE WHEN UPPER("CM"."S") = 'I' THEN 'I' WHEN UPPER("CM"."S") = 'S' THEN 'S' WHEN UPPER("CM"."S") = 'K' THEN 'K' WHEN UPPER("CM"."S") IN ('SS', 'FF', 'FI', 'FL', 'FFI', 'FFL', 'ST') THEN 'two' WHEN UPPER("CM"."S") IN ('A', '1', ' ', 'N', 'J', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'APPLE', 'A B') THEN 'word' WHEN UPPER("CM"."S") = '' THEN 'empty' ELSE '-' END AS "c2" FROM "PROBE"."CM"
+columns=2 binds=[] params=[]
+== lower-map
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-dotless-i
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = 'I'
+columns=1 binds=[] params=[]
+== upper-dotless-i-word
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = 'II'
+columns=1 binds=[] params=[]
+== upper-long-s
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('S', 'SUGAR')
+columns=1 binds=[] params=[]
+== upper-sharp-s
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('SS', 'STRASSE')
+columns=1 binds=[] params=[]
+== upper-ligatures
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('FF', 'FI', 'FL', 'FFI', 'FFL', 'ST', 'FIX')
+columns=1 binds=[] params=[]
+== upper-compatibility
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('A', '1', ' ', 'I', 'N', 'J')
+columns=1 binds=[] params=[]
+== upper-dotted-i
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('I', 'ISTANBUL')
+columns=1 binds=[] params=[]
+== upper-kelvin
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('K', 'KELVIN')
+columns=1 binds=[] params=[]
+== lower-dotted-i
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== lower-kelvin
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== lower-dotless-i-long-s
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== lower-sharp-s
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== lower-compatibility
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-non-bmp
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('AB', 'A B')
+columns=1 binds=[] params=[]
+== upper-literal
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE UPPER("TEXTS"."S") = UPPER('apple')
+columns=1 binds=[] params=[]
+== upper-literal-reversed
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE 'BANANA' = UPPER("TEXTS"."S")
+columns=1 binds=[] params=[]
+== upper-literal-parens
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE (UPPER("TEXTS"."S")) = ('APPLE')
+columns=1 binds=[] params=[]
+== upper-neq
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE UPPER("TEXTS"."S") <> 'APPLE'
+columns=1 binds=[] params=[]
+== upper-not
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE NOT (UPPER("TEXTS"."S") = 'APPLE')
+columns=1 binds=[] params=[]
+== upper-in
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE UPPER("TEXTS"."S") IN ('APPLE', 'BANANA', UPPER('zebra'))
+columns=1 binds=[] params=[]
+== upper-not-in
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE UPPER("TEXTS"."S2") NOT IN ('APPLE', 'BANANA')
+columns=1 binds=[] params=[]
+== upper-empty
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE UPPER("TEXTS"."S") = ''
+columns=1 binds=[] params=[]
+== upper-trailing-space
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE UPPER("TEXTS"."S") = 'ZEBRA'
+columns=1 binds=[] params=[]
+== upper-null-case
+SELECT "TEXTS"."ID" AS "c1", CASE WHEN UPPER("TEXTS"."S") = 'APPLE' THEN 1 ELSE 0 END AS "c2" FROM "PROBE"."TEXTS"
+columns=2 binds=[] params=[]
+== lower-literal
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== lower-non-ascii
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-cast-integer
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST("NUMS"."I" AS NVARCHAR(5000))) = UPPER('7')
+columns=1 binds=[] params=[]
+== upper-coalesce
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE UPPER(COALESCE("TEXTS"."S", 'No matching concept')) = UPPER('no matching concept')
+columns=1 binds=[] params=[]
+== upper-case-subject
+SELECT "PERSONS"."PERSON_ID" AS "c1" FROM "PROBE"."PERSONS" WHERE UPPER(CASE WHEN "PERSONS"."GENDER_CONCEPT_ID" = 8532 THEN 'Female' ELSE 'Other' END) = UPPER('FEMALE')
+columns=1 binds=[] params=[]
+== upper-corpus-literal
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER(COALESCE("CM"."S", 'No matching concept')) = UPPER('1')
+columns=1 binds=[] params=[]
+== upper-in-join
+SELECT "p"."PERSON_ID" AS "c1", "t"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" INNER JOIN "PROBE"."TEXTS" AS "t" ON UPPER("t"."S") = 'APPLE' AND "p"."PERSON_ID" = "t"."ID"
+columns=2 binds=[] params=[]
+== upper-constant
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE UPPER('abc') = 'ABC'
+columns=1 binds=[] params=[]
+== upper-two-columns
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-column
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-non-ascii-literal
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-inequality
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-like
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-in-subquery
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-in-column
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-group-by
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-order-by
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-date
+error: unsupported on hana: DuckDB upper of DateText
+== upper-timestamp
+error: unsupported on hana: DuckDB upper of TimestampText
+== lower-literal-only
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-cm-in
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ')
+columns=1 binds=[] params=[]
+== upper-cm-not-in
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") NOT IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ')
+columns=1 binds=[] params=[]
+== upper-cm-neq
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") <> 'I' AND UPPER("CM"."S") <> 'S' AND UPPER("CM"."S") <> 'SS' AND UPPER("CM"."S") <> 'K' AND UPPER("CM"."S") <> 'FI'
+columns=1 binds=[] params=[]
+== upper-cm-not
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE NOT (UPPER("CM"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ')) OR NOT (UPPER("CM"."S") = 'SUGAR')
+columns=1 binds=[] params=[]
+== upper-cm-reversed
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE 'I' = UPPER("CM"."S") OR 'S' = UPPER("CM"."S") OR 'SS' = UPPER("CM"."S") OR 'K' = UPPER("CM"."S") OR 'FI' = UPPER("CM"."S") OR 'SUGAR' = UPPER("CM"."S") OR 'KELVIN' = UPPER("CM"."S") OR 'ISTANBUL' = UPPER("CM"."S") OR 'STRASSE' = UPPER("CM"."S")
+columns=1 binds=[] params=[]
+== upper-cm-upper-literal
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN (UPPER('i'), UPPER('s'), UPPER('k'), UPPER('ss'), UPPER('kelvin'), UPPER('sugar'), UPPER('istanbul'))
+columns=1 binds=[] params=[]
+== upper-cm-join-on
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."CM" AS "a" INNER JOIN "PROBE"."CM" AS "b" ON "b"."ID" = "a"."ID" AND UPPER("b"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ')
+columns=2 binds=[] params=[]
+== upper-cm-left-join-on
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."CM" AS "a" LEFT JOIN "PROBE"."CM" AS "b" ON "b"."ID" = "a"."ID" AND (UPPER("b"."S") = 'I' OR UPPER("b"."S") = 'SUGAR' OR UPPER("b"."S") <> 'KELVIN')
+columns=2 binds=[] params=[]
+== upper-cm-having
+SELECT "CM"."ID" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."CM" GROUP BY "CM"."ID", "CM"."S" HAVING UPPER("CM"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') OR UPPER("CM"."S") = 'SS'
+columns=2 binds=[] params=[]
+== upper-cm-case-order-by
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" ORDER BY CASE WHEN UPPER("CM"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') THEN 0 ELSE 1 END NULLS LAST, "CM"."ID" NULLS LAST
+columns=1 binds=[] params=[]
+== upper-cm-case-group-by
+SELECT CASE WHEN UPPER("CM"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') THEN 1 WHEN UPPER("CM"."S") = 'KELVIN' THEN 2 ELSE 0 END AS "c1", COUNT(*) AS "c2" FROM "PROBE"."CM" GROUP BY CASE WHEN UPPER("CM"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') THEN 1 WHEN UPPER("CM"."S") = 'KELVIN' THEN 2 ELSE 0 END
+columns=2 binds=[] params=[]
+== upper-cm-aggregate
+SELECT CAST(SUM(CASE WHEN UPPER("CM"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') THEN "CM"."ID" ELSE 0 END) AS BIGINT) AS "c1", COUNT(CASE WHEN UPPER("CM"."S") = 'I' THEN 1 END) AS "c2", MAX(CASE WHEN UPPER("CM"."S") <> 'S' THEN "CM"."ID" END) AS "c3" FROM "PROBE"."CM"
+columns=3 binds=[] params=[]
+== upper-cm-in-row
+SELECT "CM_ROW"."ID" AS "c1" FROM "PROBE"."CM_ROW" WHERE UPPER("CM_ROW"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ')
+columns=1 binds=[] params=[]
+== upper-cm-not-in-row
+SELECT "CM_ROW"."ID" AS "c1" FROM "PROBE"."CM_ROW" WHERE UPPER("CM_ROW"."S") NOT IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ')
+columns=1 binds=[] params=[]
+== upper-cm-neq-row
+SELECT "CM_ROW"."ID" AS "c1" FROM "PROBE"."CM_ROW" WHERE UPPER("CM_ROW"."S") <> 'I' AND UPPER("CM_ROW"."S") <> 'S' AND UPPER("CM_ROW"."S") <> 'SS' AND UPPER("CM_ROW"."S") <> 'K' AND UPPER("CM_ROW"."S") <> 'FI'
+columns=1 binds=[] params=[]
+== upper-cm-not-row
+SELECT "CM_ROW"."ID" AS "c1" FROM "PROBE"."CM_ROW" WHERE NOT (UPPER("CM_ROW"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ')) OR NOT (UPPER("CM_ROW"."S") = 'SUGAR')
+columns=1 binds=[] params=[]
+== upper-cm-reversed-row
+SELECT "CM_ROW"."ID" AS "c1" FROM "PROBE"."CM_ROW" WHERE 'I' = UPPER("CM_ROW"."S") OR 'S' = UPPER("CM_ROW"."S") OR 'SS' = UPPER("CM_ROW"."S") OR 'K' = UPPER("CM_ROW"."S") OR 'FI' = UPPER("CM_ROW"."S") OR 'SUGAR' = UPPER("CM_ROW"."S") OR 'KELVIN' = UPPER("CM_ROW"."S") OR 'ISTANBUL' = UPPER("CM_ROW"."S") OR 'STRASSE' = UPPER("CM_ROW"."S")
+columns=1 binds=[] params=[]
+== upper-cm-upper-literal-row
+SELECT "CM_ROW"."ID" AS "c1" FROM "PROBE"."CM_ROW" WHERE UPPER("CM_ROW"."S") IN (UPPER('i'), UPPER('s'), UPPER('k'), UPPER('ss'), UPPER('kelvin'), UPPER('sugar'), UPPER('istanbul'))
+columns=1 binds=[] params=[]
+== upper-cm-join-on-row
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."CM_ROW" AS "a" INNER JOIN "PROBE"."CM_ROW" AS "b" ON "b"."ID" = "a"."ID" AND UPPER("b"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ')
+columns=2 binds=[] params=[]
+== upper-cm-left-join-on-row
+SELECT "a"."ID" AS "c1", "b"."ID" AS "c2" FROM "PROBE"."CM_ROW" AS "a" LEFT JOIN "PROBE"."CM_ROW" AS "b" ON "b"."ID" = "a"."ID" AND (UPPER("b"."S") = 'I' OR UPPER("b"."S") = 'SUGAR' OR UPPER("b"."S") <> 'KELVIN')
+columns=2 binds=[] params=[]
+== upper-cm-having-row
+SELECT "CM_ROW"."ID" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."CM_ROW" GROUP BY "CM_ROW"."ID", "CM_ROW"."S" HAVING UPPER("CM_ROW"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') OR UPPER("CM_ROW"."S") = 'SS'
+columns=2 binds=[] params=[]
+== upper-cm-case-order-by-row
+SELECT "CM_ROW"."ID" AS "c1" FROM "PROBE"."CM_ROW" ORDER BY CASE WHEN UPPER("CM_ROW"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') THEN 0 ELSE 1 END NULLS LAST, "CM_ROW"."ID" NULLS LAST
+columns=1 binds=[] params=[]
+== upper-cm-case-group-by-row
+SELECT CASE WHEN UPPER("CM_ROW"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') THEN 1 WHEN UPPER("CM_ROW"."S") = 'KELVIN' THEN 2 ELSE 0 END AS "c1", COUNT(*) AS "c2" FROM "PROBE"."CM_ROW" GROUP BY CASE WHEN UPPER("CM_ROW"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') THEN 1 WHEN UPPER("CM_ROW"."S") = 'KELVIN' THEN 2 ELSE 0 END
+columns=2 binds=[] params=[]
+== upper-cm-aggregate-row
+SELECT CAST(SUM(CASE WHEN UPPER("CM_ROW"."S") IN ('I', 'S', 'K', 'SS', 'FF', 'FI', 'ST', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'A', '1', ' ') THEN "CM_ROW"."ID" ELSE 0 END) AS BIGINT) AS "c1", COUNT(CASE WHEN UPPER("CM_ROW"."S") = 'I' THEN 1 END) AS "c2", MAX(CASE WHEN UPPER("CM_ROW"."S") <> 'S' THEN "CM_ROW"."ID" END) AS "c3" FROM "PROBE"."CM_ROW"
+columns=3 binds=[] params=[]
+== upper-map-row
+SELECT "CM_ROW"."ID" AS "c1", CASE WHEN UPPER("CM_ROW"."S") = 'I' THEN 'I' WHEN UPPER("CM_ROW"."S") = 'S' THEN 'S' WHEN UPPER("CM_ROW"."S") = 'K' THEN 'K' WHEN UPPER("CM_ROW"."S") IN ('SS', 'FF', 'FI', 'FL', 'FFI', 'FFL', 'ST') THEN 'two' WHEN UPPER("CM_ROW"."S") IN ('A', '1', ' ', 'N', 'J', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'APPLE', 'A B') THEN 'word' WHEN UPPER("CM_ROW"."S") = '' THEN 'empty' ELSE '-' END AS "c2" FROM "PROBE"."CM_ROW"
+columns=2 binds=[] params=[]
+== upper-cm-lower-case-literal
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-cm-lower-case-in
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-cm-lower-case-not-in
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-cm-lower-of-literal
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== upper-cm-mixed-case
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== param-text-eq
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = CAST(? AS NVARCHAR(5000))
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-text-eq-non-ascii
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = CAST(? AS NVARCHAR(5000))
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-text-eq-non-bmp
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S2" = CAST(? AS NVARCHAR(5000))
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-text-null
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = CAST(? AS NVARCHAR(5000))
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-text-is-null
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE CAST(? AS NVARCHAR(5000)) IS NULL OR "TEXTS"."S" = CAST(? AS NVARCHAR(5000))
+columns=1 binds=[0, 0] params=[Varchar/true/false]
+== param-text-is-null-value
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE CAST(? AS NVARCHAR(5000)) IS NULL OR "TEXTS"."S" = CAST(? AS NVARCHAR(5000))
+columns=1 binds=[0, 0] params=[Varchar/true/false]
+== param-text-coalesce
+SELECT "TEXTS"."ID" AS "c1", COALESCE("TEXTS"."S", CAST(? AS NVARCHAR(5000))) AS "c2" FROM "PROBE"."TEXTS"
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-text-coalesce-null
+SELECT "TEXTS"."ID" AS "c1", COALESCE("TEXTS"."S", CAST(? AS NVARCHAR(5000))) AS "c2" FROM "PROBE"."TEXTS"
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-text-repeated
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = CAST(? AS NVARCHAR(5000)) OR "TEXTS"."S2" = CAST(? AS NVARCHAR(5000))
+columns=1 binds=[0, 0] params=[Varchar/true/false]
+== param-text-numbering
+SELECT "TEXTS"."ID" AS "c1", CAST(? AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" = CAST(? AS NVARCHAR(5000)) OR "TEXTS"."S2" = CAST(? AS NVARCHAR(5000))
+columns=2 binds=[1, 0, 0] params=[Varchar/true/false, Varchar/true/false]
+== param-text-in
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" IN (CAST(? AS NVARCHAR(5000)), CAST(? AS NVARCHAR(5000)), 'banana')
+columns=1 binds=[0, 1] params=[Varchar/true/false, Varchar/true/false]
+== param-text-not-in-null
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE "TEXTS"."S" NOT IN (CAST(? AS NVARCHAR(5000)), CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0, 1] params=[Varchar/true/false, Varchar/true/false]
+== param-text-select
+SELECT "TEXTS"."ID" AS "c1", CAST(? AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."TEXTS" WHERE "TEXTS"."ID" < 3
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-text-select-null
+SELECT "TEXTS"."ID" AS "c1", CAST(? AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."TEXTS" WHERE "TEXTS"."ID" < 3
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-text-trim
+SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE TRIM(CAST(? AS NVARCHAR(5000))) = "TEXTS"."S"
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-case
+SELECT "TEXTS"."ID" AS "c1", CASE WHEN "TEXTS"."S" = CAST(? AS NVARCHAR(5000)) THEN CAST(? AS INTEGER) ELSE CAST(? AS INTEGER) END AS "c2" FROM "PROBE"."TEXTS"
+columns=2 binds=[0, 1, 2] params=[Varchar/true/false, Integer/true/false, Integer/true/false]
+== param-case-operand
+SELECT "TEXTS"."ID" AS "c1", CASE CAST(? AS NVARCHAR(5000)) WHEN "TEXTS"."S" THEN 'same' ELSE 'other' END AS "c2" FROM "PROBE"."TEXTS"
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-join-on
+SELECT "p"."NAME" AS "c1", "e"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" INNER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" AND "p"."NAME" = CAST(? AS NVARCHAR(5000))
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-left-join-on
+SELECT "p"."NAME" AS "c1", "e"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" LEFT JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" AND "e"."ID" > CAST(? AS INTEGER)
+columns=2 binds=[0] params=[Integer/true/false]
+== param-having
+SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID" HAVING COUNT(*) >= CAST(? AS BIGINT)
+columns=2 binds=[0] params=[BigInt/true/false]
+== param-having-integer
+SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID" HAVING COUNT(*) >= CAST(? AS INTEGER)
+columns=2 binds=[0] params=[Integer/true/false]
+== param-in-subquery
+SELECT "EVENTS"."ID" AS "c1" FROM "PROBE"."EVENTS" WHERE "EVENTS"."PERSON_ID" IN (SELECT "PERSONS"."PERSON_ID" AS "person_id" FROM "PROBE"."PERSONS" WHERE "PERSONS"."NAME" = CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-exists
+SELECT "p"."NAME" AS "c1" FROM "PROBE"."PERSONS" AS "p" WHERE EXISTS(SELECT 1 FROM "PROBE"."EVENTS" AS "e" WHERE "e"."PERSON_ID" = "p"."PERSON_ID" AND "e"."ID" = CAST(? AS INTEGER))
+columns=1 binds=[0] params=[Integer/true/false]
+== param-int-eq
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" = CAST(? AS INTEGER)
+columns=1 binds=[0] params=[Integer/true/false]
+== param-int-null
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" = CAST(? AS INTEGER)
+columns=1 binds=[0] params=[Integer/true/false]
+== param-int-is-null
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE CAST(? AS BIGINT) IS NULL
+columns=1 binds=[0] params=[BigInt/true/false]
+== param-bigint-eq
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."B" = CAST(? AS BIGINT)
+columns=1 binds=[0] params=[BigInt/true/false]
+== param-int-edges
+SELECT "NUMS"."ID" AS "c1", CAST(? AS INTEGER) AS "c2", CAST(? AS INTEGER) AS "c3", CAST(? AS BIGINT) AS "c4", CAST(? AS BIGINT) AS "c5" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=5 binds=[0, 1, 2, 3] params=[Integer/true/false, Integer/true/false, BigInt/true/false, BigInt/true/false]
+== param-narrow-edges
+SELECT "NUMS"."ID" AS "c1", CAST(? AS INTEGER) AS "c2", CAST(? AS INTEGER) AS "c3", CAST(? AS INTEGER) AS "c4", CAST(? AS INTEGER) AS "c5" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=5 binds=[0, 1, 2, 3] params=[TinyInt/true/false, TinyInt/true/false, SmallInt/true/false, SmallInt/true/false]
+== param-int-arithmetic
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" + CAST(? AS INTEGER) AS "c2", "NUMS"."B" - CAST(? AS BIGINT) AS "c3", "NUMS"."I" * CAST(? AS INTEGER) AS "c4" FROM "PROBE"."NUMS"
+columns=4 binds=[0, 1, 0] params=[Integer/true/false, BigInt/true/false]
+== param-int-near-overflow
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" + CAST(? AS INTEGER) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0] params=[Integer/true/false]
+== param-bigint-near-overflow
+SELECT "NUMS"."ID" AS "c1", "NUMS"."B" + CAST(? AS BIGINT) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0] params=[BigInt/true/false]
+== param-tinyint-sum
+SELECT "NUMS"."ID" AS "c1", CAST(? AS INTEGER) + CAST(? AS INTEGER) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0, 1] params=[TinyInt/true/false, TinyInt/true/false]
+== param-int-negate
+SELECT "NUMS"."ID" AS "c1", -CAST(? AS INTEGER) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0] params=[Integer/true/false]
+== param-int-divide
+SELECT "NUMS"."ID" AS "c1", CAST(CAST(? AS INTEGER) AS DOUBLE) / CAST(4 AS DOUBLE) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0] params=[Integer/true/false]
+== param-int-double
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."F" > CAST(? AS INTEGER)
+columns=1 binds=[0] params=[Integer/true/false]
+== param-int-in
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" IN (CAST(? AS INTEGER), CAST(? AS BIGINT), CAST(? AS INTEGER))
+columns=1 binds=[0, 1, 2] params=[Integer/true/false, BigInt/true/false, Integer/true/false]
+== param-int-not-in-null
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" NOT IN (CAST(? AS INTEGER), CAST(? AS INTEGER))
+columns=1 binds=[0, 1] params=[Integer/true/false, Integer/true/false]
+== param-int-between
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE "NUMS"."I" BETWEEN CAST(? AS INTEGER) AND CAST(? AS INTEGER)
+columns=1 binds=[0, 1] params=[Integer/true/false, SmallInt/true/false]
+== param-avg
+SELECT (CAST(SUM(CAST(? AS INTEGER)) AS DOUBLE) / CAST(COUNT(CAST(? AS INTEGER)) AS DOUBLE)) AS "c1", CAST(SUM(CAST(? AS INTEGER)) AS BIGINT) AS "c2", COUNT(CAST(? AS INTEGER)) AS "c3" FROM "PROBE"."NUMS"
+columns=3 binds=[0, 0, 0, 0] params=[Integer/true/false]
+== param-avg-null
+SELECT (CAST(SUM(CAST(? AS INTEGER)) AS DOUBLE) / CAST(COUNT(CAST(? AS INTEGER)) AS DOUBLE)) AS "c1", CAST(SUM(CAST(? AS INTEGER)) AS BIGINT) AS "c2", COUNT(CAST(? AS INTEGER)) AS "c3" FROM "PROBE"."NUMS"
+columns=3 binds=[0, 0, 0, 0] params=[Integer/true/false]
+== param-order-by-alias
+SELECT "NUMS"."ID" AS "c1", "NUMS"."I" + CAST(? AS INTEGER) AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."I" + CAST(? AS INTEGER) NULLS LAST, "NUMS"."ID" NULLS LAST
+columns=2 binds=[0, 0] params=[Integer/true/false]
+== param-cast-varchar
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE CAST(CAST(? AS INTEGER) AS NVARCHAR(5000)) = CAST("NUMS"."I" AS NVARCHAR(5000))
+columns=1 binds=[0] params=[Integer/true/false]
+== param-window-partition
+SELECT "NUMS"."ID" AS "c1", COUNT(*) OVER (PARTITION BY "NUMS"."I" + CAST(? AS INTEGER)) AS "c2" FROM "PROBE"."NUMS"
+columns=2 binds=[0] params=[Integer/true/false]
+== param-with
+WITH "w" AS (SELECT "NUMS"."ID" AS "id", "NUMS"."I" AS "i" FROM "PROBE"."NUMS" WHERE "NUMS"."I" > CAST(? AS INTEGER)) SELECT "w"."id" AS "c1" FROM "w" WHERE "w"."i" < CAST(? AS INTEGER)
+columns=1 binds=[0, 1] params=[Integer/true/false, Integer/true/false]
+== param-derived
+SELECT "x"."id" AS "c1" FROM (SELECT "NUMS"."ID" AS "id", "NUMS"."B" AS "b" FROM "PROBE"."NUMS" WHERE "NUMS"."B" <> CAST(? AS BIGINT)) AS "x" WHERE "x"."b" > CAST(? AS INTEGER)
+columns=1 binds=[0, 1] params=[BigInt/true/false, Integer/true/false]
+== param-upper-i
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-ss
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-kelvin
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-k
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-s
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-fi
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-ff
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-st
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-sugar
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-ss-capital
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-i-capital
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-istanbul
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-strasse
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-empty
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-null
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-row-table
+SELECT "CM_ROW"."ID" AS "c1" FROM "PROBE"."CM_ROW" WHERE UPPER("CM_ROW"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-reversed
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = UPPER("CM"."S")
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-neq
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") <> UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-not
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE NOT (UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000))))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-in
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN (UPPER(CAST(? AS NVARCHAR(5000))), UPPER(CAST(? AS NVARCHAR(5000))), 'FI')
+columns=1 binds=[0, 1] params=[Varchar/true/true, Varchar/true/true]
+== param-upper-not-in
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") NOT IN (UPPER(CAST(? AS NVARCHAR(5000))), UPPER(CAST(? AS NVARCHAR(5000))))
+columns=1 binds=[0, 1] params=[Varchar/true/true, Varchar/true/true]
+== param-upper-case
+SELECT "CM"."ID" AS "c1", CASE WHEN UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000))) THEN 1 ELSE 0 END AS "c2" FROM "PROBE"."CM"
+columns=2 binds=[0] params=[Varchar/true/true]
+== param-upper-join-on
+SELECT "a"."ID" AS "c1" FROM "PROBE"."CM" AS "a" INNER JOIN "PROBE"."CM_ROW" AS "b" ON "a"."ID" = "b"."ID" AND UPPER("a"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-having
+SELECT "CM"."S" AS "c1", COUNT(*) AS "c2" FROM "PROBE"."CM" GROUP BY "CM"."S" HAVING UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=2 binds=[0] params=[Varchar/true/true]
+== param-upper-corpus
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST("NUMS"."ID" AS NVARCHAR(5000))) = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-both
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = UPPER(CAST(? AS NVARCHAR(5000))) AND "CM"."ID" < 4
+columns=1 binds=[0, 1] params=[Varchar/true/true, Varchar/true/true]
+== param-upper-of-value
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = 'I'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-of-value-sharp-s
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) IN ('SS', 'S')
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-of-value-kelvin
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = 'K'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-dotted-capital-i
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-dotless-i
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-sharp-s
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-kelvin-sign
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-long-s
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-ligature-fi
+SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = UPPER(CAST(? AS NVARCHAR(5000)))
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-question-mark
+error: unsupported on hana: DuckDB ? parameter (DuckDB numbers it by its place in the text; use $n)
+== param-limit
+error: unsupported on hana: DuckDB LIMIT other than an INTEGER literal
+== param-offset
+error: unsupported on hana: DuckDB OFFSET other than an INTEGER literal
+== param-order-by
+error: unsupported on hana: DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read it as a position)
+== param-group-by
+error: unsupported on hana: DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read it as a position)
+== param-upper-bare
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== param-text-order
+error: unsupported on hana: DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, HANA UTF-16 code units)
+== param-like
+error: unsupported on hana: DuckDB LIKE pattern other than a literal without _ or \
+== param-text-vs-int
+error: unsupported on hana: DuckDB comparison of Int(Narrow) and Text (DuckDB and HANA convert differently)
+== param-bigint-vs-double
+error: unsupported on hana: DuckDB comparison of Double and Int(Wide) (DuckDB and HANA convert differently)
+== param-other-type
+error: unsupported on hana: DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT
+== param-hugeint
+error: unsupported on hana: DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT
+== param-untyped
+error: unsupported on hana: DuckDB parameter without a type
+== param-upper-of-value-ligature-fi
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = 'FI'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-of-value-long-s
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = 'S'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-of-value-dotted-capital-i
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = 'I'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-of-value-capital-sharp-s
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = 'SS'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-of-value-fullwidth-a
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = 'A'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-of-value-ascii
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST(? AS NVARCHAR(5000))) = 'FI'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-text-5000-ascii
+SELECT "NUMS"."ID" AS "c1", CAST(? AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-text-5000-surrogates
+SELECT "NUMS"."ID" AS "c1", CAST(? AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-text-5000-compare
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE CAST(? AS NVARCHAR(5000)) = CAST(? AS NVARCHAR(5000))
+columns=1 binds=[0, 1] params=[Varchar/true/false, Varchar/true/false]
+== param-text-5001-ascii
+SELECT "NUMS"."ID" AS "c1", CAST(? AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-text-5001-surrogates
+SELECT "NUMS"."ID" AS "c1", CAST(? AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."ID" = 1
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-full-join-on
+SELECT "p"."PERSON_ID" AS "c1", "e"."ID" AS "c2" FROM "PROBE"."PERSONS" AS "p" FULL OUTER JOIN "PROBE"."EVENTS" AS "e" ON "p"."PERSON_ID" = "e"."PERSON_ID" AND "p"."NAME" = CAST(? AS NVARCHAR(5000))
+columns=2 binds=[0] params=[Varchar/true/false]
+== param-regexp-subject-kelvin
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE CAST(? AS NVARCHAR(5000)) LIKE_REGEXPR 'k' FLAG 'i'
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-regexp-subject-long-s
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE CAST(? AS NVARCHAR(5000)) LIKE_REGEXPR '^s' FLAG 'i'
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-regexp-subject-null
+SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE CAST(? AS NVARCHAR(5000)) LIKE_REGEXPR 'k' FLAG 'i'
+columns=1 binds=[0] params=[Varchar/true/false]
+== param-hoisted-inner-order
+SELECT "x"."v" AS "c1" FROM (SELECT "NUMS"."ID" AS "id", "NUMS"."I" + CAST(? AS INTEGER) AS "v" FROM "PROBE"."NUMS") AS "x" WHERE "x"."id" > 1 ORDER BY "x"."v" NULLS LAST, "x"."id" NULLS LAST
+columns=1 binds=[0] params=[Integer/true/false]
+== param-upper-derived-ascii
+SELECT "d"."p" AS "c1" FROM (SELECT CAST(? AS NVARCHAR(5000)) AS "p" FROM "PROBE"."NUMS") AS "d" WHERE UPPER("d"."p") = 'FI'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-derived-ligature
+SELECT "d"."p" AS "c1" FROM (SELECT CAST(? AS NVARCHAR(5000)) AS "p" FROM "PROBE"."NUMS") AS "d" WHERE UPPER("d"."p") = 'FI'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-with-long-s
+WITH "w" AS (SELECT COALESCE("CM"."S", CAST(? AS NVARCHAR(5000))) AS "c" FROM "PROBE"."CM") SELECT COUNT(*) AS "c1" FROM "w" WHERE UPPER("w"."c") = 'S'
+columns=1 binds=[0] params=[Varchar/true/true]
+== param-upper-vs-column
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== param-upper-vs-lower-case-literal
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== param-upper-vs-bare-parameter
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
+== param-group-by-expression
+error: unsupported on hana: DuckDB parameter in a GROUP BY item
+== param-group-by-alias
+error: unsupported on hana: DuckDB parameter in a GROUP BY item
