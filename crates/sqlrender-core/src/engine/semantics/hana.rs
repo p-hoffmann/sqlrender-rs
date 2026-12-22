@@ -1,0 +1,378 @@
+//! [`HANA`]: what SAP HANA's SQL means.
+
+use super::{
+    int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
+    Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame, FunctionFact,
+    Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric, Overflow,
+    ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero, Temporal,
+    TextEquality, TextOrder, TextSemantics, TextUnit, Zone,
+};
+use crate::engine::types::{hana_column_type, NType};
+use crate::engine::Engine;
+
+/// SAP HANA. Each fact, and what justifies it (probe ids are in
+/// `fixtures/duckdb_to_hana/probes.jsonl`, run on HANA Express by db-exec; `mod.rs` is
+/// `ast/duckdb_to_hana/mod.rs`, whose sections are named in quotes):
+///
+/// - `column_type`: `types::hana_column_type` (`CHAR`, `NCHAR` padded texts; `ALPHANUM`,
+///   `SHORTTEXT`, LOBs opaque; `types.rs` `class_of`).
+/// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: `mod.rs`
+///   "Classes", `tinyint-*`); an integer of at most 32 bits and a `DOUBLE` to `DOUBLE`
+///   (`where-double-vs-int-literal`, `param-int-double`); an integer and a decimal to a
+///   decimal (`where-decimal-vs-int-literal`, `where-int-vs-negative-decimal`); a decimal and
+///   a `DOUBLE` to `DOUBLE`; text with a date or time chronologically, as the temporal
+///   (`mod.rs` "Classes"; `date-vs-str-literal`, `timestamp-vs-str-literal` decline on
+///   DuckDB's side). Unverified, so `None`: `REAL` with anything but `REAL` (`real-vs-literal`
+///   declines), `CHAR` and `NCHAR` (padding), a `DATE` with a `TIMESTAMP`
+///   (`date-eq-timestamp`, `seconddate-vs-timestamp` decline).
+/// - `literals`: ASCII strings only (HANA reads a quoted literal as `VARCHAR`: `expr.rs`
+///   `E::Literal`, `nonascii-literal`), `INTEGER` integers (`bigint-literal`), decimals of 18
+///   digits, `DATE` literals (`date-literal`); `TIMESTAMP` literals unverified
+///   (`timestamp-literal-typed` declines).
+/// - `identifiers`: unquoted names folded to upper case, quoted ones matched exactly
+///   (`mod.rs` "Names": every name is written quoted, in HANA's spelling; `identifier-case`).
+/// - `text.order` by UTF-16 code unit (CESU-8: U+E000 to U+FFFF after the characters past
+///   U+FFFF; `order-text`, `order-text-non-bmp`, `text-rank-order`, `text-max-window`);
+///   `text.equality` binary (`str-eq-is-case-sensitive`, `str-eq-trailing-space`,
+///   `text-group-by-non-bmp`, `text-distinct-non-bmp`, `text-partition-non-bmp`); `text.unit`
+///   and `_` a UTF-16 code unit, maybe (`expr.rs` `like`; `length-substring-non-bmp`,
+///   `like-underscore-non-bmp` decline, so the unit differs from DuckDB's either way); `\` as
+///   a default `LIKE` escape unverified (`like-backslash`); case mapping unverified beyond
+///   ASCII (`mod.rs` "Case mapping": `lower` maps U+0131 and U+017F to `i` and `s` in a
+///   `WHERE`, db-exec run 50822841778, `lower-dotted-i`, `lower-kelvin`); text parameters at
+///   most 5000 UTF-16 code units, an `NVARCHAR(5000)` (`mod.rs` "Parameters";
+///   `param-text-5000-*`, `param-text-5001-*`).
+/// - `nulls`: first ascending, last descending (`mod.rs` "Order"; `order-nulls-asc`,
+///   `order-nulls-desc`).
+/// - `numeric`: `/` of integers unverified (never sent: both sides are cast to `DOUBLE`,
+///   `int-division`); -0.0 normalised to 0.0 (`mod.rs` "Allow-list"; `signed-zero-negate`,
+///   `signed-zero-multiply`, `signed-zero-divide`); integer overflow may widen (`mod.rs`
+///   "Errors"); a float cast to an integer truncates (polyglot's
+///   `normalization/duckdb_to_hana.rs`); `sum` of integers a `BIGINT`, failing beyond it
+///   (`expr.rs` `E::Sum`); `avg` of integers unverified (written as a `DOUBLE` quotient,
+///   `avg-int`); `CAST(DECIMAL AS DOUBLE)` not correctly rounded (`mod.rs` "Errors",
+///   `decimal-as-double`, `decimal-min-max`).
+/// - `temporal`: `current_date` in the server's time zone (`current-date`; polyglot's
+///   `normalization/duckdb_to_hana.rs`); `date_trunc` of a `DATE` written as a `DATE`
+///   (`ADD_DAYS(d, 1 - DAYOFYEAR(d))`; `date-trunc-where`).
+/// - `regex`: PCRE (`LIKE_REGEXPR`): `.` maybe a UTF-16 unit (`regexp-dot` declines), `$` also
+///   before a final newline (`regexp-dollar` declines), backtracking (`regexp-group-quantifiers`,
+///   `regexp-two-unbounded` decline); `FLAG 'i'` folds as RE2 does (`regexp-kelvin-i`,
+///   `regexp-long-s-i`, `regexp-class-kelvin-long-s-i`, `regexp-dotted-i`,
+///   `regexp-dotless-i-lower`, `regexp-dotless-i-upper`, `regexp-dotless-i-word`,
+///   `regexp-sharp-s-i` agree).
+/// - `queries`: no order kept from a `WITH` query or derived table (`mod.rs` "Inner order");
+///   a bare `ORDER BY` name the select item first (SQL's rule; the translation writes the
+///   item's expression, `alias-order-by-shadows-column`); no alias in `GROUP BY` (`mod.rs`
+///   "Select-list aliases"); `HAVING` unverified (`alias-having-alias`,
+///   `alias-having-shadows-column` decline); a parameter is never a position; the default
+///   frame as DuckDB's (`mod.rs` "Windows"; `window-count-running-ties`,
+///   `window-count-default-frame-explicit`); no `MIN` or `MAX` of a `BOOLEAN`
+///   (`boolean-min-max`: `[266] inconsistent datatype`).
+/// - `params`: `?` in order of appearance (`ast/params/place.rs` writes each as a typed
+///   `?`); no `$n` or named parameters; a text parameter `CAST(? AS NVARCHAR(5000))`.
+/// - `functions`: the HANA spellings polyglot's `normalization/duckdb_to_hana.rs` writes
+///   (`TRIM`, `YEAR`, `MONTH`, `DAYOFMONTH`, `DAYS_BETWEEN`, `LIKE_REGEXPR`, the aggregates,
+///   the ranking functions, `COALESCE`), `UPPER` and `LOWER` (unverified beyond ASCII).
+pub(crate) static HANA: EngineSemantics = EngineSemantics {
+    engine: Engine::Hana,
+    display: "HANA",
+    column_type: hana_column_type,
+    coerce,
+    literals: Literals {
+        string_ascii_only: true,
+        max_int_bits: 32,
+        max_decimal_digits: 18,
+        date: true,
+        timestamp: false,
+    },
+    identifiers: Identifiers {
+        unquoted: Fold::Upper,
+        quoted: Match::Exact,
+    },
+    text: TextSemantics {
+        order: TextOrder::Utf16CodeUnit,
+        equality: TextEquality::Binary,
+        unit: TextUnit::Utf16CodeUnit,
+        like: LikeRules {
+            underscore: TextUnit::Utf16CodeUnit,
+            default_escape: Escape::Unverified,
+        },
+        case_map: CaseMap::Unverified,
+        max_param_units: Some(5000),
+    },
+    nulls: NullOrder {
+        asc_first: true,
+        desc_first: false,
+    },
+    numeric: Numeric {
+        int_div: IntDivision::Unverified,
+        signed_zero: SignedZero::Normalized,
+        overflow: Overflow::Widens,
+        float_to_int: FloatToInt::Truncates,
+        sum_int: NType::Int {
+            bits: 64,
+            signed: true,
+        },
+        avg_int: AvgRule::Unverified,
+        decimal_to_float: Rounding::NotCorrect,
+    },
+    temporal: Temporal {
+        current_zone: Zone::Server,
+        date_trunc: NType::Date,
+    },
+    regex: RegexFlavor {
+        name: "PCRE",
+        unit: TextUnit::Utf16CodeUnit,
+        dollar: Dollar::BeforeFinalNewline,
+        backtracks: true,
+        ci_extra_folds: &[('k', '\u{212A}'), ('s', '\u{017F}')],
+        ci: RegexCi::Verified,
+    },
+    queries: QueryRules {
+        keeps_inner_order: false,
+        order_by_alias: AliasRule::AliasFirst,
+        group_by_alias: AliasRule::NotAllowed,
+        having_alias: AliasRule::Unverified,
+        bare_param_key_is_position: false,
+        default_frame: Frame::RangeToCurrentRow,
+        min_max_bool: false,
+    },
+    params: ParamSyntax {
+        dollar: false,
+        question: Question::Positional,
+        named: false,
+        text_cast: NType::Text {
+            max_units: Some(5000),
+            fixed: false,
+        },
+    },
+    functions: &FUNCTIONS,
+};
+
+const BIGINT: FnResult = FnResult::Type(NType::Int {
+    bits: 64,
+    signed: true,
+});
+
+const INTEGER: FnResult = FnResult::Type(NType::Int {
+    bits: 32,
+    signed: true,
+});
+
+const NVARCHAR: FnResult = FnResult::Type(NType::Text {
+    max_units: None,
+    fixed: false,
+});
+
+/// HANA's functions, as polyglot's `normalization/duckdb_to_hana.rs` writes DuckDB's (`YEAR`,
+/// `MONTH`, `DAYOFMONTH` and `DAYS_BETWEEN` give an `INTEGER`, which the caller casts to
+/// DuckDB's `BIGINT`: `mod.rs` "Output columns").
+static FUNCTIONS: [FunctionFact; 19] = [
+    FunctionFact {
+        id: FnId::Count,
+        names: &["COUNT"],
+        args: &[ArgKind::Any],
+        result: BIGINT,
+        edges: &[],
+    },
+    // Written `COUNT(DISTINCT x)` (`count-distinct`).
+    FunctionFact {
+        id: FnId::CountDistinct,
+        names: &[],
+        args: &[ArgKind::Any],
+        result: BIGINT,
+        edges: &[],
+    },
+    // A `BIGINT`, failing beyond it (`expr.rs` `E::Sum`; `sum-int-type`, `sum-bigint`).
+    FunctionFact {
+        id: FnId::Sum,
+        names: &["SUM"],
+        args: &[ArgKind::Integer],
+        result: BIGINT,
+        edges: &[],
+    },
+    // Of integers unverified: written as a DOUBLE quotient (`expr.rs` `E::Avg`).
+    FunctionFact {
+        id: FnId::Avg,
+        names: &["AVG"],
+        args: &[ArgKind::Integer],
+        result: FnResult::Type(NType::Decimal {
+            precision: None,
+            scale: None,
+        }),
+        edges: &[Edge::Unverified],
+    },
+    // No BOOLEAN (`boolean-min-max`).
+    FunctionFact {
+        id: FnId::Min,
+        names: &["MIN"],
+        args: &[ArgKind::Any],
+        result: FnResult::Argument,
+        edges: &[Edge::NoBoolean],
+    },
+    FunctionFact {
+        id: FnId::Max,
+        names: &["MAX"],
+        args: &[ArgKind::Any],
+        result: FnResult::Argument,
+        edges: &[Edge::NoBoolean],
+    },
+    // `trim`, `varchar-trim-like`, `param-text-trim`.
+    FunctionFact {
+        id: FnId::Trim,
+        names: &["TRIM"],
+        args: &[ArgKind::Text],
+        result: NVARCHAR,
+        edges: &[Edge::SpacesOnly, Edge::NullPropagates],
+    },
+    // Beyond ASCII unverified (`mod.rs` "Case mapping"; `upper-*`).
+    FunctionFact {
+        id: FnId::Upper,
+        names: &["UPPER"],
+        args: &[ArgKind::Text],
+        result: NVARCHAR,
+        edges: &[Edge::Unverified],
+    },
+    // `lower-dotted-i`, `lower-kelvin` (db-exec run 50822841778): not DuckDB's mapping.
+    FunctionFact {
+        id: FnId::Lower,
+        names: &["LOWER"],
+        args: &[ArgKind::Text],
+        result: NVARCHAR,
+        edges: &[Edge::Unverified],
+    },
+    // `year`, `seconddate-cast-date`.
+    FunctionFact {
+        id: FnId::Year,
+        names: &["YEAR"],
+        args: &[ArgKind::Date],
+        result: INTEGER,
+        edges: &[Edge::NullPropagates],
+    },
+    FunctionFact {
+        id: FnId::Month,
+        names: &["MONTH"],
+        args: &[ArgKind::Date],
+        result: INTEGER,
+        edges: &[Edge::NullPropagates],
+    },
+    FunctionFact {
+        id: FnId::Day,
+        names: &["DAYOFMONTH"],
+        args: &[ArgKind::Date],
+        result: INTEGER,
+        edges: &[Edge::NullPropagates],
+    },
+    // No function of its own: `ADD_DAYS(d, 1 - DAYOFYEAR(d))`, `ADD_DAYS(d, 1 -
+    // DAYOFMONTH(d))`, `d`, a DATE (`date-trunc-where`).
+    FunctionFact {
+        id: FnId::DateTrunc,
+        names: &[],
+        args: &[ArgKind::Unit, ArgKind::Date],
+        result: FnResult::Type(NType::Date),
+        edges: &[Edge::Units(&["year", "month", "day"]), Edge::NullPropagates],
+    },
+    // `DAYS_BETWEEN(a, b)`; months and years from `YEAR` and `MONTH`, counting boundaries
+    // as DuckDB does (`date-diff-day`, `timestamp-cast-date-diff`).
+    FunctionFact {
+        id: FnId::DateDiff,
+        names: &["DAYS_BETWEEN"],
+        args: &[ArgKind::Unit, ArgKind::Date, ArgKind::Date],
+        result: INTEGER,
+        edges: &[
+            Edge::Units(&["day", "month", "year"]),
+            Edge::CountsBoundaries,
+            Edge::NullPropagates,
+        ],
+    },
+    // `s LIKE_REGEXPR pattern [FLAG 'i']`, a predicate (`regexp-*`).
+    FunctionFact {
+        id: FnId::RegexpMatch,
+        names: &["LIKE_REGEXPR"],
+        args: &[ArgKind::Text, ArgKind::Pattern, ArgKind::Options],
+        result: FnResult::Type(NType::Bool),
+        edges: &[Edge::NullPropagates],
+    },
+    // `window-row-number*`.
+    FunctionFact {
+        id: FnId::RowNumber,
+        names: &["ROW_NUMBER"],
+        args: &[],
+        result: BIGINT,
+        edges: &[],
+    },
+    // `window-rank`.
+    FunctionFact {
+        id: FnId::Rank,
+        names: &["RANK"],
+        args: &[],
+        result: BIGINT,
+        edges: &[],
+    },
+    FunctionFact {
+        id: FnId::DenseRank,
+        names: &["DENSE_RANK"],
+        args: &[],
+        result: BIGINT,
+        edges: &[],
+    },
+    // `coalesce`, `decimal-case-coalesce`.
+    FunctionFact {
+        id: FnId::Coalesce,
+        names: &["COALESCE"],
+        args: &[ArgKind::Any],
+        result: FnResult::Argument,
+        edges: &[],
+    },
+];
+
+/// The type HANA compares an `a` with a `b` in (see [`HANA`]).
+fn coerce(a: &NType, b: &NType) -> Option<NType> {
+    use NType::*;
+    let temporal = |t: &NType| matches!(t, Date | Time | Timestamp { .. });
+    Some(match (a, b) {
+        (Int { bits, signed }, Int { bits: c, signed: t }) => join_ints((*bits, *signed), (*c, *t)),
+        (Int { .. }, Float { bits: 64 }) | (Float { bits: 64 }, Int { .. }) => Float { bits: 64 },
+        (Float { bits: 32 }, Float { bits: 32 }) => Float { bits: 32 },
+        (Float { bits: 64 }, Float { bits: 64 }) => Float { bits: 64 },
+        (Int { bits, signed }, Decimal { precision, scale })
+        | (Decimal { precision, scale }, Int { bits, signed }) => {
+            return int_with_decimal(*bits, *signed, *precision, *scale)
+        }
+        (
+            Decimal {
+                precision: p,
+                scale: s,
+            },
+            Decimal {
+                precision: q,
+                scale: t,
+            },
+        ) => return join_decimals((*p, *s), (*q, *t)),
+        (Decimal { .. }, Float { bits: 64 }) | (Float { bits: 64 }, Decimal { .. }) => {
+            Float { bits: 64 }
+        }
+        (
+            Text {
+                max_units: x,
+                fixed: false,
+            },
+            Text {
+                max_units: y,
+                fixed: false,
+            },
+        ) => Text {
+            max_units: longer(*x, *y),
+            fixed: false,
+        },
+        (Text { fixed: false, .. }, t) | (t, Text { fixed: false, .. }) if temporal(t) => t.clone(),
+        (Bool, Bool) => Bool,
+        (Date, Date) => Date,
+        (Time, Time) => Time,
+        (Timestamp { frac_digits: x }, Timestamp { frac_digits: y }) => Timestamp {
+            frac_digits: *x.max(y),
+        },
+        _ => return None,
+    })
+}

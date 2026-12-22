@@ -23,6 +23,8 @@ mod api;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 mod label;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub(crate) mod semantics;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 mod types;
 
 #[cfg(feature = "sqlrender")]
