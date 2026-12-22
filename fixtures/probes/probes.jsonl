@@ -101,7 +101,7 @@
 {"id": "group-by-all", "sql": "SELECT i FROM probe.nums GROUP BY ALL"}
 {"id": "table-function", "sql": "SELECT * FROM read_csv('x.csv')", "sql_by": {"duckdb": "SELECT * FROM read_csv('x.csv')"}}
 {"id": "regexp", "sql": "SELECT id FROM probe.texts WHERE regexp_matches(s, '^a')"}
-{"id": "strftime", "sql": "SELECT strftime(d, '%d/%m/%Y') FROM probe.events"}
+{"id": "strftime", "sql": "SELECT strftime(d, '%d/%m/%Y') FROM probe.events", "sql_by": {"hana": "SELECT TO_VARCHAR(d, 'DD/MM/YYYY') FROM probe.events"}}
 {"id": "qualify", "sql": "SELECT id FROM probe.nums QUALIFY row_number() OVER (ORDER BY id) = 1"}
 {"id": "using-sample", "sql": "SELECT id FROM probe.nums USING SAMPLE 2"}
 {"id": "list-value", "sql": "SELECT [i, 1] FROM probe.nums"}
@@ -145,7 +145,7 @@
 {"id": "date-trunc-month-timestamp", "sql": "SELECT id, date_trunc('month', CAST(ts AS TIMESTAMP)) FROM probe.events", "note": "Task 2 declines CAST of a HANA TIMESTAMP column (text in trex) to TIMESTAMP: DuckDB keeps 6 fractional digits of HANA's 7"}
 {"id": "year", "sql": "SELECT id, year(CAST(d AS DATE)) FROM probe.events", "note": "trex reads HANA dates as VARCHAR text, so date functions need a CAST"}
 {"id": "date-diff-day", "sql": "SELECT e.id, date_diff('day', CAST(e.d AS DATE), CAST(f.d AS DATE)) FROM probe.events AS e INNER JOIN probe.events AS f ON e.person_id = f.person_id", "note": "trex reads HANA dates as VARCHAR text, so date functions need a CAST"}
-{"id": "current-date", "sql": "SELECT id FROM probe.events WHERE CAST(d AS DATE) < current_date", "note": "Task 2 declines it: current_date (session vs server time zone)"}
+{"id": "current-date", "sql": "SELECT id FROM probe.events WHERE CAST(d AS DATE) < current_date", "sql_by": {"hana": "SELECT id FROM probe.events WHERE CAST(d AS DATE) < CURRENT_DATE"}, "note": "Task 2 declines it: current_date (session vs server time zone)"}
 {"id": "date-literal", "sql": "SELECT id FROM probe.events WHERE CAST(d AS DATE) >= DATE '2020-03-01'", "note": "trex reads HANA dates as VARCHAR text, so a date comparison needs a CAST"}
 {"id": "coalesce", "sql": "SELECT id, coalesce(i, 0) FROM probe.nums"}
 {"id": "case", "sql": "SELECT id, CASE WHEN i > 5 THEN 'big' WHEN i IS NULL THEN NULL ELSE 'small' END FROM probe.nums"}
@@ -470,7 +470,7 @@
 {"id": "param-text-select", "sql": "SELECT id, $1 AS label FROM probe.texts WHERE id < 3", "params": [{"type": "varchar", "value": "x"}]}
 {"id": "param-text-select-null", "sql": "SELECT id, $1 AS label FROM probe.texts WHERE id < 3", "params": [{"type": "varchar", "value": null}]}
 {"id": "param-text-trim", "sql": "SELECT id FROM probe.texts WHERE trim($1) = s", "params": [{"type": "varchar", "value": "  apple "}]}
-{"id": "param-case", "sql": "SELECT id, CASE WHEN s = $1 THEN $2 ELSE $3 END AS v FROM probe.texts", "params": [{"type": "varchar", "value": "apple"}, {"type": "int32", "value": 1}, {"type": "int32", "value": null}]}
+{"id": "param-case", "sql": "SELECT id, CASE WHEN s = $1 THEN $2 ELSE $3 END AS v FROM probe.texts", "sql_by": {"hana": "SELECT id, CASE WHEN s = $1 THEN CAST($2 AS INTEGER) ELSE CAST($3 AS INTEGER) END AS v FROM probe.texts"}, "params": [{"type": "varchar", "value": "apple"}, {"type": "int32", "value": 1}, {"type": "int32", "value": null}]}
 {"id": "param-case-operand", "sql": "SELECT id, CASE $1 WHEN s THEN 'same' ELSE 'other' END AS v FROM probe.texts", "params": [{"type": "varchar", "value": "banana"}]}
 {"id": "param-join-on", "sql": "SELECT p.name, e.id FROM probe.persons AS p INNER JOIN probe.events AS e ON p.person_id = e.person_id AND p.name = $1", "params": [{"type": "varchar", "value": "Ann"}]}
 {"id": "param-left-join-on", "sql": "SELECT p.name, e.id FROM probe.persons AS p LEFT JOIN probe.events AS e ON p.person_id = e.person_id AND e.id > $1", "params": [{"type": "int32", "value": 2}]}
@@ -482,15 +482,15 @@
 {"id": "param-int-null", "sql": "SELECT id FROM probe.nums WHERE i = $1", "params": [{"type": "int32", "value": null}], "rows": "empty", "note": "x = NULL is unknown on both: no row"}
 {"id": "param-int-is-null", "sql": "SELECT id FROM probe.nums WHERE $1 IS NULL", "params": [{"type": "int64", "value": null}]}
 {"id": "param-bigint-eq", "sql": "SELECT id FROM probe.nums WHERE b = $1", "params": [{"type": "int64", "value": 10000000000}]}
-{"id": "param-int-edges", "sql": "SELECT id, $1 AS mn, $2 AS mx, $3 AS bmn, $4 AS bmx FROM probe.nums WHERE id = 1", "params": [{"type": "int32", "value": -2147483648}, {"type": "int32", "value": 2147483647}, {"type": "int64", "value": -9223372036854775808}, {"type": "int64", "value": 9223372036854775807}]}
-{"id": "param-narrow-edges", "sql": "SELECT id, $1 AS t1, $2 AS t2, $3 AS s1, $4 AS s2 FROM probe.nums WHERE id = 1", "params": [{"type": "int8", "value": -128}, {"type": "int8", "value": 127}, {"type": "int16", "value": -32768}, {"type": "int16", "value": 32767}], "note": "TINYINT and SMALLINT parameters are INTEGER on HANA; trex casts back"}
+{"id": "param-int-edges", "sql": "SELECT id, $1 AS mn, $2 AS mx, $3 AS bmn, $4 AS bmx FROM probe.nums WHERE id = 1", "sql_by": {"hana": "SELECT id, CAST($1 AS INTEGER) AS mn, CAST($2 AS INTEGER) AS mx, CAST($3 AS BIGINT) AS bmn, CAST($4 AS BIGINT) AS bmx FROM probe.nums WHERE id = 1"}, "params": [{"type": "int32", "value": -2147483648}, {"type": "int32", "value": 2147483647}, {"type": "int64", "value": -9223372036854775808}, {"type": "int64", "value": 9223372036854775807}]}
+{"id": "param-narrow-edges", "sql": "SELECT id, $1 AS t1, $2 AS t2, $3 AS s1, $4 AS s2 FROM probe.nums WHERE id = 1", "sql_by": {"hana": "SELECT id, CAST($1 AS INTEGER) AS t1, CAST($2 AS INTEGER) AS t2, CAST($3 AS INTEGER) AS s1, CAST($4 AS INTEGER) AS s2 FROM probe.nums WHERE id = 1"}, "params": [{"type": "int8", "value": -128}, {"type": "int8", "value": 127}, {"type": "int16", "value": -32768}, {"type": "int16", "value": 32767}], "note": "TINYINT and SMALLINT parameters are INTEGER on HANA; trex casts back"}
 {"id": "param-int-arithmetic", "sql": "SELECT id, i + $1 AS v, b - $2 AS w, i * $1 AS x FROM probe.nums", "params": [{"type": "int32", "value": 5}, {"type": "int64", "value": 3}]}
 {"id": "param-int-near-overflow", "sql": "SELECT id, i + $1 AS v FROM probe.nums WHERE id = 1", "params": [{"type": "int32", "value": 2147483640}], "note": "7 + 2147483640 is INTEGER's largest value"}
 {"id": "param-bigint-near-overflow", "sql": "SELECT id, b + $1 AS v FROM probe.nums WHERE id = 1", "params": [{"type": "int64", "value": 9223372026854775807}], "note": "10000000000 + 9223372026854775807 is BIGINT's largest value"}
 {"id": "param-tinyint-sum", "sql": "SELECT id, $1 + $2 AS v FROM probe.nums WHERE id = 1", "params": [{"type": "int8", "value": 100}, {"type": "int8", "value": 27}], "note": "127 fits TINYINT on DuckDB"}
-{"id": "param-int-negate", "sql": "SELECT id, -$1 AS v FROM probe.nums WHERE id = 1", "params": [{"type": "int32", "value": -2147483647}]}
+{"id": "param-int-negate", "sql": "SELECT id, -$1 AS v FROM probe.nums WHERE id = 1", "sql_by": {"hana": "SELECT id, -CAST($1 AS INTEGER) AS v FROM probe.nums WHERE id = 1"}, "params": [{"type": "int32", "value": -2147483647}]}
 {"id": "param-int-divide", "sql": "SELECT id, $1 / 4 AS v FROM probe.nums WHERE id = 1", "params": [{"type": "int32", "value": 7}]}
-{"id": "param-int-double", "sql": "SELECT id FROM probe.nums WHERE f > $1", "params": [{"type": "int32", "value": 0}]}
+{"id": "param-int-double", "sql": "SELECT id FROM probe.nums WHERE f > $1", "sql_by": {"hana": "SELECT id FROM probe.nums WHERE f > CAST($1 AS INTEGER)"}, "params": [{"type": "int32", "value": 0}]}
 {"id": "param-int-in", "sql": "SELECT id FROM probe.nums WHERE i IN ($1, $2, $3)", "params": [{"type": "int32", "value": 7}, {"type": "int64", "value": -3}, {"type": "int32", "value": null}]}
 {"id": "param-int-not-in-null", "sql": "SELECT id FROM probe.nums WHERE i NOT IN ($1, $2)", "params": [{"type": "int32", "value": 7}, {"type": "int32", "value": null}], "rows": "empty", "note": "NOT IN with a NULL: no row on both"}
 {"id": "param-int-between", "sql": "SELECT id FROM probe.nums WHERE i BETWEEN $1 AND $2", "params": [{"type": "int32", "value": 0}, {"type": "int16", "value": 7}]}
@@ -575,4 +575,4 @@
 {"id": "param-group-by-alias", "sql": "SELECT i + $1 AS v, count(*) AS n FROM probe.nums GROUP BY v", "params": [{"type": "int32", "value": 1}], "note": "the alias names an item with a parameter"}
 {"id": "cast-bigint-to-integer-bounds", "sql": "SELECT id, CAST(b - 10000000000 + 2147483647 AS INTEGER), CAST(b - 10000000000 - 2147483648 AS INTEGER) FROM probe.nums WHERE id = 1", "note": "narrowing CAST at INTEGER's largest and smallest values (2147483647, -2147483648); an out-of-range value raises on both engines, which a probe cannot show: a source error fails the run"}
 {"id": "cast-integer-to-smallint-bounds", "sql": "SELECT id, CAST(i AS SMALLINT), CAST(i + 32760 AS SMALLINT) FROM probe.nums", "note": "narrowing CAST in range, up to SMALLINT's largest value (32767 for i = 7)"}
-{"id": "cast-integer-to-tinyint-range", "sql": "SELECT id, CAST(i + 120 AS TINYINT) FROM probe.nums WHERE i + 120 BETWEEN 0 AND 127", "note": "narrowing CAST up to TINYINT's largest common value (127 for i = 7); HANA's TINYINT is unsigned (0 to 255), DuckDB's signed (-128 to 127), so only 0 to 127 is common"}
+{"id": "cast-integer-to-tinyint-range", "sql": "SELECT id, CAST(i + 120 AS TINYINT) FROM probe.nums WHERE i + 120 BETWEEN 0 AND 127", "sql_by": {"hana": "SELECT id, CAST(i + 120 AS TINYINT) FROM probe.nums WHERE i + 120 BETWEEN 0 AND 127"}, "note": "narrowing CAST up to TINYINT's largest common value (127 for i = 7); HANA's TINYINT is unsigned (0 to 255), DuckDB's signed (-128 to 127), so only 0 to 127 is common"}
