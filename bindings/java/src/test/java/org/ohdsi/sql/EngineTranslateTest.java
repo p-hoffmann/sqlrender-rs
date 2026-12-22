@@ -1,0 +1,69 @@
+package org.ohdsi.sql;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+/** The any-to-any API ({@link EngineTranslate}) end to end. */
+class EngineTranslateTest {
+	private static final String[] CDM = { "CDM\tPERSON\tPERSON_ID\tBIGINT", "CDM\tPERSON\tYEAR_OF_BIRTH\tINTEGER" };
+
+	@Test
+	void compatibleEqualsSqlTranslate() {
+		String sql = "SELECT TOP 10 * FROM @schema.person; USE my_schema;";
+		EngineTranslate.Result r = EngineTranslate.translate(sql, "sql server", "oracle", "compatible", null, null,
+				null);
+		assertEquals(SqlTranslate.translateSql(sql, "oracle"), r.sql());
+		assertEquals(2, r.statements.size());
+		assertTrue(r.terminated);
+		assertEquals(0, r.binds.length);
+		assertEquals(-1, r.columns);
+	}
+
+	@Test
+	void modeIsCaseInsensitive() {
+		assertEquals(SqlTranslate.translateSql("USE my_schema;", "oracle"),
+				EngineTranslate.translate("USE my_schema;", "sql server", "oracle", "Compatible", null, null, null)
+						.sql());
+	}
+
+	@Test
+	void exactDuckDbToHanaWithCatalog() {
+		EngineTranslate.Result r = EngineTranslate.translate("select person_id from person", "duckdb", "hana",
+				"exact", CDM, null, null);
+		assertEquals("SELECT \"PERSON\".\"PERSON_ID\" AS \"c1\" FROM \"CDM\".\"PERSON\"", r.sql());
+		assertFalse(r.terminated);
+		assertEquals(1, r.columns);
+		assertEquals(0, r.binds.length);
+	}
+
+	@Test
+	void bindsAndColumnsAreParsed() {
+		EngineTranslate.Result r = EngineTranslate.translate("select person_id from person where person_id = $1",
+				"duckdb", "hana", "exact", CDM, new String[] { "int64" }, null);
+		assertEquals("SELECT \"PERSON\".\"PERSON_ID\" AS \"c1\" FROM \"CDM\".\"PERSON\" WHERE "
+				+ "\"PERSON\".\"PERSON_ID\" = CAST(? AS BIGINT)", r.sql());
+		assertArrayEquals(new int[] { 0 }, r.binds);
+		assertEquals(1, r.columns);
+	}
+
+	@Test
+	void unknownModeNamesTheValidModes() {
+		IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+				() -> EngineTranslate.translate("SELECT 1", "sql server", "oracle", "fuzzy", null, null, null));
+		for (String mode : new String[] { "compatible", "preserving", "exact" })
+			assertTrue(e.getMessage().contains(mode), e.getMessage());
+	}
+
+	@Test
+	void coreErrorsAreRuntimeExceptions() {
+		RuntimeException e = assertThrows(RuntimeException.class,
+				() -> EngineTranslate.translate("SELECT 1", "sql server", "no_such_engine", "compatible", null, null,
+						null));
+		assertTrue(e.getMessage().contains("no_such_engine"), e.getMessage());
+	}
+}

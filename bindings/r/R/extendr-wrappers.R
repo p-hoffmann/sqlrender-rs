@@ -14,6 +14,8 @@ rs_translate <- function(sql, target, temp_schema, session_id) .Call(wrap__rs_tr
 
 rs_translate_single <- function(sql, target, temp_schema, session_id) .Call(wrap__rs_translate_single, sql, target, temp_schema, session_id)
 
+rs_translate_between <- function(sql, from, to, mode, catalog, param_types, param_style) .Call(wrap__rs_translate_between, sql, from, to, mode, catalog, param_types, param_style)
+
 rs_render <- function(sql, names, values) .Call(wrap__rs_render, sql, names, values)
 
 rs_render_check <- function(sql, names, values) .Call(wrap__rs_render_check, sql, names, values)

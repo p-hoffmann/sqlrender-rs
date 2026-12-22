@@ -42,4 +42,11 @@ final class Native {
 	 * columns of {@code tables[i]}, {@code null} where the lookup failed.
 	 */
 	static native String sparkHandleInsert(String sql, String[] tables, String[][] columns);
+
+	/**
+	 * Translates between any two engines (see {@link EngineTranslate}). Returns the statements, then
+	 * {@code binds=<comma list>}, {@code columns=<n or empty>} and {@code terminated=<true|false>}.
+	 */
+	static native String[] translateBetween(String sql, String from, String to, String mode,
+			String[] catalogRows, String[] paramTypes, String paramStyle);
 }
