@@ -5,8 +5,8 @@
 //! An executor is seeded from `fixtures/probes/seed/<slug>.sql` ([`seed_for`]) and names the
 //! seeded tables its own way ([`Executor::names`]). [`connect`] gives the executors this run may
 //! use: DuckDB always (in-process), any other engine only if `PROBE_ENGINES` (a comma list of
-//! slugs, default `duckdb`) names it and its connection variable is set; otherwise it prints a
-//! `skipped <slug>: …` line and returns `None`.
+//! slugs, default `duckdb`) names it; an engine not named prints a `skipped <slug>: …` line and
+//! is `None`, an engine named without its connection variable panics.
 //!
 //! Neither a connection URL (it holds a password) nor a parameter value appears in a message:
 //! an error of a statement run with bound values shows its kind only ([`cells::withheld`]), and
@@ -40,8 +40,11 @@ pub struct Column {
     pub target_type: String,
 }
 
-/// A result: its columns (name, the engine's type name) and its rows, each value in its
-/// executor's natural [`Cell`] form (see [`cells`]).
+/// A result: its columns (name, the type name the engine's driver reports for a result column:
+/// DuckDB `DESCRIBE`'s, HANA hdbconnect's `TypeId` name such as `DAYDATE` — not the catalog's
+/// `DATA_TYPE_NAME` of [`Column::target_type`]) and its rows, each value in its executor's
+/// natural [`Cell`] form (see [`cells`]). Rows may hold values that echo a parameter: a report
+/// must withhold them for a probe with parameters.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rows {
     pub columns: Vec<(String, String)>,
@@ -143,12 +146,15 @@ fn set(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|v| !v.is_empty())
 }
 
-/// An executor for `engine`, not yet seeded: DuckDB always; another engine if `PROBE_ENGINES`
-/// names it and its connection variable is set (HANA `HANA_TEST_URL`; PostgreSQL `PG_URL`, SQL
-/// Server `MSSQL_URL` and Oracle `ORACLE_URL` once their executors exist). Otherwise prints
-/// `skipped <slug>: <why>` and returns `None`. Panics if a set connection fails (without the
-/// URL). A live engine's executor holds that engine for the test process while it lives, so
-/// tests running in parallel do not seed the same schema at once.
+/// An executor for `engine`, not yet seeded: DuckDB always; another engine only if
+/// `PROBE_ENGINES` names it (else prints `skipped <slug>: not in PROBE_ENGINES` and returns
+/// `None`). An engine named there must have its connection variable set (HANA `HANA_TEST_URL`;
+/// PostgreSQL `PG_URL`, SQL Server `MSSQL_URL` and Oracle `ORACLE_URL` once their executors
+/// exist): a missing one, or an engine without an executor, panics, so a requested engine never
+/// passes by being skipped. Panics too if the connection fails (without the URL). A live
+/// engine's executor holds that engine for the test process while it lives, so tests running in
+/// parallel do not seed the same schema at once; connect once and reuse it (a second `connect`
+/// of the same engine on the same thread while the first lives blocks).
 pub fn connect(engine: Engine) -> Option<Box<dyn Executor>> {
     if engine == Engine::DuckDb {
         let duck = exec_duckdb::DuckDb::open().unwrap_or_else(|e| panic!("DuckDB: {e}"));
@@ -164,21 +170,13 @@ pub fn connect(engine: Engine) -> Option<Box<dyn Executor>> {
         Engine::PostgreSql => "PG_URL",
         Engine::SqlServer => "MSSQL_URL",
         Engine::Oracle => "ORACLE_URL",
-        _ => {
-            println!("skipped {slug}: no probe executor");
-            return None;
-        }
+        _ => panic!("PROBE_ENGINES names {slug}, which has no probe executor"),
     };
-    if !set(var) {
-        println!("skipped {slug}: {var} not set");
-        return None;
-    }
+    // Named in PROBE_ENGINES: a missing connection fails, never skips (the value is not shown).
+    assert!(set(var), "PROBE_ENGINES names {slug}, but {var} is not set");
     match engine {
         Engine::Hana => Some(Box::new(exec_hana::Hana::connect())),
-        _ => {
-            println!("skipped {slug}: no probe executor yet");
-            None
-        }
+        _ => panic!("PROBE_ENGINES names {slug}, which has no probe executor yet"),
     }
 }
 
