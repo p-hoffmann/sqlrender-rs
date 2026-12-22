@@ -112,6 +112,14 @@ export function translateFrom(sql, source, target, options) {
   return call("translateFromRaw", [sql, source, target, options]);
 }
 
+/**
+ * Translates `sql` from engine `from` into engine `to`; returns
+ * `{ statements, terminated, binds, columns, mode, admits }`.
+ */
+export function translateBetween(sql, from, to, options) {
+  return call("translateBetweenRaw", [sql, from, to, options]);
+}
+
 export function supportedDialects() {
   return call("supportedDialects", []);
 }

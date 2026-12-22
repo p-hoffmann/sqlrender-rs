@@ -55,6 +55,66 @@ export function translate(
   options?: TranslateOptions,
 ): string;
 
+/** A neutral type name: `"bool"`, `"int8"`..`"int128"`, `"uint8"`.., `"decimal(10,2)"`, `"float64"`, `"text(30)"`, `"char(8)"`, `"date"`, `"time"`, `"timestamp(6)"`, `"opaque(NAME)"`. */
+export type NeutralType = string;
+
+/** A column of the target's catalog, read by `mode: "exact"`. */
+export interface CatalogColumn {
+  schema: string;
+  table: string;
+  column: string;
+  /** The target's name of the type (HANA: `DATA_TYPE_NAME`, such as `"INTEGER"`). */
+  type: string;
+  /** The type the source engine sees, when the caller knows it. */
+  sourceType?: NeutralType;
+}
+
+export interface TranslateBetweenOptions extends TranslateOptions {
+  /** `"compatible"` (default): SqlRender's output, OHDSI SQL input only. */
+  mode?: "compatible" | "preserving" | "exact";
+  /** The target's catalog, for `"exact"`. */
+  catalog?: CatalogColumn[];
+  /** The neutral type of each positional parameter (`$1`, `?`), in order. */
+  params?: NeutralType[];
+  /** How the result's columns are named in `"exact"`; positional into HANA. */
+  output?: "positional" | "asWritten";
+  /** `"preserving"`: retry in `"preserving"` what `"exact"` declines. */
+  fallback?: "decline" | "preserving";
+}
+
+/** What the parameters' values must be for an `"exact"` translation to hold. */
+export interface ValueRule {
+  type: NeutralType;
+  used: boolean;
+  ascii: boolean;
+  maxTextUnits: number | null;
+}
+
+export interface Translated {
+  /** The target's statements, each without its final `;`. */
+  statements: string[];
+  /** Whether the joined statements end in `;`. */
+  terminated: boolean;
+  /** For each parameter marker of the output, the index of the input parameter it binds. */
+  binds: number[];
+  /** The result's column count, when known (`"exact"`). */
+  columns: number | null;
+  /** The mode that ran (`"preserving"` when `"exact"` fell back or had no catalog). */
+  mode: "compatible" | "preserving" | "exact";
+  admits: ValueRule[];
+}
+
+/**
+ * Translates `sql` from engine `from` into engine `to` (engine names as `supportedDialects`
+ * and `"hana"`). No parameter value is ever passed in or returned.
+ */
+export function translateBetween(
+  sql: string,
+  from: string,
+  to: string,
+  options?: TranslateBetweenOptions,
+): Translated;
+
 export function supportedDialects(): string[];
 
 /**
