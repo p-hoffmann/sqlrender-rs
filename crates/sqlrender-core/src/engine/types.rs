@@ -262,7 +262,8 @@ pub(crate) fn hana_column_type(name: &str) -> NType {
             bits: 16,
             signed: true,
         },
-        "INTEGER" => NType::Int {
+        // `INT` as HANA's reader names `INTEGER` in a `CAST`.
+        "INTEGER" | "INT" => NType::Int {
             bits: 32,
             signed: true,
         },

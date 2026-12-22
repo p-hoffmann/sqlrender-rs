@@ -8,11 +8,6 @@
 [unsupported]
 "strftime" = { declines = "HANA function TO_VARCHAR (no verified DuckDB mapping)" }
 "current-date" = { declines = "HANA function CURRENT_DATE" }
-"param-case" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
-"param-int-edges" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
-"param-narrow-edges" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
-"param-int-negate" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
-"param-int-double" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
 "cast-integer-to-tinyint-range" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"TINYINT\", parameters: [] } } (conversions differ)" }
 "select-columns-alias" = { declines = "HANA select-list item of Decimal" }
 "where-not-null-operand" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and DuckDB convert differently)" }
@@ -57,7 +52,6 @@
 "avg-int" = { declines = "HANA avg of Int(Narrow)" }
 "avg-decimal" = { declines = "HANA avg of Decimal" }
 "min-max-text" = { declines = "HANA min of Text" }
-"cast-int-to-varchar" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 "cast-decimal-to-integer" = { declines = "HANA CAST of Decimal to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
 "cast-double-to-integer" = { declines = "HANA CAST of Double to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
 "cast-decimal-to-varchar" = { declines = "HANA CAST of Decimal to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
@@ -104,7 +98,6 @@
 "date-vs-string-literal-cast" = { declines = "HANA comparison of Date and Text (HANA and DuckDB convert differently)" }
 "date-trunc-output" = { declines = "HANA function ADD_DAYS (no verified DuckDB mapping)" }
 "date-trunc-where" = { declines = "HANA function ADD_DAYS (no verified DuckDB mapping)" }
-"cast-varchar-int-date" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 "decimal-as-double" = { declines = "HANA select-list item of Decimal" }
 "decimal-min-max" = { declines = "HANA min of Decimal" }
 "decimal-case-coalesce" = { declines = "HANA select-list item of Decimal" }
@@ -124,7 +117,6 @@
 "str-between-column" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, DuckDB UTF-8)" }
 "text-rank-order" = { declines = "HANA ORDER BY Text" }
 "text-max-window" = { declines = "HANA max of Text" }
-"tinyint-cast" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
 "tinyint-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "tinyint-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "tinyint-avg" = { declines = "HANA avg of Int(Narrow)" }
@@ -295,7 +287,6 @@
 "param-int-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "param-avg" = { declines = "HANA avg of Int(Narrow)" }
 "param-avg-null" = { declines = "HANA avg of Int(Narrow)" }
-"param-cast-varchar" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 "param-upper-i" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
 "param-upper-ss" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
 "param-upper-kelvin" = { declines = "HANA function UPPER (no verified DuckDB mapping)" }
@@ -361,7 +352,6 @@
 "param-group-by-expression" = { declines = "HANA parameter in a GROUP BY item" }
 "param-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "cast-bigint-to-integer-bounds" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
-"cast-integer-to-smallint-bounds" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"SMALLINT\", parameters: [] } } (conversions differ)" }
 
 # The target fails where the source widens (DuckDB checks UTINYINT arithmetic, HANA computes
 # TINYINT in a wider type): the statement falls back to the source, as under "Errors".

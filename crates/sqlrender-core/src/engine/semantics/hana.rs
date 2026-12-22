@@ -42,7 +42,8 @@ use crate::engine::Engine;
 /// `ast/exact/mod.rs`, whose sections are named in quotes):
 ///
 /// - `column_type`: `types::hana_column_type` (`CHAR`, `NCHAR` padded texts; `ALPHANUM`,
-///   `SHORTTEXT`, LOBs opaque; `label.rs`); `types`: the names it knows.
+///   `SHORTTEXT`, LOBs opaque; `label.rs`); `types`: the names it knows (`INT`, `INTEGER` as
+///   polyglot's HANA reader spells it in a `CAST`: `param-int-edges`).
 /// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: the module
 ///   documentation, `tinyint-compare-literals`, `tinyint-compare-columns`); an integer of at most
 ///   32 bits and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`, `param-int-double`,
@@ -118,6 +119,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         "TINYINT",
         "SMALLINT",
         "INTEGER",
+        "INT",
         "BIGINT",
         "DECIMAL",
         "SMALLDECIMAL",

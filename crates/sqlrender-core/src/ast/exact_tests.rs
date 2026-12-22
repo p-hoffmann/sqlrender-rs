@@ -240,4 +240,35 @@ mod gaps {
         let bare = r#"SELECT "PERSON_ID", "YEAR_OF_BIRTH" AS "Y" FROM "CDM"."PERSON" ORDER BY "Y""#;
         walked(bare, ParamStyle::Question).unwrap_or_else(|e| panic!("{bare}: {e:?}"));
     }
+
+    /// HANA's reader keeps a `CAST` to `INTEGER` (`param-int-edges`), `SMALLINT`, `TINYINT`
+    /// or `NVARCHAR(n)` in HANA's own spelling: read by HANA's type facts and written as the
+    /// common type, a text only with a size that holds the operand's text whole.
+    #[test]
+    fn gap_cast_types() {
+        let cast = r#"SELECT "PERSON_ID", CAST(? AS INTEGER) AS "MN", CAST("YEAR_OF_BIRTH" AS SMALLINT) AS "S" FROM "CDM"."PERSON""#;
+        let t = walked(cast, ParamStyle::Question).unwrap_or_else(|e| panic!("{cast}: {e:?}"));
+        assert_eq!(t.binds, [0]);
+        let text = r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS NVARCHAR(5000)) AS "Y" FROM "CDM"."PERSON""#;
+        let t = walked(text, ParamStyle::Question).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        assert!(
+            !t.statements[0].to_ascii_uppercase().contains("NVARCHAR"),
+            "{:?}",
+            t.statements
+        );
+        for sql in [
+            // HANA's TINYINT is unsigned: no conversion to it is verified.
+            r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS TINYINT) AS "T" FROM "CDM"."PERSON""#,
+            // Without a size, or too short for the text: may cut it on HANA.
+            r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS NVARCHAR) AS "Y" FROM "CDM"."PERSON""#,
+            r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS NVARCHAR(4)) AS "Y" FROM "CDM"."PERSON""#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(construct.starts_with("HANA CAST of"), "{sql}: {construct}")
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
 }

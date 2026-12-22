@@ -6,6 +6,7 @@ use super::params::{case_mapped, has_parameter, upper_constant, upper_parameter}
 use super::scope::{Clause, Col, Found, Mode, Scope, Source};
 use super::select::{plain_agg, plain_star};
 use super::Result;
+use crate::ast::spelling;
 use crate::engine::label::{class, Class, Width};
 use crate::engine::overrides::{Condition, OverrideConstruct, OverrideRule};
 use crate::engine::rules::{decimal_literal, AliasClause, ArithOp, LiteralKind, Pair};
@@ -1139,20 +1140,63 @@ impl Scope<'_, '_> {
             }
         }
         let (this, from) = self.operand(c.this, clause)?;
-        let to = source_type(&c.to);
-        if matches!(to, Some(NType::Text { .. })) && is_text_source(&from) {
+        // A type in the source engine's own spelling is read by the source's facts and written
+        // as the common type of what it is (`engine_cast_type`).
+        let own = spelling::engine_type(&c.to)
+            .map(|(name, sizes)| self.engine_cast_type(name, sizes, &from));
+        let to = match &own {
+            Some(t) => t.clone(),
+            None => source_type(&c.to),
+        };
+        if own.is_none() && matches!(to, Some(NType::Text { .. })) && is_text_source(&from) {
             // Already text on the source (a target temporal as ISO text): no cast, and the
             // operand stays, as the target still holds the column's own type.
             return Ok((this, from));
         }
-        let Some(to) = to.filter(|to| self.tr.pair.cast(&from, to).agrees()) else {
+        let written = to
+            .filter(|to| self.tr.pair.cast(&from, to).agrees())
+            .and_then(|to| match own {
+                Some(_) => written_type(&to).map(|t| (t, to)),
+                None => Some((c.to.clone(), to)),
+            });
+        let Some((written, to)) = written else {
             return self.tr.decline(format_args!(
                 "CAST of {:?} to {:?} (conversions differ)",
                 class(&from),
                 c.to
             ));
         };
-        Ok((cast(this, c.to), both(to)))
+        Ok((cast(this, written), both(to)))
+    }
+
+    /// The neutral type of a `CAST` target the source names in its own spelling
+    /// (`spelling::engine_type`): one of the source's `types`, by its `column_type`, without a
+    /// size; a text only with a size that holds the text of `from` whole (an integer's at most
+    /// 20 characters, a date's 10), as an unsized or short text may cut it on the source.
+    /// `None` for any other.
+    pub(super) fn engine_cast_type(
+        &self,
+        name: &str,
+        sizes: &[u32],
+        from: &Operand,
+    ) -> Option<NType> {
+        let source = self.tr.pair.from;
+        let known = source.types.iter().find(|t| t.eq_ignore_ascii_case(name))?;
+        let ty = (source.column_type)(known);
+        if !matches!(ty, NType::Text { .. }) {
+            return sizes.is_empty().then_some(ty);
+        }
+        let ([size], NType::Text { fixed: false, .. }) = (sizes, &ty) else {
+            return None;
+        };
+        let longest = if source_is(from, |n| matches!(n, NType::Int { .. })) {
+            20
+        } else if source_is(from, |n| *n == NType::Date) {
+            10
+        } else {
+            return None;
+        };
+        (*size >= longest).then_some(ty)
     }
 
     pub(super) fn count(&self, c: CountFunc, clause: Clause) -> Result<(Expression, Operand)> {
@@ -1423,6 +1467,19 @@ pub(super) fn source_type(t: &DataType) -> Option<NType> {
         DataType::Date => NType::Date,
         _ => return None,
     })
+}
+
+/// The common type a `CAST` to `t` is written with where the source named it in its own
+/// spelling: those of [`data_type`], unbounded text and a date.
+pub(super) fn written_type(t: &NType) -> Option<DataType> {
+    match t {
+        NType::Text { fixed: false, .. } => Some(DataType::VarChar {
+            length: None,
+            parenthesized_length: false,
+        }),
+        NType::Date => Some(DataType::Date),
+        t => data_type(t),
+    }
 }
 
 /// The type a result is cast to (`Rewrite::CastResult`), as written: the signed integers of
