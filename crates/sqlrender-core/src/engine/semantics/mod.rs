@@ -531,6 +531,9 @@ pub enum Edge {
     NoBoolean,
     /// What it does is not verified.
     Unverified,
+    /// Written as a predicate, `s NAME pattern [FLAG f]`, not as a call (the regular
+    /// expression match).
+    Predicate,
 }
 
 /// The integer type a comparison of integers `a` and `b` runs in: the wider one when both are

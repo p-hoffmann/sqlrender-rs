@@ -55,7 +55,6 @@
 "cast-double-to-integer" = { declines = "HANA CAST of Double to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
 "cast-decimal-to-varchar" = { declines = "HANA CAST of Decimal to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 "cast-double-to-varchar" = { declines = "HANA CAST of Double to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
-"cast-date-to-varchar" = { declines = "HANA CAST of Date to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 "cast-timestamp-to-varchar" = { declines = "HANA CAST of Unknown to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 "concat" = { declines = "HANA concat expression (no verified DuckDB mapping)" }
 "ilike" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
@@ -117,7 +116,6 @@
 "tinyint-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "tinyint-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "tinyint-avg" = { declines = "HANA avg of Int(Narrow)" }
-"tinyint-coalesce-int" = { declines = "coalesce of [" }
 "smallint-arithmetic" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "real-vs-literal" = { declines = "HANA comparison of Real and Int(Narrow) (HANA and DuckDB convert differently)" }
 "real-arithmetic" = { declines = "HANA arithmetic on Real and Real" }
@@ -224,6 +222,8 @@
 "tinyint-subtract" = { declines = "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)" }
 "tinyint-add-columns" = { declines = "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)" }
 "tinyint-multiply" = { declines = "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)" }
+"upper-coalesce" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"upper-corpus-literal" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 
 [not-admitted]
 ids = [

@@ -497,7 +497,7 @@
 {"id": "param-avg", "sql": "SELECT avg($1) AS a, sum($1) AS s, count($1) AS c FROM probe.nums", "params": [{"type": "int32", "value": 3}], "note": "avg copies its argument: $1 bound four times"}
 {"id": "param-avg-null", "sql": "SELECT avg($1) AS a, sum($1) AS s, count($1) AS c FROM probe.nums", "params": [{"type": "int32", "value": null}]}
 {"id": "param-order-by-alias", "sql": "SELECT id, i + $1 AS v FROM probe.nums ORDER BY v, id", "params": [{"type": "int32", "value": 1}], "ordered": true, "note": "the alias's item, with $1, written again in ORDER BY"}
-{"id": "param-cast-varchar", "sql": "SELECT id FROM probe.nums WHERE CAST($1 AS VARCHAR) = CAST(i AS VARCHAR)", "params": [{"type": "int32", "value": -3}]}
+{"id": "param-cast-varchar", "sql": "SELECT id FROM probe.nums WHERE CAST($1 AS VARCHAR) = CAST(i AS VARCHAR)", "sql_by": {"hana": "SELECT id FROM probe.nums WHERE CAST(CAST($1 AS INTEGER) AS NVARCHAR(5000)) = CAST(i AS NVARCHAR(5000))"}, "params": [{"type": "int32", "value": -3}]}
 {"id": "param-window-partition", "sql": "SELECT id, count(*) OVER (PARTITION BY i + $1) AS n FROM probe.nums", "params": [{"type": "int32", "value": 1}]}
 {"id": "param-with", "sql": "WITH w AS (SELECT id, i FROM probe.nums WHERE i > $1) SELECT w.id FROM w WHERE w.i < $2", "params": [{"type": "int32", "value": 0}, {"type": "int32", "value": 7}]}
 {"id": "param-derived", "sql": "SELECT x.id FROM (SELECT id, b FROM probe.nums WHERE b <> $1) AS x WHERE x.b > $2", "params": [{"type": "int64", "value": 5}, {"type": "int32", "value": -10}]}

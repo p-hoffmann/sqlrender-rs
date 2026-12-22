@@ -108,7 +108,7 @@ use crate::engine::Engine;
 /// - `params`: `?` in order of appearance (`ast/params/place.rs` writes each as a typed
 ///   `?`); no `$n` or named parameters; a text parameter `CAST(? AS NVARCHAR(5000))`.
 /// - `functions`: the HANA spellings polyglot's `normalization/duckdb_to_hana.rs` writes
-///   (`TRIM`, `YEAR`, `MONTH`, `DAYOFMONTH`, `DAYS_BETWEEN`, `LIKE_REGEXPR`, the aggregates,
+///   (`TRIM`, `YEAR`, `MONTH`, `DAYOFMONTH`, `DAYS_BETWEEN`, `LIKE_REGEXPR` (a predicate: `Edge::Predicate`), the aggregates,
 ///   the ranking functions, `COALESCE`), `UPPER` and `LOWER` (unverified beyond ASCII).
 /// - `wording`: `DOUBLE`; `TINYINT`, unsigned, the integer a source sees wider (the decline
 ///   texts of `fixtures/duckdb_to_hana/snapshot.txt`).
@@ -357,7 +357,7 @@ static FUNCTIONS: [FunctionFact; 19] = [
         names: &["LIKE_REGEXPR"],
         args: &[ArgKind::Text, ArgKind::Pattern, ArgKind::Options],
         result: FnResult::Type(NType::Bool),
-        edges: &[Edge::NullPropagates],
+        edges: &[Edge::NullPropagates, Edge::Predicate],
     },
     // `window-row-number*`.
     FunctionFact {
