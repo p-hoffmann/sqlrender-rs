@@ -104,46 +104,46 @@ fn typed(t: &Typed) -> Class {
 #[cfg(all(test, feature = "duckdb-to-hana"))]
 mod tests {
     use super::*;
-    use crate::ast::exact::types as legacy;
     use crate::engine::types::{hana_column_type, views};
 
     #[test]
     fn hana_columns_keep_their_classes() {
+        // What the legacy `class_of` gave (`ast::exact::types`, removed in Task 5.5): the class
+        // and whether the column is written `CAST(… AS DOUBLE)`.
         let names = [
-            "TINYINT",
-            "SMALLINT",
-            "INTEGER",
-            "BIGINT",
-            "DECIMAL",
-            "SMALLDECIMAL",
-            "DOUBLE",
-            "REAL",
-            "VARCHAR",
-            "NVARCHAR",
-            "DATE",
-            "TIME",
-            "SECONDDATE",
-            "TIMESTAMP",
-            "BOOLEAN",
-            "CHAR",
-            "NCHAR",
-            "ALPHANUM",
-            "SHORTTEXT",
-            "CLOB",
-            "NCLOB",
-            "BLOB",
-            "VARBINARY",
-            "integer",
-            " nvarchar ",
-            "Decimal",
-            "timestamp",
+            ("TINYINT", "Int(Tiny)", false),
+            ("SMALLINT", "Int(Narrow)", false),
+            ("INTEGER", "Int(Narrow)", false),
+            ("BIGINT", "Int(Wide)", false),
+            ("DECIMAL", "Double", true),
+            ("SMALLDECIMAL", "Double", true),
+            ("DOUBLE", "Double", false),
+            ("REAL", "Real", false),
+            ("VARCHAR", "Text", false),
+            ("NVARCHAR", "Text", false),
+            ("DATE", "DateText", false),
+            ("TIME", "TimeText", false),
+            ("SECONDDATE", "SecondDateText", false),
+            ("TIMESTAMP", "TimestampText", false),
+            ("BOOLEAN", "Boolean", false),
+            ("CHAR", "Unknown", false),
+            ("NCHAR", "Unknown", false),
+            ("ALPHANUM", "Unknown", false),
+            ("SHORTTEXT", "Unknown", false),
+            ("CLOB", "Unknown", false),
+            ("NCLOB", "Unknown", false),
+            ("BLOB", "Unknown", false),
+            ("VARBINARY", "Unknown", false),
+            ("integer", "Int(Narrow)", false),
+            (" nvarchar ", "Text", false),
+            ("Decimal", "Double", true),
+            ("timestamp", "TimestampText", false),
         ];
-        for name in names {
+        for (name, theirs, theirs_cast) in names {
             let t = Typed::column(&views::TREX_HANA_SCAN, hana_column_type(name));
             let cast = t.cast_dst.is_some();
             let ours = class(&Operand::Typed(t));
-            let (theirs, theirs_cast) = legacy::class_of(name);
-            assert_eq!(format!("{ours:?}"), format!("{theirs:?}"), "{name}");
+            assert_eq!(format!("{ours:?}"), theirs, "{name}");
             assert_eq!(cast, theirs_cast, "{name}");
         }
         for name in ["CHAR", "NCHAR"] {
@@ -152,10 +152,7 @@ mod tests {
         }
         assert_eq!(class(&Operand::Null), Class::Null);
         assert_eq!(class(&Operand::Predicate), Class::Predicate);
-        assert_eq!(
-            format!("{:?}", class(&Operand::Null)),
-            format!("{:?}", legacy::Class::Null)
-        );
+        assert_eq!(format!("{:?}", class(&Operand::Null)), "Null");
     }
 
     #[test]
@@ -188,9 +185,6 @@ mod tests {
             }),
             Class::Int(Width::Wide)
         );
-        assert_eq!(
-            format!("{:?}", Class::Int(Width::Tiny)),
-            format!("{:?}", legacy::Class::Int(legacy::Width::Tiny))
-        );
+        assert_eq!(format!("{:?}", Class::Int(Width::Tiny)), "Int(Tiny)");
     }
 }

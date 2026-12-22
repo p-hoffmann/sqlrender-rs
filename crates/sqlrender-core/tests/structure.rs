@@ -20,7 +20,21 @@ fn walker_names_no_engine() {
                 continue;
             }
             let lower = line.to_lowercase();
-            for word in ["hana", "duckdb", "postgres", "tsql", "dialecttype::"] {
+            for word in [
+                "hana",
+                "duckdb",
+                "postgres",
+                "tsql",
+                "dialecttype::",
+                // Engine-only spellings (not `alphanum`, `regexp_matches` or `tinyint`: the
+                // walker's own names and messages contain them).
+                "nvarchar",
+                "seconddate",
+                "smalldecimal",
+                "hugeint",
+                "like_regexpr",
+                "days_between",
+            ] {
                 if lower.contains(word) {
                     found.push(format!(
                         "{}:{}: {word}: {}",

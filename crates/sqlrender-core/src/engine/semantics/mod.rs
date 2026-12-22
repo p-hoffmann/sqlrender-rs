@@ -3,8 +3,7 @@
 //! a fact no probe confirms is `Unverified`, and a construct that depends on it declines.
 //!
 //! Each entry's documentation names, for every fact, the probes (in
-//! `fixtures/duckdb_to_hana/probes.jsonl`) or the legacy code (`ast::exact`) that
-//! justify it.
+//! `fixtures/duckdb_to_hana/probes.jsonl`) that justify it.
 
 #![allow(dead_code)] // read by the derived pair rules
 

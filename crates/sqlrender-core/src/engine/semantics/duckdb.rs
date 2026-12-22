@@ -1,4 +1,17 @@
 //! [`DUCKDB`]: what DuckDB's SQL means.
+//!
+//! ## What DuckDB sees of a HANA table
+//!
+//! DuckDB reads a HANA table through trex's HANA scan, which gives each column a DuckDB type:
+//! `TINYINT` and `SMALLINT` → `SMALLINT`, `INTEGER`, `BIGINT`, `REAL` → `FLOAT`, `DOUBLE`,
+//! `DECIMAL` and `SMALLDECIMAL` → `DOUBLE`, `BOOLEAN`, and everything else, `DATE`, `TIME`,
+//! `SECONDDATE` and `TIMESTAMP` included, → `VARCHAR` (temporals as ISO text, a `TIMESTAMP`
+//! with all its digits but trailing fractional zeros). A translation computes what DuckDB
+//! computes on those types; a change to that mapping must change the view
+//! (`engine::types::views::TREX_HANA_SCAN`).
+//!
+//! DuckDB compares a `DATE` with a `TIMESTAMP` as the `TIMESTAMP` of its midnight, and a
+//! `FLOAT` with a literal as `FLOAT`. It orders `VARCHAR` by its UTF-8 bytes (code points).
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
@@ -22,9 +35,8 @@ use crate::engine::Engine;
 ///   both); an integer and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`,
 ///   `param-int-double`); `FLOAT` with `FLOAT` (`real-compare-columns`); an integer and a
 ///   decimal to a decimal holding both (`where-int-vs-negative-decimal`); a `DATE` and a
-///   `TIMESTAMP` to the `TIMESTAMP` of the date's midnight (`types.rs` `comparable`,
-///   `date-trunc-where`); text with text. Unverified, so `None`: `FLOAT` with an integer or a
-///   `DOUBLE` (legacy prose, "Classes"; `real-vs-literal` declines), a decimal with a float
+///   `TIMESTAMP` to the `TIMESTAMP` of the date's midnight (`date-trunc-where`); text with text. Unverified, so `None`: `FLOAT` with an integer or a
+///   `DOUBLE` (`real-vs-literal` declines), a decimal with a float
 ///   (`where-double-vs-decimal-literal-eq` declines), text with anything else
 ///   (`timestamp-literal-typed`, `date-vs-str-literal` decline).
 /// - `literals`: any UTF-8 string, `BIGINT` integers, decimals of 38 digits, `DATE` and

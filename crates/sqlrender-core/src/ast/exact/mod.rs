@@ -12,47 +12,16 @@
 //! on HANA must be DuckDB's. This module owns what needs types or scopes: which operands a
 //! construct takes, the type of what it returns, names, and the order of `NULL`s.
 //!
-//! ## What DuckDB sees
-//!
-//! DuckDB reads a HANA table through trex's HANA scan, which gives each column a DuckDB type:
-//! `TINYINT` and `SMALLINT` → `SMALLINT`, `INTEGER`, `BIGINT`, `REAL` → `FLOAT`, `DOUBLE`,
-//! `DECIMAL` and `SMALLDECIMAL` → `DOUBLE`, `BOOLEAN`, and everything else, `DATE`, `TIME`,
-//! `SECONDDATE` and `TIMESTAMP` included, → `VARCHAR` (temporals as ISO text, a `TIMESTAMP`
-//! with all its digits but trailing fractional zeros). The translation computes what DuckDB
-//! computes on those types; a change to that mapping must change the view (`engine::views::TREX_HANA_SCAN`).
-//!
 //! ## Classes
 //!
-//! Every operand is an `engine::types::Operand` (labelled by its class, `engine::label::Class`,
-//! in messages): a column's from its HANA type ([`crate::HanaColumn::data_type`]) through the
-//! view, a literal's from its kind, a call's from its result. Two operands compare (and mix in a
-//! `CASE`, `COALESCE` or `IN`) only when DuckDB and HANA convert them alike:
-//!
-//! - integers with integers and with decimal literals (exact on both). A HANA `TINYINT` is
-//!   unsigned (0 to 255), a `SMALLINT` on DuckDB: it is compared, ordered, grouped, returned,
-//!   divided and cast, but never computed with in its own type (`+`, `-`, `*`, unary `-`,
-//!   `sum`, `avg`, a `CASE` or `coalesce` mixing it with other integers), where HANA may keep
-//!   the result within 0 to 255;
-//! - `DOUBLE` with `DOUBLE` and with integers of up to 32 bits (converted exactly); a HANA
-//!   `DECIMAL` column, `DOUBLE` on DuckDB, is written `CAST(c AS DOUBLE)` wherever it is
-//!   computed or compared, and without the cast where it reaches an output column unchanged
-//!   (see "Errors");
-//! - `REAL` only with `REAL` (DuckDB compares `FLOAT` with a literal as `FLOAT`);
-//! - text (`VARCHAR`, `NVARCHAR`) with text; `CHAR`, `NCHAR`, `ALPHANUM`, `SHORTTEXT`, LOBs and
-//!   other types are unknown: selected as they are, never compared, grouped or computed. Text
-//!   is equal alike on both, but ordered alike only against ASCII: DuckDB orders `VARCHAR` by
-//!   UTF-8 bytes (code points), HANA by CESU-8 (UTF-16 code units), which puts U+E000 to U+FFFF
-//!   after the characters past U+FFFF. So text is never ordered (`ORDER BY`, a window's
-//!   `ORDER BY`, `min`, `max`), and `<`, `<=`, `>`, `>=` and `BETWEEN` take two texts only when
-//!   one is a string literal (ASCII);
-//! - a HANA `DATE`, `TIME`, `SECONDDATE` or `TIMESTAMP` column only with a column of the same
-//!   type: DuckDB compares their ISO text, which orders as the values do, HANA the values. A
-//!   `DATE` column against a `TIMESTAMP` column or against a string literal is a text
-//!   comparison on DuckDB and a chronological one on HANA: unsupported;
-//! - a DuckDB `DATE` (`CAST(… AS DATE)`, `DATE '…'`) with a `DATE` and with `date_trunc` of a
-//!   `DATE`, a `TIMESTAMP` at midnight on DuckDB and a `DATE` on HANA (the same value; its
-//!   text differs, so it is neither cast to `VARCHAR` nor an output column of the statement);
-//! - `BOOLEAN` with `BOOLEAN`; `NULL` with any known class.
+//! Every operand is an `engine::types::Operand`, labelled by its class
+//! (`engine::label::Class`) in messages: a column's from its source type through the view, a
+//! literal's from its kind, a call's from its result. Whether two operands compare, order,
+//! group or mix in a `CASE`, `COALESCE` or `IN` alike on both engines is the pair's rule
+//! (`engine::rules::Pair`), derived from the two engines' facts: what each engine does with
+//! integers, decimals, floats, text, temporals, `BOOLEAN` and `NULL` is documented with the
+//! facts, in `engine::semantics::hana` (HANA's types, text order, signed zero, temporals) and
+//! `engine::semantics::duckdb` (DuckDB's types and what it sees of a HANA table).
 //!
 //! A predicate (a comparison, `LIKE`, `IN`, `EXISTS`, `IS NULL`, …) is a condition only:
 //! `WHERE`, `ON`, `HAVING`, `WHEN` and `AND`, `OR`, `NOT` take predicates and nothing else.
@@ -354,7 +323,6 @@ mod params;
 pub(crate) mod regex;
 mod scope;
 mod select;
-pub(crate) mod types;
 mod window;
 
 #[cfg(test)]

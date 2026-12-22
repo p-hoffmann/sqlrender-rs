@@ -1,4 +1,25 @@
 //! [`HANA`]: what SAP HANA's SQL means.
+//!
+//! ## What HANA does differently
+//!
+//! - Integers: a `TINYINT` is unsigned (0 to 255), a `SMALLINT` on DuckDB. It is compared,
+//!   ordered, grouped, returned, divided and cast, but never computed with in its own type
+//!   (`+`, `-`, `*`, unary `-`, `sum`, `avg`, a `CASE` or `coalesce` mixing it with other
+//!   integers), where HANA may keep the result within 0 to 255.
+//! - Floats: a `DOUBLE` compares with integers of up to 32 bits (converted exactly); a
+//!   `DECIMAL` column, `DOUBLE` on DuckDB, is cast to `DOUBLE` wherever it is computed or
+//!   compared. A `REAL` compares only with `REAL`. HANA returns no -0.0: it gives 0.0 where
+//!   DuckDB gives -0.0 (`-x`, `x * y`, `x / y` of a zero and a negative).
+//! - Text: `VARCHAR` and `NVARCHAR` are equal alike on both engines but ordered alike only
+//!   against ASCII: HANA orders by CESU-8 (UTF-16 code units), which puts U+E000 to U+FFFF
+//!   after the characters past U+FFFF. `CHAR`, `NCHAR`, `ALPHANUM`, `SHORTTEXT` and LOBs are
+//!   unknown: selected as they are, never compared, grouped or computed.
+//! - Temporals: a `DATE`, `TIME`, `SECONDDATE` or `TIMESTAMP` column compares only with a
+//!   column of the same type (DuckDB compares their ISO text, which orders as the values do,
+//!   HANA the values); against a `TIMESTAMP` or a string literal DuckDB compares text and HANA
+//!   chronologically. A `TIMESTAMP` at midnight on DuckDB is a `DATE` on HANA: the same value,
+//!   not the same text.
+//! - `BOOLEAN` compares with `BOOLEAN`, but has no `MIN` or `MAX`.
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
@@ -15,15 +36,14 @@ use crate::engine::Engine;
 /// `ast/exact/mod.rs`, whose sections are named in quotes):
 ///
 /// - `column_type`: `types::hana_column_type` (`CHAR`, `NCHAR` padded texts; `ALPHANUM`,
-///   `SHORTTEXT`, LOBs opaque; `types.rs` `class_of`); `types`: the names it knows.
-/// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: `mod.rs`
-///   "Classes", `tinyint-compare-literals`, `tinyint-compare-columns`); an integer of at most
+///   `SHORTTEXT`, LOBs opaque; `label.rs`); `types`: the names it knows.
+/// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: the module documentation, `tinyint-compare-literals`, `tinyint-compare-columns`); an integer of at most
 ///   32 bits and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`, `param-int-double`,
 ///   `smalldecimal-compare`); `REAL` with `REAL` (`real-compare-columns`); an integer and a
 ///   decimal to a decimal (`where-int-vs-negative-decimal`). Unverified, so `None`: a `BIGINT`
 ///   with a `DOUBLE` (only 32-bit integers are probed), `REAL` with anything but `REAL`
 ///   (`real-vs-literal` declines), a decimal with a float (`where-double-vs-decimal-literal-eq`
-///   declines), text with a date or time (legacy prose, "Classes", says chronologically;
+///   declines), text with a date or time (chronologically on HANA;
 ///   `date-vs-str-literal`, `timestamp-vs-str-literal` decline), `CHAR` and `NCHAR` (padding),
 ///   a `DATE` with a `TIMESTAMP` (`date-eq-timestamp`, `seconddate-vs-timestamp` decline).
 /// - `literals`: ASCII strings only (HANA reads a quoted literal as `VARCHAR`: `expr.rs`
