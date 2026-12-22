@@ -25,6 +25,14 @@
 //! checked, is listed in the README section
 //! ["Where output differs from SqlRender"](https://github.com/p-hoffmann/sqlrender-rs#where-output-differs-from-sqlrender).
 //!
+//! # Any engine to any engine
+//!
+//! [`translate_between()`] translates from one [`engine::Engine`] to another in a [`Mode`]:
+//! `Compatible` (SqlRender's output, OHDSI SQL input), `Preserving` (verified mappings, or
+//! polyglot's transpilation) or `Exact` (results proven identical; it needs the target's
+//! catalog). [`capabilities()`] says which modes a pair has. [`translate()`],
+//! [`translate_from()`] and [`translate_duckdb_to_hana()`] are its paths; see [`engine`].
+//!
 //! # Features
 //!
 //! - `sqlrender` (default): everything above: [`translate()`], [`render()`], [`split_sql`],
@@ -47,6 +55,8 @@ pub mod error;
 pub(crate) mod hints;
 #[cfg(feature = "sqlrender")]
 pub mod options;
+#[cfg(feature = "duckdb-to-hana")]
+mod pushdown;
 #[cfg(feature = "sqlrender")]
 pub mod render;
 #[cfg(feature = "sqlrender")]
@@ -69,11 +79,15 @@ pub use ast::duckdb_to_hana::{
 pub use check::translate_check;
 #[cfg(feature = "sqlrender")]
 pub use dialect::{supported_dialects, temp_table_prefix, Engine, SourceDialect, TargetDialect};
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub use engine::{capabilities, translate as translate_between, Mode, Options, Translated};
 pub use error::{RenderError, TranslateError};
 #[cfg(feature = "sqlrender")]
 pub use options::{
     generate_session_id, global_session_id, ParamStyle, ParamType, TranslateOptions,
 };
+#[cfg(feature = "duckdb-to-hana")]
+pub use pushdown::{translate_duckdb_to_hana, translate_duckdb_to_hana_with_params};
 #[cfg(feature = "sqlrender")]
 pub use render::{render, render_check};
 #[cfg(feature = "sqlrender")]
@@ -87,8 +101,6 @@ pub use translate::__translate_statement_empty_pipeline;
 pub use translate::guarded;
 #[cfg(feature = "sqlrender")]
 pub use translate::{translate, translate_from, translate_single_statement};
-#[cfg(feature = "duckdb-to-hana")]
-pub use translate::{translate_duckdb_to_hana, translate_duckdb_to_hana_with_params};
 #[cfg(feature = "sqlrender")]
 pub use transpile::transpile;
 
