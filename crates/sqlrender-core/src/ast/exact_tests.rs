@@ -218,7 +218,7 @@ mod gaps {
     #[test]
     fn gap_catalog_source_types() {
         let compared = walked(
-            r#"SELECT 1 FROM "CDM"."CODES" WHERE "CODE" = 1"#,
+            r#"SELECT COUNT(*) FROM "CDM"."CODES" WHERE "CODE" = 1"#,
             ParamStyle::Question,
         );
         assert!(
