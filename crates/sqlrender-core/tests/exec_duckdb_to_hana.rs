@@ -832,9 +832,12 @@ fn trex_type(t: TypeId) -> &'static str {
 ///   HANA): the values are compared as numbers, and a value outside DuckDB's type fails trex's
 ///   cast where DuckDB fails too (it overflows);
 /// - `SMALLINT`, `INTEGER`, `BIGINT` or `FLOAT` → `DOUBLE`;
-/// - the ISO text of a HANA `DATE` → `DATE`, of a `TIMESTAMP` or `SECONDDATE` → `TIMESTAMP`.
+/// - the ISO text of a HANA `DATE` → `DATE`, of a `TIMESTAMP` or `SECONDDATE` → `TIMESTAMP`;
+/// - a `DOUBLE` → `DECIMAL(p,s)`: this cast changes the value, and is DuckDB's own conversion
+///   of the same `DOUBLE` (the translator's "Decimal output columns"), so the harness applies
+///   it to HANA's values first ([`outer_decimal_cast`]).
 ///
-/// Nothing else: no text to a number or date, no `DOUBLE` to an integer or `DECIMAL`.
+/// Nothing else: no text to a number or date, no `DOUBLE` to an integer.
 fn cast_removes(hana: TypeId, duck: &str) -> bool {
     const INTEGERS: [&str; 5] = ["TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT"];
     let mapped = trex_type(hana);
@@ -844,6 +847,33 @@ fn cast_removes(hana: TypeId, duck: &str) -> bool {
         || (duck == "DOUBLE" && (rank(mapped).is_some() || mapped == "FLOAT"))
         || (hana == TypeId::DAYDATE && duck == "DATE")
         || (matches!(hana, TypeId::LONGDATE | TypeId::SECONDDATE) && duck == "TIMESTAMP")
+        || (hana == TypeId::DOUBLE && duck.starts_with("DECIMAL("))
+}
+
+/// trex's outer `CAST` of a HANA `DOUBLE` column to DuckDB's `DECIMAL(p,s)` (see
+/// [`cast_removes`]), run on DuckDB for each value; the result is kept as the `DOUBLE` of its
+/// decimal text, which [`hana_cell`] compares as an exact number (the probes' decimals have
+/// fewer than 16 significant digits, which a `DOUBLE`'s shortest text keeps).
+fn outer_decimal_cast(
+    conn: &duckdb::Connection,
+    hana: &mut Rows<HdbValue<'static>, TypeId>,
+    duck_types: &[String],
+) -> Result<(), String> {
+    for (i, t) in duck_types.iter().enumerate() {
+        if !t.starts_with("DECIMAL(") || hana.types.get(i) != Some(&TypeId::DOUBLE) {
+            continue;
+        }
+        let sql = format!("SELECT CAST(CAST(? AS DOUBLE) AS {t})::VARCHAR");
+        for row in &mut hana.rows {
+            if let HdbValue::DOUBLE(x) = row[i] {
+                let text: String = conn
+                    .query_row(&sql, [x], |r| r.get(0))
+                    .map_err(|e| format!("outer CAST to {t}: {e}"))?;
+                row[i] = HdbValue::DOUBLE(text.parse().map_err(|e| format!("{text}: {e}"))?);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A HANA value as trex's scan delivers it (`map_hana_type`, then `write_column`): date and
@@ -1362,6 +1392,7 @@ fn compare_on_hana(
     duck: &duckdb::Connection,
     hana: &hdbconnect::Connection,
 ) -> Outcome {
+    let conn = duck;
     let duck = match duckdb_rows(duck, probe) {
         Ok(r) => r,
         Err(e) => return Outcome::Failed(format!("DuckDB: {e}")),
@@ -1386,6 +1417,10 @@ fn compare_on_hana(
             "expected a HANA error, HANA returned {} rows",
             hana.rows.len()
         ));
+    }
+    let mut hana = hana;
+    if let Err(e) = outer_decimal_cast(conn, &mut hana, &duck.types) {
+        return Outcome::Failed(e);
     }
     // trex names the columns c1 … cN by DuckDB's DESCRIBE, by position.
     let positional: Vec<String> = (1..=pushdown.columns).map(|i| format!("c{i}")).collect();
