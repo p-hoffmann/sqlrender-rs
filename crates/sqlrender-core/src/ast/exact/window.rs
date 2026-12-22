@@ -1,11 +1,11 @@
-use super::build::{agg, both, cast, count_of, double_type, int, paren, FLOAT64};
+use super::build::{agg, both, int};
 use super::scope::{Clause, Scope};
 use super::Result;
 use crate::engine::label::class;
 use crate::engine::semantics::FnId;
 use crate::engine::types::Operand;
 use polyglot_sql::expressions::{
-    BinaryOp, Ordered, Over, WindowFrame, WindowFrameBound, WindowFrameKind, WindowFunction,
+    Ordered, Over, WindowFrame, WindowFrameBound, WindowFrameKind, WindowFunction,
 };
 use polyglot_sql::Expression;
 
@@ -100,17 +100,8 @@ impl Scope<'_, '_> {
             }
             // Cast as the pair's rule says (`Rewrite::CastResult`), as `sum` without `OVER`.
             E::Sum(a) => self.sum(*a, clause, over),
-            E::Avg(a) => {
-                let (this, _) = self.aggregate(*a, clause, FnId::Avg, "avg")?;
-                // The source's average: the integer sum as a DOUBLE over the count as a DOUBLE
-                // (`Rewrite::SumOverCount`).
-                let sum = cast(over(E::Sum(Box::new(agg(this.clone())))), double_type());
-                let count = cast(over(count_of(this)), double_type());
-                Ok((
-                    paren(E::Div(Box::new(BinaryOp::new(sum, count)))),
-                    both(FLOAT64),
-                ))
-            }
+            // As the pair's rule says, as `avg` without `OVER`.
+            E::Avg(a) => self.avg(*a, clause, over),
             E::Min(a) => {
                 let (this, op) = self.aggregate(*a, clause, FnId::Min, "min")?;
                 Ok((over(E::Min(Box::new(agg(this)))), op))

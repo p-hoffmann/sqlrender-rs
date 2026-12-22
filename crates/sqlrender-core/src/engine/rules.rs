@@ -511,7 +511,9 @@ impl Pair {
     /// operands numbers that compute alike ([`computes`](Pair::computes)) and compare alike;
     /// where one engine keeps -0.0 and the other does not, no float `*` but by a positive
     /// integer literal and no `/` but of an integer by one; an integer `/` cast to `DOUBLE` on
-    /// the target where the source divides integers so.
+    /// the target where the source divides integers so. Integers the source divides as
+    /// `DOUBLE`s are not computed in their own types: they need only be the same value on
+    /// both (a HANA `TINYINT` the view widens, divided by `2`).
     pub fn arithmetic(
         &self,
         op: ArithOp,
@@ -527,7 +529,11 @@ impl Pair {
                 class(b)
             ));
         };
-        if !self.computes(a) || !self.computes(b) {
+        let in_double = op == ArithOp::Div
+            && self.from.numeric.int_div == IntDivision::ToDouble
+            && is_int(&x.src)
+            && is_int(&y.src);
+        if !in_double && (!self.computes(a) || !self.computes(b)) {
             return declines(format!(
                 "{} computation on {:?} and {:?} (the target holds fewer values)",
                 self.from.display,

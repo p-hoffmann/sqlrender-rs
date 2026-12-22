@@ -8,8 +8,8 @@ use super::select::{plain_agg, plain_star};
 use super::Result;
 use crate::engine::label::{class, Class, Width};
 use crate::engine::overrides::{Condition, OverrideConstruct, OverrideRule};
-use crate::engine::rules::{decimal_literal, ArithOp, LiteralKind};
-use crate::engine::semantics::FnId;
+use crate::engine::rules::{decimal_literal, ArithOp, LiteralKind, Pair};
+use crate::engine::semantics::{EngineSemantics, FnId, FnResult, IntDivision};
 use crate::engine::types::{NType, Operand, Typed};
 use crate::engine::{Rewrite, Verdict};
 use polyglot_sql::expressions::{
@@ -534,9 +534,16 @@ impl Scope<'_, '_> {
         }
     }
 
-    /// `upper` or `lower` (`f`) other than as the pair admits it: the pair's message.
+    /// `upper` or `lower` (`f`) other than as the pair admits it: the override's message, else
+    /// the pair's rule's.
     pub(super) fn case_mapping<T>(&self, f: FnId) -> Result<T> {
-        match self.tr.pair.function(f, &[], None) {
+        let pair = self.tr.pair;
+        match pair.override_rule(OverrideConstruct::Function(f)) {
+            Some(OverrideRule::Decline(m)) => return self.tr.declined(m),
+            Some(OverrideRule::AllowOnly(c)) => return self.tr.declined(c.declines()),
+            _ => {}
+        }
+        match pair.function(f, &[], None) {
             Verdict::Declines(m) => self.tr.declined(m.into_owned()),
             _ => self
                 .tr
@@ -574,18 +581,19 @@ impl Scope<'_, '_> {
         Ok((e, op))
     }
 
-    /// `+`, `-` or `*`: the operation, its result, and its operands.
+    /// `+`, `-` or `*` (`arith`): the operation, its result, and its operands.
     pub(super) fn arithmetic(
         &self,
         op: BinaryOp,
         clause: Clause,
+        arith: ArithOp,
     ) -> Result<(Box<BinaryOp>, Operand, Operand, Operand)> {
         let (left, l) = self.operand(op.left, clause)?;
         let (right, r) = self.operand(op.right, clause)?;
         if self.tr.holds_fewer(&l) || self.tr.holds_fewer(&r) {
             return self.tr.declined(self.tr.pair.narrow_int_message());
         }
-        let Some(result) = self.arithmetic_result(&l, &r) else {
+        let Some(result) = self.arithmetic_result(arith, &l, &r) else {
             return self.tr.decline(format_args!(
                 "arithmetic on {:?} and {:?}",
                 class(&l),
@@ -596,12 +604,18 @@ impl Scope<'_, '_> {
     }
 
     /// The operand `l op r` gives (`+`, `-`, `*`), where both engines compute it alike
-    /// (`Pair::arithmetic`): integers in the integer both convert them to; otherwise a 64-bit
-    /// float, of 64-bit floats and integers of at most 32 bits (which a `DOUBLE` holds
-    /// exactly; not a 32-bit float, whose arithmetic no probe verifies).
-    pub(super) fn arithmetic_result(&self, l: &Operand, r: &Operand) -> Option<Operand> {
+    /// (`Pair::arithmetic`; the zero sign of a `*` is checked where `E::Mul` knows whether a
+    /// side is a positive integer literal): integers in the integer both convert them to;
+    /// otherwise a 64-bit float, of 64-bit floats and integers of at most 32 bits (which a
+    /// `DOUBLE` holds exactly; not a 32-bit float, whose arithmetic no probe verifies).
+    pub(super) fn arithmetic_result(
+        &self,
+        op: ArithOp,
+        l: &Operand,
+        r: &Operand,
+    ) -> Option<Operand> {
         let pair = self.tr.pair;
-        if !pair.arithmetic(ArithOp::Add, l, r, false).agrees() {
+        if !pair.arithmetic(op, l, r, true).agrees() {
             return None;
         }
         let int = |op: &Operand| {
@@ -841,15 +855,15 @@ impl Scope<'_, '_> {
             }
             E::Like(l) => predicate(E::Like(self.like(*l, clause)?)),
             E::Add(op) => {
-                let (op, result, _, _) = self.arithmetic(*op, clause)?;
+                let (op, result, _, _) = self.arithmetic(*op, clause, ArithOp::Add)?;
                 Ok((E::Add(op), result))
             }
             E::Sub(op) => {
-                let (op, result, _, _) = self.arithmetic(*op, clause)?;
+                let (op, result, _, _) = self.arithmetic(*op, clause, ArithOp::Sub)?;
                 Ok((E::Sub(op), result))
             }
             E::Mul(op) => {
-                let (op, result, l, r) = self.arithmetic(*op, clause)?;
+                let (op, result, l, r) = self.arithmetic(*op, clause, ArithOp::Mul)?;
                 // A zero product of a float may be -0.0 on one engine only, unless one side is
                 // a positive integer literal.
                 let positive = positive_integer(&op.left) || positive_integer(&op.right);
@@ -872,14 +886,11 @@ impl Scope<'_, '_> {
                     })
                 };
                 let (left, l) = self.arg(op.left, clause, "/", numeric)?;
-                let (right, _) = self.arg(op.right, clause, "/", numeric)?;
-                // A zero quotient may be -0.0 on one engine only: only an integer over a
-                // positive integer literal (both cast to `DOUBLE` by the pair's spelling, as the
-                // source divides integers).
-                if !source_is(&l, |n| matches!(n, NType::Int { .. })) || !positive_integer(&right) {
-                    return self.tr.declined(self.tr.pair.divide_message());
+                let (right, r) = self.arg(op.right, clause, "/", numeric)?;
+                match quotient(self.tr.pair, &l, &r, positive_integer(&right)) {
+                    Ok(result) => Ok((E::Div(Box::new(BinaryOp::new(left, right))), result)),
+                    Err(message) => self.tr.declined(message),
                 }
-                Ok((E::Div(Box::new(BinaryOp::new(left, right))), both(FLOAT64)))
             }
             E::Neg(op) => {
                 let (this, op) = self.operand(op.this, clause)?;
@@ -932,17 +943,7 @@ impl Scope<'_, '_> {
             E::Cast(c) => self.cast(*c, clause),
             E::Count(c) => self.count(*c, clause),
             E::Sum(a) => self.sum(*a, clause, |sum| sum),
-            E::Avg(a) => {
-                let (this, _) = self.aggregate(*a, clause, FnId::Avg, "avg")?;
-                // The source's average: the integer sum as a DOUBLE over the count as a DOUBLE
-                // (`Rewrite::SumOverCount`).
-                let sum = cast(E::Sum(Box::new(agg(this.clone()))), double_type());
-                let count = cast(count_of(this), double_type());
-                Ok((
-                    paren(E::Div(Box::new(BinaryOp::new(sum, count)))),
-                    both(FLOAT64),
-                ))
-            }
+            E::Avg(a) => self.avg(*a, clause, |e| e),
             E::Min(a) => {
                 let (this, op) = self.aggregate(*a, clause, FnId::Min, "min")?;
                 Ok((E::Min(Box::new(agg(this))), op))
@@ -1199,6 +1200,35 @@ impl Scope<'_, '_> {
         }
     }
 
+    /// `avg(a)`, `over` applied to each aggregate (a window's), as the pair's rule says: as
+    /// written where both engines average alike, else as the source averages
+    /// (`Rewrite::SumOverCount`: the sum as a `DOUBLE` over the count as a `DOUBLE`).
+    pub(super) fn avg(
+        &self,
+        a: AggFunc,
+        clause: Clause,
+        over: impl Fn(Expression) -> Expression,
+    ) -> Result<(Expression, Operand)> {
+        let (this, op) = self.aggregate(a, clause, FnId::Avg, "avg")?;
+        match average(self.tr.pair, &op) {
+            Some(Average::SumOverCount) => {
+                let sum = cast(
+                    over(Expression::Sum(Box::new(agg(this.clone())))),
+                    double_type(),
+                );
+                let count = cast(over(count_of(this)), double_type());
+                Ok((
+                    paren(Expression::Div(Box::new(BinaryOp::new(sum, count)))),
+                    both(FLOAT64),
+                ))
+            }
+            Some(Average::AsWritten(result)) => {
+                Ok((over(Expression::Avg(Box::new(agg(this)))), result))
+            }
+            None => self.tr.decline(format_args!("avg of {:?}", class(&op))),
+        }
+    }
+
     /// A date part (`'year'`, …): a string literal, checked by the pair's spelling.
     pub(super) fn unit_literal(&self, e: Expression) -> Result<Expression> {
         match &e {
@@ -1262,6 +1292,71 @@ impl Scope<'_, '_> {
             ))),
             op,
         ))
+    }
+}
+
+/// The operand `l / r` gives (`positive`: `r` is a positive integer literal), as the pair's
+/// rule says (`Pair::arithmetic`): a quotient the target computes once cast
+/// (`Rewrite::CastDst`, written by the pair's spelling), or as written, of the type the
+/// source's integer division gives; else the message declining it (the legacy text where the
+/// zero's sign is what differs).
+pub(super) fn quotient(
+    pair: &Pair,
+    l: &Operand,
+    r: &Operand,
+    positive: bool,
+) -> std::result::Result<Operand, String> {
+    let int = |op: &Operand| source_is(op, |n| matches!(n, NType::Int { .. }));
+    match pair.arithmetic(ArithOp::Div, l, r, positive) {
+        Verdict::Rewrite(Rewrite::CastDst(t)) => Ok(both(t)),
+        Verdict::Agrees if !(int(l) && int(r)) => Ok(both(FLOAT64)),
+        Verdict::Agrees => match pair.from.numeric.int_div {
+            IntDivision::ToDouble => Ok(both(FLOAT64)),
+            IntDivision::Truncating => pair
+                .unify(&[l.clone(), r.clone()])
+                .ok_or_else(|| pair.divide_message()),
+            _ => Err(pair.divide_message()),
+        },
+        Verdict::Declines(m) if int(l) && positive => Err(m.into_owned()),
+        _ => Err(pair.divide_message()),
+    }
+}
+
+/// How `avg` translates (see [`average`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Average {
+    /// As written: both engines average alike, giving this operand.
+    AsWritten(Operand),
+    /// As the source averages: its sum over its count, each a `DOUBLE`.
+    SumOverCount,
+}
+
+/// How `avg` of `op` translates, as the pair's rule says (`Pair::function`); `None` where it
+/// is declined (an unverified average never translates).
+pub(super) fn average(pair: &Pair, op: &Operand) -> Option<Average> {
+    match pair.function(FnId::Avg, std::slice::from_ref(op), None) {
+        Verdict::Rewrite(Rewrite::SumOverCount) => Some(Average::SumOverCount),
+        Verdict::Agrees => result_of(pair, FnId::Avg, op).map(Average::AsWritten),
+        _ => None,
+    }
+}
+
+/// The operand a call of `f` on `arg` gives, from both engines' facts.
+fn result_of(pair: &Pair, f: FnId, arg: &Operand) -> Option<Operand> {
+    let result = |s: &'static EngineSemantics| {
+        s.functions
+            .iter()
+            .find(|x| x.id == f)
+            .map(|x| x.result.clone())
+    };
+    match (result(pair.from)?, result(pair.to)?) {
+        (FnResult::Type(src), FnResult::Type(dst)) => Some(Operand::Typed(Typed {
+            src,
+            dst,
+            cast_dst: None,
+        })),
+        (FnResult::Argument, FnResult::Argument) => Some(arg.clone()),
+        _ => None,
     }
 }
 
