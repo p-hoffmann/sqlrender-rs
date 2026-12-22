@@ -92,10 +92,14 @@ use crate::engine::Engine;
 ///   `regexp-dotless-i-lower`, `regexp-dotless-i-upper`, `regexp-dotless-i-word`,
 ///   `regexp-sharp-s-i` agree).
 /// - `queries`: no order kept from a `WITH` query or derived table (`mod.rs` "Inner order");
-///   a bare `ORDER BY` name unverified (the translation writes the item's expression, so
-///   `alias-order-by-shadows-column` never shows HANA an alias); no alias in `GROUP BY` (`mod.rs`
-///   "Select-list aliases"); `HAVING` unverified (`alias-having-alias`,
-///   `alias-having-shadows-column` decline); a parameter is never a position; the default
+///   a bare `ORDER BY` name reads the alias first, also inside an expression, and is an error
+///   where two output columns have it (HANA as the source, probes run 51173941426:
+///   `alias-order-by-shadows-column`, `alias-order-by-parenthesised`, `alias-distinct-order-by`
+///   order by the alias `-i` as DuckDB does; `alias-order-by-expression-shadow` ordered by the
+///   alias inside `i + 0`, not the column; `alias-order-by-star` failed with [268] column
+///   ambiguously defined); no alias in `GROUP BY` (`mod.rs` "Select-list aliases";
+///   `alias-group-by-alias` failed with [260] invalid column name); `HAVING` unverified
+///   (`alias-having-alias`, `alias-having-shadows-column` decline); a parameter is never a position; the default
 ///   frame as DuckDB's (`mod.rs` "Windows"; `window-count-running-ties`,
 ///   `window-count-default-frame-explicit`); no `MIN` or `MAX` of a `BOOLEAN`
 ///   (`boolean-min-max`: `[266] inconsistent datatype`).
@@ -182,7 +186,9 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
     },
     queries: QueryRules {
         keeps_inner_order: false,
-        order_by_alias: AliasRule::Unverified,
+        order_by_alias: AliasRule::AliasFirst,
+        order_by_alias_in_expression: AliasRule::AliasFirst,
+        order_by_ambiguous_fails: true,
         group_by_alias: AliasRule::NotAllowed,
         having_alias: AliasRule::Unverified,
         bare_param_key_is_position: false,

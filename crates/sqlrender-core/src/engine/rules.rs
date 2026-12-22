@@ -1099,10 +1099,12 @@ mod tests {
     }
 
     #[test]
-    fn hana_unverified_order_by_alias_never_permits_a_bare_alias() {
+    fn alias_rules_of_duckdb_hana() {
         let p = duckdb_hana();
-        assert_eq!(p.to.queries.order_by_alias, AliasRule::Unverified);
-        assert!(!p.writes_bare_alias(AliasClause::OrderBy));
+        // Both read a bare ORDER BY alias first (the walker still writes the item's
+        // expression).
+        assert_eq!(p.to.queries.order_by_alias, AliasRule::AliasFirst);
+        assert!(p.writes_bare_alias(AliasClause::OrderBy));
         // DuckDB reads the alias first: written as the item's expression.
         assert_eq!(p.alias(AliasClause::OrderBy), AliasRule::AliasFirst);
         assert!(!p.writes_bare_alias(AliasClause::GroupBy));

@@ -304,6 +304,11 @@
 //!   alias in `HAVING` (DuckDB reads a grouped column first, else the alias; HANA's reading
 //!   is not verified).
 //!
+//! Each is written only where the source reads the name so too (`Pair::alias` and the
+//! source's `QueryRules`), else declined: a source that reads the alias inside an `ORDER BY`
+//! expression, or no alias in `GROUP BY`, or fails on a bare `ORDER BY` name that a column
+//! of `*` also has.
+//!
 //! ## Output columns
 //!
 //! The top-level select list is aliased `"c1"` … `"cN"`, `*` and `t.*` expanded from the

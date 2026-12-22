@@ -214,4 +214,30 @@ mod gaps {
         assert_eq!(t.mode, Mode::Exact);
         assert_eq!(t.binds, [0]);
     }
+
+    /// How the source reads a select-list alias is HANA's, not DuckDB's: in `ORDER BY` the
+    /// alias first also inside an expression (`alias-order-by-expression-shadow`), an error
+    /// where a column of `*` has its name too (`alias-order-by-star`), and none in `GROUP BY`
+    /// (`alias-group-by-alias`). The walker writes DuckDB's readings only: the others decline;
+    /// a bare `ORDER BY` alias, read alike, translates.
+    #[test]
+    fn gap_alias_readings() {
+        for sql in [
+            r#"SELECT "PERSON_ID", -"YEAR_OF_BIRTH" AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH" + 0"#,
+            r#"SELECT *, -"YEAR_OF_BIRTH" AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH""#,
+            r#"SELECT "YEAR_OF_BIRTH" * 0 AS "Z", COUNT(*) FROM "CDM"."PERSON" GROUP BY "Z""#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(
+                        construct.contains("select-list alias"),
+                        "{sql}: {construct}"
+                    )
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        let bare = r#"SELECT "PERSON_ID", "YEAR_OF_BIRTH" AS "Y" FROM "CDM"."PERSON" ORDER BY "Y""#;
+        walked(bare, ParamStyle::Question).unwrap_or_else(|e| panic!("{bare}: {e:?}"));
+    }
 }

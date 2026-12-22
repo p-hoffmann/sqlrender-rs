@@ -8,8 +8,8 @@ use super::select::{plain_agg, plain_star};
 use super::Result;
 use crate::engine::label::{class, Class, Width};
 use crate::engine::overrides::{Condition, OverrideConstruct, OverrideRule};
-use crate::engine::rules::{decimal_literal, ArithOp, LiteralKind, Pair};
-use crate::engine::semantics::{EngineSemantics, FnId, FnResult, IntDivision};
+use crate::engine::rules::{decimal_literal, AliasClause, ArithOp, LiteralKind, Pair};
+use crate::engine::semantics::{AliasRule, EngineSemantics, FnId, FnResult, IntDivision};
 use crate::engine::types::{NType, Operand, Typed};
 use crate::engine::{Rewrite, Verdict};
 use polyglot_sql::expressions::{
@@ -276,6 +276,15 @@ impl Scope<'_, '_> {
             if clause == Clause::Having {
                 return self.tr.decline("HAVING name of a select-list alias");
             }
+            // Written as the column: only where the source reads the column there.
+            if clause == Clause::OrderBy
+                && self.tr.pair.from.queries.order_by_alias_in_expression != AliasRule::ColumnFirst
+            {
+                return self.tr.decline(
+                    "ORDER BY expression with a select-list alias (the source reads it other \
+                     than as the column, or how is unverified)",
+                );
+            }
             if !self.own_column(&k) {
                 return self
                     .tr
@@ -310,6 +319,25 @@ impl Scope<'_, '_> {
             .any(|s| s.columns.iter().any(|c| self.tr.key(&c.name) == name))
     }
 
+    /// Declines a bare select-list alias in `ORDER BY` where the source does not read it as
+    /// the select item (`Pair::alias`), or would fail on it: a `*` of the query has a column of
+    /// its name and the source fails on a name two output columns have.
+    fn order_by_alias_read(&self, k: &str) -> Result<()> {
+        if self.tr.pair.alias(AliasClause::OrderBy) != AliasRule::AliasFirst {
+            return self.tr.decline(
+                "ORDER BY name of a select-list alias (the source reads it other than as the \
+                 select item, or how is unverified)",
+            );
+        }
+        if self.tr.pair.from.queries.order_by_ambiguous_fails && self.has_star && self.own_column(k)
+        {
+            return self.tr.decline(
+                "ORDER BY name of a select-list alias that a column of * also has (ambiguous)",
+            );
+        }
+        Ok(())
+    }
+
     /// The select item `e` names, where DuckDB reads `e` as it (see "Select-list aliases"): `e`
     /// a bare unqualified name that is a select-list alias, in `ORDER BY`, or in `GROUP BY`
     /// where no table of the query has a column of that name (DuckDB reads the column first).
@@ -324,8 +352,19 @@ impl Scope<'_, '_> {
             return Ok(None);
         }
         match clause {
-            Clause::OrderBy => {}
-            Clause::GroupBy if !self.own_column(&k) => {}
+            Clause::OrderBy => self.order_by_alias_read(&k)?,
+            Clause::GroupBy if !self.own_column(&k) => {
+                // Read as the select item only where the source reads aliases there.
+                if !matches!(
+                    self.tr.pair.alias(AliasClause::GroupBy),
+                    AliasRule::AliasFirst | AliasRule::ColumnFirst
+                ) {
+                    return self.tr.decline(
+                        "GROUP BY name that is only a select-list alias (the source reads no \
+                         alias there, or how is unverified)",
+                    );
+                }
+            }
             _ => return Ok(None),
         }
         let mut named = self.items.iter().filter(|(name, _)| *name == k);

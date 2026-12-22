@@ -350,6 +350,12 @@ pub struct QueryRules {
     pub keeps_inner_order: bool,
     /// An unqualified name in `ORDER BY` that is a select-list alias.
     pub order_by_alias: AliasRule,
+    /// An unqualified name inside an `ORDER BY` expression (`i + 0`) that is a select-list
+    /// alias and a column.
+    pub order_by_alias_in_expression: AliasRule,
+    /// Whether a bare `ORDER BY` name that two output columns have (a column of a `*` and an
+    /// alias) is an error.
+    pub order_by_ambiguous_fails: bool,
     /// An unqualified name in `GROUP BY` that is a select-list alias.
     pub group_by_alias: AliasRule,
     /// An unqualified name in `HAVING` that is a select-list alias.

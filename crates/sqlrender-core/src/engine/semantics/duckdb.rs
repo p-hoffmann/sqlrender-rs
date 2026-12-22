@@ -73,7 +73,9 @@ use crate::engine::Engine;
 ///   `regexp-sharp-s-i`).
 /// - `queries`: a `WITH` query's or derived table's order kept (`mod.rs` "Inner order";
 ///   `inner-order-derived-where`, `inner-order-d2e-shape`); a bare `ORDER BY` name reads the
-///   alias first (`alias-order-by-shadows-column`), `GROUP BY` and `HAVING` the column first
+///   alias first (`alias-order-by-shadows-column`), even where `*` has a column of its name
+///   (`alias-order-by-star`), and the column first inside an expression
+///   (`alias-order-by-expression-shadow`), `GROUP BY` and `HAVING` the column first
 ///   (`alias-group-by-shadows-column`, `alias-having-shadows-column`; `mod.rs` "Select-list
 ///   aliases"); a bare parameter key may be a position (`param-order-by`, `param-group-by`;
 ///   `expr.rs` `parameter_key`); the default frame `RANGE … CURRENT ROW` with peers
@@ -166,6 +168,8 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
     queries: QueryRules {
         keeps_inner_order: true,
         order_by_alias: AliasRule::AliasFirst,
+        order_by_alias_in_expression: AliasRule::ColumnFirst,
+        order_by_ambiguous_fails: false,
         group_by_alias: AliasRule::ColumnFirst,
         having_alias: AliasRule::ColumnFirst,
         bare_param_key_is_position: true,

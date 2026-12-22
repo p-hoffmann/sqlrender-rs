@@ -278,6 +278,7 @@ impl Translator<'_> {
                     aliases: &no_aliases,
                     items: &[],
                     keys: None,
+                    has_star: false,
                     outer,
                 };
                 join.on = Some(scope.condition(on)?);
@@ -308,6 +309,10 @@ impl Translator<'_> {
                 _ => None,
             })
             .collect();
+        let has_star = p
+            .expressions
+            .iter()
+            .any(|e| matches!(e, Expression::Star(_)));
         // GROUP BY first: its expressions tell which orders are total (see `Scope::total`).
         let (group_by, keys_exact) = match p.group_by {
             None => (None, false),
@@ -319,6 +324,7 @@ impl Translator<'_> {
                     aliases: &aliases,
                     items: &items,
                     keys: None,
+                    has_star,
                     outer,
                 };
                 let (exprs, exact) = pre.group_by(g)?;
@@ -333,6 +339,7 @@ impl Translator<'_> {
             items: &items,
             // Only keys equal in value exactly when equal in bits (see `Scope::total`).
             keys: group_by.as_deref().filter(|_| keys_exact),
+            has_star,
             outer,
         };
 
