@@ -226,8 +226,9 @@ jobs:
           if-no-files-found: ignore
 
   # DuckDB → HANA on HANA Express:
-  # - the probes (fixtures/duckdb_to_hana): each probe on DuckDB and, translated, on HANA,
-  #   compared by value;
+  # - the probes (fixtures/probes, tests/probes.rs): each probe on DuckDB and, translated, on
+  #   HANA, compared by value, gated by fixtures/probes/expect/duckdb-hana.toml; and the HANA
+  #   behaviour the translation's rulings rest on (tests/hana_findings.rs);
   # - the HANA corpus round trip (fixtures/hana/corpus.jsonl, HANA → DuckDB → HANA): the original
   #   and the round trip on HANA over Eunomia GiBleed (synthetic data, downloaded, never
   #   committed), loaded as D2E's HANA ground-truth workflow loaded it (tools/hana/hana_seed.py).
@@ -262,7 +263,7 @@ jobs:
         with:
           toolchain: 1.93.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p sqlrender-core --test exec_duckdb_to_hana --test duckdb_to_hana_corpus --no-run
+      - run: cargo test -p sqlrender-core --test probes --test hana_findings --test duckdb_to_hana_corpus --no-run
       - uses: actions/cache@v4
         id: eunomia
         with:
@@ -315,13 +316,16 @@ jobs:
         run: |
           in="$RUNNER_TEMP/eunomia-in"
           python -I tools/hana/hana_seed.py --eunomia "$in/csv" --ddl53 "$in/cdm5.3.sql" --ddl54 "$in/cdm5.4.sql"
-      # `--include-ignored` runs the probes on HANA; `--nocapture` prints every probe's outcome.
+      # `--include-ignored` runs the probes on HANA (probe_matrix, for every pair whose engines
+      # PROBE_ENGINES names) and hana_findings::hana_behaviour; `--nocapture` prints every
+      # probe's outcome (`pair duckdb>hana: …`, then a line per probe).
       - env:
           BLESS: ${{ inputs.bless }}
         run: |
           export DUCKDB_TO_HANA_SUMMARY="$GITHUB_STEP_SUMMARY"
+          export PROBE_SUMMARY="$GITHUB_STEP_SUMMARY"
           if [ "$BLESS" = true ]; then export SNAPSHOT_BLESS=1; fi
-          cargo test -p sqlrender-core --test exec_duckdb_to_hana -- --include-ignored --nocapture
+          PROBE_ENGINES=duckdb,hana cargo test -p sqlrender-core --test probes --test hana_findings -- --include-ignored --nocapture
       # The corpus round trip, gated by fixtures/duckdb_to_hana/known_unsupported.toml; its
       # coverage goes to the job summary. A failing gate uploads the file it would accept.
       - name: Round-trip the HANA corpus

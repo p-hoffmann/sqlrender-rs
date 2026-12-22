@@ -1,6 +1,7 @@
 //! The differential probe harness over `fixtures/probes`: probes in an engine-neutral format
 //! ([`format`]), run on each engine pair of `pairs.toml` by an [`Executor`] per engine, whose
-//! values compare in one normal form ([`cells`]).
+//! values compare in one normal form ([`cells`]). [`runner`] runs them and gates the outcomes
+//! against each pair's expectations.
 //!
 //! An executor is seeded from `fixtures/probes/seed/<slug>.sql` ([`seed_for`]) and names the
 //! seeded tables its own way ([`Executor::names`]). [`connect`] gives the executors this run may
@@ -16,6 +17,7 @@ pub mod cells;
 pub mod exec_duckdb;
 pub mod exec_hana;
 pub mod format;
+pub mod runner;
 
 use cells::Cell;
 use format::{engine_by_slug, fixture, ParamType, ProbeParam, Topology};

@@ -278,25 +278,7 @@ impl DuckDb {
         let rows = self
             .columns(MEMORY, super::format::SCHEMA)
             .unwrap_or_else(|e| panic!("DuckDB catalog: {e}"));
-        let spelled = |n: &str| {
-            if n == n.to_lowercase() {
-                n.to_uppercase()
-            } else {
-                n.to_string()
-            }
-        };
-        let rows = rows.into_iter().map(|(table, column, data_type)| {
-            let data_type = match data_type.as_str() {
-                "VARCHAR" => "NVARCHAR".to_string(),
-                "UTINYINT" => "TINYINT".to_string(),
-                "TIMESTAMP_S" => "SECONDDATE".to_string(),
-                "FLOAT" => "REAL".to_string(),
-                t if t.starts_with("DECIMAL") => "DECIMAL".to_string(),
-                t => t.to_string(),
-            };
-            (spelled(&table), spelled(&column), data_type)
-        });
-        tables(rows)
+        as_hana(tables(rows))
     }
 
     /// The decimal lookup and the `h.probe` tables (see the module documentation).
@@ -352,6 +334,41 @@ impl DuckDb {
         }
         Ok(())
     }
+}
+
+/// DuckDB's seeded tables (their native names and types, [`Executor::catalog`] before
+/// [`Executor::source_view`]) as HANA's catalog would be after its seed: unquoted (lower case)
+/// names in upper case, DuckDB types as HANA names them (see [`duckdb_spelling`]).
+pub fn as_hana(tables: Vec<Table>) -> Vec<Table> {
+    let spelled = |n: &str| {
+        if n == n.to_lowercase() {
+            n.to_uppercase()
+        } else {
+            n.to_string()
+        }
+    };
+    let data_type = |t: &str| match t {
+        "VARCHAR" => "NVARCHAR".to_string(),
+        "UTINYINT" => "TINYINT".to_string(),
+        "TIMESTAMP_S" => "SECONDDATE".to_string(),
+        "FLOAT" => "REAL".to_string(),
+        t if t.starts_with("DECIMAL") => "DECIMAL".to_string(),
+        t => t.to_string(),
+    };
+    tables
+        .into_iter()
+        .map(|t| Table {
+            name: spelled(&t.name),
+            columns: t
+                .columns
+                .into_iter()
+                .map(|c| Column {
+                    name: spelled(&c.name),
+                    target_type: data_type(&c.target_type),
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// [`Table`]s from `(table, column, type)` rows in table and column order.

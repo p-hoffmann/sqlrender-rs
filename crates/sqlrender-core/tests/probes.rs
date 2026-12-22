@@ -1,189 +1,34 @@
-//! The differential probes of `fixtures/probes` (format: `common::probe::format`).
+//! The differential probes of `fixtures/probes` (format: `common::probe::format`), run on each
+//! engine pair by `common::probe::runner`:
+//!
+//! - `matrix::probe_matrix_offline`: every pair whose source is DuckDB, translation only (the
+//!   source runs each translated probe; no target engine). Runs everywhere.
+//! - `matrix::probe_matrix` (ignored): every pair whose two engines connect (`PROBE_ENGINES`, a
+//!   comma list of slugs, default `duckdb`; `PROBE_PAIRS` narrows the pairs to a comma list of
+//!   `<from>><to>`). The db-exec `hana` job runs it with `PROBE_ENGINES=duckdb,hana`.
+//! - `snapshot::probe_translations_snapshot`: the DuckDB to HANA translation of every probe,
+//!   pinned in `fixtures/duckdb_to_hana/snapshot.txt`.
+//!
+//! Each pair's outcomes are printed (`pair <from>><to>: …`, a line per probe; with
+//! `PROBE_SUMMARY` set, a table is appended to that file) and gated by
+//! `expect/<from>-<to>.toml`.
 
 mod common;
 
-/// The probe format, and the migration of the DuckDB to HANA probes from
-/// `fixtures/duckdb_to_hana` (`probes.jsonl`, `seed.sql`), checked against those files while
-/// they exist.
+/// The probe format: probes, pairs, expectations, seeds and the names `qualify` gives tables.
 mod format {
-    use super::common::fixtures_dir;
     use super::common::probe::exec_duckdb::duckdb_spelling;
     use super::common::probe::format::{
-        expectations, fixture, pairs, parse_expectations, parse_pairs, parse_probe,
-        parse_skip_tables, probes, qualify, skip_tables, text_for, Emptiness, Expectations,
-        PairConfig, ParamType, Topology,
+        fixture, pairs, parse_expectations, parse_pairs, parse_probe, parse_skip_tables, qualify,
+        skip_tables, Emptiness, PairConfig, ParamType, Topology,
     };
     use super::common::probe::{seed_for, seed_statements};
-    use serde::Deserialize;
     use sqlrender_core::engine::{Engine, Mode};
     use sqlrender_core::DuckDbParamType;
-
-    /// A probe of the old `fixtures/duckdb_to_hana/probes.jsonl`.
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct OldProbe {
-        id: String,
-        sql: String,
-        expect: String,
-        #[serde(default)]
-        ordered: bool,
-        #[serde(default)]
-        ties: bool,
-        #[serde(default)]
-        declines: Option<String>,
-        #[serde(default)]
-        error: Option<String>,
-        #[serde(default)]
-        approx: bool,
-        #[serde(default)]
-        rows: Option<String>,
-        #[serde(default)]
-        note: Option<String>,
-        #[serde(default)]
-        params: Vec<OldParam>,
-    }
-
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct OldParam {
-        #[serde(rename = "type")]
-        param_type: String,
-        value: serde_json::Value,
-    }
-
-    fn old(name: &str) -> String {
-        let path = fixtures_dir().join("duckdb_to_hana").join(name);
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"))
-    }
-
-    fn old_probes() -> Vec<OldProbe> {
-        old("probes.jsonl")
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .enumerate()
-            .map(|(i, l)| {
-                serde_json::from_str(l)
-                    .unwrap_or_else(|e| panic!("old probes.jsonl line {}: {e}", i + 1))
-            })
-            .collect()
-    }
-
-    /// The probes that name no `h.probe.<table>`: their DuckDB text is kept as it was.
-    const UNQUALIFIED: [&str; 3] = ["identifier-case-upper", "table-function", "other-catalog"];
 
     /// The DuckDB names under trex's topology: the `h` catalog, then the schema and the table.
     fn trex_names(schema: &str, table: &str) -> Vec<String> {
         vec!["h".to_string(), schema.to_string(), table.to_string()]
-    }
-
-    /// The sections of `exp` that list `id`, with their texts, as the old `expect` words.
-    fn listed_as(exp: &Expectations, id: &str) -> Vec<(&'static str, Option<String>)> {
-        let mut found = Vec::new();
-        if let Some(d) = exp.unsupported.get(id) {
-            found.push(("unsupported", Some(d.declines.clone())));
-        }
-        if let Some(e) = exp.target_error.get(id) {
-            found.push(("hana-error", Some(e.error.clone())));
-        }
-        if exp.not_admitted.contains(id) {
-            found.push(("not-admitted", None));
-        }
-        if let Some(r) = exp.skipped.get(id) {
-            found.push(("skipped", Some(r.reason.clone())));
-        }
-        found
-    }
-
-    #[test]
-    fn migrated_probes_are_the_old_ones() {
-        let olds = old_probes();
-        let news = probes();
-        assert_eq!(olds.len(), 575, "the old probes");
-        let old_ids: Vec<&str> = olds.iter().map(|p| p.id.as_str()).collect();
-        let new_ids: Vec<&str> = news.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(new_ids, old_ids, "the same probes in the same order");
-        let exp = expectations(Engine::DuckDb, Engine::Hana);
-        let mut problems: Vec<String> = Vec::new();
-        for (o, n) in olds.iter().zip(&news) {
-            let id = &o.id;
-            match text_for(n, Engine::DuckDb).and_then(|t| qualify(&t, Engine::DuckDb, &trex_names))
-            {
-                Ok(sql) if sql == o.sql => {}
-                Ok(sql) => problems.push(format!("{id}: qualified to {sql:?}, was {:?}", o.sql)),
-                Err(e) => problems.push(format!("{id}: {e}")),
-            }
-            if UNQUALIFIED.contains(&id.as_str()) {
-                if n.sql_by.get("duckdb") != Some(&o.sql) || n.sql_by.len() != 1 {
-                    problems.push(format!("{id}: `sql_by` is not the old DuckDB text alone"));
-                }
-            } else if !n.sql_by.is_empty() {
-                problems.push(format!("{id}: an `sql_by` the old probe did not need"));
-            }
-            if n.dialect != "duckdb" || n.sql.contains("h.probe.") || n.sql.contains("H.PROBE.") {
-                problems.push(format!("{id}: not neutral DuckDB SQL over probe.<table>"));
-            }
-            let old_types: Vec<&str> = o.params.iter().map(|p| p.param_type.as_str()).collect();
-            let new_types: Vec<&str> = n
-                .params
-                .iter()
-                .map(|p| p.param_type.duckdb_name())
-                .collect();
-            if new_types != old_types {
-                problems.push(format!(
-                    "{id}: parameter types {new_types:?}, were {old_types:?}"
-                ));
-            }
-            for (a, b) in o.params.iter().zip(&n.params) {
-                if a.value != b.value {
-                    // Types only: a value never shows.
-                    problems.push(format!(
-                        "{id}: a {} parameter's value differs",
-                        a.param_type
-                    ));
-                }
-                if b.param_type.duckdb_type() != DuckDbParamType::from_duckdb(&a.param_type) {
-                    problems.push(format!("{id}: a {} parameter's DuckDB type", a.param_type));
-                }
-            }
-            let rows = match o.rows.as_deref() {
-                None | Some("nonempty") => Emptiness::Nonempty,
-                Some("empty") => Emptiness::Empty,
-                Some(other) => panic!("{id}: old rows {other:?}"),
-            };
-            if (n.ordered, n.ties, n.approx, n.rows, &n.note)
-                != (o.ordered, o.ties, o.approx, rows, &o.note)
-            {
-                problems.push(format!(
-                    "{id}: `ordered`, `ties`, `approx`, `rows` or `note` differ"
-                ));
-            }
-            let want: Vec<(&str, Option<String>)> = match o.expect.as_str() {
-                "agrees" => Vec::new(),
-                "unsupported" => vec![("unsupported", o.declines.clone())],
-                "hana-error" => vec![("hana-error", o.error.clone())],
-                "not-admitted" => vec![("not-admitted", None)],
-                other => panic!("{id}: old expect {other:?}"),
-            };
-            let got = listed_as(&exp, id);
-            if got != want {
-                problems.push(format!(
-                    "{id}: expected as {got:?}, was {:?} {:?} {:?}",
-                    o.expect, o.declines, o.error
-                ));
-            }
-        }
-        let not_agreeing = olds.iter().filter(|o| o.expect != "agrees").count();
-        assert_eq!(
-            exp.listed().len(),
-            not_agreeing,
-            "expect/duckdb-hana.toml lists the old probes that do not agree, and no others"
-        );
-        assert!(
-            problems.is_empty(),
-            "{} migration problems:\n{}",
-            problems.len(),
-            problems.join("\n")
-        );
     }
 
     #[test]
@@ -404,14 +249,6 @@ mod format {
 
     fn read(path: &std::path::Path) -> String {
         std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path:?}: {e}"))
-    }
-
-    #[test]
-    fn hana_seed_is_the_old_seed() {
-        assert!(
-            read(&fixture("seed/hana.sql")) == old("seed.sql"),
-            "fixtures/probes/seed/hana.sql differs from fixtures/duckdb_to_hana/seed.sql"
-        );
     }
 
     #[test]
@@ -887,5 +724,360 @@ mod cells {
             withheld("Parser Error: x".to_string(), &[]),
             "Parser Error: x"
         );
+    }
+}
+
+/// The DuckDB to HANA translation of every probe, pinned.
+mod snapshot {
+    use super::common::fixtures_dir;
+    use super::common::probe::exec_duckdb::DuckDb;
+    use super::common::probe::exec_hana;
+    use super::common::probe::format::{pairs, probes, qualify, text_for, Topology};
+    use super::common::probe::runner::{param_types, translate, TargetCatalog, Unconnected};
+    use super::common::probe::{seed_for, Executor};
+    use sqlrender_core::engine::Engine;
+    use std::fmt::Write as _;
+
+    /// The translation of every probe, pinned byte for byte (never a parameter value): each later
+    /// refactor must leave `fixtures/duckdb_to_hana/snapshot.txt` unchanged. Translated as the
+    /// offline check translates: the DuckDB text under trex's topology (`h.probe.<table>`),
+    /// against the catalog HANA has after its seed, derived from DuckDB's
+    /// (`DuckDb::like_hana`). Re-bless with `SNAPSHOT_BLESS=1` and review the diff.
+    #[test]
+    fn probe_translations_snapshot() {
+        let pair = pairs()
+            .into_iter()
+            .find(|p| p.from == Engine::DuckDb && p.to == Engine::Hana)
+            .expect("pair duckdb>hana in pairs.toml");
+        assert_eq!(pair.topology, Topology::TrexHanaScan);
+        let mut duck = DuckDb::open().unwrap_or_else(|e| panic!("DuckDB: {e}"));
+        duck.seed(&seed_for(Engine::DuckDb))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let catalog = TargetCatalog {
+            schema: exec_hana::SCHEMA.to_string(),
+            tables: duck.like_hana(),
+        };
+        duck.source_view(pair.topology, &Unconnected(Engine::Hana))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let mut text = String::new();
+        for probe in probes() {
+            writeln!(text, "== {}", probe.id).unwrap();
+            let sql = text_for(&probe, Engine::DuckDb)
+                .and_then(|written| {
+                    qualify(&written, Engine::DuckDb, &|s: &str, t: &str| {
+                        duck.names(s, t)
+                    })
+                })
+                .unwrap_or_else(|e| panic!("{}: {e}", probe.id));
+            match translate(&pair, &sql, &catalog, &param_types(&probe))
+                .unwrap_or_else(|e| panic!("{e}"))
+            {
+                Ok(p) => {
+                    writeln!(text, "{}", p.sql).unwrap();
+                    let params: Vec<String> = p
+                        .params
+                        .iter()
+                        .map(|r| format!("{:?}/{}/{}", r.param_type, r.used, r.ascii))
+                        .collect();
+                    writeln!(
+                        text,
+                        "columns={} binds={:?} params=[{}]",
+                        p.columns,
+                        p.binds,
+                        params.join(", ")
+                    )
+                    .unwrap();
+                }
+                Err(e) => writeln!(text, "error: {e}").unwrap(),
+            }
+        }
+        let path = fixtures_dir().join("duckdb_to_hana/snapshot.txt");
+        if std::env::var_os("SNAPSHOT_BLESS").is_some() {
+            std::fs::write(&path, &text).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+            return;
+        }
+        let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+            panic!("{path:?} is missing: bless it with SNAPSHOT_BLESS=1 and review the file")
+        });
+        if text != expected {
+            let now: Vec<&str> = text.split("\n== ").collect();
+            let then: Vec<&str> = expected.split("\n== ").collect();
+            let first = now
+                .iter()
+                .zip(then.iter())
+                .find(|(a, b)| a != b)
+                .map(|(a, _)| {
+                    a.lines()
+                        .next()
+                        .unwrap_or("")
+                        .trim_start_matches("== ")
+                        .to_string()
+                })
+                .unwrap_or_else(|| "(probes added or removed)".to_string());
+            panic!(
+                "the DuckDB to HANA translations differ from {path:?}; first differing probe: \
+                 {first} ({} probes now, {} in the snapshot); re-bless with SNAPSHOT_BLESS=1 if \
+                 intended",
+                now.len(),
+                then.len()
+            );
+        }
+    }
+}
+
+/// Every pair's probes, run and gated by `expect/<from>-<to>.toml`.
+mod matrix {
+    use super::common::probe::cells::Cell;
+    use super::common::probe::exec_duckdb::DuckDb;
+    use super::common::probe::format::{expectations, pairs, parse_probe, probes, Probe, Topology};
+    use super::common::probe::runner::{
+        gate, report, report_as, report_text, run_pair, selected_pairs, Outcome,
+    };
+    use super::common::probe::{connect, seed_for, Bound, Executor, Rows, Table};
+    use serde_json::json;
+    use sqlrender_core::engine::Engine;
+
+    /// Every pair whose source is DuckDB, translation only: each probe is translated against
+    /// the catalog derived from DuckDB's seed, and DuckDB runs every translated one (it returns
+    /// its rows, as many columns as the translation). No target engine.
+    #[test]
+    fn probe_matrix_offline() {
+        let probes = probes();
+        let mut problems: Vec<String> = Vec::new();
+        for pair in selected_pairs() {
+            if pair.from != Engine::DuckDb {
+                println!(
+                    "skipped pair {} (translation only): its source is not DuckDB",
+                    pair.name()
+                );
+                continue;
+            }
+            let mut duck = connect(Engine::DuckDb).expect("DuckDB always connects");
+            let outcomes = run_pair(&pair, &probes, duck.as_mut(), None);
+            report_as(&pair, &outcomes, " (translation only)");
+            if let Err(e) = gate(&pair, &outcomes, &expectations(pair.from, pair.to)) {
+                problems.push(e);
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+    }
+
+    /// The slot of `engine` in `engines`.
+    fn slot(engines: &[(Engine, Option<Box<dyn Executor>>)], engine: Engine) -> usize {
+        engines
+            .iter()
+            .position(|(e, _)| *e == engine)
+            .expect("connected above")
+    }
+
+    /// Every pair whose two engines connect (`PROBE_ENGINES`): each probe on both, compared by
+    /// value. Each engine is connected once, and its executor reused by every pair.
+    #[test]
+    #[ignore = "needs the engines PROBE_ENGINES names; run with --include-ignored"]
+    fn probe_matrix() {
+        let probes = probes();
+        let pairs = selected_pairs();
+        let mut engines: Vec<(Engine, Option<Box<dyn Executor>>)> = Vec::new();
+        for pair in &pairs {
+            for engine in [pair.from, pair.to] {
+                if !engines.iter().any(|(e, _)| *e == engine) {
+                    engines.push((engine, connect(engine)));
+                }
+            }
+        }
+        let mut problems: Vec<String> = Vec::new();
+        for pair in &pairs {
+            let (f, t) = (slot(&engines, pair.from), slot(&engines, pair.to));
+            let (from, to) = (engines[f].1.take(), engines[t].1.take());
+            match (from, to) {
+                (Some(mut from), Some(mut to)) => {
+                    let target: &mut dyn Executor = to.as_mut();
+                    let outcomes = run_pair(pair, &probes, from.as_mut(), Some(target));
+                    report(pair, &outcomes);
+                    if let Err(e) = gate(pair, &outcomes, &expectations(pair.from, pair.to)) {
+                        problems.push(e);
+                    }
+                    engines[f].1 = Some(from);
+                    engines[t].1 = Some(to);
+                }
+                (from, to) => {
+                    let missing: Vec<&str> = [(pair.from, from.is_none()), (pair.to, to.is_none())]
+                        .into_iter()
+                        .filter(|(_, none)| *none)
+                        .map(|(e, _)| e.slug())
+                        .collect();
+                    println!(
+                        "skipped pair {}: {} not connected",
+                        pair.name(),
+                        missing.join(", ")
+                    );
+                    engines[f].1 = from;
+                    engines[t].1 = to;
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+    }
+
+    /// A target that leaks: its error quotes the secret, or its rows hold it (differently from
+    /// DuckDB's).
+    struct Leaky {
+        tables: Vec<Table>,
+        secret: String,
+        error: bool,
+    }
+
+    impl Executor for Leaky {
+        fn engine(&self) -> Engine {
+            Engine::Hana
+        }
+
+        fn seed(&mut self, _statements: &[String]) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn names(&self, schema: &str, table: &str) -> Vec<String> {
+            vec![schema.to_uppercase(), table.to_uppercase()]
+        }
+
+        fn catalog(&self, _schema: &str) -> Vec<Table> {
+            self.tables.clone()
+        }
+
+        fn query(&mut self, _sql: &str, _binds: &[Bound]) -> Result<Rows, String> {
+            if self.error {
+                return Err(format!("[339] invalid number: '{}'", self.secret));
+            }
+            Ok(Rows {
+                columns: vec![
+                    ("c1".to_string(), "INT".to_string()),
+                    ("c2".to_string(), "NVARCHAR".to_string()),
+                ],
+                rows: vec![
+                    vec![
+                        Cell::Exact("1".to_string()),
+                        Cell::Text(self.secret.clone()),
+                    ],
+                    vec![
+                        Cell::Exact("9".to_string()),
+                        Cell::Text(format!("{}!", self.secret)),
+                    ],
+                ],
+            })
+        }
+
+        fn source_view(
+            &mut self,
+            _topology: Topology,
+            _target: &dyn Executor,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// A random-looking UUID (no crate for it here).
+    fn pseudo_uuid() -> String {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let n = nanos ^ (u128::from(std::process::id()) << 64);
+        let h = format!("{n:032x}");
+        format!(
+            "{}-{}-{}-{}-{}",
+            &h[0..8],
+            &h[8..12],
+            &h[12..16],
+            &h[16..20],
+            &h[20..32]
+        )
+    }
+
+    /// A text parameter's value (`sekret-<uuid>`) never shows in an outcome or a report: not
+    /// in DuckDB's error of a probe that fails there (an INTEGER overflow, whose message quotes
+    /// the operands: the int32 parameter's value is withheld too), not in a target's error that
+    /// quotes it, not in rows that hold it. A `<N bytes>` length would be allowed.
+    #[test]
+    fn errors_never_show_values() {
+        let uuid = pseudo_uuid();
+        let secret = format!("sekret-{uuid}");
+        let pair = pairs()
+            .into_iter()
+            .find(|p| p.name() == "duckdb>hana")
+            .expect("pair duckdb>hana in pairs.toml");
+        let probe = |id: &str, sql: &str, params: serde_json::Value| -> Probe {
+            let line = json!({"id": id, "sql": sql, "params": params}).to_string();
+            parse_probe(&line).unwrap_or_else(|e| panic!("{e}"))
+        };
+        let probes = vec![
+            // 7 + 2147483647 overflows INTEGER on DuckDB.
+            probe(
+                "secret-overflow",
+                "SELECT id, $1 AS label, i + $2 AS v FROM probe.nums WHERE id = 1",
+                json!([
+                    {"type": "varchar", "value": secret},
+                    {"type": "int32", "value": 2147483647}
+                ]),
+            ),
+            // DuckDB's rows hold the value.
+            probe(
+                "secret-echo",
+                "SELECT id, $1 AS label FROM probe.texts WHERE id < 3",
+                json!([{"type": "varchar", "value": secret}]),
+            ),
+        ];
+        let mut shown: Vec<String> = Vec::new();
+
+        let mut duck = DuckDb::open().unwrap_or_else(|e| panic!("{e}"));
+        let offline = run_pair(&pair, &probes, &mut duck, None);
+        assert!(
+            matches!(&offline[0].1, Outcome::Fails(why) if why.contains("message withheld")),
+            "secret-overflow fails on DuckDB, its message withheld"
+        );
+        assert_eq!(offline[1].1, Outcome::Agrees, "secret-echo translates");
+        shown.push(format!("{offline:?}"));
+        let (text, summary) = report_text(&pair, &offline, "");
+        shown.extend([text, summary]);
+
+        let mut seeded = DuckDb::open().unwrap_or_else(|e| panic!("{e}"));
+        seeded
+            .seed(&seed_for(Engine::DuckDb))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let tables = seeded.like_hana();
+        for error in [true, false] {
+            let mut leaky = Leaky {
+                tables: tables.clone(),
+                secret: secret.clone(),
+                error,
+            };
+            let mut duck = DuckDb::open().unwrap_or_else(|e| panic!("{e}"));
+            let target: &mut dyn Executor = &mut leaky;
+            let outcomes = run_pair(&pair, &probes[1..], &mut duck, Some(target));
+            let ok = match &outcomes[0].1 {
+                Outcome::TargetError(e) => {
+                    error && e.starts_with("[339]") && e.contains("message withheld")
+                }
+                Outcome::Fails(why) => !error && why.contains("values withheld"),
+                _ => false,
+            };
+            assert!(
+                ok,
+                "secret-echo with a leaking target (error: {error}): a {} outcome",
+                match &outcomes[0].1 {
+                    Outcome::TargetError(_) => "target-error",
+                    Outcome::Fails(_) => "failed",
+                    _ => "other",
+                }
+            );
+            shown.push(format!("{outcomes:?}"));
+            let (text, summary) = report_text(&pair, &outcomes, "");
+            shown.extend([text, summary]);
+        }
+        for text in &shown {
+            assert!(
+                !text.contains(&secret) && !text.contains(&uuid) && !text.contains("2147483647"),
+                "a parameter value shows in an outcome or a report"
+            );
+        }
     }
 }
