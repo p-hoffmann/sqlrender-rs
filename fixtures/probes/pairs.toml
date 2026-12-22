@@ -1,0 +1,10 @@
+# The engine pairs the probes run on. Engines are named by `Engine::slug()`. `topology`: `native`
+# (the source engine reads its own tables) or `trex-hana-scan` (DuckDB reads the HANA tables through
+# trex's hana scan, attached as catalog `catalog_alias`). Expectations: expect/<from>-<to>.toml.
+
+[[pair]]
+from = "duckdb"
+to = "hana"
+mode = "exact"
+topology = "trex-hana-scan"
+catalog_alias = "h"
