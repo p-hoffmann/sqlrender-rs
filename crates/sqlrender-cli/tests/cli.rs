@@ -73,37 +73,35 @@ fn temp_file(name: &str, content: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn translate_hana_to_duckdb_exact() {
-    let catalog = temp_file(
-        "catalog.tsv",
-        "CDM\tPERSON\tPERSON_ID\tINTEGER\nCDM\tPERSON\tGENDER_CONCEPT_ID\tINTEGER\tint32\n",
-    );
+fn translate_duckdb_to_hana_exact() {
+    let catalog = temp_file("catalog.tsv", "CDM\tPERSON\tPERSON_ID\tBIGINT\n");
     let out = Command::cargo_bin("sqlrender")
         .unwrap()
         .args([
             "translate",
             "--from",
-            "hana",
-            "--to",
             "duckdb",
+            "--to",
+            "hana",
             "--mode",
             "exact",
+            "--default-schema",
+            "cdm",
             "--catalog",
         ])
         .arg(&catalog)
-        .write_stdin("SELECT \"PERSON_ID\" FROM \"CDM\".\"PERSON\" ORDER BY \"PERSON_ID\"")
+        .write_stdin("select person_id from person")
         .assert()
         .success()
         .get_output()
         .clone();
-    // HANA sorts NULL first ascending (pre-flight F20).
     let stdout = String::from_utf8(out.stdout).unwrap();
-    assert!(stdout.contains("NULLS FIRST"), "{stdout}");
-    let stderr = String::from_utf8(out.stderr).unwrap();
-    assert!(
-        stderr.contains("binds=[") && stderr.contains("columns="),
-        "{stderr}"
+    assert_eq!(
+        stdout.trim_end(),
+        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON""#
     );
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(stderr.trim_end(), "binds=[] columns=1");
 }
 
 #[test]

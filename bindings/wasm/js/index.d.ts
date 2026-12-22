@@ -74,6 +74,10 @@ export interface TranslateBetweenOptions extends TranslateOptions {
   mode?: "compatible" | "preserving" | "exact";
   /** The target's catalog, for `"exact"`. */
   catalog?: CatalogColumn[];
+  /** The name the source gives the target's catalog in `alias.schema.table` (`"exact"`). */
+  catalogAlias?: string;
+  /** The schema a table name without one binds to (`"exact"`). */
+  defaultSchema?: string;
   /** The neutral type of each positional parameter (`$1`, `?`), in order. */
   params?: NeutralType[];
   /** How the result's columns are named in `"exact"`; positional into HANA. */

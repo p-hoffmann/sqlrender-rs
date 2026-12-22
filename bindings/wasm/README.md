@@ -25,7 +25,7 @@ targets.
 (`"sql server"`, `"hana"`, `"duckdb"`, `"postgresql"`, ...). It takes the options above and
 `mode` (`"compatible"` by default, which is `translate` for OHDSI SQL input; `"preserving"`;
 `"exact"`, which needs `catalog`: `[{ schema, table, column, type, sourceType? }]`, with
-`sourceType` a neutral type name such as `"int32"` or `"decimal(10,2)"`), `params` (neutral
+`sourceType` a neutral type name such as `"int32"` or `"decimal(10,2)"`), `catalogAlias` / `defaultSchema` (how the source's table names reach the catalog), `params` (neutral
 types of the positional parameters), `output` (`"positional"` | `"asWritten"`) and `fallback`
 (`"decline"` | `"preserving"`). It returns `{ statements, terminated, binds, columns, mode,
 admits }` (`admits`: `[{ type, used, ascii, maxTextUnits }]`, what the parameters' values must

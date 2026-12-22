@@ -305,22 +305,19 @@ Deno.test("translateBetween compatible equals translate", () => {
   }
 });
 
-Deno.test("translateBetween exact hana to duckdb with a catalog", () => {
-  const r = translateBetween(
-    'SELECT "PERSON_ID" FROM "CDM"."PERSON" ORDER BY "PERSON_ID"',
-    "hana",
-    "duckdb",
-    {
-      mode: "exact",
-      catalog: [
-        { schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "INTEGER" },
-        { schema: "CDM", table: "PERSON", column: "GENDER_CONCEPT_ID", type: "INTEGER", sourceType: "int32" },
-      ],
-    },
-  );
+Deno.test("translateBetween exact duckdb to hana with a catalog", () => {
+  const r = translateBetween("select person_id from person", "duckdb", "hana", {
+    mode: "exact",
+    defaultSchema: "cdm",
+    catalog: [{ schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "BIGINT" }],
+  });
   assert(r.mode === "exact", `mode ${r.mode}`);
-  assert(r.statements.join(";").includes("NULLS FIRST"), r.statements.join(";"));
-  assert(Array.isArray(r.binds) && Array.isArray(r.admits), "binds and admits are arrays");
+  assert(
+    r.statements.join(";") === 'SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON"',
+    r.statements.join(";"),
+  );
+  assert(r.columns === 1, `columns ${r.columns}`);
+  assert(r.binds.length === 0 && r.admits.length === 0, "binds or admits");
 });
 
 Deno.test("errors never show parameter values", () => {

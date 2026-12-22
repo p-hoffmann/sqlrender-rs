@@ -420,12 +420,17 @@ pub extern "system" fn Java_org_ohdsi_sql_Native_translateBetween<'caller>(
         .resolve::<ThrowRuntimeException>()
 }
 
+/// A value with the name it was first spelled with.
+type Named<T> = (String, T);
+/// A schema's tables, each with its columns.
+type Tables = Vec<Named<Vec<Column>>>;
+
 /// The catalog the rows describe, schemas, tables and columns in the order they first appear.
 struct RowCatalog {
-    schemas: Vec<(String, Vec<(String, Vec<Column>)>)>,
+    schemas: Vec<Named<Tables>>,
 }
 
-fn find<'a, T>(items: &'a mut Vec<(String, T)>, name: &str, new: impl FnOnce() -> T) -> &'a mut T {
+fn find<'a, T>(items: &'a mut Vec<Named<T>>, name: &str, new: impl FnOnce() -> T) -> &'a mut T {
     let at = match items.iter().position(|(n, _)| n.eq_ignore_ascii_case(name)) {
         Some(at) => at,
         None => {
@@ -440,7 +445,7 @@ impl RowCatalog {
     /// Parses `schema\ttable\tcolumn\ttype[\tsource_type]` rows; an error names the row's index
     /// only.
     fn parse(rows: &[String]) -> Result<Self, String> {
-        let mut schemas: Vec<(String, Vec<(String, Vec<Column>)>)> = Vec::new();
+        let mut schemas: Vec<Named<Tables>> = Vec::new();
         for (i, row) in rows.iter().enumerate() {
             let f: Vec<&str> = row.split('\t').collect();
             if !(4..=5).contains(&f.len()) || f[..4].iter().any(|x| x.is_empty()) {

@@ -2,7 +2,7 @@
 
 use clap::{Parser, Subcommand, ValueEnum};
 use sqlrender_core::engine::{
-    views, Catalog, Column, NType, OutputNames, ParamStyle, Table, Translated,
+    views, Catalog, Column, NType, NameScope, OutputNames, ParamStyle, Table, Translated,
 };
 use sqlrender_core::{
     render::render, translate_between, Engine, Mode, Options, TargetDialect, TranslateOptions,
@@ -40,6 +40,13 @@ enum Command {
         /// Neutral type of the next positional parameter (`$1`, `?`); repeatable, in order.
         #[arg(long = "param-type", value_name = "NTYPE", value_parser = parse_ntype)]
         param_types: Vec<NType>,
+        /// The name the source gives the target's catalog in three-part names
+        /// (`alias.schema.table`), for `--mode exact`.
+        #[arg(long)]
+        catalog_alias: Option<String>,
+        /// The schema a table name without one binds to, for `--mode exact`.
+        #[arg(long)]
+        default_schema: Option<String>,
         /// How parameters are written in the output.
         #[arg(long, value_enum, default_value = "question")]
         param_style: StyleArg,
@@ -297,6 +304,8 @@ fn run(cli: Cli) -> Result<Output, Failure> {
             mode,
             catalog,
             param_types,
+            catalog_alias,
+            default_schema,
             param_style,
             temp_emulation_schema,
             session_id,
@@ -332,6 +341,10 @@ fn run(cli: Cli) -> Result<Output, Failure> {
                 ModeArg::Exact => Mode::Exact,
             };
             opts.params = param_types;
+            opts.names = NameScope {
+                catalog_alias,
+                default_schema,
+            };
             opts.catalog = catalog.as_ref().map(|c| c as &dyn Catalog);
             if mode_is_exact_into_hana(opts.mode, to) {
                 // The proven DuckDB to HANA translation reads HANA through trex's scan and

@@ -6,7 +6,9 @@
 //! turns them into `SqlRenderError`). The conversions are in ordinary Rust functions so they
 //! are unit tested natively; only the exports need a JS host.
 
-use sqlrender_core::engine::{views, Catalog, Column, Fallback, NType, OutputNames, Table};
+use sqlrender_core::engine::{
+    views, Catalog, Column, Fallback, NType, NameScope, OutputNames, Table,
+};
 use sqlrender_core::{
     Engine, Mode, Options as CoreOptions, ParamStyle, ParamType, TranslateError, TranslateOptions,
     Translated,
@@ -380,7 +382,15 @@ fn translate_impl(
 }
 
 /// The option names [`translate_between_raw`] reads besides [`OPTION_NAMES`].
-const BETWEEN_OPTION_NAMES: [&str; 5] = ["mode", "catalog", "params", "output", "fallback"];
+const BETWEEN_OPTION_NAMES: [&str; 7] = [
+    "mode",
+    "catalog",
+    "params",
+    "output",
+    "fallback",
+    "catalogAlias",
+    "defaultSchema",
+];
 
 /// The neutral type named `s`: `bool`, `int8` .. `int128`, `uint8` .. `uint128`, `decimal`,
 /// `decimal(p)`, `decimal(p,s)`, `float32`, `float64`, `text`, `text(n)`, `char(n)`, `date`,
@@ -632,6 +642,10 @@ fn between_impl(
     opts.mode = mode;
     opts.params = params;
     opts.fallback = fallback;
+    opts.names = NameScope {
+        catalog_alias: string_field(&obj, "catalogAlias")?,
+        default_schema: string_field(&obj, "defaultSchema")?,
+    };
     opts.catalog = catalog.as_ref().map(|c| c as &dyn Catalog);
     if mode == Mode::Exact && to == Engine::Hana {
         // The proven DuckDB to HANA translation reads HANA through trex's scan and names the
