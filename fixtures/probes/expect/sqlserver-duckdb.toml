@@ -100,6 +100,8 @@
 "window-sum-running" = { declines = "SQL Server PARTITION BY Unknown" }
 "window-avg" = { declines = "SQL Server PARTITION BY Unknown" }
 "window-min-max" = { declines = "SQL Server min of Text" }
+"window-min-max-temporal" = { declines = "SQL Server window aggregate with the default frame (unverified on SQL Server)" }
+"window-max-decimal" = { declines = "SQL Server window aggregate with the default frame (unverified on SQL Server)" }
 "window-rank" = { declines = "SQL Server PARTITION BY Unknown" }
 "window-current-user" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
 "window-over-grouped" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
