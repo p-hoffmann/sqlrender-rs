@@ -36,7 +36,7 @@ use crate::engine::Engine;
 ///   PRECISION` (`where-double-vs-int-literal`, `param-int-double`); `REAL` with `REAL`
 ///   (`real-compare-columns`); an integer and a decimal to a decimal
 ///   (`where-int-vs-negative-decimal`); a `DATE` and a `TIMESTAMP` to the `TIMESTAMP` of the
-///   date's midnight (`date-eq-timestamp`, `date-lt-timestamp`, `date-trunc-where`); unpadded
+///   date's midnight (`date-eq-timestamp`, `date-lt-timestamp`); unpadded
 ///   text with unpadded text. Unverified, so `None`: `REAL` with anything but `REAL`
 ///   (`real-vs-literal`), a decimal with a float (`where-double-vs-decimal-literal-eq`), text
 ///   with anything else (`date-vs-str-literal`, `str-vs-int-literal`), padded text.
@@ -64,7 +64,9 @@ use crate::engine::Engine;
 ///   `BIGINT` a `NUMERIC`: `sum-bigint`); `avg` of integers a `NUMERIC` (`avg-int`); a
 ///   `NUMERIC` cast to `DOUBLE PRECISION` correctly rounded (`decimal-as-double`).
 /// - `temporal`: `current_date` in the session's time zone (`current-date`); `date_trunc` of a
-///   `DATE` a `TIMESTAMP` (`date-trunc-year`, `date-trunc-output`).
+///   `DATE` a `TIMESTAMP WITH TIME ZONE` (the date's midnight in the session's time zone:
+///   `date-trunc-year`, `date-trunc-output` returned it where DuckDB returns a `TIMESTAMP`),
+///   a type no other engine has: opaque, so it is never returned, compared or computed with.
 /// - `regex`: Henry Spencer's ARE (`regexp_like`, `~`): a code point per `.` (`regexp-dot`),
 ///   `$` at the end only (`regexp-dollar`), no backtracking blow-up
 ///   (`regexp-group-quantifiers`, `regexp-two-unbounded`); case-insensitive matching unverified
@@ -147,7 +149,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
     },
     temporal: Temporal {
         current_zone: Zone::Session,
-        date_trunc: NType::Timestamp { frac_digits: 6 },
+        date_trunc: TIMESTAMPTZ,
     },
     regex: RegexFlavor {
         name: "ARE",
@@ -193,6 +195,9 @@ const TEXT: FnResult = FnResult::Type(NType::Text {
     max_units: None,
     fixed: false,
 });
+
+/// `TIMESTAMP WITH TIME ZONE`, `date_trunc`'s result: opaque (a static holds no name for it).
+const TIMESTAMPTZ: NType = NType::Opaque(String::new());
 
 /// A `NUMERIC` of unknown precision and scale.
 const NUMERIC: FnResult = FnResult::Type(NType::Decimal {
@@ -299,12 +304,12 @@ static FUNCTIONS: [FunctionFact; 18] = [
         result: NUMERIC,
         edges: &[Edge::NullPropagates],
     },
-    // `date-trunc-year`, `date-trunc-where`: a `TIMESTAMP` at midnight.
+    // `date-trunc-year`, `date-trunc-output`: a `TIMESTAMP WITH TIME ZONE` (opaque).
     FunctionFact {
         id: FnId::DateTrunc,
         names: &["date_trunc"],
         args: &[ArgKind::Unit, ArgKind::Date],
-        result: FnResult::Type(NType::Timestamp { frac_digits: 6 }),
+        result: FnResult::Type(TIMESTAMPTZ),
         edges: &[Edge::Units(&["year", "month", "day"]), Edge::NullPropagates],
     },
     // `regexp_like(s, pattern[, flags])` and `s ~ pattern` (`regexp-*`).
