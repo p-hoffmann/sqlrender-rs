@@ -139,20 +139,19 @@
 "signed-zero-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "signed-zero-integer-by-literal" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "signed-zero-integer-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
-"regexp-group-quantifiers" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-value" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-dot" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-dollar" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-negated-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-perl-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-unicode-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-backreference" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-lookahead" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-inline-option" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-non-ascii-pattern" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-column-pattern" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-other-option" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-date" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-group-quantifiers" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-value" = { declines = "HANA select-list item of Predicate" }
+"regexp-dot" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dollar" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-negated-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-perl-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-unicode-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-backreference" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-lookahead" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-inline-option" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-non-ascii-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-column-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-date" = { declines = "HANA LIKE_REGEXPR of Date" }
 "alias-order-by-expression-shadow" = { declines = "ORDER BY expression with a select-list alias" }
 "alias-order-by-expression-no-column" = { declines = "ORDER BY expression with a select-list alias" }
 "alias-group-by-alias" = { declines = "GROUP BY name that is only a select-list alias" }
@@ -162,7 +161,7 @@
 "alias-derived-text-order" = { declines = "HANA ORDER BY Text" }
 "alias-twice" = { declines = "HANA select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "HANA GROUP BY or ORDER BY alias of an aggregate or window function" }
-"regexp-two-unbounded" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-two-unbounded" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "alias-order-by-star" = { declines = "HANA select-list item of Decimal" }
 "inner-order-text" = { declines = "HANA ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
@@ -210,9 +209,6 @@
 "param-other-type" = { declines = "HANA parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
 "param-hugeint" = { declines = "HANA parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
 "param-untyped" = { declines = "numbered parameter $2 in HANA input" }
-"param-regexp-subject-kelvin" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"param-regexp-subject-long-s" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"param-regexp-subject-null" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "param-upper-vs-column" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
 "param-upper-vs-lower-case-literal" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
 "param-upper-vs-bare-parameter" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
@@ -275,3 +271,4 @@ ids = [
 [skipped]
 "decimal-output-round" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
 "decimal-output-round-fewer-digits" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
+"regexp-other-option" = { reason = "no hana text: duckdb to hana: Unsupported: DuckDB regexp_matches options other than 'c' or 'i' is not supported in hana" }

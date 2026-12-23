@@ -140,7 +140,7 @@
 "regexp-class-bounds" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-class-plus" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-class-non-bmp" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
-"regexp-group-quantifiers" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-group-quantifiers" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-optional" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-open-bound" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-escaped-dot" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
@@ -158,19 +158,18 @@
 "regexp-case" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-integer-text" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-in-join" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
-"regexp-value" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-dot" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-dollar" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-negated-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-perl-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-unicode-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-backreference" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-lookahead" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-inline-option" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-non-ascii-pattern" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-column-pattern" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-other-option" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-date" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-value" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dot" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dollar" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-negated-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-perl-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-unicode-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-backreference" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-lookahead" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-inline-option" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-non-ascii-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-column-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-date" = { declines = "HANA LIKE_REGEXPR of Date" }
 "alias-order-by-expression-shadow" = { declines = "HANA ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
 "alias-order-by-expression-no-column" = { declines = "HANA ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
 "alias-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
@@ -180,7 +179,7 @@
 "alias-derived-text-order" = { declines = "HANA ORDER BY Text" }
 "alias-twice" = { declines = "HANA select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "HANA GROUP BY or ORDER BY alias of an aggregate or window function" }
-"regexp-two-unbounded" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-two-unbounded" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "alias-order-by-star" = { declines = "HANA ORDER BY name of a select-list alias that a column of * also has (ambiguous)" }
 "inner-order-text" = { declines = "HANA ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
@@ -320,9 +319,9 @@
 "param-upper-of-value-capital-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
 "param-upper-of-value-fullwidth-a" = { declines = "HANA function Upper of [] (unverified)" }
 "param-upper-of-value-ascii" = { declines = "HANA function Upper of [] (unverified)" }
-"param-regexp-subject-kelvin" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"param-regexp-subject-long-s" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"param-regexp-subject-null" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"param-regexp-subject-kelvin" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"param-regexp-subject-long-s" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"param-regexp-subject-null" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "param-upper-derived-ascii" = { declines = "HANA function Upper of [] (unverified)" }
 "param-upper-derived-ligature" = { declines = "HANA function Upper of [] (unverified)" }
 "param-upper-with-long-s" = { declines = "HANA function Upper of [] (unverified)" }
@@ -427,3 +426,4 @@ ids = [
 "decimal-output-round-fewer-digits" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
 "lower-ascii" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
 "lower-ascii-where" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"regexp-other-option" = { reason = "no hana text: duckdb to hana: Unsupported: DuckDB regexp_matches options other than 'c' or 'i' is not supported in hana" }
