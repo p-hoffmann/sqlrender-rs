@@ -1624,11 +1624,19 @@ impl Scope<'_, '_> {
             }
         };
         // The source's call, kept with its arguments as walked (named by the source's case
-        // rule, as the walker reads it).
+        // rule, as the walker reads it). What the walker never checks (comments, an `ON ERROR`
+        // behaviour, bracket syntax, the reader's tag, the span and inferred type) is dropped,
+        // as a call the walker builds anew has none of it.
         Ok((
             Expression::Function(Box::new(polyglot_sql::expressions::Function {
                 name,
                 args,
+                on_error: None,
+                source_dialect: None,
+                trailing_comments: Vec::new(),
+                use_bracket_syntax: false,
+                span: None,
+                inferred_type: None,
                 ..f
             })),
             op,

@@ -727,6 +727,24 @@ mod gaps {
             .unwrap_or_else(|e| panic!("{diff}: {e:?}"));
     }
 
+    /// A call the walker keeps (`date_trunc`, `date_diff`, `regexp_matches`) is written with the
+    /// arguments it walked and nothing else of the source's node: a comment after it does not
+    /// reach the output, as when the walker built the call anew.
+    #[test]
+    fn a_comment_after_a_kept_call_is_dropped() {
+        let opts = options(ParamStyle::Dollar);
+        let plan = plan_of(Engine::DuckDb, Engine::DuckDb);
+        for sql in [
+            "SELECT date_trunc('day', d) /* note */ AS t FROM cdm.events",
+            "SELECT date_diff('day', d, d) /* note */ AS n FROM cdm.events",
+            "SELECT id FROM cdm.events WHERE regexp_matches(s, 'diab') /* note */",
+        ] {
+            let t = super::super::translate(sql, &plan, &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(!t.statements[0].contains("note"), "{:?}", t.statements);
+        }
+    }
+
     /// `/` by zero is `NULL` on DuckDB and an error on PostgreSQL (`Numeric::div_by_zero`):
     /// DuckDB → PostgreSQL declines `/` by other than a positive integer literal (the target
     /// would fail where the source returns a value); DuckDB → DuckDB translates it.

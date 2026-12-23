@@ -39,7 +39,18 @@ impl Scope<'_, '_> {
         self.matched(&pattern, case_insensitive, name)?;
         let mut args = vec![this, pattern];
         args.extend(options);
-        predicate(Expression::Function(Box::new(Function { args, ..f })))
+        // The source's call, as walked: nothing the walker never checks goes with it
+        // (see `Scope::function`).
+        predicate(Expression::Function(Box::new(Function {
+            args,
+            on_error: None,
+            source_dialect: None,
+            trailing_comments: Vec::new(),
+            use_bracket_syntax: false,
+            span: None,
+            inferred_type: None,
+            ..f
+        })))
     }
 
     fn options_declined<T>(&self, name: &str) -> Result<T> {
