@@ -1583,7 +1583,7 @@ impl Pair {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine-duckdb", feature = "engine-hana"))]
 mod tests {
     use super::*;
     use crate::engine::types::views;
@@ -1813,7 +1813,12 @@ mod tests {
 
 /// The derived rules against the legacy DuckDB → HANA predicates they replace, frozen as
 /// tables.
-#[cfg(all(test, feature = "duckdb-to-hana"))]
+#[cfg(all(
+    test,
+    feature = "exact",
+    feature = "engine-duckdb",
+    feature = "engine-hana"
+))]
 mod legacy_equivalence {
     use super::*;
     use crate::ast::exact::regex::portable_regex;

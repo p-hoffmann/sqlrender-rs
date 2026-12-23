@@ -528,7 +528,7 @@ mod tests {
         assert_eq!(trailer, ["binds=", "columns=", "terminated=true"]);
     }
 
-    #[cfg(feature = "duckdb-to-hana")]
+    #[cfg(feature = "exact")]
     #[test]
     fn translate_between_exact_both_ways() {
         let none: [&str; 0] = [];

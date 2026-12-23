@@ -365,6 +365,7 @@ pub(crate) enum Operand {
 /// The [`NType`] of a HANA column of `DATA_TYPE_NAME` `name` (case and surrounding spaces
 /// ignored): `CHAR` and `NCHAR` are fixed (padded) texts; `ALPHANUM`, `SHORTTEXT`, the LOBs,
 /// `VARBINARY` and every other unlisted type are [`NType::Opaque`].
+#[cfg(feature = "engine-hana")]
 pub(crate) fn hana_column_type(name: &str) -> NType {
     let name = name.trim().to_ascii_uppercase();
     let text = |fixed| NType::Text {
@@ -558,8 +559,11 @@ mod tests {
             precision,
             scale: None,
         };
-        assert_eq!(hana_column_type("SMALLDECIMAL"), floating(None));
-        assert!(!hana_column_type("SMALLDECIMAL").range_within(&int(64, true)));
+        #[cfg(feature = "engine-hana")]
+        {
+            assert_eq!(hana_column_type("SMALLDECIMAL"), floating(None));
+            assert!(!hana_column_type("SMALLDECIMAL").range_within(&int(64, true)));
+        }
         assert!(!floating(Some(16)).range_within(&int(64, true)));
         assert!(!floating(Some(16)).range_within(&decimal(38, 0)));
         assert!(!floating(None).range_within(&NType::Float { bits: 64 }));

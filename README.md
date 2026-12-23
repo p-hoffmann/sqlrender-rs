@@ -138,6 +138,11 @@ A consumer that needs only this can build without the OHDSI translation and its 
 sqlrender-core = { git = "https://github.com/p-hoffmann/sqlrender-rs", default-features = false, features = ["duckdb-to-hana"] }
 ```
 
+`duckdb-to-hana` is `engine-duckdb`, `engine-hana` and `exact`. Each engine has a feature
+(`engine-duckdb`, `engine-hana`, `engine-postgresql`, `engine-tsql`, `engine-oracle`) that builds
+its polyglot dialect, its semantics and its `Exact` pairs with the other engines built; `exact`
+builds `Exact` mode, and `sqlrender` turns every engine on.
+
 ## WebAssembly
 
 `bindings/wasm` builds `sqlrender-core` for Deno and Node: `translate(sql, target, options?)`

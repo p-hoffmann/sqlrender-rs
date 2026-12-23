@@ -143,29 +143,26 @@
 //! `alter_table_include_column_keyword` off for DuckDB and SQLite
 //! (`ohdsi_dialect::writer_settings`).
 
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 #[cfg_attr(not(feature = "sqlrender"), allow(dead_code, unused_imports))]
 pub(crate) mod engines;
-#[cfg(feature = "duckdb-to-hana")]
+#[cfg(feature = "exact")]
 pub(crate) mod exact;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod hana_dialect;
 #[cfg(feature = "sqlrender")]
 mod ohdsi_dialect;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 mod params;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
-#[cfg_attr(
-    not(all(feature = "sqlrender", feature = "duckdb-to-hana")),
-    allow(dead_code)
-)]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
+#[cfg_attr(not(all(feature = "sqlrender", feature = "exact")), allow(dead_code))]
 pub(crate) mod pipeline;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod profile;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod spark_insert;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
-#[cfg_attr(not(feature = "duckdb-to-hana"), allow(dead_code))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
+#[cfg_attr(not(feature = "exact"), allow(dead_code))]
 pub(crate) mod spelling;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod transforms;
@@ -549,7 +546,7 @@ pub(crate) fn parse(sql: &str, dialect: &str) -> polyglot_sql::Result<Vec<Expres
 
 /// `sql` read by polyglot's built-in `dialect` under [`complexity_guard`], without the OHDSI
 /// dialects.
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 fn parse_builtin(
     sql: &str,
     dialect: polyglot_sql::DialectType,

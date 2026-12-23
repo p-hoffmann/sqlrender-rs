@@ -8,16 +8,27 @@
 
 #![allow(dead_code)] // read by the derived pair rules
 
+// One module per engine, built with the engine's feature.
+#[cfg(feature = "engine-duckdb")]
 mod duckdb;
+#[cfg(feature = "engine-hana")]
 mod hana;
+#[cfg(feature = "engine-oracle")]
 mod oracle;
+#[cfg(feature = "engine-postgresql")]
 mod postgresql;
+#[cfg(feature = "engine-tsql")]
 mod sqlserver;
 
+#[cfg(feature = "engine-duckdb")]
 pub(crate) use duckdb::DUCKDB;
+#[cfg(feature = "engine-hana")]
 pub(crate) use hana::HANA;
+#[cfg(feature = "engine-oracle")]
 pub(crate) use oracle::ORACLE;
+#[cfg(feature = "engine-postgresql")]
 pub(crate) use postgresql::POSTGRESQL;
+#[cfg(feature = "engine-tsql")]
 pub(crate) use sqlserver::SQLSERVER;
 
 use super::types::NType;
@@ -752,12 +763,25 @@ fn longer(a: Option<u32>, b: Option<u32>) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::types::hana_column_type;
     use std::collections::HashSet;
+
+    /// The entries of the engines built.
+    static ENTRIES: &[&EngineSemantics] = &[
+        #[cfg(feature = "engine-duckdb")]
+        &DUCKDB,
+        #[cfg(feature = "engine-hana")]
+        &HANA,
+        #[cfg(feature = "engine-postgresql")]
+        &POSTGRESQL,
+        #[cfg(feature = "engine-tsql")]
+        &SQLSERVER,
+        #[cfg(feature = "engine-oracle")]
+        &ORACLE,
+    ];
 
     #[test]
     fn entries_are_consistent() {
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
+        for s in ENTRIES {
             let mut ids = HashSet::new();
             let mut names = HashSet::new();
             for f in s.functions {
@@ -771,19 +795,26 @@ mod tests {
                 }
             }
         }
-        assert!(std::ptr::fn_addr_eq(
-            HANA.column_type,
-            hana_column_type as fn(&str) -> NType
-        ));
-        assert_eq!(
-            (DUCKDB.column_type)("UTINYINT"),
-            NType::Int {
-                bits: 8,
-                signed: false
-            }
-        );
-        assert_eq!(DUCKDB.engine, Engine::DuckDb);
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
+        #[cfg(feature = "engine-hana")]
+        {
+            assert!(std::ptr::fn_addr_eq(
+                HANA.column_type,
+                crate::engine::types::hana_column_type as fn(&str) -> NType
+            ));
+            assert_eq!(HANA.engine, Engine::Hana);
+        }
+        #[cfg(feature = "engine-duckdb")]
+        {
+            assert_eq!(
+                (DUCKDB.column_type)("UTINYINT"),
+                NType::Int {
+                    bits: 8,
+                    signed: false
+                }
+            );
+            assert_eq!(DUCKDB.engine, Engine::DuckDb);
+        }
+        for s in ENTRIES {
             assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
             assert_eq!(
                 s.numeric.float_to_int,
@@ -792,11 +823,13 @@ mod tests {
                 s.display
             );
         }
-        assert_eq!(HANA.engine, Engine::Hana);
+        #[cfg(feature = "engine-postgresql")]
         assert_eq!(POSTGRESQL.engine, Engine::PostgreSql);
+        #[cfg(feature = "engine-tsql")]
         assert_eq!(SQLSERVER.engine, Engine::SqlServer);
+        #[cfg(feature = "engine-oracle")]
         assert_eq!(ORACLE.engine, Engine::Oracle);
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
+        for s in ENTRIES {
             for name in s.types {
                 assert!(
                     !matches!((s.column_type)(name), NType::Opaque(_)),
@@ -807,6 +840,7 @@ mod tests {
         }
     }
 
+    #[cfg(all(feature = "engine-duckdb", feature = "engine-hana"))]
     #[test]
     fn coercions() {
         let int = |bits, signed| NType::Int { bits, signed };
@@ -867,6 +901,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "engine-duckdb")]
     #[test]
     fn duckdb_column_types() {
         let t = DUCKDB.column_type;
@@ -903,6 +938,7 @@ mod tests {
         assert_eq!(t("TIMESTAMPTZ"), NType::Opaque("TIMESTAMPTZ".into()));
     }
 
+    #[cfg(feature = "engine-postgresql")]
     #[test]
     fn postgresql_column_types() {
         let t = POSTGRESQL.column_type;
@@ -970,6 +1006,7 @@ mod tests {
         assert_eq!(pg(&text, &NType::Date), None);
     }
 
+    #[cfg(feature = "engine-tsql")]
     #[test]
     fn sqlserver_column_types() {
         let t = SQLSERVER.column_type;
@@ -1037,6 +1074,7 @@ mod tests {
         assert!(!SQLSERVER.nulls.nulls_clause);
     }
 
+    #[cfg(feature = "engine-oracle")]
     #[test]
     fn oracle_column_types() {
         let t = ORACLE.column_type;

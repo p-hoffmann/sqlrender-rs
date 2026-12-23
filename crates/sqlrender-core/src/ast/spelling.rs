@@ -4,7 +4,14 @@
 
 use crate::ast::engines;
 use crate::engine::Engine;
-use polyglot_sql::expressions::{DataType, DateTimeField, ExtractFunc, HanaDataType};
+use polyglot_sql::expressions::DataType;
+#[cfg(feature = "engine-postgresql")]
+use polyglot_sql::expressions::{DateTimeField, ExtractFunc};
+#[cfg(any(
+    feature = "engine-hana",
+    feature = "engine-postgresql",
+    feature = "engine-tsql"
+))]
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, Expression};
 
@@ -14,18 +21,23 @@ use polyglot_sql::{Dialect, Expression};
 /// `month` or `day`, each written `EXTRACT(… FROM d)` first ([`date_parts_extracted`]); to
 /// HANA from another source, each `CAST` to a common type HANA's writer takes only in HANA's
 /// own spelling written so first ([`hana_casts`]); to SQL Server, each `CAST` to unbounded text
-/// written `NVARCHAR(MAX)` first ([`sqlserver_casts`]).
+/// written `NVARCHAR(MAX)` first ([`sqlserver_casts`]). Each arm is built with its engines'
+/// features.
 pub(crate) fn normalise_pair(
     e: Expression,
     from: Engine,
     to: Engine,
 ) -> polyglot_sql::Result<Expression> {
     match (engines::profile(from).engine, engines::profile(to).engine) {
+        #[cfg(all(feature = "engine-duckdb", feature = "engine-hana"))]
         (Engine::DuckDb, Engine::Hana) => polyglot_sql::dialects::duckdb_to_hana(e),
+        #[cfg(feature = "engine-postgresql")]
         (_, Engine::PostgreSql) => {
             Dialect::get(engines::profile(to).base).transform(date_parts_extracted(e)?)
         }
+        #[cfg(feature = "engine-hana")]
         (_, Engine::Hana) => Dialect::get(engines::profile(to).base).transform(hana_casts(e)?),
+        #[cfg(feature = "engine-tsql")]
         (_, Engine::SqlServer) => {
             Dialect::get(engines::profile(to).base).transform(sqlserver_casts(e)?)
         }
@@ -39,7 +51,9 @@ pub(crate) fn normalise_pair(
 /// object; `NVARCHAR(5000)` is HANA's text of a parameter, `ParamSyntax::text_cast`, and what
 /// polyglot's `duckdb_to_hana` writes for a DuckDB `VARCHAR`). The walker has judged each cast
 /// by the pair's rules; this only spells the type.
+#[cfg(feature = "engine-hana")]
 fn hana_casts(e: Expression) -> polyglot_sql::Result<Expression> {
+    use polyglot_sql::expressions::HanaDataType;
     let hana = |name: &str, parameters: Vec<u32>| DataType::Hana {
         hana_type: HanaDataType {
             name: name.to_string(),
@@ -74,6 +88,7 @@ fn hana_casts(e: Expression) -> polyglot_sql::Result<Expression> {
 /// characters only, where the source's text is any text of any length (a text parameter, an
 /// integer as text; `ParamSyntax::text_cast`). The walker has judged each cast by the pair's
 /// rules; this only spells the type.
+#[cfg(feature = "engine-tsql")]
 fn sqlserver_casts(e: Expression) -> polyglot_sql::Result<Expression> {
     transform_all(e, &|node| {
         Ok(match node {
@@ -98,6 +113,7 @@ fn sqlserver_casts(e: Expression) -> polyglot_sql::Result<Expression> {
 
 /// `e` with every `year(d)`, `month(d)` and `day(d)` written `EXTRACT(YEAR | MONTH | DAY FROM
 /// d)` (PostgreSQL's spelling; its result type is the pair's rule's, `Rewrite::CastResult`).
+#[cfg(feature = "engine-postgresql")]
 fn date_parts_extracted(e: Expression) -> polyglot_sql::Result<Expression> {
     let extract = |this: Expression, field: DateTimeField| {
         Expression::Extract(Box::new(ExtractFunc { this, field }))

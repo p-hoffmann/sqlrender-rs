@@ -18,42 +18,42 @@ mod id;
 
 pub use id::Engine;
 
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 mod api;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 mod capabilities;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub(crate) mod label;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub(crate) mod overrides;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 mod regex;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 mod rows;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub(crate) mod rules;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub(crate) mod semantics;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub(crate) mod types;
 
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub use api::{
     capabilities, column_type, translate, Admission, Catalog, Column, Fallback, NameScope, Options,
     OutputNames, Table, Translated, ValueRule,
 };
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub use capabilities::{Capabilities, Construct, Rewrite, Support, TypeClass, Verdict};
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 #[doc(hidden)]
 pub use overrides::{
     OverrideKind, OverrideProbes, __override_kinds, __override_pairs, __overrides,
 };
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub use rows::{CatalogError, CatalogRow, RowCatalog, RowError};
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub use semantics::FnId;
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub use types::{views, NType, View};
 
 /// How a translation treats what the source engine's SQL means.
