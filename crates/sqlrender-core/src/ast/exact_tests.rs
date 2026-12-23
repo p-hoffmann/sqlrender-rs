@@ -466,4 +466,28 @@ mod gaps {
             }
         }
     }
+
+    /// Integers the source divides as `DOUBLE`s and the target truncates (DuckDB →
+    /// PostgreSQL, `Rewrite::CastDst`) are divided as `DOUBLE`s on the target: the walker casts
+    /// both operands (DuckDB → HANA had them cast by the pair's spelling). Between engines that
+    /// divide alike (DuckDB → DuckDB) nothing is cast.
+    #[test]
+    fn gap_division_casts() {
+        let opts = options(ParamStyle::Dollar);
+        let sql = "SELECT id / 2 AS q FROM cdm.events";
+        let walk = |from, to| {
+            super::super::translate(sql, &plan_of(from, to), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+                .statements
+                .remove(0)
+        };
+        let cast = walk(Engine::DuckDb, Engine::PostgreSql);
+        assert!(
+            cast.contains("CAST(")
+                && cast.contains("AS DOUBLE PRECISION) / CAST(2 AS DOUBLE PRECISION)"),
+            "{cast}"
+        );
+        let plain = walk(Engine::DuckDb, Engine::DuckDb);
+        assert!(!plain.contains("CAST("), "{plain}");
+    }
 }

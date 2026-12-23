@@ -944,10 +944,27 @@ impl Scope<'_, '_> {
                 };
                 let (left, l) = self.arg(op.left, clause, "/", numeric)?;
                 let (right, r) = self.arg(op.right, clause, "/", numeric)?;
-                match quotient(self.tr.pair, &l, &r, positive_integer(&right)) {
-                    Ok(result) => Ok((E::Div(Box::new(BinaryOp::new(left, right))), result)),
-                    Err(message) => self.tr.declined(message),
-                }
+                let positive = positive_integer(&right);
+                let result = match quotient(self.tr.pair, &l, &r, positive) {
+                    Ok(result) => result,
+                    Err(message) => return self.tr.declined(message),
+                };
+                // Both operands cast where the target divides them otherwise
+                // (`Rewrite::CastDst`: integers as the source divides them).
+                let (left, right) = match self.tr.pair.arithmetic(ArithOp::Div, &l, &r, positive) {
+                    Verdict::Rewrite(Rewrite::CastDst(t)) => match data_type(&t) {
+                        Some(t) => (cast(left, t.clone()), cast(right, t)),
+                        None => {
+                            return self.tr.decline(format_args!(
+                                "/ of {:?} and {:?} (no cast to {t:?})",
+                                class(&l),
+                                class(&r)
+                            ))
+                        }
+                    },
+                    _ => (left, right),
+                };
+                Ok((E::Div(Box::new(BinaryOp::new(left, right))), result))
             }
             E::Neg(op) => {
                 let (this, op) = self.operand(op.this, clause)?;
@@ -1395,8 +1412,8 @@ impl Scope<'_, '_> {
 }
 
 /// The operand `l / r` gives (`positive`: `r` is a positive integer literal), as the pair's
-/// rule says (`Pair::arithmetic`): a quotient the target computes once cast
-/// (`Rewrite::CastDst`, written by the pair's spelling), or as written, of the type the
+/// rule says (`Pair::arithmetic`): a quotient the target computes once both operands are cast
+/// (`Rewrite::CastDst`, written by the walker), or as written, of the type the
 /// source's integer division gives; else the message declining it (the legacy text where the
 /// zero's sign is what differs).
 pub(super) fn quotient(
