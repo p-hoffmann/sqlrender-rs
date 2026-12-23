@@ -824,6 +824,37 @@ fn duckdb_to_sqlserver_divides_as_double() {
     assert!(sql.contains("AS FLOAT)"), "{sql}");
 }
 
+/// Ascending, DuckDB sorts `NULL` last and SQL Server first, and SQL Server reads no `NULLS
+/// FIRST` or `NULLS LAST`: no `NULLS` clause is ever written, and the order declines, naming
+/// the `NULL` order (a `CASE WHEN a IS NULL` sort key is not proven). Descending, both sort
+/// `NULL` last: the order is written as it is.
+#[test]
+fn duckdb_to_sqlserver_nulls_explicit() {
+    match between(
+        "SELECT a FROM probe.nums ORDER BY a",
+        Engine::DuckDb,
+        Engine::SqlServer,
+    ) {
+        Err(TranslateError::Unsupported { construct, target }) => {
+            assert_eq!(target, Engine::SqlServer.name());
+            assert!(construct.contains("NULLs last"), "{construct}");
+            assert!(
+                construct.contains("NULLS FIRST or NULLS LAST"),
+                "{construct}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let desc = between(
+        "SELECT a FROM probe.nums ORDER BY a DESC",
+        Engine::DuckDb,
+        Engine::SqlServer,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(desc.contains("DESC"), "{desc}");
+    assert!(!desc.contains("NULLS"), "{desc}");
+}
+
 /// DuckDB and SQL Server translate both ways (`Exact`), where polyglot's T-SQL dialect is
 /// built; SQL Server's default route stays Compatible (OHDSI SQL).
 #[test]

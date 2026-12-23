@@ -385,10 +385,11 @@ impl Pair {
 
     /// `ORDER BY` of `a` (and a window's): it [`groups`](Pair::groups) alike, and a text orders
     /// alike, as written or in a collation of the target that orders as the source does
-    /// ([`Rewrite::Collate`]); with an explicit `NULLS FIRST` or `NULLS LAST` where the engines'
-    /// defaults differ (in either direction), which the target must read
-    /// (`NullOrder::nulls_clause`; [`Rewrite::NullsExplicit`], or with a collation the walker's
-    /// [`nulls`](Pair::nulls)).
+    /// ([`Rewrite::Collate`]); where the engines' `NULL` defaults differ (in either direction),
+    /// [`Rewrite::NullsExplicit`]: each item's `NULL` order is the walker's
+    /// [`nulls`](Pair::nulls), written where the target reads `NULLS FIRST` and `NULLS LAST`
+    /// (`NullOrder::nulls_clause`), else as the target's default where it is the source's in
+    /// that item's direction, and declined where it is not.
     pub fn orders(&self, a: &Operand) -> Verdict {
         let no = || declines(format!("{} ORDER BY {:?}", self.from.display, class(a)));
         if !self.groups(a).agrees() {
@@ -406,14 +407,6 @@ impl Pair {
                     None => return no(),
                 }
             }
-        }
-        if !self.from.nulls.same_defaults(&self.to.nulls) && !self.to.nulls.nulls_clause {
-            return declines(format!(
-                "{} ORDER BY {:?} ({} sorts NULLs otherwise and has no NULLS FIRST or NULLS LAST)",
-                self.from.display,
-                class(a),
-                self.to.display
-            ));
         }
         if let Some(name) = collate {
             Verdict::Rewrite(Rewrite::Collate(name))

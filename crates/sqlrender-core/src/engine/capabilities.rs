@@ -62,8 +62,10 @@ impl Verdict {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Rewrite {
-    /// Every order item gets an explicit `NULLS FIRST` or `NULLS LAST` (the engines' defaults
-    /// differ).
+    /// Every order item gets the source's `NULL` order (the engines' defaults differ): an
+    /// explicit `NULLS FIRST` or `NULLS LAST` where the target reads one, else the target's
+    /// default where it is the source's in that item's direction (declined otherwise:
+    /// `Pair::nulls`).
     NullsExplicit,
     /// The target's operands are cast to this type (an integer `/` as the source divides).
     CastDst(NType),

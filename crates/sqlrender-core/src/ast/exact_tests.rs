@@ -696,6 +696,32 @@ mod gaps {
             .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
     }
 
+    /// SQL Server sorts `NULL`s first ascending and last descending and reads no `NULLS FIRST`
+    /// or `NULLS LAST` (`NullOrder::nulls_clause`): from DuckDB, which sorts them last both
+    /// ways, an ascending item declines, naming the `NULL` order, and a descending one, sorted
+    /// alike, translates as written; `min`, which no `NULL` order changes, translates.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_nulls_per_direction() {
+        let opts = options(ParamStyle::Question);
+        let plan = plan_of(Engine::DuckDb, Engine::SqlServer);
+        let walk = |sql: &str| super::super::translate(sql, &plan, &opts);
+        match walk("SELECT year_of_birth FROM cdm.person ORDER BY year_of_birth") {
+            Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                construct.contains("NULLs last") && construct.contains("NULLS FIRST or NULLS LAST"),
+                "{construct}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        for sql in [
+            "SELECT year_of_birth FROM cdm.person ORDER BY year_of_birth DESC",
+            "SELECT min(year_of_birth) AS m FROM cdm.person",
+        ] {
+            let t = walk(sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(!t.statements[0].contains("NULLS"), "{:?}", t.statements);
+        }
+    }
+
     /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
     /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
     /// no fact verifies (to DuckDB as to HANA).
