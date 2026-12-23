@@ -49,6 +49,9 @@ impl Scope<'_, '_> {
                         if let Err(m) = self.tr.pair.empty_text(&c.op) {
                             return self.tr.declined(m);
                         }
+                        if let Err(m) = self.tr.pair.star_column(&c.op) {
+                            return self.tr.declined(m);
+                        }
                         let col = Col {
                             name: self.tr.key(&c.name),
                             ..c.clone()

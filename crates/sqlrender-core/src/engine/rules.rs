@@ -1076,6 +1076,34 @@ impl Pair {
         Ok(())
     }
 
+    /// A column a `*` or `t.*` returns: of one kind of type on both engines (a boolean, a
+    /// number, a text or a date and time; a text the view shows for a target date or time
+    /// too), else why not. A named output column is checked by
+    /// [`outputs`](Pair::outputs); a `*` column, which has no other check, at least returns
+    /// the same kind of value (Oracle's `NUMBER(1)` flag is no DuckDB `BOOLEAN`).
+    pub(crate) fn star_column(&self, op: &Operand) -> Result<(), String> {
+        let Operand::Typed(t) = op else {
+            return Ok(());
+        };
+        let family = |n: &NType| match n {
+            NType::Bool => Some(0),
+            NType::Int { .. } | NType::Decimal { .. } | NType::Float { .. } => Some(1),
+            NType::Text { .. } => Some(2),
+            NType::Date | NType::Time | NType::Timestamp { .. } => Some(3),
+            NType::Opaque(_) => None,
+        };
+        let (Some(s), Some(d)) = (family(&t.src), family(&t.dst)) else {
+            return Ok(());
+        };
+        if s == d || (is_text(&t.src) && is_temporal(&t.dst)) {
+            return Ok(());
+        }
+        Err(format!(
+            "{} * column of {:?} that is {:?} on {}",
+            self.from.display, t.src, t.dst, self.to.display
+        ))
+    }
+
     /// A text value (a column, a parameter, `''`): where one engine reads the empty text as
     /// `NULL` and the other keeps it (`TextSemantics::empty_is_null`), a text that is `''` on
     /// one engine is `NULL` on the other, so no text value translates; else `Ok`.

@@ -888,6 +888,24 @@ mod gaps {
         assert!(t.statements[0].contains("AS FLOAT)"), "{:?}", t.statements);
     }
 
+    /// A `*` column returns the same kind of value on both engines: `cdm.codes.code` is a text
+    /// on the source and an `INTEGER` on the target, so `SELECT *` declines as `SELECT code`
+    /// does, naming why; `SELECT *` of `cdm.person` translates as before.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_star_type_family() {
+        declined(
+            Engine::DuckDb,
+            Engine::PostgreSql,
+            "SELECT * FROM cdm.codes",
+            "DuckDB * column of Text",
+        );
+        let opts = options(ParamStyle::Dollar);
+        let sql = "SELECT * FROM cdm.person";
+        super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::PostgreSql), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
     /// SQL Server's `COUNT` and `YEAR` are `INT`, DuckDB's `BIGINT`, and SQL Server computes an
     /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
     /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them
