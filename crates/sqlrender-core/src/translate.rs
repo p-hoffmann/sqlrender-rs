@@ -76,6 +76,15 @@ pub fn translate_from(
         }
         // Exact needs the target's catalog, which this function does not take (DuckDB to
         // HANA: `translate_duckdb_to_hana`).
+        // A source without a `no_route` text of its own (PostgreSQL, Oracle) has Exact routes:
+        // say so, and where they run, not that the pair has no route.
+        Route::Exact if side.no_route.is_none() => Err(TranslateError::Unsupported {
+            construct: format!(
+                "{} input (Exact only: translate_between with the target's catalog)",
+                engines::profile(from).display
+            ),
+            target: target.to_string(),
+        }),
         Route::Exact => Err(as_written(engines::no_route(from, to), target)),
     }
 }

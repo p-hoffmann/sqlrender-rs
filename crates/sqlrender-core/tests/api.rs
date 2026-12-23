@@ -532,6 +532,32 @@ fn translate_equals_translate_from_sql_server() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A source whose pairs are Exact only says so, not that the pair has no route.
+#[cfg(all(
+    feature = "engine-duckdb",
+    feature = "engine-postgresql",
+    feature = "engine-oracle"
+))]
+#[test]
+fn translate_from_exact_only_sources_name_the_route() {
+    let d = TranslateOptions::default();
+    for (source, display, target) in [
+        ("postgresql", "PostgreSQL", "duckdb"),
+        ("oracle", "Oracle", "duckdb"),
+    ] {
+        assert_eq!(
+            translate_from("select 1", source, target, &d),
+            Err(TranslateError::Unsupported {
+                construct: format!(
+                    "{display} input (Exact only: translate_between with the target's catalog)"
+                ),
+                target: target.to_string(),
+            }),
+            "{source} -> {target}"
+        );
+    }
+}
+
 /// `translate_from` reads the engines with a source side, by their names in any case: an
 /// unknown target is then the error, not the source.
 #[test]
