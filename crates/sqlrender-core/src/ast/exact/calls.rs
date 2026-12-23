@@ -75,8 +75,8 @@ impl Translator<'_> {
     }
 
     /// `EXTRACT(YEAR | MONTH | DAY FROM d)` as the date part's node (`year(d)`, …), where the
-    /// source's facts know that part (a source that writes it so: its fact has no name). Any
-    /// other stays as it is.
+    /// source writes that part so: its fact for it has no name. Any other stays as it is (a
+    /// source that names the part reads `EXTRACT` as no verified function).
     fn typed_extract(&self, x: ExtractFunc) -> Expression {
         let id = match x.field {
             DateTimeField::Year => FnId::Year,
@@ -84,7 +84,12 @@ impl Translator<'_> {
             DateTimeField::Day => FnId::Day,
             _ => return Expression::Extract(Box::new(x)),
         };
-        let known = self.pair.from.functions.iter().any(|f| f.id == id);
+        let known = self
+            .pair
+            .from
+            .functions
+            .iter()
+            .any(|f| f.id == id && f.names.is_empty());
         match id {
             FnId::Year if known => Expression::Year(unary(x.this)),
             FnId::Month if known => Expression::Month(unary(x.this)),

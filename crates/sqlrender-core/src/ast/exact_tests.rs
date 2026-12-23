@@ -651,4 +651,15 @@ mod gaps {
         super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
             .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
     }
+
+    /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
+    /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
+    /// no fact verifies (to DuckDB as to HANA).
+    #[test]
+    fn gap_extract_source() {
+        let sql = "SELECT EXTRACT(YEAR FROM d) AS y FROM cdm.events";
+        for to in [Engine::DuckDb, Engine::Hana] {
+            declined(Engine::DuckDb, to, sql, "xtract");
+        }
+    }
 }
