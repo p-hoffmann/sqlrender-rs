@@ -722,6 +722,27 @@ mod gaps {
         }
     }
 
+    /// `LIKE` compares text as `=` does: SQL Server's ignores case (its `TextEquality`;
+    /// `LIKE 'a%'` also matches `'Apple'`), so DuckDB → SQL Server declines a `LIKE`, naming
+    /// why, and SQL Server → DuckDB too; between engines that compare text by its bytes (DuckDB
+    /// → DuckDB, DuckDB → PostgreSQL) it translates as before.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_like_equality() {
+        let sql = "SELECT id FROM cdm.events WHERE s LIKE 'a%'";
+        for (from, to) in [
+            (Engine::DuckDb, Engine::SqlServer),
+            (Engine::SqlServer, Engine::DuckDb),
+        ] {
+            declined(from, to, sql, "compare text differently");
+        }
+        let opts = options(ParamStyle::Dollar);
+        for to in [Engine::DuckDb, Engine::PostgreSql] {
+            super::super::translate(sql, &plan_of(Engine::DuckDb, to), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+    }
+
     /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
     /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
     /// no fact verifies (to DuckDB as to HANA).

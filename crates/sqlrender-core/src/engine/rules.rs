@@ -1017,10 +1017,18 @@ impl Pair {
         }
     }
 
-    /// A `LIKE` pattern (a literal, no `ESCAPE`): no `_` where the engines' `_` matches
-    /// different units, no `\` where either engine's default escape is unverified or they
-    /// differ.
+    /// A `LIKE` pattern (a literal, no `ESCAPE`): both engines compare text alike (the same
+    /// verified `TextEquality`: SQL Server's case-insensitive `LIKE 'a%'` also matches `'A…'`);
+    /// no `_` where the engines' `_` matches different units, no `\` where either engine's
+    /// default escape is unverified or they differ.
     pub fn like(&self, pattern: &str) -> Verdict {
+        let (f, t) = (self.from.text.equality, self.to.text.equality);
+        if f != t || f == TextEquality::Unverified {
+            return declines(format!(
+                "{} LIKE of text ({} and {} compare text differently)",
+                self.from.display, self.from.display, self.to.display
+            ));
+        }
         let (a, b) = (&self.from.text.like, &self.to.text.like);
         let underscore = !pattern.contains('_') || a.underscore == b.underscore;
         let backslash = !pattern.contains('\\')

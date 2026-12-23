@@ -1180,14 +1180,22 @@ impl Scope<'_, '_> {
             return self.tr.decline("LIKE with ESCAPE or a quantifier");
         }
         // `_` is one character: a code point on DuckDB, possibly a UTF-16 unit on HANA. Whether
-        // either engine reads `\` as an escape without `ESCAPE` is not verified (`Pair::like`).
-        let pattern_ok = matches!(&l.right, Expression::Literal(p)
-            if matches!(p.as_ref(), Literal::String(s)
-                if !s.contains(['_', '\\']) && self.tr.pair.like(s).agrees()));
-        if !pattern_ok {
+        // either engine reads `\` as an escape without `ESCAPE` is not verified; text that the
+        // engines compare differently declines with the pair's message (`Pair::like`).
+        let pattern = match &l.right {
+            Expression::Literal(p) => match p.as_ref() {
+                Literal::String(s) if !s.contains(['_', '\\']) => Some(s.as_str()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(pattern) = pattern else {
             return self
                 .tr
                 .decline("LIKE pattern other than a literal without _ or \\");
+        };
+        if let Verdict::Declines(m) = self.tr.pair.like(pattern) {
+            return self.tr.declined(m.into_owned());
         }
         Ok(Box::new(LikeOp {
             left: self.text(l.left, clause, "LIKE")?,
