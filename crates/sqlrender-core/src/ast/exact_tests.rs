@@ -559,4 +559,22 @@ mod gaps {
         walk(Engine::DuckDb, Engine::DuckDb, non_equi)
             .unwrap_or_else(|e| panic!("{non_equi}: {e:?}"));
     }
+
+    /// HANA's writer takes a `CAST` to an integer type only in HANA's own spelling, and writes
+    /// unbounded text as `TEXT` (a large object): from a source other than DuckDB (PostgreSQL
+    /// → HANA) the pair's spelling writes HANA's `INTEGER` (a typed parameter's too) and
+    /// `NVARCHAR(5000)`, as DuckDB → HANA does.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_hana_casts() {
+        let opts = options(ParamStyle::Question);
+        let sql = "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events WHERE id = $1";
+        let t = super::super::translate(sql, &plan_of(Engine::PostgreSql, Engine::Hana), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        assert_eq!(t.binds, [0]);
+        let out = &t.statements[0];
+        assert!(out.contains("AS NVARCHAR(5000))"), "{out}");
+        assert!(out.contains("CAST(? AS INTEGER)"), "{out}");
+        assert!(!out.contains("TEXT"), "{out}");
+    }
 }
