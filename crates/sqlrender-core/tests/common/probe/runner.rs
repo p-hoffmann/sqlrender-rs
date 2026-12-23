@@ -38,7 +38,12 @@
 //!   them ([`trex_value`]); its columns must be `c1` … `cN` (trex reads a pushed-down result by
 //!   position) and each column's type must be the source's up to what trex's outer `CAST`
 //!   removes ([`cast_removes`], on the driver's result types); a target `DOUBLE` the source
-//!   types `DECIMAL(p,s)` is cast so by the source first ([`outer_decimal_cast`]).
+//!   types `DECIMAL(p,s)` is cast so by the source first ([`outer_decimal_cast`]). Only there
+//!   is a value of another kind converted into its column's (a `DOUBLE` for a decimal, a text
+//!   for a date or timestamp).
+//! - Natively the result is the target's own type: each column must be of the source's family
+//!   ([`kinds`]: exact number, float, boolean, text, date, timestamp), and a value of another
+//!   kind equals nothing.
 //! - An `ORDER BY` at the top level of the translation needs `ordered`, or `ties` with the reason
 //!   in `note` ([`order_check`]), so that no written order goes unchecked.
 //!
@@ -748,6 +753,33 @@ fn compare(
             ));
         }
     }
+    if !trex {
+        // A native pair's result is the target's own type: each column of the same family
+        // (`Kind`) as the source's, by its first value that is not `NULL`; a value converted
+        // into another family would hide a translation of another type.
+        let (want, have) = (
+            kinds(truth.columns.len(), &truth.rows),
+            kinds(result.columns.len(), &result.rows),
+        );
+        let families: Vec<String> = truth
+            .columns
+            .iter()
+            .zip(&result.columns)
+            .zip(want.iter().zip(&have))
+            .filter_map(|(((n, d), (_, h)), found)| match found {
+                (Some(w), Some(g)) if w != g => {
+                    Some(format!("{n}: {source} {d} ({w:?}), {target} {h} ({g:?})"))
+                }
+                _ => None,
+            })
+            .collect();
+        if !families.is_empty() {
+            return Outcome::Fails(format!(
+                "column type families: {}\n    {target} SQL: {sql}",
+                families.join("; ")
+            ));
+        }
+    }
     if trex {
         if let Err(e) = outer_decimal_cast(from, truth, &mut result) {
             return Outcome::Fails(e);
@@ -768,11 +800,13 @@ fn compare(
     } else {
         result.rows.clone()
     };
+    // Values of another kind are converted under trex's topology only (its scan's types);
+    // natively a value of another kind equals nothing (see `conform`).
     let kinds = kinds(truth.columns.len(), &truth.rows);
     let cells = |approximate: bool| {
         (
-            conform_rows(&truth.rows, &kinds, approximate, probe.ordered),
-            conform_rows(&target_rows, &kinds, approximate, probe.ordered),
+            conform_rows(&truth.rows, &kinds, approximate, probe.ordered, trex),
+            conform_rows(&target_rows, &kinds, approximate, probe.ordered, trex),
         )
     };
     let (want, have) = cells(probe.approx);

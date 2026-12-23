@@ -427,7 +427,8 @@ mod seeds {
 
     /// Whether `other` holds `reference`'s rows (as a multiset, each value put into the kind of
     /// its column on the reference side, floats bit for bit) under the same column names
-    /// (ignoring case).
+    /// (ignoring case). Values are converted across kinds (`conform`'s `convert`): the seeds
+    /// hold the same data in each engine's nearest type (Oracle's `NUMBER(1)` flag, its `DATE`).
     fn same_rows(reference: &Rows, other: &Rows) -> Result<(), String> {
         let names = |r: &Rows| -> Vec<String> {
             r.columns
@@ -443,8 +444,8 @@ mod seeds {
             ));
         }
         let kinds = kinds(reference.columns.len(), &reference.rows);
-        let want = conform_rows(&reference.rows, &kinds, false, false);
-        let have = conform_rows(&other.rows, &kinds, false, false);
+        let want = conform_rows(&reference.rows, &kinds, false, false, true);
+        let have = conform_rows(&other.rows, &kinds, false, false, true);
         if want == have {
             return Ok(());
         }
@@ -847,23 +848,23 @@ mod cells {
         let k = Some;
         // Integers and decimals, as exact numbers or floats.
         assert_eq!(
-            conform(&Cell::Exact(s("1.50")), k(Kind::Exact), false),
+            conform(&Cell::Exact(s("1.50")), k(Kind::Exact), false, true),
             Cell::Exact(s("1.5"))
         );
         assert_eq!(
-            conform(&Cell::Exact(s("7")), k(Kind::Approx), false),
+            conform(&Cell::Exact(s("7")), k(Kind::Approx), false, true),
             Cell::Approx(s("7.0"))
         );
         assert_eq!(
-            conform(&Cell::Approx(s("2.5")), k(Kind::Exact), false),
+            conform(&Cell::Approx(s("2.5")), k(Kind::Exact), false, true),
             Cell::Exact(s("2.5"))
         );
         assert_eq!(
-            conform(&Cell::Approx(s("0.1")), k(Kind::Approx), true),
+            conform(&Cell::Approx(s("0.1")), k(Kind::Approx), true, true),
             Cell::Approx(approx(0.1))
         );
         assert_eq!(
-            conform(&Cell::Approx(s("-0.0")), k(Kind::Approx), false),
+            conform(&Cell::Approx(s("-0.0")), k(Kind::Approx), false, true),
             Cell::Approx(s("-0.0"))
         );
         // A HANA DECIMAL under trex's scan: hdbconnect's f64.
@@ -880,13 +881,13 @@ mod cells {
         );
         assert_eq!(ts, Cell::Text(s("2021-06-30 12:00:00.5")));
         assert_eq!(
-            conform(&ts, k(Kind::Timestamp), false),
+            conform(&ts, k(Kind::Timestamp), false, true),
             Cell::Timestamp(s("2021-06-30 12:00:00.500000"))
         );
         let day = trex_value(&Cell::Date(s("2020-01-15")), "DAYDATE");
         assert_eq!(day, Cell::Text(s("2020-01-15")));
         assert_eq!(
-            conform(&day, k(Kind::Date), false),
+            conform(&day, k(Kind::Date), false, true),
             Cell::Date(s("2020-01-15"))
         );
         assert_eq!(
@@ -902,21 +903,54 @@ mod cells {
         );
         // What does not fit equals nothing of the reference; NULL stays NULL.
         assert!(matches!(
-            conform(&Cell::Text(s("1")), k(Kind::Exact), false),
+            conform(&Cell::Text(s("1")), k(Kind::Exact), false, true),
             Cell::Other(_)
         ));
         assert!(matches!(
-            conform(&Cell::Exact(s("1")), None, false),
+            conform(&Cell::Exact(s("1")), None, false, true),
             Cell::Other(_)
         ));
-        assert_eq!(conform(&Cell::Null, k(Kind::Text), false), Cell::Null);
+        assert_eq!(conform(&Cell::Null, k(Kind::Text), false, true), Cell::Null);
         assert_eq!(
             conform(
                 &Cell::Text(s("2020-01-15 10:30:00")),
                 k(Kind::Timestamp),
-                false
+                false,
+                true
             ),
             Cell::Timestamp(s("2020-01-15 10:30:00.000000"))
+        );
+    }
+
+    /// On a native pair a value of another kind is never converted: a float for an exact
+    /// number, `0`/`1` for a boolean, a text for a date or timestamp, a timestamp at midnight for
+    /// a date each equal nothing; values of their own kind are as with `convert`.
+    #[test]
+    fn native_values_keep_their_kind() {
+        let k = Some;
+        for (cell, kind) in [
+            (Cell::Approx(s("2.5")), Kind::Exact),
+            (Cell::Exact(s("1")), Kind::Bool),
+            (Cell::Text(s("2020-01-15")), Kind::Date),
+            (Cell::Text(s("2020-01-15 10:30:00")), Kind::Timestamp),
+            (Cell::Timestamp(s("2020-01-15 00:00:00.000000")), Kind::Date),
+        ] {
+            assert!(
+                matches!(conform(&cell, k(kind), false, false), Cell::Other(_)),
+                "{cell:?} as {kind:?}"
+            );
+            assert!(
+                !matches!(conform(&cell, k(kind), false, true), Cell::Other(_)),
+                "{cell:?} as {kind:?}"
+            );
+        }
+        assert_eq!(
+            conform(&Cell::Exact(s("1.50")), k(Kind::Exact), false, false),
+            Cell::Exact(s("1.5"))
+        );
+        assert_eq!(
+            conform(&Cell::Date(s("2020-01-15")), k(Kind::Date), false, false),
+            Cell::Date(s("2020-01-15"))
         );
     }
 
