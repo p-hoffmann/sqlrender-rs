@@ -80,9 +80,11 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-    # SQL Server and Oracle services join here with their executors, as in db-exec.yml.
+    # SQL Server starts as a container in the sqlserver job only (as db-exec.yml's mssql service;
+    # the password is a throwaway for the CI container); Oracle joins with its executor.
     env:
       PG_URL: postgres://postgres:pg@localhost:5432/postgres
+      MSSQL_URL: server=tcp:localhost,1433;user=sa;password=Pg_test_1234;TrustServerCertificate=true
     steps:
       - uses: actions/checkout@v4
       # HANA Express takes several minutes to start; the build runs meanwhile.
@@ -90,16 +92,33 @@ jobs:
         if: ${{ matrix.engine == 'hana' }}
         with:
           phase: start
+      - name: Start SQL Server
+        if: ${{ matrix.engine == 'sqlserver' }}
+        run: |
+          docker run -d --name mssql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Pg_test_1234 \
+            -p 1433:1433 \
+            --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Pg_test_1234 -Q 'SELECT 1' -b -o /dev/null" \
+            --health-interval 10s --health-timeout 5s --health-retries 20 \
+            mcr.microsoft.com/mssql/server:2022-latest
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.93.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo test -p sqlrender-core --test probes --no-run
+      - name: Wait for SQL Server
+        if: ${{ matrix.engine == 'sqlserver' }}
+        run: |
+          for i in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' mssql)" = healthy ] && exit 0
+            sleep 5
+          done
+          docker logs mssql | tail -20
+          exit 1
       - uses: ./.github/actions/hana-express
         if: ${{ matrix.engine == 'hana' }}
         with:
           phase: wait
-      # DuckDB runs in process, PostgreSQL from the service once it has an executor.
+      # DuckDB runs in process, PostgreSQL from the service, the matrix engine as started above.
       - name: Probe
         env:
           ENGINE: ${{ matrix.engine }}

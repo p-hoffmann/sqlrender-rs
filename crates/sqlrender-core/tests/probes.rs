@@ -645,6 +645,35 @@ mod cells {
         );
     }
 
+    /// The SQL Server executor's forms, without a server: each `?` outside literals, quoted
+    /// names and comments bound as `@Pk`; a decimal with its scale's digits; a `DATETIME2` with
+    /// its seventh digit where it is not zero; a `DATE` from SQL Server's epoch.
+    #[test]
+    fn sqlserver_forms() {
+        use super::common::probe::exec_mssql::{
+            decimal_text, hundred_nanos, mssql_cell, numbered, timestamp_text,
+        };
+        use tiberius::time::Date;
+        use tiberius::ColumnData;
+        assert_eq!(
+            numbered("SELECT ?, '?', [a?], \"b?\" -- ?\n, ? /* ? */ FROM t WHERE x = 'it''s ?'"),
+            "SELECT @P1, '?', [a?], \"b?\" -- ?\n, @P2 /* ? */ FROM t WHERE x = 'it''s ?'"
+        );
+        assert_eq!(decimal_text(12345, 2), "123.45");
+        assert_eq!(decimal_text(-5, 3), "-0.005");
+        assert_eq!(decimal_text(7, 0), "7");
+        assert_eq!(hundred_nanos(5, 6), Some(50));
+        assert_eq!(timestamp_text(1, 10_000_001), "1970-01-02 00:00:01.0000001");
+        assert_eq!(timestamp_text(0, 5_000_000), "1970-01-01 00:00:00.500000");
+        // 2020-02-14: 737_468 days after 0001-01-01.
+        assert_eq!(
+            mssql_cell(&ColumnData::Date(Some(Date::new(737_468)))),
+            Cell::Date(s("2020-02-14"))
+        );
+        assert_eq!(mssql_cell(&ColumnData::I32(None)), Cell::Null);
+        assert_eq!(mssql_cell(&ColumnData::Bit(Some(true))), Cell::Bool(true));
+    }
+
     fn s(v: &str) -> String {
         v.to_string()
     }

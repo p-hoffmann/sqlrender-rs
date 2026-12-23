@@ -16,6 +16,7 @@
 pub mod cells;
 pub mod exec_duckdb;
 pub mod exec_hana;
+pub mod exec_mssql;
 pub mod exec_postgres;
 pub mod format;
 pub mod runner;
@@ -119,7 +120,7 @@ pub trait Executor {
     /// The parts this executor names the seeded table `table` of the neutral `schema` (`probe`)
     /// by: DuckDB `["probe", t]` (`["h", "probe", t]` once [`Executor::source_view`] has set up
     /// trex's topology), HANA `["PROBE", T]` (an unquoted, lower-case name in upper case),
-    /// PostgreSQL `["probe", t]`.
+    /// PostgreSQL and SQL Server `["probe", t]`.
     fn names(&self, schema: &str, table: &str) -> Vec<String>;
 
     /// The tables of the engine's `schema` (as [`Executor::names`] spells it), with the engine's
@@ -154,9 +155,9 @@ fn set(name: &str) -> bool {
 /// An executor for `engine`, not yet seeded: DuckDB always; another engine only if
 /// `PROBE_ENGINES` names it (else prints `skipped <slug>: not in PROBE_ENGINES` and returns
 /// `None`). An engine named there must have its connection variable set (HANA `HANA_TEST_URL`,
-/// PostgreSQL `PG_URL`; SQL Server `MSSQL_URL` and Oracle `ORACLE_URL` once their executors
-/// exist): a missing one, or an engine without an executor, panics, so a requested engine never
-/// passes by being skipped. Panics too if the connection fails (without the URL). A live
+/// PostgreSQL `PG_URL`, SQL Server `MSSQL_URL`; Oracle `ORACLE_URL` once its executor exists):
+/// a missing one, or an engine without an executor, panics, so a requested engine never passes
+/// by being skipped. Panics too if the connection fails (without the URL). A live
 /// engine's executor holds that engine for the test process while it lives, so tests running in
 /// parallel do not seed the same schema at once; connect once and reuse it (a second `connect`
 /// of the same engine on the same thread while the first lives blocks).
@@ -182,6 +183,7 @@ pub fn connect(engine: Engine) -> Option<Box<dyn Executor>> {
     match engine {
         Engine::Hana => Some(Box::new(exec_hana::Hana::connect())),
         Engine::PostgreSql => Some(Box::new(exec_postgres::Postgres::connect())),
+        Engine::SqlServer => Some(Box::new(exec_mssql::SqlServer::connect())),
         _ => panic!("PROBE_ENGINES names {slug}, which has no probe executor yet"),
     }
 }
