@@ -59,7 +59,10 @@ use crate::engine::Engine;
 ///   `normalization/duckdb_to_hana.rs`); -0.0 kept (`signed-zero-*`); integer overflow
 ///   unverified (`mod.rs` "Errors" says it fails; no probe runs one, `smallint-arithmetic`
 ///   only notes it; the `Exact` error policy, source error ⇒ any target result, does not
-///   read this fact); a float cast to an integer unverified (polyglot's
+///   read this fact); `+`, `-`, `*`, unary `-` of 8-bit integers computed in their type, failing
+///   past it (DuckDB as the target, probes run 51179945098: `tinyint-negate`, `tinyint-subtract`,
+///   `tinyint-add-columns`, `tinyint-multiply` raise "Out of Range Error: Overflow … UINT8"
+///   where HANA returns a value); a float cast to an integer unverified (polyglot's
 ///   normalization says it rounds; `cast-double-to-integer` declines); `sum` of integers a
 ///   `HUGEINT`
 ///   (`expr.rs` `E::Sum`, `sum-int-type`); `avg` of integers of at most 32 bits the `DOUBLE`
@@ -82,7 +85,9 @@ use crate::engine::Engine;
 ///   target).
 /// - `queries`: a `WITH` query's or derived table's order kept (`mod.rs` "Inner order";
 ///   `inner-order-derived-where`, `inner-order-d2e-shape`); a bare `ORDER BY` name reads the
-///   alias first (`alias-order-by-shadows-column`), `GROUP BY` and `HAVING` the column first
+///   alias first (`alias-order-by-shadows-column`), even where `*` has a column of its name
+///   (`alias-order-by-star`), and the column first inside an expression
+///   (`alias-order-by-expression-shadow`), `GROUP BY` and `HAVING` the column first
 ///   (`alias-group-by-shadows-column`, `alias-having-shadows-column`; `mod.rs` "Select-list
 ///   aliases"); a bare parameter key may be a position (`param-order-by`, `param-group-by`;
 ///   `expr.rs` `parameter_key`); the default frame `RANGE … CURRENT ROW` with peers
@@ -162,6 +167,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         int_div: IntDivision::ToDouble,
         signed_zero: SignedZero::Preserved,
         overflow: Overflow::Unverified,
+        narrow_arith_fails_bits: 8,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
             bits: 128,
@@ -188,6 +194,8 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
     queries: QueryRules {
         keeps_inner_order: true,
         order_by_alias: AliasRule::AliasFirst,
+        order_by_alias_in_expression: AliasRule::ColumnFirst,
+        order_by_ambiguous_fails: false,
         group_by_alias: AliasRule::ColumnFirst,
         having_alias: AliasRule::ColumnFirst,
         bare_param_key_is_position: true,

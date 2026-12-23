@@ -7,14 +7,16 @@
 use super::build::predicate;
 use super::scope::{Clause, Scope};
 use super::Result;
-use crate::engine::semantics::FnId;
+use crate::engine::semantics::{Edge, FnId};
 use crate::engine::types::Operand;
-use polyglot_sql::expressions::{Literal, RegexOptions, RegexpFunc};
+use polyglot_sql::expressions::{Function, Literal, RegexOptions, RegexpFunc};
 use polyglot_sql::Expression;
 
 impl Scope<'_, '_> {
-    /// `name(s, pattern[, options])`, the source's regular expression match, as the target's
-    /// (`s LIKE_REGEXPR pattern [FLAG 'i']`): see "Regular expressions".
+    /// `name(s, pattern[, options])`, the source's regular expression match, as the target's:
+    /// a predicate node where the target's fact says so (`Edge::Predicate`: `s LIKE_REGEXPR
+    /// pattern [FLAG 'i']`), else the call of the target's name (`regexp_matches(s, pattern[,
+    /// 'i'])`): see "Regular expressions".
     pub(super) fn regexp_matches(
         &self,
         args: Vec<Expression>,
@@ -41,17 +43,23 @@ impl Scope<'_, '_> {
         let portable = matches!(&pattern, Expression::Literal(l)
             if matches!(l.as_ref(), Literal::String(p)
                 if pair.regex(p, case_insensitive).agrees()));
-        let target = pair
-            .to
-            .functions
-            .iter()
-            .find(|f| f.id == FnId::RegexpMatch)
-            .and_then(|f| f.names.first());
-        let (true, Some(target)) = (portable, target) else {
+        let fact = pair.to.functions.iter().find(|f| f.id == FnId::RegexpMatch);
+        let target = fact.and_then(|f| f.names.first());
+        let (true, Some(fact), Some(target)) = (portable, fact, target) else {
             return self.tr.decline(format_args!(
                 "{name} pattern other than a literal of the portable subset"
             ));
         };
+        let flag = case_insensitive.then(|| Expression::string("i"));
+        if !fact.edges.contains(&Edge::Predicate) {
+            // The target's match is a call: `name(s, pattern[, 'i'])`.
+            let mut args = vec![this, pattern];
+            args.extend(flag);
+            return predicate(Expression::Function(Box::new(Function::new(
+                target.to_string(),
+                args,
+            ))));
+        }
         predicate(Expression::RegexpLike(Box::new(RegexpFunc {
             options: Some(RegexOptions {
                 source_dialect: Some(self.tr.plan.to.base),
@@ -64,7 +72,7 @@ impl Scope<'_, '_> {
             }),
             this,
             pattern,
-            flags: case_insensitive.then(|| Expression::string("i")),
+            flags: flag,
         })))
     }
 }

@@ -5,12 +5,15 @@
 //! ## One probe on one pair
 //!
 //! The probe's text for the source engine ([`text_for`]) names the seeded tables as the source
-//! executor does ([`qualify`]) and is translated against the target's catalog (`Exact` needs
-//! one). Then:
+//! executor does ([`qualify`]) and is translated through the engine API ([`translate`],
+//! `translate_between`) against the target's catalog (`Exact` needs one): under trex's
+//! topology through trex's scan, named by position; natively with the source's own column
+//! types merged into the target's catalog. A pair works by data (`pairs.toml`, `expect/`).
+//! Then:
 //!
 //! - declined by the translation ([`TranslateError::Unsupported`]): [`Outcome::Declines`] with the
 //!   construct, nothing runs;
-//! - translated, the parameter values not admitted ([`PushdownSql::admits`]): the source runs it
+//! - translated, the parameter values not admitted (`Admission::admits`): the source runs it
 //!   (trex does), so the probe still runs on both engines and whether they would agree is
 //!   reported, [`Outcome::NotAdmitted`];
 //! - translated and admitted: the source's result (the truth) and the target's result of the
@@ -54,10 +57,13 @@ use super::format::{
     SCHEMA,
 };
 use super::{seed_for, Bound, Executor, Rows, Table};
-use sqlrender_core::engine::{Engine, Mode};
+use sqlrender_core::engine::{
+    self, capabilities, column_type, views, Catalog, Engine, Fallback, Mode, NType, NameScope,
+    Options, OutputNames, Translated,
+};
 use sqlrender_core::{
-    translate_duckdb_to_hana_with_params, DuckDbParamType, HanaCatalog, HanaColumn, HanaTable,
-    ParamValue, PushdownSql, TranslateError,
+    translate_between, translate_duckdb_to_hana_with_params, DuckDbParamType, HanaCatalog,
+    HanaColumn, HanaTable, ParamStyle, ParamValue, PushdownSql, TranslateError,
 };
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -121,12 +127,45 @@ pub fn selected_pairs() -> Vec<PairConfig> {
 // ---------------------------------------------------------------------------------------------
 // Catalogs and translation
 
-/// A target's tables in its schema `schema`, as the translation reads them. For HANA: names
-/// found ignoring case, as DuckDB binds them; a name matching two tables binds none.
+/// A target's tables in its schema `schema`, as the translation reads them: names found
+/// ignoring case (as DuckDB binds them; HANA's are matched in its folded case by the
+/// translation); a name matching two tables binds none. Under the native topology, `source`
+/// holds the source engine's tables of the same names (merged by lower-cased name): each
+/// column's source type is the source's own type of it.
 #[derive(Debug, Clone)]
 pub struct TargetCatalog {
     pub schema: String,
     pub tables: Vec<Table>,
+    /// The source engine and its seeded tables, when it reads its own.
+    pub source: Option<(Engine, Vec<Table>)>,
+}
+
+impl TargetCatalog {
+    /// The one table named `name` (ignoring case) in `schema`.
+    fn find(&self, schema: &str, name: &str) -> Option<&Table> {
+        if schema != self.schema {
+            return None;
+        }
+        let mut found = self
+            .tables
+            .iter()
+            .filter(|t| t.name.eq_ignore_ascii_case(name));
+        match (found.next(), found.next()) {
+            (Some(t), None) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// The source's type of column `column` of table `table`, names compared in ASCII lower case.
+    fn source_type(&self, table: &str, column: &str) -> Option<NType> {
+        let (engine, tables) = self.source.as_ref()?;
+        let t = tables.iter().find(|t| t.name.eq_ignore_ascii_case(table))?;
+        let c = t
+            .columns
+            .iter()
+            .find(|c| c.name.eq_ignore_ascii_case(column))?;
+        column_type(*engine, &c.target_type)
+    }
 }
 
 impl HanaCatalog for TargetCatalog {
@@ -136,41 +175,53 @@ impl HanaCatalog for TargetCatalog {
     }
 
     fn table(&self, schema: &str, name: &str) -> Option<HanaTable> {
-        if schema != self.schema {
-            return None;
-        }
-        let mut found = self
-            .tables
-            .iter()
-            .filter(|t| t.name.eq_ignore_ascii_case(name));
-        match (found.next(), found.next()) {
-            (Some(t), None) => Some(HanaTable {
-                name: t.name.clone(),
-                columns: t
-                    .columns
-                    .iter()
-                    .map(|c| HanaColumn {
-                        name: c.name.clone(),
-                        data_type: c.target_type.clone(),
-                    })
-                    .collect(),
-            }),
-            _ => None,
-        }
+        let t = self.find(schema, name)?;
+        Some(HanaTable {
+            name: t.name.clone(),
+            columns: t
+                .columns
+                .iter()
+                .map(|c| HanaColumn {
+                    name: c.name.clone(),
+                    data_type: c.target_type.clone(),
+                })
+                .collect(),
+        })
+    }
+}
+
+impl Catalog for TargetCatalog {
+    fn schema(&self, name: &str) -> Option<String> {
+        HanaCatalog::schema(self, name)
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<engine::Table> {
+        let t = self.find(schema, name)?;
+        Some(engine::Table {
+            name: t.name.clone(),
+            columns: t
+                .columns
+                .iter()
+                .map(|c| engine::Column {
+                    name: c.name.clone(),
+                    target_type: c.target_type.clone(),
+                    source_type: self.source_type(&t.name, &c.name),
+                })
+                .collect(),
+        })
     }
 }
 
 /// The target's catalog without the target: derived from the source's seeded tables `native`
 /// (its own names and types), where the pair has a derivation (DuckDB to HANA:
-/// [`as_hana`], `Catalog::like_hana` of the old runner).
-///
-/// PR 6: a match arm for duckdb>hana only, as is [`translate`]; the generic engine API
-/// replaces both, so that a new pair is data (`pairs.toml`, `expect/`), not runner code.
+/// [`as_hana`], `Catalog::like_hana` of the old runner). The offline check runs only pairs
+/// whose source is DuckDB.
 pub fn offline_catalog(pair: &PairConfig, native: Vec<Table>) -> Result<TargetCatalog, String> {
     match (pair.from, pair.to) {
         (Engine::DuckDb, Engine::Hana) => Ok(TargetCatalog {
             schema: super::exec_hana::SCHEMA.to_string(),
             tables: as_hana(native),
+            source: None,
         }),
         _ => Err(format!(
             "no {} catalog without {}",
@@ -180,38 +231,99 @@ pub fn offline_catalog(pair: &PairConfig, native: Vec<Table>) -> Result<TargetCa
     }
 }
 
-/// Whether the runner translates for the pair in its mode (`Err` says why not): its catalog
-/// alias for duckdb>hana.
-///
-/// PR 6: hard-wired to duckdb>hana (`translate_duckdb_to_hana_with_params`, and the
-/// `DuckDbParamType`/`ParamValue` of [`param_types`] and the admission check); route it through
-/// the generic engine API, so that PR 7's pairs need no runner code.
-pub fn translator(pair: &PairConfig) -> Result<&str, String> {
-    match (pair.from, pair.to, pair.mode) {
-        (Engine::DuckDb, Engine::Hana, Mode::Exact) => pair
-            .catalog_alias
-            .as_deref()
-            .ok_or_else(|| format!("pair {}: no `catalog_alias`", pair.name())),
-        (_, _, mode) => Err(format!(
+/// Whether the runner translates for the pair in its mode (`Err` says why not): `Exact` where
+/// the engine API proves the pair ([`capabilities`]), with a `catalog_alias` under trex's
+/// topology.
+pub fn translator(pair: &PairConfig) -> Result<(), String> {
+    match pair.mode {
+        Mode::Exact if !capabilities(pair.from, pair.to).exact => Err(format!(
+            "pair {}: no proven translation (Exact)",
+            pair.name()
+        )),
+        Mode::Exact if pair.topology == Topology::TrexHanaScan && pair.catalog_alias.is_none() => {
+            Err(format!("pair {}: no `catalog_alias`", pair.name()))
+        }
+        Mode::Exact => Ok(()),
+        mode => Err(format!(
             "no translation for pair {} in mode {mode:?}",
             pair.name()
         )),
     }
 }
 
+/// The options of the pair's translation: under trex's topology the target's columns through
+/// trex's scan, named by position (as trex calls it); natively, each engine's own tables, the
+/// source's types in the catalog, names as written, `source_schema` the source session's. The
+/// parameters are written `$n` for a DuckDB target, `?` otherwise.
+fn options<'a>(
+    pair: &PairConfig,
+    catalog: &'a TargetCatalog,
+    source_schema: Option<&str>,
+    params: Vec<NType>,
+) -> Options<'a> {
+    let trex = pair.topology == Topology::TrexHanaScan;
+    Options {
+        mode: pair.mode,
+        catalog: Some(catalog),
+        view: if trex {
+            &views::TREX_HANA_SCAN
+        } else {
+            &views::NATIVE
+        },
+        names: NameScope {
+            catalog_alias: pair.catalog_alias.clone(),
+            default_schema: if trex {
+                None
+            } else {
+                source_schema.map(str::to_string)
+            },
+        },
+        params,
+        // The DuckDB executor types each parameter by its `$n` (`exec_duckdb::typed_nulls`).
+        param_style: if pair.to == Engine::DuckDb {
+            ParamStyle::Dollar
+        } else {
+            ParamStyle::Question
+        },
+        output: if trex {
+            OutputNames::Positional
+        } else {
+            OutputNames::AsWritten
+        },
+        fallback: Fallback::Decline,
+        ..Options::default()
+    }
+}
+
 /// The translation of `sql` (the source's text, tables named as the source executor names
-/// them) for the pair, with the parameters' types; `Err` when the pair has no translation in its
-/// mode ([`translator`]).
+/// them, `source_schema` its session's schema) for the pair through the engine API, with the
+/// parameters' types; `Err` when the pair has no translation in its mode ([`translator`]).
 pub fn translate(
+    pair: &PairConfig,
+    sql: &str,
+    catalog: &TargetCatalog,
+    source_schema: Option<&str>,
+    types: &[NType],
+) -> Result<Result<Translated, TranslateError>, String> {
+    translator(pair)?;
+    let opts = options(pair, catalog, source_schema, types.to_vec());
+    Ok(translate_between(sql, pair.from, pair.to, &opts))
+}
+
+/// The DuckDB to HANA translation of `sql`, as trex calls it (`fixtures/duckdb_to_hana/
+/// snapshot.txt` pins its fields): `Err` for another pair.
+pub fn pushdown(
     pair: &PairConfig,
     sql: &str,
     catalog: &TargetCatalog,
     types: &[DuckDbParamType],
 ) -> Result<Result<PushdownSql, TranslateError>, String> {
-    let alias = translator(pair)?;
-    Ok(translate_duckdb_to_hana_with_params(
-        sql, alias, None, catalog, types,
-    ))
+    match (pair.from, pair.to, pair.catalog_alias.as_deref()) {
+        (Engine::DuckDb, Engine::Hana, Some(alias)) => Ok(translate_duckdb_to_hana_with_params(
+            sql, alias, None, catalog, types,
+        )),
+        _ => Err(format!("pair {}: not trex's pushdown", pair.name())),
+    }
 }
 
 /// The types of a probe's parameters, as the DuckDB to HANA translation takes them.
@@ -221,6 +333,79 @@ pub fn param_types(probe: &Probe) -> Vec<DuckDbParamType> {
         .iter()
         .map(|p| p.param_type.duckdb_type())
         .collect()
+}
+
+/// The types of a probe's parameters, as the engine API takes them (the DuckDB to HANA
+/// translation's, for every pair: the walker takes the same types).
+pub fn neutral_param_types(probe: &Probe) -> Vec<NType> {
+    param_types(probe).into_iter().map(NType::from).collect()
+}
+
+/// `sql`, the source's text of a probe with `params` parameters, with its parameter markers
+/// as the source engine writes them, and for each marker in order the probe's parameter (from
+/// 0) it binds; None where the text and the probe's parameters are kept as they are. HANA
+/// has `?` only, bound in the order they appear: each `$n` outside quotes and comments is
+/// written `?` binding parameter `n` (a `$n` repeated or out of order binds its value again);
+/// a `$n` past `params` leaves the text as it is. Another engine's text is kept.
+pub fn source_markers(sql: &str, source: Engine, params: usize) -> (String, Option<Vec<usize>>) {
+    let identity = || (sql.to_string(), None);
+    if source != Engine::Hana {
+        return identity();
+    }
+    let bytes = sql.as_bytes();
+    let (mut out, mut order) = (String::with_capacity(sql.len()), Vec::new());
+    let (mut i, mut copied) = (0, 0);
+    while i < bytes.len() {
+        let rest = &sql[i..];
+        let skip_to = move |end: &str, from: usize| {
+            rest[from..]
+                .find(end)
+                .map_or(sql.len(), |at| i + from + at + end.len())
+        };
+        match bytes[i] {
+            b'\'' => i = skip_to("'", 1),
+            b'"' => i = skip_to("\"", 1),
+            b'-' if rest.starts_with("--") => i = skip_to("\n", 2),
+            b'/' if rest.starts_with("/*") => i = skip_to("*/", 2),
+            // A `?` with `$n` markers would bind in neither's order.
+            b'?' => return identity(),
+            b'$' if i == 0
+                || !(bytes[i - 1].is_ascii_alphanumeric()
+                    || bytes[i - 1] == b'_'
+                    || bytes[i - 1] == b'$') =>
+            {
+                let digits = rest[1..].bytes().take_while(u8::is_ascii_digit).count();
+                let n: usize = match rest[1..1 + digits].parse() {
+                    Ok(n) if (1..=params).contains(&n) => n,
+                    Ok(_) => return identity(),
+                    Err(_) => {
+                        i += 1;
+                        continue;
+                    }
+                };
+                out.push_str(&sql[copied..i]);
+                out.push('?');
+                order.push(n - 1);
+                i += 1 + digits;
+                copied = i;
+            }
+            // Whole characters: `rest` starts on one.
+            _ => i += rest.chars().next().map_or(1, char::len_utf8),
+        }
+    }
+    if order.is_empty() {
+        return identity();
+    }
+    out.push_str(&sql[copied..]);
+    (out, Some(order))
+}
+
+/// `values` for each marker of `order` ([`source_markers`]), or as they are.
+fn rebind<T: Clone>(values: Vec<T>, order: Option<&[usize]>) -> Vec<T> {
+    match order {
+        None => values,
+        Some(order) => order.iter().map(|&i| values[i].clone()).collect(),
+    }
 }
 
 /// The values as the pushdown checks them (an error names the type only).
@@ -348,12 +533,18 @@ impl Executor for Unconnected {
 }
 
 /// A probe translated, ready to run.
-struct Translated {
+struct Ready {
     /// The source's text, tables named as the source executor names them.
     source_sql: String,
-    /// The probe's parameter values, `$1` first.
+    /// The values of the source's parameter markers, in order (the probe's `$1` first, or one
+    /// per `?` of a source that has `?` only, see [`source_markers`]).
     binds: Vec<Bound>,
-    pushdown: PushdownSql,
+    /// The target's statement.
+    sql: String,
+    /// For each parameter of `sql`, in order, the probe's parameter it binds.
+    target_binds: Vec<usize>,
+    /// The number of the translation's result columns.
+    columns: usize,
     admitted: bool,
 }
 
@@ -364,7 +555,7 @@ fn prepare(
     from: &dyn Executor,
     catalog: &Result<TargetCatalog, String>,
     skips: &BTreeMap<String, BTreeSet<String>>,
-) -> Result<Translated, Outcome> {
+) -> Result<Ready, Outcome> {
     let text = text_for(probe, pair.from)
         .map_err(|e| Outcome::Skipped(format!("no {} text: {e}", pair.from.slug())))?;
     let read: RefCell<Vec<String>> = RefCell::new(Vec::new());
@@ -373,6 +564,8 @@ fn prepare(
         from.names(s, t)
     })
     .map_err(Outcome::Skipped)?;
+    // The source's parameter markers, each with the probe's parameter it binds.
+    let (source_sql, order) = source_markers(&source_sql, pair.from, probe.params.len());
     for table in read.borrow().iter() {
         for engine in [pair.from, pair.to] {
             if skips
@@ -387,30 +580,39 @@ fn prepare(
         }
     }
     let catalog = catalog.as_ref().map_err(|e| Outcome::Fails(e.clone()))?;
-    let pushdown = match translate(pair, &source_sql, catalog, &param_types(probe)) {
+    let names = from.names(SCHEMA, "t");
+    let source_schema = names.len().checked_sub(2).map(|i| names[i].as_str());
+    let types = rebind(neutral_param_types(probe), order.as_deref());
+    let translated = match translate(pair, &source_sql, catalog, source_schema, &types) {
         Err(no_translation) => return Err(Outcome::Fails(no_translation)),
         Ok(Err(TranslateError::Unsupported { construct, .. })) => {
             return Err(Outcome::Declines(construct))
         }
         Ok(Err(e)) => return Err(Outcome::Fails(format!("not translated: {e:?}"))),
-        Ok(Ok(pushdown)) => pushdown,
+        Ok(Ok(translated)) => translated,
     };
-    let binds: Vec<Bound> = probe
+    let all: Vec<Bound> = probe
         .params
         .iter()
         .map(Bound::of)
         .collect::<Result<_, _>>()
         .map_err(Outcome::Fails)?;
-    let admitted = pushdown.admits(&param_values(&binds).map_err(Outcome::Fails)?);
+    let binds = rebind(all, order.as_deref());
+    let admitted = translated
+        .admits
+        .admits(&param_values(&binds).map_err(Outcome::Fails)?);
+    let sql = translated.statements.into_iter().next().unwrap_or_default();
     if admitted {
-        if let Some(failed) = order_check(probe, pair.to, &pushdown.sql) {
+        if let Some(failed) = order_check(probe, pair.to, &sql) {
             return Err(Outcome::Fails(failed));
         }
     }
-    Ok(Translated {
+    Ok(Ready {
         source_sql,
         binds,
-        pushdown,
+        sql,
+        target_binds: translated.binds,
+        columns: translated.columns.unwrap_or_default(),
         admitted,
     })
 }
@@ -432,7 +634,7 @@ fn emptiness(probe: &Probe, source: Engine, rows: &Rows) -> Option<Outcome> {
 }
 
 /// The source's result of the probe, or its failure.
-fn truth(probe: &Probe, t: &Translated, from: &mut dyn Executor) -> Result<Rows, Outcome> {
+fn truth(probe: &Probe, t: &Ready, from: &mut dyn Executor) -> Result<Rows, Outcome> {
     let source = display(from.engine());
     let rows = from
         .query(&t.source_sql, &t.binds)
@@ -444,17 +646,17 @@ fn truth(probe: &Probe, t: &Translated, from: &mut dyn Executor) -> Result<Rows,
 }
 
 /// Offline: the source runs the probe, and the translation has as many columns.
-fn offline(probe: &Probe, t: &Translated, from: &mut dyn Executor) -> Outcome {
+fn offline(probe: &Probe, t: &Ready, from: &mut dyn Executor) -> Outcome {
     let rows = match truth(probe, t, from) {
         Ok(rows) => rows,
         Err(failed) => return failed,
     };
-    if rows.columns.len() != t.pushdown.columns {
+    if rows.columns.len() != t.columns {
         return Outcome::Fails(format!(
             "{} returns {} columns, the translation {}",
             display(from.engine()),
             rows.columns.len(),
-            t.pushdown.columns
+            t.columns
         ));
     }
     if t.admitted {
@@ -469,7 +671,7 @@ fn offline(probe: &Probe, t: &Translated, from: &mut dyn Executor) -> Outcome {
 fn live(
     pair: &PairConfig,
     probe: &Probe,
-    t: &Translated,
+    t: &Ready,
     from: &mut dyn Executor,
     to: &mut dyn Executor,
 ) -> Outcome {
@@ -501,19 +703,14 @@ fn live(
 fn compare(
     pair: &PairConfig,
     probe: &Probe,
-    t: &Translated,
+    t: &Ready,
     truth: &Rows,
     from: &mut dyn Executor,
     to: &mut dyn Executor,
 ) -> Outcome {
     let (source, target) = (display(pair.from), display(pair.to));
-    let sql = &t.pushdown.sql;
-    let target_binds: Vec<Bound> = t
-        .pushdown
-        .binds
-        .iter()
-        .map(|&i| t.binds[i].clone())
-        .collect();
+    let sql = &t.sql;
+    let target_binds: Vec<Bound> = t.target_binds.iter().map(|&i| t.binds[i].clone()).collect();
     let mut result = match to.query(sql, &target_binds) {
         Ok(rows) => rows,
         Err(e) => return Outcome::TargetError(redacted(e, &t.binds)),
@@ -523,16 +720,16 @@ fn compare(
     let (truth_names, target_names) = (names(truth), names(&result));
     let columns_ok = if trex {
         // trex names the columns c1 … cN by the source's DESCRIBE, by position.
-        let positional: Vec<String> = (1..=t.pushdown.columns).map(|i| format!("c{i}")).collect();
-        target_names == positional && truth_names.len() == t.pushdown.columns
+        let positional: Vec<String> = (1..=t.columns).map(|i| format!("c{i}")).collect();
+        target_names == positional && truth_names.len() == t.columns
     } else {
-        target_names.len() == truth_names.len() && truth_names.len() == t.pushdown.columns
+        target_names.len() == truth_names.len() && truth_names.len() == t.columns
     };
     if !columns_ok {
         return Outcome::Fails(format!(
             "columns: {source} {truth_names:?}, {target} {target_names:?}, translation {}\n    \
              {target} SQL: {sql}",
-            t.pushdown.columns
+            t.columns
         ));
     }
     if trex {
@@ -703,7 +900,18 @@ pub fn run_pair(
                 "pair {name}: no seeded tables in {}'s catalog",
                 pair.to.slug()
             );
-            Ok(TargetCatalog { schema, tables })
+            // Natively the source reads its own tables of the same names: their types are the
+            // source types.
+            let source = (pair.topology == Topology::Native).then(|| {
+                let names = from.names(SCHEMA, "t");
+                let schema = names[names.len().saturating_sub(2)].clone();
+                (pair.from, from.catalog(&schema))
+            });
+            Ok(TargetCatalog {
+                schema,
+                tables,
+                source,
+            })
         }
         None => offline_catalog(pair, from.catalog(SCHEMA)),
     };

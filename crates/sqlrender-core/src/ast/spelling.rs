@@ -4,6 +4,7 @@
 
 use crate::ast::engines;
 use crate::engine::Engine;
+use polyglot_sql::expressions::DataType;
 use polyglot_sql::{Dialect, Expression};
 
 /// `e`, `from`'s tree, in `to`'s spelling: DuckDB to HANA through polyglot's
@@ -17,5 +18,17 @@ pub(crate) fn normalise_pair(
     match (engines::profile(from).engine, engines::profile(to).engine) {
         (Engine::DuckDb, Engine::Hana) => polyglot_sql::dialects::duckdb_to_hana(e),
         _ => Dialect::get(engines::profile(to).base).transform(e),
+    }
+}
+
+/// A type polyglot keeps in an engine's own spelling, having no common type for it (a HANA
+/// `INT`, `TINYINT` or `NVARCHAR(5000)` as HANA's reader gives them): its name and its
+/// parameters (sizes). `None` for a common type (`DataType::Int`, `VarChar`, …).
+pub(crate) fn engine_type(t: &DataType) -> Option<(&str, &[u32])> {
+    match t {
+        DataType::Hana { hana_type } => {
+            Some((hana_type.name.as_str(), hana_type.parameters.as_slice()))
+        }
+        _ => None,
     }
 }

@@ -1,8 +1,14 @@
 //! The generic walker of `Exact` mode: a statement of the source engine rebuilt node by node
 //! where the pair's rules (`engine::rules::Pair`, derived from both engines' semantics and the
-//! source's view of the target's columns) say both engines give the same result. Its one pair
-//! so far is DuckDB SQL pushed down to SAP HANA (see [`crate::translate_duckdb_to_hana()`]),
-//! which the rest of this documentation describes.
+//! source's view of the target's columns) say both engines give the same result. Its first
+//! pair is DuckDB SQL pushed down to SAP HANA (see [`crate::translate_duckdb_to_hana()`]),
+//! which the rest of this documentation describes; HANA SQL to DuckDB runs the same walker by
+//! that pair's rules, each engine reading its own tables (the catalog gives the source's types),
+//! HANA's `?` numbered for its reader first (`params::protect`), and the parameters written as
+//! the target reads them (`?`, or `$n` in order of appearance). A call is found by the
+//! source's names for it, whether its reader gives a typed node or a plain function
+//! (`calls.rs`), and a `CAST` to a type in the source's own spelling is read by the source's
+//! type facts (`expr.rs` `engine_cast_type`).
 //!
 //! The statement is parsed by polyglot's DuckDB reader and rebuilt node by node; what is
 //! rebuilt then goes through polyglot's DuckDB → HANA rewrites
@@ -46,9 +52,11 @@
 //! - Select items: `*`, `t.*`, columns and expressions of a known class other than a
 //!   predicate or a decimal; an ASCII string literal, written `CAST('…' AS NVARCHAR(5000))`,
 //!   and an integer literal, written `CAST(n AS INTEGER)` (DuckDB's `VARCHAR` and `INTEGER`;
-//!   the cast keeps HANA from typing the literal by its length or value); not `NULL` or a
-//!   decimal literal; at the top, a `CAST` to `DECIMAL` (see "Decimal output columns"). A
-//!   `WITH` query names each computed item with an alias.
+//!   the cast keeps HANA from typing the literal by its length or value; only where the
+//!   caller casts each output column to the source's type, `Pair::caller_casts_output`, so
+//!   HANA → DuckDB declines it); not `NULL` or a decimal literal; at the top, a `CAST` to
+//!   `DECIMAL` (see "Decimal output columns"). A `WITH` query names each computed item with
+//!   an alias.
 //! - Operands: columns; ASCII string literals (HANA reads a quoted literal as `VARCHAR`; no
 //!   `N'…'`); integer literals within `INTEGER`; decimal literals
 //!   of at most 18 digits; `DATE 'yyyy-mm-dd'`; `NULL`; parentheses; parameters `$n` of text and
@@ -187,6 +195,12 @@
 //! argument. Characters past U+FFFF map to non-ASCII on both. A `NULL` `s` is `NULL` on
 //! both. Text of a HANA temporal column is declined (HANA maps the value's own text).
 //!
+//! HANA → DuckDB reads HANA's `UPPER` and `LOWER` alike, by the pair's own overrides
+//! (`hana-to-duckdb-upper-ascii-constant`, `hana-to-duckdb-lower`): the facts above are about
+//! both engines' mappings of the same text, whichever is the source. There `lower` stays
+//! declined (`hana-to-duckdb-lower`): DuckDB fails on no value a check builds (its `checks`),
+//! so the checked `lower` below is DuckDB → HANA's only.
+//!
 //! `lower` of other than ASCII text differs. Observed on HANA Express (db-exec run 50822841778,
 //! table `cm` made by a plain `CREATE TABLE`): `LOWER(s) IN (…)` in a `WHERE` matched U+0131
 //! and U+017F as `i` and `s` and did not match U+0130 or KELVIN SIGN as `i` and `k`, the
@@ -269,9 +283,14 @@
 //!
 //! ## Errors
 //!
-//! A statement that fails on HANA falls back to DuckDB. The reverse is an accepted
-//! difference: where DuckDB fails at run time (`INTEGER` overflow of `+`, `-`, `*`, a `SUM`
-//! past `HUGEINT`), HANA may return a value (it may widen the type).
+//! Where the source fails at run time (DuckDB's `INTEGER` overflow of `+`, `-`, `*`, a `SUM`
+//! past `HUGEINT`) the target may return a value (it may widen the type): an accepted
+//! difference. The reverse is not exact: where the target fails on values that are ordinary
+//! for the type and the source returns one, the pair declines (the target's
+//! `narrow_arith_fails_bits`: arithmetic on a type the target computes in, failing past it,
+//! as `Pair::computes` declines it on a type the target holds fewer values of). Only trex's
+//! topology falls back to the source on a target error; the engine API has no fallback for
+//! run-time errors.
 //!
 //! HANA's `CAST(DECIMAL AS DOUBLE)` is not correctly rounded: for a decimal of more than 17
 //! significant digits it may differ by one unit in the last place from trex's scan, which
@@ -339,6 +358,11 @@
 //!   an alias that more than one select item has, an item with a window function, and any
 //!   alias in `HAVING` (DuckDB reads a grouped column first, else the alias; HANA's reading
 //!   is not verified).
+//!
+//! Each is written only where the source reads the name so too (`Pair::alias` and the
+//! source's `QueryRules`), else declined: a source that reads the alias inside an `ORDER BY`
+//! expression, or no alias in `GROUP BY`, or fails on a bare `ORDER BY` name that a column
+//! of `*` also has.
 //!
 //! ## Text to integer
 //!
@@ -452,6 +476,7 @@
 //! `NULLS LAST`.
 
 mod build;
+mod calls;
 mod concat;
 mod division;
 mod expr;
@@ -468,6 +493,7 @@ mod tests;
 
 use super::is_parse_error;
 use super::params::place::place;
+use super::params::protect::protect;
 use super::pipeline::{record, Plan, Stage};
 use super::spelling::normalise_pair;
 use crate::engine::rules::pair;
@@ -513,6 +539,29 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
         used: opts.params.iter().map(|_| Cell::new(false)).collect(),
         upper: Cell::new(false),
     };
+    // The protect stage (recorded by the caller): a source that numbers its `?` parameters in
+    // the order they appear has each written `$n` for its reader, as the walker reads them
+    // (`params::protect`; a `$$NAME$$` placeholder becomes a quoted name no catalog has).
+    let protected;
+    let numbers_question_marks = plan
+        .from
+        .source
+        .as_ref()
+        .is_some_and(|side| side.protect.numbers_question_marks());
+    let sql = if numbers_question_marks {
+        protected = protect(sql, &Default::default(), 0, plan.to.engine)
+            .map_err(|e| match e {
+                polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {
+                    construct: feature,
+                    target: plan.to.engine.name().to_string(),
+                },
+                other => super::engine_error(&other),
+            })?
+            .0;
+        protected.as_str()
+    } else {
+        sql
+    };
     record(Stage::Parse);
     let statements = super::parse_builtin(sql, plan.from.base).map_err(|e| {
         if is_parse_error(&e) {
@@ -524,12 +573,16 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
             super::engine_error(&e)
         }
     })?;
-    // The source's reader needs no normalisation: the stage takes the statement's one `SELECT`.
+    // The stage takes the statement's one `SELECT`, its calls in the walker's nodes.
     record(Stage::SourceNormalise);
     let statement = match <[Expression; 1]>::try_from(statements) {
         Ok([statement]) => statement,
         Err(_) => return translator.decline("input of other than one statement"),
     };
+    // A call the reader gives as a plain function, as the typed node the walker reads
+    // (`calls.rs`).
+    let statement = crate::stack::grow(|| translator.typed_calls(statement))
+        .map_err(|e| super::engine_error(&e))?;
     let Expression::Select(select) = statement else {
         return translator.decline(format!(
             "{} statement (only SELECT)",
@@ -553,7 +606,7 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
     })?;
     record(Stage::Generate);
     record(Stage::Bind);
-    let (sql, binds) = place(written, plan.to.base)?;
+    let (sql, binds) = place(written, plan.to.base, opts.param_style)?;
     // With an `upper` the case-mapping override admits only with ASCII text parameters, every
     // text parameter takes ASCII values only (see "Case mapping"): a parameter may reach `upper`
     // through a derived table, a `WITH` column or an expression, which the AST does not trace

@@ -151,6 +151,8 @@ pub(super) struct Scope<'s, 't> {
     /// The `GROUP BY` expressions, as written for the target: no two rows of the `SELECT` share
     /// their values (see [`Scope::total`]).
     pub(super) keys: Option<&'s [Expression]>,
+    /// Whether the select list has a `*` or `t.*`.
+    pub(super) has_star: bool,
     pub(super) outer: Option<&'s Scope<'s, 't>>,
 }
 

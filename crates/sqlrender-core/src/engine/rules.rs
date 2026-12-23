@@ -1181,6 +1181,27 @@ impl Pair {
         )
     }
 
+    /// Whether `a` is an integer the target computes `+`, `-`, `*` and unary `-` of in its own
+    /// type and fails past it (its `narrow_arith_fails_bits`), where the source may return a
+    /// value: a target error on ordinary values is not an equal result.
+    pub fn arith_fails_on_target(&self, a: &Operand) -> bool {
+        let Operand::Typed(t) = a else {
+            return false;
+        };
+        matches!(t.src, NType::Int { .. })
+            && self.computed(t).is_some_and(|dst| {
+                matches!(dst, NType::Int { bits, .. } if bits <= self.to.numeric.narrow_arith_fails_bits)
+            })
+    }
+
+    /// The message of [`arith_fails_on_target`](Pair::arith_fails_on_target).
+    pub(crate) fn narrow_arith_message(&self) -> String {
+        format!(
+            "{} arithmetic on an integer {} computes in {} bits (it fails past them)",
+            self.from.display, self.to.display, self.to.numeric.narrow_arith_fails_bits
+        )
+    }
+
     /// The message of a computation on an integer the target holds fewer values of than the
     /// source sees in it ([`computes`](Pair::computes) is false).
     pub(crate) fn narrow_int_message(&self) -> String {
@@ -1234,17 +1255,22 @@ mod tests {
         let p = pair(Engine::TrexDb, Engine::Hana, &views::NATIVE).expect("TrexDB is DuckDB");
         assert_eq!(p.from.engine, Engine::DuckDb);
         assert_eq!(p.overrides.len(), 4);
-        assert!(pair(Engine::Hana, Engine::DuckDb, &views::NATIVE)
-            .expect("both have semantics")
-            .overrides
-            .is_empty());
+        assert_eq!(
+            pair(Engine::Hana, Engine::DuckDb, &views::NATIVE)
+                .expect("both have semantics")
+                .overrides
+                .len(),
+            2
+        );
     }
 
     #[test]
-    fn hana_unverified_order_by_alias_never_permits_a_bare_alias() {
+    fn alias_rules_of_duckdb_hana() {
         let p = duckdb_hana();
-        assert_eq!(p.to.queries.order_by_alias, AliasRule::Unverified);
-        assert!(!p.writes_bare_alias(AliasClause::OrderBy));
+        // Both read a bare ORDER BY alias first (the walker still writes the item's
+        // expression).
+        assert_eq!(p.to.queries.order_by_alias, AliasRule::AliasFirst);
+        assert!(p.writes_bare_alias(AliasClause::OrderBy));
         // DuckDB reads the alias first: written as the item's expression.
         assert_eq!(p.alias(AliasClause::OrderBy), AliasRule::AliasFirst);
         assert!(!p.writes_bare_alias(AliasClause::GroupBy));

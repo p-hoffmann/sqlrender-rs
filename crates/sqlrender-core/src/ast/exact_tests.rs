@@ -118,3 +118,322 @@ mod pair_rules {
         assert!(!native.caller_casts_output());
     }
 }
+
+/// The gaps HANA → DuckDB found in the walker and its stages (each test named after its gap),
+/// run on the walker directly with a plan of the pair, the target's catalog holding the
+/// source's types.
+mod gaps {
+    use crate::ast::engines;
+    use crate::ast::pipeline::{Plan, Stages};
+    use crate::engine::{
+        Catalog, Column, Engine, Mode, NType, NameScope, Options, ParamStyle, Table, Translated,
+    };
+    use crate::error::TranslateError;
+
+    /// Schema `CDM` (DuckDB's `cdm`) with `PERSON(PERSON_ID BIGINT, YEAR_OF_BIRTH INTEGER)` and
+    /// `EVENTS(ID INTEGER, S VARCHAR, D DATE)`, `SMALL(TI UTINYINT)` (HANA's `TINYINT`), the
+    /// source's types the same, and `CODES(CODE)`:
+    /// an `INTEGER` on the target that the source holds as text.
+    struct Cdm;
+
+    impl Catalog for Cdm {
+        fn schema(&self, name: &str) -> Option<String> {
+            name.eq_ignore_ascii_case("cdm").then(|| "cdm".to_string())
+        }
+
+        fn table(&self, schema: &str, name: &str) -> Option<Table> {
+            let column = |name: &str, target: &str, source: NType| Column {
+                name: name.to_string(),
+                target_type: target.to_string(),
+                source_type: Some(source),
+            };
+            let int = |bits| NType::Int { bits, signed: true };
+            if schema != "cdm" {
+                return None;
+            }
+            if name.eq_ignore_ascii_case("person") {
+                Some(Table {
+                    name: "person".to_string(),
+                    columns: vec![
+                        column("person_id", "BIGINT", int(64)),
+                        column("year_of_birth", "INTEGER", int(32)),
+                    ],
+                })
+            } else if name.eq_ignore_ascii_case("events") {
+                let text = NType::Text {
+                    max_units: None,
+                    fixed: false,
+                };
+                Some(Table {
+                    name: "events".to_string(),
+                    columns: vec![
+                        column("id", "INTEGER", int(32)),
+                        column("s", "VARCHAR", text),
+                        column("d", "DATE", NType::Date),
+                    ],
+                })
+            } else if name.eq_ignore_ascii_case("small") {
+                Some(Table {
+                    name: "small".to_string(),
+                    columns: vec![column(
+                        "ti",
+                        "UTINYINT",
+                        NType::Int {
+                            bits: 8,
+                            signed: false,
+                        },
+                    )],
+                })
+            } else if name.eq_ignore_ascii_case("codes") {
+                Some(Table {
+                    name: "codes".to_string(),
+                    columns: vec![column(
+                        "code",
+                        "INTEGER",
+                        NType::Text {
+                            max_units: None,
+                            fixed: false,
+                        },
+                    )],
+                })
+            } else {
+                None
+            }
+        }
+    }
+
+    /// The Exact plan of HANA → DuckDB.
+    fn plan() -> Plan {
+        Plan {
+            from: engines::profile(Engine::Hana),
+            to: engines::profile(Engine::DuckDb),
+            engines: (Engine::Hana, Engine::DuckDb),
+            mode: Mode::Exact,
+            stages: Stages::direct(),
+        }
+    }
+
+    /// Exact options over [`Cdm`], HANA's session schema `CDM`, one `INTEGER` parameter.
+    fn options(style: ParamStyle) -> Options<'static> {
+        Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            names: NameScope {
+                catalog_alias: None,
+                default_schema: Some("CDM".to_string()),
+            },
+            params: vec![NType::Int {
+                bits: 32,
+                signed: true,
+            }],
+            param_style: style,
+            ..Options::default()
+        }
+    }
+
+    const BY_YEAR: &str =
+        r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" > ? ORDER BY "PERSON_ID""#;
+
+    fn walked(sql: &str, style: ParamStyle) -> Result<Translated, TranslateError> {
+        super::super::translate(sql, &plan(), &options(style))
+    }
+
+    /// HANA numbers its `?` in the order they appear: each is protected as `$n` before the
+    /// reader, and bound to its parameter.
+    #[test]
+    fn gap_question_parameters() {
+        let t = walked(BY_YEAR, ParamStyle::Question).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.binds, [0]);
+        assert!(t.statements[0].contains('?'), "{:?}", t.statements);
+    }
+
+    /// A target that reads `$n` gets each parameter written `$k`, numbered in order.
+    #[test]
+    fn gap_dollar_output() {
+        let t = walked(BY_YEAR, ParamStyle::Dollar).unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.binds, [0]);
+        let sql = &t.statements[0];
+        assert!(sql.contains("$1") && !sql.contains('?'), "{sql}");
+    }
+
+    /// The source's own type of a column (the catalog's `source_type`) is the one the rules
+    /// read: text compared with an integer declines, though the target's column is an integer
+    /// (the column is not selected: returned, it declines first as a select-list item).
+    #[test]
+    fn gap_catalog_source_types() {
+        let compared = walked(
+            r#"SELECT COUNT(*) FROM "CDM"."CODES" WHERE "CODE" = 1"#,
+            ParamStyle::Question,
+        );
+        assert!(
+            matches!(&compared, Err(TranslateError::Unsupported { construct, .. })
+                if construct.contains("comparison")),
+            "{compared:?}"
+        );
+    }
+
+    /// The engine API runs the Exact stages for HANA → DuckDB (no longer DuckDB → HANA only),
+    /// under the native view, with the source types the catalog gives.
+    #[test]
+    fn gap_exact_pairs() {
+        let t = crate::engine::translate(
+            BY_YEAR,
+            Engine::Hana,
+            Engine::DuckDb,
+            &options(ParamStyle::Dollar),
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.mode, Mode::Exact);
+        assert_eq!(t.binds, [0]);
+    }
+
+    /// How the source reads a select-list alias is HANA's, not DuckDB's: in `ORDER BY` the
+    /// alias first also inside an expression (`alias-order-by-expression-shadow`), an error
+    /// where a column of `*` has its name too (`alias-order-by-star`), and none in `GROUP BY`
+    /// (`alias-group-by-alias`). The walker writes DuckDB's readings only: the others decline;
+    /// a bare `ORDER BY` alias, read alike, translates.
+    #[test]
+    fn gap_alias_readings() {
+        for sql in [
+            r#"SELECT "PERSON_ID", -"YEAR_OF_BIRTH" AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH" + 0"#,
+            r#"SELECT *, -"YEAR_OF_BIRTH" AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH""#,
+            r#"SELECT "YEAR_OF_BIRTH" * 0 AS "Z", COUNT(*) FROM "CDM"."PERSON" GROUP BY "Z""#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(
+                        construct.contains("select-list alias"),
+                        "{sql}: {construct}"
+                    )
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        let bare = r#"SELECT "PERSON_ID", "YEAR_OF_BIRTH" AS "Y" FROM "CDM"."PERSON" ORDER BY "Y""#;
+        walked(bare, ParamStyle::Question).unwrap_or_else(|e| panic!("{bare}: {e:?}"));
+    }
+
+    /// HANA's reader keeps a `CAST` to `INTEGER` (`param-int-edges`), `SMALLINT`, `TINYINT`
+    /// or `NVARCHAR(n)` in HANA's own spelling: read by HANA's type facts and written as the
+    /// common type, a text only with a size that holds the operand's text whole.
+    #[test]
+    fn gap_cast_types() {
+        let cast = r#"SELECT "PERSON_ID", CAST(? AS INTEGER) AS "MN", CAST("YEAR_OF_BIRTH" AS SMALLINT) AS "S" FROM "CDM"."PERSON""#;
+        let t = walked(cast, ParamStyle::Question).unwrap_or_else(|e| panic!("{cast}: {e:?}"));
+        assert_eq!(t.binds, [0]);
+        let text = r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS NVARCHAR(5000)) AS "Y" FROM "CDM"."PERSON""#;
+        let t = walked(text, ParamStyle::Question).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        assert!(
+            !t.statements[0].to_ascii_uppercase().contains("NVARCHAR"),
+            "{:?}",
+            t.statements
+        );
+        for sql in [
+            // HANA's TINYINT is unsigned: no conversion to it is verified.
+            r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS TINYINT) AS "T" FROM "CDM"."PERSON""#,
+            // Without a size, or too short for the text: may cut it on HANA.
+            r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS NVARCHAR) AS "Y" FROM "CDM"."PERSON""#,
+            r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS NVARCHAR(4)) AS "Y" FROM "CDM"."PERSON""#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(construct.starts_with("HANA CAST of"), "{sql}: {construct}")
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
+
+    /// HANA's reader gives `COALESCE`, `YEAR`, `MONTH` and `DAYOFMONTH` as plain functions
+    /// where DuckDB's gives typed nodes (`coalesce`, `year`, …): found by HANA's names for
+    /// them, they translate as DuckDB's do (`coalesce`, `year`). A function the walker has no
+    /// mapping for still declines (`LENGTH`).
+    #[test]
+    fn gap_function_shapes() {
+        let sql = r#"SELECT "ID", COALESCE("S", 'x') AS "C", YEAR("D") AS "Y", MONTH("D") AS "M", DAYOFMONTH("D") AS "DD" FROM "CDM"."EVENTS""#;
+        walked(sql, ParamStyle::Question).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        let length = r#"SELECT "ID", LENGTH("S") AS "L" FROM "CDM"."EVENTS""#;
+        match walked(length, ParamStyle::Question) {
+            Err(TranslateError::Unsupported { construct, .. }) => {
+                assert!(construct.contains("function LENGTH"), "{construct}")
+            }
+            other => panic!("{length}: {other:?}"),
+        }
+    }
+
+    /// `UPPER(s)` compared with upper-case ASCII constants (`upper-in`, `upper-literal`)
+    /// translates as DuckDB's `upper` does to HANA, by the pair's own case-mapping override;
+    /// `UPPER` as a value and `LOWER` decline with HANA's message.
+    #[test]
+    fn gap_case_mapping_overrides() {
+        let sql =
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE UPPER("S") IN ('A', 'B') OR UPPER("S") = 'C'"#;
+        walked(sql, ParamStyle::Question).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        for sql in [
+            r#"SELECT "ID", UPPER("S") AS "U" FROM "CDM"."EVENTS""#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE LOWER("S") = 'a'"#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                    construct.starts_with("HANA upper or lower other than"),
+                    "{sql}: {construct}"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
+
+    /// HANA's reader gives `s LIKE_REGEXPR pattern [FLAG 'i']` (`regexp-literal-i`,
+    /// `regexp-not`) as a predicate node, not as a call of HANA's name for the match: read as
+    /// that call, it translates as DuckDB's `regexp_matches` does to HANA; a pattern outside
+    /// the portable subset still declines (`regexp-dot`).
+    #[test]
+    fn gap_regex_predicate() {
+        for sql in [
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" LIKE_REGEXPR 'diab' FLAG 'i'"#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE NOT "S" LIKE_REGEXPR '^a'"#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" NOT LIKE_REGEXPR '^a'"#,
+        ] {
+            let t = walked(sql, ParamStyle::Question).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0]
+                    .to_ascii_lowercase()
+                    .contains("regexp_matches("),
+                "{:?}",
+                t.statements
+            );
+        }
+        let dot = r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" LIKE_REGEXPR 'a.b'"#;
+        match walked(dot, ParamStyle::Question) {
+            Err(TranslateError::Unsupported { construct, .. }) => {
+                assert!(construct.contains("portable subset"), "{construct}")
+            }
+            other => panic!("{dot}: {other:?}"),
+        }
+    }
+
+    /// DuckDB computes `+`, `-`, `*` and unary `-` of a `UTINYINT` in 8 bits and fails past
+    /// them (`tinyint-negate`, `tinyint-subtract`, `tinyint-add-columns`, `tinyint-multiply`),
+    /// where HANA returns a value: a target error is not an equal result, so the pair declines
+    /// (as duckdb>hana does on HANA's `TINYINT`). Compared or returned, it still translates.
+    #[test]
+    fn gap_narrow_arith_on_target() {
+        for sql in [
+            r#"SELECT -"TI" FROM "CDM"."SMALL""#,
+            r#"SELECT "TI" - 1 FROM "CDM"."SMALL""#,
+            r#"SELECT "TI" + "TI" FROM "CDM"."SMALL""#,
+            r#"SELECT "TI" * 2 FROM "CDM"."SMALL""#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert_eq!(
+                    construct,
+                    "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)",
+                    "{sql}"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        let plain = r#"SELECT "TI" FROM "CDM"."SMALL" WHERE "TI" > 1"#;
+        walked(plain, ParamStyle::Question).unwrap_or_else(|e| panic!("{plain}: {e:?}"));
+    }
+}

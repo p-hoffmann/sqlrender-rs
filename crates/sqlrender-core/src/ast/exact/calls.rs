@@ -1,0 +1,103 @@
+//! Calls by the source's names for them. A reader may give a call as a typed node (DuckDB's
+//! `upper(s)`, `Expression::Upper`) or as a plain function (HANA's `UPPER(s)`,
+//! `Expression::Function`): both are found by the source's names for the function
+//! (`FunctionFact::names`, [`Translator::function_id`]), and a plain call of a function the
+//! walker reads as a typed node is rewritten into that node before the walk, so the rules
+//! of the typed node (see "Case mapping", "Allow-list") hold for either reader. A regular
+//! expression match a reader gives as a predicate node named as the source writes it (HANA's
+//! `s LIKE_REGEXPR pattern [FLAG f]`) is rewritten into the plain call of that name, which
+//! the walker reads as DuckDB's `regexp_matches` (see "Regular expressions").
+
+use super::build::unary;
+use super::scope::Translator;
+use crate::engine::semantics::FnId;
+use polyglot_sql::expressions::{Function, RegexpFunc, UnaryOp, VarArgFunc};
+use polyglot_sql::traversal::transform_all;
+use polyglot_sql::Expression;
+
+impl Translator<'_> {
+    /// The function the source calls `name` (its case rule applied), if its facts know it.
+    pub(super) fn function_id(&self, name: &str) -> Option<FnId> {
+        let name = self.key(name);
+        self.pair
+            .from
+            .functions
+            .iter()
+            .find(|x| x.names.iter().any(|n| *n == name))
+            .map(|x| x.id)
+    }
+
+    /// `e` with every plain call of a function the walker reads as a typed node rewritten into
+    /// that node: `upper`, `lower`, `year`, `month`, `day` of one argument, `coalesce` of at
+    /// least one; and every named regular expression match as its plain call
+    /// ([`Self::named_match`]). Any other call stays as it is.
+    pub(super) fn typed_calls(&self, e: Expression) -> polyglot_sql::Result<Expression> {
+        transform_all(e, &|node| {
+            Ok(match node {
+                Expression::Function(f) => self.typed_call(*f),
+                Expression::RegexpLike(r) => self.named_match(*r),
+                other => other,
+            })
+        })
+    }
+
+    /// A regular expression match its reader names as the source writes it (in its options,
+    /// without a start, occurrence or position), where the source's facts know that name as
+    /// the match (`FnId::RegexpMatch`): as the plain call `name(s, pattern[, flag])`, under a
+    /// `NOT` where it is negated. Any other stays as it is.
+    fn named_match(&self, r: RegexpFunc) -> Expression {
+        let named = r
+            .options
+            .as_ref()
+            .filter(|o| {
+                o.start.is_none()
+                    && o.occurrence.is_none()
+                    && o.flags.is_none()
+                    && o.position_after.is_none()
+            })
+            .map(|o| (o.source_name.clone(), o.negated))
+            .filter(|(name, _)| self.function_id(name) == Some(FnId::RegexpMatch));
+        let Some((name, negated)) = named else {
+            return Expression::RegexpLike(Box::new(r));
+        };
+        let mut args = vec![r.this, r.pattern];
+        args.extend(r.flags);
+        let call = Expression::Function(Box::new(Function::new(name, args)));
+        if negated {
+            Expression::Not(Box::new(UnaryOp::new(call)))
+        } else {
+            call
+        }
+    }
+
+    fn typed_call(&self, f: Function) -> Expression {
+        let plain = !f.quoted
+            && f.qualified_name.is_empty()
+            && !f.distinct
+            && !f.no_parens
+            && !f.use_bracket_syntax
+            && f.on_error.is_none();
+        let id = if plain {
+            self.function_id(&f.name)
+        } else {
+            None
+        };
+        let one = |f: Function| {
+            let [this] = <[Expression; 1]>::try_from(f.args).expect("one argument checked");
+            unary(this)
+        };
+        match (id, f.args.len()) {
+            (Some(FnId::Upper), 1) => Expression::Upper(one(f)),
+            (Some(FnId::Lower), 1) => Expression::Lower(one(f)),
+            (Some(FnId::Year), 1) => Expression::Year(one(f)),
+            (Some(FnId::Month), 1) => Expression::Month(one(f)),
+            (Some(FnId::Day), 1) => Expression::Day(one(f)),
+            (Some(FnId::Coalesce), n) if n >= 1 => Expression::Coalesce(Box::new(VarArgFunc {
+                expressions: f.args,
+                original_name: None,
+                inferred_type: None,
+            })),
+            _ => Expression::Function(Box::new(f)),
+        }
+    }
+}

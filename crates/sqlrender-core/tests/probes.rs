@@ -151,15 +151,25 @@ mod format {
     fn pairs_hold_the_old_duckdb_to_hana_setup() {
         assert_eq!(
             pairs(),
-            [PairConfig {
-                from: Engine::DuckDb,
-                to: Engine::Hana,
-                mode: Mode::Exact,
-                topology: Topology::TrexHanaScan,
-                catalog_alias: Some("h".to_string()),
-            }]
+            [
+                PairConfig {
+                    from: Engine::DuckDb,
+                    to: Engine::Hana,
+                    mode: Mode::Exact,
+                    topology: Topology::TrexHanaScan,
+                    catalog_alias: Some("h".to_string()),
+                },
+                PairConfig {
+                    from: Engine::Hana,
+                    to: Engine::DuckDb,
+                    mode: Mode::Exact,
+                    topology: Topology::Native,
+                    catalog_alias: None,
+                },
+            ]
         );
         assert_eq!(pairs()[0].name(), "duckdb>hana");
+        assert_eq!(pairs()[1].name(), "hana>duckdb");
     }
 
     #[test]
@@ -736,7 +746,7 @@ mod snapshot {
     use super::common::probe::exec_duckdb::DuckDb;
     use super::common::probe::exec_hana;
     use super::common::probe::format::{pairs, probes, qualify, text_for, Topology};
-    use super::common::probe::runner::{param_types, translate, TargetCatalog, Unconnected};
+    use super::common::probe::runner::{param_types, pushdown, TargetCatalog, Unconnected};
     use super::common::probe::{seed_for, Executor};
     use sqlrender_core::engine::Engine;
     use std::fmt::Write as _;
@@ -759,6 +769,7 @@ mod snapshot {
         let catalog = TargetCatalog {
             schema: exec_hana::SCHEMA.to_string(),
             tables: duck.like_hana(),
+            source: None,
         };
         duck.source_view(pair.topology, &Unconnected(Engine::Hana))
             .unwrap_or_else(|e| panic!("{e}"));
@@ -772,7 +783,7 @@ mod snapshot {
                     })
                 })
                 .unwrap_or_else(|e| panic!("{}: {e}", probe.id));
-            match translate(&pair, &sql, &catalog, &param_types(&probe))
+            match pushdown(&pair, &sql, &catalog, &param_types(&probe))
                 .unwrap_or_else(|e| panic!("{e}"))
             {
                 Ok(p) => {

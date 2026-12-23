@@ -11,4 +11,10 @@ mode = "exact"
 topology = "trex-hana-scan"
 catalog_alias = "h"
 
+[[pair]]
+from = "hana"
+to = "duckdb"
+mode = "exact"
+topology = "native"
+
 [skip_tables]
