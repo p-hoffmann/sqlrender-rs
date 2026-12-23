@@ -51,6 +51,8 @@ jobs:
         run: |
           if [ "$SERVICES" = postgres ]; then
             export PG_URL=postgres://postgres:pg@localhost:5432/postgres
+            # The probe harness (tests/probes.rs) uses PostgreSQL only if PROBE_ENGINES names it.
+            export PROBE_ENGINES=duckdb,postgresql
           fi
           if [ "$BLESS" = true ]; then
             export SNAPSHOT_BLESS=1
