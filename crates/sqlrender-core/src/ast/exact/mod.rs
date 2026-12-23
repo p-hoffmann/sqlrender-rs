@@ -155,7 +155,8 @@
 //! lazy (`*?`) and possessive (`*+`) quantifiers. With `'i'`, RE2 folds `k` and `s` also to
 //! U+212A KELVIN SIGN and U+017F LATIN SMALL LETTER LONG S and no ASCII letter to anything
 //! else (not `i` to U+0130 or U+0131); the probes check HANA does the same. A `NULL` `s` is
-//! `NULL` on both.
+//! `NULL` on both. From HANA, `s [NOT] LIKE_REGEXPR pattern [FLAG 'i']` is read alike, with
+//! no flag or `'i'` only: HANA's predicate has no `'c'`, and any other flag declines.
 //!
 //! ## Case mapping
 //!

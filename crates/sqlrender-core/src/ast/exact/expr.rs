@@ -1169,6 +1169,7 @@ impl Scope<'_, '_> {
             E::Month(f) => self.date_part(f.this, clause, FnId::Month, "month", E::Month),
             E::Day(f) => self.date_part(f.this, clause, FnId::Day, "day", E::Day),
             E::Function(f) => self.function(*f, clause),
+            E::RegexpLike(r) if self.tr.match_name(&r).is_some() => self.regexp_like(*r, clause),
             E::Upper(_) => self.case_mapping(FnId::Upper),
             E::Lower(f) => {
                 // Checked: of printable ASCII text only (see "Case mapping").

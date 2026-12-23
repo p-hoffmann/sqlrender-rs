@@ -438,6 +438,27 @@ mod gaps {
         }
     }
 
+    /// HANA's `LIKE_REGEXPR` takes no flag or `FLAG 'i'` only: HANA has no `'c'` (DuckDB's
+    /// `regexp_matches` option, which writes no flag), so a predicate with `FLAG 'c'` (or any
+    /// other flag) declines, where it was read as DuckDB's call and its flag dropped.
+    #[cfg(feature = "engine-hana")]
+    #[test]
+    fn gap_hana_regex_flags() {
+        for sql in [
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" LIKE_REGEXPR 'diab' FLAG 'c'"#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" NOT LIKE_REGEXPR 'diab' FLAG 'c'"#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE NOT "S" LIKE_REGEXPR 'diab' FLAG 'm'"#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                    construct.contains("LIKE_REGEXPR FLAG other than 'i'"),
+                    "{sql}: {construct}"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
+
     /// DuckDB computes `+`, `-`, `*` and unary `-` of a `UTINYINT` in 8 bits and fails past
     /// them (`tinyint-negate`, `tinyint-subtract`, `tinyint-add-columns`, `tinyint-multiply`),
     /// where HANA returns a value: a target error is not an equal result, so the pair declines

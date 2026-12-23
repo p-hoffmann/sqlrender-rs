@@ -75,6 +75,21 @@ impl Scope<'_, '_> {
             flags: flag,
         })))
     }
+
+    /// `s [NOT] name pattern FLAG f`, the source's regular expression match as a predicate
+    /// (`Translator::match_name`) with a flag other than `'i'`, the only one the source's
+    /// predicate takes (without a flag, or with `'i'`, it is read as the plain call:
+    /// `Translator::typed_calls`): declined.
+    pub(super) fn regexp_like(
+        &self,
+        r: RegexpFunc,
+        clause: Clause,
+    ) -> Result<(Expression, Operand)> {
+        let name = r.options.as_ref().map_or("", |o| o.source_name.as_str());
+        let name = self.tr.key(name);
+        self.text(r.this, clause, &name)?;
+        self.tr.decline(format_args!("{name} FLAG other than 'i'"))
+    }
 }
 
 /// Whether `pattern` is in the subset RE2 (DuckDB's `regexp_matches`) and PCRE (HANA's
