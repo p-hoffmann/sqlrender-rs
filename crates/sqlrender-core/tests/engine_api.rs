@@ -365,6 +365,60 @@ fn exact_unknown_pair_falls_back_with_fallback_preserving() {
     );
 }
 
+/// An engine without semantics is `Preserving` only, through polyglot; a stand-in dialect
+/// (Impala reads as Hive, Netezza as PostgreSQL, IRIS as generic SQL) is not even that, in
+/// either direction.
+#[test]
+fn engines_without_semantics_are_preserving_only() {
+    for e in [
+        Engine::Snowflake,
+        Engine::Redshift,
+        Engine::BigQuery,
+        Engine::Spark,
+        Engine::Hive,
+        Engine::Sqlite,
+    ] {
+        let c = capabilities(Engine::DuckDb, e);
+        assert!(!c.exact, "{}", e.name());
+        assert_eq!(c.preserving, Support::Polyglot, "{}", e.name());
+
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            fallback: Fallback::Preserving,
+            ..Options::default()
+        };
+        let got = translate_between("SELECT 1", Engine::DuckDb, e, &opts).unwrap();
+        assert_eq!(got.mode, Mode::Preserving, "{}", e.name());
+    }
+    for e in [Engine::Impala, Engine::Netezza, Engine::Iris] {
+        for (from, to) in [(Engine::DuckDb, e), (e, Engine::DuckDb)] {
+            let c = capabilities(from, to);
+            assert!(!c.exact, "{} to {}", from.name(), to.name());
+            assert_eq!(
+                c.preserving,
+                Support::No,
+                "{} to {}",
+                from.name(),
+                to.name()
+            );
+        }
+    }
+    let opts = Options {
+        mode: Mode::Exact,
+        catalog: Some(&Cdm),
+        fallback: Fallback::Decline,
+        ..Options::default()
+    };
+    assert_eq!(
+        translate_between("SELECT 1", Engine::DuckDb, Engine::Snowflake, &opts),
+        Err(unsupported(
+            "DuckDB to Snowflake has no proven semantics (Exact)",
+            "snowflake"
+        ))
+    );
+}
+
 #[test]
 fn options_have_one_param_style() {
     let o = TranslateOptions::new().with_param_style(ParamStyle::Dollar);

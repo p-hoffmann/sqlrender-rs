@@ -17,6 +17,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::DuckDb,
         display: "DuckDB",
         base: DialectType::DuckDB,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::DUCKDB),
         source: Some(SourceSide {
@@ -65,6 +66,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::PostgreSql,
         display: "PostgreSQL",
         base: DialectType::PostgreSQL,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::POSTGRESQL),
         // Exact only: `translate_from` does not know it by name (`SourceDialect`'s list is
@@ -108,6 +110,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::SqlServer,
         display: "SQL Server",
         base: DialectType::TSQL,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SQLSERVER),
         // OHDSI SQL in Compatible mode (the default: the first route found); plain T-SQL in
@@ -138,6 +141,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Sqlite,
         display: "SQLite",
         base: DialectType::SQLite,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SQLITE),
         source: None,
@@ -147,6 +151,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Redshift,
         display: "Redshift",
         base: DialectType::Redshift,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::REDSHIFT),
         source: None,
@@ -156,6 +161,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Snowflake,
         display: "Snowflake",
         base: DialectType::Snowflake,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SNOWFLAKE),
         source: None,
@@ -165,6 +171,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Oracle,
         display: "Oracle",
         base: DialectType::Oracle,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::ORACLE),
         // Exact only: `translate_from` does not know it by name (`SourceDialect`'s list is
@@ -195,6 +202,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Spark,
         display: "Spark",
         base: DialectType::Spark,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SPARK),
         source: None,
@@ -204,6 +212,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::BigQuery,
         display: "BigQuery",
         base: DialectType::BigQuery,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::BIGQUERY),
         source: None,
@@ -213,6 +222,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Hive,
         display: "Hive",
         base: DialectType::Hive,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::HIVE),
         source: None,
@@ -223,6 +233,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Impala,
         display: "Impala",
         base: DialectType::Hive,
+        stand_in: true,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::IMPALA),
         source: None,
@@ -233,6 +244,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Netezza,
         display: "Netezza",
         base: DialectType::PostgreSQL,
+        stand_in: true,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::NETEZZA),
         source: None,
@@ -243,6 +255,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Iris,
         display: "IRIS",
         base: DialectType::Generic,
+        stand_in: true,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::IRIS),
         source: None,
@@ -253,6 +266,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Hana,
         display: "HANA",
         base: DialectType::HANA,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: None,
         // Read by `hana_dialect`: its mappings are verified against HANA for these targets only.
@@ -482,6 +496,16 @@ mod tests {
                 p.engine.name()
             );
         }
+    }
+
+    #[test]
+    fn stand_ins_are_the_engines_written_through_another_dialect() {
+        let stand_ins: Vec<Engine> = ENGINES
+            .iter()
+            .filter(|p| p.stand_in)
+            .map(|p| p.engine)
+            .collect();
+        assert_eq!(stand_ins, [Engine::Impala, Engine::Netezza, Engine::Iris]);
     }
 
     #[test]
