@@ -15,10 +15,10 @@
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
-    Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame, FunctionFact,
-    Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric, Overflow,
-    ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero, Temporal,
-    TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
+    Checks, CommaJoin, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold,
+    Frame, FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric,
+    Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero,
+    Temporal, TextEquality, TextOrder, TextSemantics, TextToInt, TextUnit, Wording, Zone,
 };
 use crate::engine::types::NType;
 use crate::engine::Engine;
@@ -50,7 +50,9 @@ use crate::engine::Engine;
 ///   and `_` a code point (`length-substring-non-bmp`, `like-underscore-non-bmp`); `\` as a
 ///   default `LIKE` escape unverified (`like-backslash`, `expr.rs` `like`); `upper` and `lower`
 ///   utf8proc's simple mapping one code point at a time (`mod.rs` "Case mapping",
-///   `upper-sharp-s`); no limit on text parameters.
+///   `upper-sharp-s`), printable ASCII `A`–`Z` to `a`–`z` and the rest as it is
+///   (`ascii_case`: `lower-ascii`, `lower-ascii-where`); no limit on text parameters; how long
+///   a `||` may grow is not probed (`concat_units`: DuckDB is no target).
 /// - `nulls`: last in both directions (`mod.rs` "Order"; `order-nulls-asc`,
 ///   `order-nulls-desc`).
 /// - `numeric`: `/` of integers is a `DOUBLE` (`int-division`; polyglot's
@@ -63,14 +65,21 @@ use crate::engine::Engine;
 ///   (`expr.rs` `E::Sum`, `sum-int-type`); `avg` of integers of at most 32 bits the `DOUBLE`
 ///   sum over the `DOUBLE` count (`expr.rs` `E::Avg`, `avg-int`; wider ones are averaged in
 ///   `long double`); a `DECIMAL` read through trex's scan correctly rounded to `DOUBLE`
-///   (`mod.rs` "Errors", `decimal-as-double`).
+///   (`mod.rs` "Errors", `decimal-as-double`); `CAST` of text to an integer lenient (`mod.rs`
+///   "Text to integer": `' 12'`, `'+12'`, `'012'`, `'1.5'`, `'-0'`, `'1e2'` read as integers;
+///   `text-int-cast-space`, `text-int-cast-plus`, `text-int-cast-leading-zero`,
+///   `text-int-cast-decimal`, `text-int-cast-minus-zero`, `text-int-cast-exponent`, and the
+///   canonical text as its integer: `text-int-cast-canonical`); `DOUBLE` IEEE 754
+///   (`ieee_double`: `int-divide-by-column`, `decimal-times-int-divide`; `mod.rs` "Division":
+///   an integral `DECIMAL` converts exactly within ±2^53).
 /// - `temporal`: `current_date` in the session's time zone (`current-date`); `date_trunc` of a
 ///   `DATE` a `TIMESTAMP` (`date-trunc-year`, `date-trunc-output`).
 /// - `regex`: RE2: a code point per `.` (`regexp-dot`), `$` at the end only
 ///   (`regexp-dollar`), linear (no backtracking), `'i'` folding `k` to U+212A and `s` to U+017F
 ///   and no other ASCII letter beyond ASCII (`mod.rs` "Regular expressions";
 ///   `regexp-kelvin-i`, `regexp-long-s-i`, `regexp-dotted-i`, `regexp-dotless-i-*`,
-///   `regexp-sharp-s-i`).
+///   `regexp-sharp-s-i`); its end-of-text escape is not probed (`end_of_text`: DuckDB is no
+///   target).
 /// - `queries`: a `WITH` query's or derived table's order kept (`mod.rs` "Inner order";
 ///   `inner-order-derived-where`, `inner-order-d2e-shape`); a bare `ORDER BY` name reads the
 ///   alias first (`alias-order-by-shadows-column`), `GROUP BY` and `HAVING` the column first
@@ -78,12 +87,20 @@ use crate::engine::Engine;
 ///   aliases"); a bare parameter key may be a position (`param-order-by`, `param-group-by`;
 ///   `expr.rs` `parameter_key`); the default frame `RANGE … CURRENT ROW` with peers
 ///   (`window-count-running-ties`, `window-count-default-frame-explicit`); `min`/`max` of a
-///   `BOOLEAN` (`boolean-min-max` runs on DuckDB).
+///   `BOOLEAN` (`boolean-min-max` runs on DuckDB); a comma binds looser than `JOIN`
+///   (`comma_join`; `mod.rs` "Joins": `comma-before-join`, `comma-before-left-join`,
+///   `comma-before-full-join`, `comma-on-reads-earlier-group`).
 /// - `params`: `$n`, `?` numbered by its place in the text (`param-question-mark`; `expr.rs`
 ///   `E::Placeholder`), named `$name` (`mod.rs` "Parameters"); text parameters `VARCHAR`.
 /// - `functions`: those `expr.rs` maps (`trim`, `year`, `month`, `day`, `date_trunc`,
 ///   `date_diff`, `regexp_matches`, the aggregates, `rank`, `dense_rank`, `row_number`,
-///   `coalesce`) and `upper`, `lower` (`upper-*`, `lower-*`).
+///   `coalesce`) and `upper`, `lower` (`upper-*`, `lower-*`); `concat`, which skips `NULL`
+///   arguments and reads an integer as its text (`mod.rs` "concat";
+///   `concat-text-and-integers`, `concat-nested`, `concat-all-null-columns`); `round`, which
+///   keeps a `DECIMAL(p, s)` as it is to `s` or more digits (`mod.rs` "Decimal output
+///   columns"; `decimal-output-round`).
+/// - `checks`: whether a cast of `'x…'` to an integer fails is not probed (DuckDB is no
+///   target), so no check is written for it.
 /// - `wording`: `DOUBLE`; no integer holds fewer values than another engine sees in it.
 pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
     engine: Engine::DuckDb,
@@ -134,6 +151,8 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         },
         case_map: CaseMap::SimpleCodePoint,
         max_param_units: None,
+        ascii_case: true,
+        concat_units: None,
     },
     nulls: NullOrder {
         asc_first: false,
@@ -150,6 +169,8 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         },
         avg_int: AvgRule::DoubleOfSumOverCount { max_bits: 32 },
         decimal_to_float: Rounding::Correct,
+        text_to_int: TextToInt::Lenient,
+        ieee_double: true,
     },
     temporal: Temporal {
         current_zone: Zone::Session,
@@ -162,6 +183,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         backtracks: false,
         ci_extra_folds: &[('k', '\u{212A}'), ('s', '\u{017F}')],
         ci: RegexCi::Verified,
+        end_of_text: None,
     },
     queries: QueryRules {
         keeps_inner_order: true,
@@ -171,6 +193,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         bare_param_key_is_position: true,
         default_frame: Frame::RangeToCurrentRow,
         min_max_bool: true,
+        comma_join: CommaJoin::LooserThanJoin,
     },
     params: ParamSyntax {
         dollar: true,
@@ -182,6 +205,9 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         },
     },
     functions: &FUNCTIONS,
+    checks: Checks {
+        invalid_number_fails: false,
+    },
     wording: Wording {
         float64: "DOUBLE",
         narrow_int: None,
@@ -200,7 +226,7 @@ const TEXT: FnResult = FnResult::Type(NType::Text {
 
 /// DuckDB's functions (`ast/exact/expr.rs`; `count`, `sum`, `avg`, `year`, `month`,
 /// `day` and `date_diff` give a `BIGINT`, `sum` of integers a `HUGEINT`).
-static FUNCTIONS: [FunctionFact; 19] = [
+static FUNCTIONS: [FunctionFact; 21] = [
     // `count-star`, `count-column`.
     FunctionFact {
         id: FnId::Count,
@@ -355,6 +381,24 @@ static FUNCTIONS: [FunctionFact; 19] = [
         args: &[ArgKind::Any],
         result: FnResult::Argument,
         edges: &[],
+    },
+    // `concat-text-and-integers`, `concat-nested`, `concat-all-null-columns` (`mod.rs`
+    // "concat"): `NULL` arguments skipped (all `NULL`: `''`), an integer as its text.
+    FunctionFact {
+        id: FnId::Concat,
+        names: &["concat"],
+        args: &[ArgKind::Any],
+        result: TEXT,
+        edges: &[Edge::NullSkipped],
+    },
+    // `round(x, k)`: of a `DECIMAL(p, s)` and `k >= s`, the same value and type
+    // (`decimal-output-round`; `mod.rs` "Decimal output columns").
+    FunctionFact {
+        id: FnId::Round,
+        names: &["round"],
+        args: &[ArgKind::Any, ArgKind::Integer],
+        result: FnResult::Argument,
+        edges: &[Edge::NullPropagates],
     },
 ];
 

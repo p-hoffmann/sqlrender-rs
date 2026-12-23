@@ -70,13 +70,18 @@ pub(crate) enum Condition {
         /// Whether the statement then admits ASCII text parameters only.
         params_ascii: bool,
     },
+    /// `lower(s)` checked on the target: its value where `s` is printable ASCII, a target
+    /// error elsewhere (`Pair::checked_lower`).
+    PrintableAsciiChecked,
 }
 
 impl Condition {
     /// The message of the construct outside the condition.
     pub(crate) fn declines(&self) -> &'static str {
         match self {
-            Condition::UpperAgainstAsciiUpperConstant { .. } => CASE_MAPPING,
+            Condition::UpperAgainstAsciiUpperConstant { .. } | Condition::PrintableAsciiChecked => {
+                CASE_MAPPING
+            }
         }
     }
 }
@@ -92,14 +97,15 @@ pub(crate) enum Probes {
 
 /// The overrides of every pair.
 pub(crate) static OVERRIDES: [PairOverride; 4] = [
-    // The derived rule (HANA's `case_map` and `LOWER` unverified) declines `lower` already;
-    // the override keeps the observed mismatch on record, with the message unchanged.
+    // The derived rule (HANA's `case_map` and `LOWER` unverified) declines `lower` as written;
+    // the override keeps the observed mismatch on record and admits `lower` checked: of
+    // printable ASCII only, which both map alike (`ascii_case`), a HANA error elsewhere.
     PairOverride {
         id: "hana-lower",
         from: Engine::DuckDb,
         to: Engine::Hana,
         construct: OverrideConstruct::Function(FnId::Lower),
-        rule: OverrideRule::Decline(CASE_MAPPING),
+        rule: OverrideRule::AllowOnly(Condition::PrintableAsciiChecked),
         probes: Probes::Ids(&[
             "lower",
             "lower-map",
@@ -111,10 +117,13 @@ pub(crate) static OVERRIDES: [PairOverride; 4] = [
             "lower-literal",
             "lower-non-ascii",
             "lower-literal-only",
+            "lower-ascii",
+            "lower-ascii-where",
         ]),
         reason: "HANA's LOWER in a WHERE matched U+0131 and U+017F as i and s and not U+0130 \
                  or KELVIN SIGN as i and k, the reverse of DuckDB's lower (db-exec run \
-                 50822841778)",
+                 50822841778); over printable ASCII both map A-Z to a-z (lower-ascii, \
+                 lower-ascii-where), so lower is written checked, a HANA error on other text",
     },
     PairOverride {
         id: "hana-upper-ascii-constant",

@@ -301,6 +301,9 @@ pub struct View {
     /// Whether a text the view gives for a non-text target value (a temporal as ISO text)
     /// orders as the value does.
     pub text_orders_as_value: bool,
+    /// Whether the caller casts each output column to the source's type of it with the source
+    /// engine's own `CAST` (trex: `SELECT CAST("c1" AS <type>) …` over the scan).
+    pub source_casts_output: bool,
 }
 
 /// The views the translator knows.
@@ -313,15 +316,19 @@ pub mod views {
         name: "native",
         source_type: native,
         text_orders_as_value: false,
+        source_casts_output: false,
     };
 
     /// HANA columns as trex's HANA scan gives them to DuckDB: `TINYINT` and `SMALLINT` as
     /// `SMALLINT`, `REAL` as `FLOAT`, `DECIMAL` as `DOUBLE`, `DATE`, `TIME`, `SECONDDATE` and
     /// `TIMESTAMP` as ISO text (which orders as the values do); every other type as it is.
+    /// trex casts each output column to DuckDB's type of it with DuckDB's `CAST`
+    /// ([`crate::translate_duckdb_to_hana()`]).
     pub const TREX_HANA_SCAN: View = View {
         name: "trex-hana-scan",
         source_type: trex_hana_scan,
         text_orders_as_value: true,
+        source_casts_output: true,
     };
 
     fn native(target: &NType) -> NType {

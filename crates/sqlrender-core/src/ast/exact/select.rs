@@ -45,6 +45,35 @@ pub(super) fn plain_cte(cte: &Cte) -> bool {
     }
 }
 
+/// `CROSS JOIN this`.
+fn cross_join(this: Expression) -> Join {
+    Join {
+        this,
+        on: None,
+        using: Vec::new(),
+        kind: JoinKind::Cross,
+        use_inner_keyword: false,
+        use_outer_keyword: false,
+        deferred_condition: false,
+        join_hint: None,
+        match_condition: None,
+        pivots: Vec::new(),
+        comments: Vec::new(),
+        nesting_group: 0,
+        directed: false,
+        nearest: None,
+    }
+}
+
+/// Whether the translated `e` reads a column of any of `sources` (a column written with its
+/// qualifier, as every translated column is).
+fn reads_any(e: &Expression, sources: &[Source]) -> bool {
+    e.contains(|e| {
+        matches!(e, Expression::Column(c)
+            if c.table.as_ref().is_some_and(|t| sources.iter().any(|s| s.qualifier == t.name)))
+    })
+}
+
 /// A join as the translation reads it (`[INNER | LEFT [OUTER] | FULL [OUTER] | CROSS] JOIN t
 /// [ON …]` or a comma), without its table, condition and kind.
 pub(super) fn plain_join(join: &Join) -> bool {
@@ -250,22 +279,42 @@ impl Translator<'_> {
             // The source may plan an IN, EXISTS or scalar subquery as a join (SEMI, ANTI,
             // MARK), which may reorder the rows.
             && !p.where_clause.as_ref().is_some_and(|w| w.this.contains(subquery));
-        if comma && explicit {
-            // `FROM a, b JOIN c ON …` joins `b` and `c` first: `ON` cannot see `a`.
+        // A comma list mixed with JOIN (see "Joins"): where the source binds a comma looser
+        // than JOIN, each comma item and the joins after it are one group, the groups crossed;
+        // written as one chain, the groups after the first each from a CROSS JOIN.
+        let mixed = comma && explicit;
+        if mixed && !self.pair.comma_groups_joins() {
             return self.decline("FROM mixing a comma list and JOIN");
         }
         let mut out = Select::new();
         let mut sources = Vec::new();
         let mut from_out = Vec::with_capacity(from.expressions.len());
-        for e in from.expressions {
-            from_out.push(self.table(e, ctes, &mut sources)?);
+        // Where the sources of the current group begin.
+        let mut group = 0;
+        for (i, e) in from.expressions.into_iter().enumerate() {
+            if mixed && i > 0 {
+                group = sources.len();
+                let this = self.table(e, ctes, &mut sources)?;
+                out.joins.push(cross_join(this));
+            } else {
+                from_out.push(self.table(e, ctes, &mut sources)?);
+            }
         }
         out.from = Some(From {
             expressions: from_out,
         });
         let no_aliases = HashSet::new();
-        for join in p.joins {
+        for mut join in p.joins {
+            if mixed && join.kind == JoinKind::Implicit {
+                group = sources.len();
+                join.kind = JoinKind::Cross;
+            }
             if join.kind == JoinKind::Full {
+                if group > 0 {
+                    // `a, b FULL JOIN c` extends `b FULL JOIN c` once for each row of `a`; the
+                    // chain `a CROSS JOIN b FULL JOIN c` extends `c` once.
+                    return self.decline("FULL JOIN after a comma in FROM");
+                }
                 self.full_join_ok(&join, outer.is_some())?;
             }
             let mut join = self.join(join, ctes, &mut sources)?;
@@ -280,7 +329,14 @@ impl Translator<'_> {
                     keys: None,
                     outer,
                 };
-                join.on = Some(scope.condition(on)?);
+                let on = scope.condition(on)?;
+                // The source (DuckDB) reads a table of an earlier group in `ON` as a lateral
+                // reference (an error under an outer join): only the group's own tables are
+                // accepted.
+                if group > 0 && reads_any(&on, &sources[..group]) {
+                    return self.decline("JOIN … ON reading a table before a comma in FROM");
+                }
+                join.on = Some(on);
             }
             out.joins.push(join);
         }
