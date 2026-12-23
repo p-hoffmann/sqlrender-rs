@@ -650,8 +650,17 @@ impl Pair {
                 let (f, t) = (self.from.numeric.int_div, self.to.numeric.int_div);
                 if f == t && f != IntDivision::Unverified {
                     Verdict::Agrees
-                } else if f == IntDivision::ToDouble {
+                } else if f == IntDivision::ToDouble
+                    && self.target_writes(&NType::Float { bits: 64 })
+                {
                     Verdict::Rewrite(Rewrite::CastDst(NType::Float { bits: 64 }))
+                } else if f == IntDivision::ToDouble {
+                    // Oracle's `CAST(… AS DOUBLE)` is a `DOUBLE PRECISION`, a decimal.
+                    declines(format!(
+                        "{} / of integers (it divides them as {}s; {} has no such type a CAST \
+                         writes)",
+                        self.from.display, self.from.wording.float64, self.to.display
+                    ))
                 } else {
                     declines(format!(
                         "{} / of integers (the engines divide integers differently)",
@@ -660,6 +669,12 @@ impl Pair {
                 }
             }
         }
+    }
+
+    /// Whether a `CAST` on the target can name a type that is `t` there (one of its
+    /// `EngineSemantics::types`).
+    fn target_writes(&self, t: &NType) -> bool {
+        self.to.types.iter().any(|n| (self.to.column_type)(n) == *t)
     }
 
     /// Unary `-` of `a` (`literal` when it is a numeric literal): a number that computes alike,

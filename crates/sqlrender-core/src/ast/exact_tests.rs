@@ -865,6 +865,29 @@ mod gaps {
         }
     }
 
+    /// DuckDB divides integers as `DOUBLE`s, cast so on a target that divides them otherwise
+    /// (`Rewrite::CastDst`); Oracle's `CAST(… AS DOUBLE)` is a `DOUBLE PRECISION`, a decimal, and
+    /// no type of Oracle's that a `CAST` writes is a `DOUBLE` (`EngineSemantics::types`): DuckDB
+    /// → Oracle declines `count(*) / 2`, naming why; DuckDB → SQL Server still casts to `FLOAT`.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_double_division() {
+        let sql = "SELECT count(*) / 2 AS h FROM cdm.events";
+        declined(
+            Engine::DuckDb,
+            Engine::Oracle,
+            sql,
+            "DuckDB / of integers (it divides them as DOUBLEs; Oracle has no such type",
+        );
+        let t = super::super::translate(
+            sql,
+            &plan_of(Engine::DuckDb, Engine::SqlServer),
+            &options(ParamStyle::Question),
+        )
+        .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        assert!(t.statements[0].contains("AS FLOAT)"), "{:?}", t.statements);
+    }
+
     /// SQL Server's `COUNT` and `YEAR` are `INT`, DuckDB's `BIGINT`, and SQL Server computes an
     /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
     /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them
