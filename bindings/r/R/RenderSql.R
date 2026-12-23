@@ -195,7 +195,8 @@ translate <- function(sql,
 #' The modes are \code{"compatible"} (SqlRender's output, byte for byte: OHDSI SQL, so \code{from}
 #' is \code{"sql server"}), \code{"preserving"} (the verified mappings of the source engine, or
 #' polyglot's transpilation) and \code{"exact"} (results proven identical on both engines: DuckDB
-#' to HANA; it needs \code{catalog}, the target's tables). Errors never contain parameter values.
+#' to HANA and HANA to DuckDB; it needs \code{catalog}, the target's tables). Errors never contain
+#' parameter values.
 #'
 #' @param sql          The SQL to be translated
 #' @param from         The source engine, for example "sql server", "duckdb" or "hana"

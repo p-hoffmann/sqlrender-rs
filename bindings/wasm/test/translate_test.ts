@@ -320,6 +320,21 @@ Deno.test("translateBetween exact duckdb to hana with a catalog", () => {
   assert(r.binds.length === 0 && r.admits.length === 0, "binds or admits");
 });
 
+Deno.test("translateBetween exact hana to duckdb with a catalog", () => {
+  const sql = 'SELECT "PERSON_ID" FROM "CDM"."PERSON" ORDER BY "PERSON_ID"';
+  const r = translateBetween(sql, "hana", "duckdb", {
+    mode: "exact",
+    defaultSchema: "CDM",
+    catalog: [
+      { schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "INTEGER", sourceType: "int32" },
+    ],
+  });
+  assert(r.mode === "exact", `mode ${r.mode}`);
+  assert(r.statements.length === 1 && r.statements[0].includes("NULLS FIRST"), r.statements.join(";"));
+  assert(r.columns === 1, `columns ${r.columns}`);
+  assert(r.binds.length === 0 && r.admits.length === 0, "binds or admits");
+});
+
 Deno.test("errors never show parameter values", () => {
   let error: SqlRenderError | undefined;
   try {

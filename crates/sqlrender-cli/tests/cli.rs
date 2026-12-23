@@ -105,6 +105,35 @@ fn translate_duckdb_to_hana_exact() {
 }
 
 #[test]
+fn translate_hana_to_duckdb_exact() {
+    let catalog = temp_file("duckdb_catalog.tsv", "CDM\tPERSON\tPERSON_ID\tINTEGER\n");
+    let out = Command::cargo_bin("sqlrender")
+        .unwrap()
+        .args([
+            "translate",
+            "--from",
+            "hana",
+            "--to",
+            "duckdb",
+            "--mode",
+            "exact",
+            "--default-schema",
+            "CDM",
+            "--catalog",
+        ])
+        .arg(&catalog)
+        .write_stdin(r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" ORDER BY "PERSON_ID""#)
+        .assert()
+        .code(0)
+        .get_output()
+        .clone();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("NULLS FIRST"), "{stdout}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(stderr.trim_end(), "binds=[] columns=1");
+}
+
+#[test]
 fn catalog_line_with_wrong_field_count_is_an_error() {
     let catalog = temp_file("bad.tsv", "CDM\tPERSON\tPERSON_ID\tINTEGER\nCDM\tPERSON\n");
     let out = Command::cargo_bin("sqlrender")

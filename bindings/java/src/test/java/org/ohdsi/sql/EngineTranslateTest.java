@@ -42,6 +42,17 @@ class EngineTranslateTest {
 	}
 
 	@Test
+	void exactHanaToDuckDbWithCatalog() {
+		EngineTranslate.Result r = EngineTranslate.translate(
+				"SELECT \"PERSON_ID\" FROM \"CDM\".\"PERSON\" ORDER BY \"PERSON_ID\"", "hana", "duckdb", "exact",
+				new String[] { "CDM\tPERSON\tPERSON_ID\tINTEGER" }, null, null);
+		assertTrue(r.sql().contains("NULLS FIRST"), r.sql());
+		assertFalse(r.terminated);
+		assertEquals(1, r.columns);
+		assertEquals(0, r.binds.length);
+	}
+
+	@Test
 	void bindsAndColumnsAreParsed() {
 		EngineTranslate.Result r = EngineTranslate.translate("select person_id from person where person_id = $1",
 				"duckdb", "hana", "exact", CDM, new String[] { "int64" }, null);

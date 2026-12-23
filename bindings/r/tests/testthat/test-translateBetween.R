@@ -32,6 +32,20 @@ test_that("exact mode translates DuckDB to HANA with a catalog", {
   expect_match(as.character(got), "CAST(? AS BIGINT)", fixed = TRUE)
 })
 
+test_that("exact mode translates HANA to DuckDB with a catalog", {
+  catalog <- data.frame(
+    schema = "CDM", table = "PERSON", column = "PERSON_ID", type = "INTEGER",
+    source_type = "int32", stringsAsFactors = FALSE
+  )
+  got <- translateBetween("SELECT \"PERSON_ID\" FROM \"CDM\".\"PERSON\" ORDER BY \"PERSON_ID\"",
+    from = "hana", to = "duckdb", mode = "exact", catalog = catalog
+  )
+  expect_match(as.character(got), "NULLS FIRST", fixed = TRUE)
+  expect_equal(attr(got, "sqlDialect"), "duckdb")
+  expect_equal(attr(got, "binds"), integer(0))
+  expect_equal(attr(got, "columns"), 1L)
+})
+
 test_that("an unknown mode is an error naming the modes", {
   expect_error(
     translateBetween("SELECT 1", "sql server", "oracle", mode = "fuzzy"),

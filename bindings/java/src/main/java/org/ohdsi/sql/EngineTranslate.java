@@ -12,7 +12,7 @@ import java.util.Locale;
  *
  * <p>Modes: {@code compatible} (SqlRender's output, OHDSI SQL input, {@code from} "sql server"),
  * {@code preserving} (verified mappings or polyglot) and {@code exact} (results proven identical;
- * needs a catalog; DuckDB to HANA).
+ * needs a catalog; DuckDB to HANA and HANA to DuckDB).
  *
  * <p>Errors are {@link RuntimeException}s whose message is the core's text, which never contains
  * parameter values; an unknown mode is an {@link IllegalArgumentException}.
