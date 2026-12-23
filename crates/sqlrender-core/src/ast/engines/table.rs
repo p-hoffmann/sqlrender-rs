@@ -5,6 +5,7 @@ use super::TargetSide;
 use super::{EngineProfile, Protect, SourceSide, Split, Targets};
 #[cfg(feature = "sqlrender")]
 use crate::ast::profile as side;
+use crate::engine::semantics::{DUCKDB, HANA};
 use crate::engine::{Engine, Mode};
 use crate::error::TranslateError;
 use polyglot_sql::DialectType;
@@ -28,6 +29,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             exact_to: &[Engine::Hana],
             no_route: Some("DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"),
         }),
+        semantics: Some(&DUCKDB),
     },
     EngineProfile {
         engine: Engine::PostgreSql,
@@ -36,6 +38,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::POSTGRESQL),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::SqlServer,
@@ -54,6 +57,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             exact_to: &[],
             no_route: None,
         }),
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Sqlite,
@@ -62,6 +66,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SQLITE),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Redshift,
@@ -70,6 +75,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::REDSHIFT),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Snowflake,
@@ -78,6 +84,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SNOWFLAKE),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Oracle,
@@ -86,6 +93,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::ORACLE),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Spark,
@@ -94,6 +102,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SPARK),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::BigQuery,
@@ -102,6 +111,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::BIGQUERY),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Hive,
@@ -110,6 +120,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::HIVE),
         source: None,
+        semantics: None,
     },
     // Written through polyglot's Hive, with the Impala writer's settings.
     EngineProfile {
@@ -119,6 +130,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::IMPALA),
         source: None,
+        semantics: None,
     },
     // Written through polyglot's PostgreSQL, with the Netezza writer's settings.
     EngineProfile {
@@ -128,6 +140,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::NETEZZA),
         source: None,
+        semantics: None,
     },
     // Written through polyglot's generic SQL, with the IRIS writer's settings.
     EngineProfile {
@@ -137,6 +150,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::IRIS),
         source: None,
+        semantics: None,
     },
     // Not a SqlRender dialect: no Compatible or Preserving writer.
     EngineProfile {
@@ -156,6 +170,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             exact_to: &[],
             no_route: Some("HANA input (no verified mappings for this target)"),
         }),
+        semantics: Some(&HANA),
     },
 ];
 

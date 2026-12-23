@@ -1,0 +1,205 @@
+//! Which regular expressions two engines' flavours ([`RegexFlavor`]) match alike: a subset
+//! whose bounds are derived from the two flavours.
+
+use super::semantics::RegexFlavor;
+
+/// The longest pattern [`portable`] takes, in characters (RE2 limits its program size).
+const MAX_PATTERN: usize = 256;
+/// The largest count of a `{m}`, `{m,}` or `{m,n}`.
+const MAX_REPEAT: u32 = 100;
+/// The most counted repeats (each bound's largest count) of one pattern.
+const MAX_REPEATS: u32 = 1000;
+
+/// Whether `pattern` matches alike, on any text, under the regular expressions of `from` and
+/// `to` (case-insensitivity is the caller's: see the flavours' `ci` and `ci_extra_folds`).
+///
+/// Always within a fixed subset both RE2 and PCRE read alike: ASCII only; literal characters
+/// (letters, digits, space and ``!"#%&',-/:;<=>@_`~``); a metacharacter escaped with `\`; `^`;
+/// `|`; groups `(…)` (not `(?…)`); bracket expressions of letters, digits and ranges within
+/// lower case letters, upper case letters or digits; `*`, `+`, `?`, `{m}`, `{m,}`, `{m,n}` (at
+/// most [`MAX_REPEAT`]) after a character or bracket expression, not after a group; counted
+/// repeats of at most [`MAX_REPEATS`] in all, and at most [`MAX_PATTERN`] characters. Not
+/// other escapes (`\d`, `\b`, `\p{…}`, backreferences), lookaround, inline options, or lazy
+/// (`*?`) and possessive (`*+`) quantifiers. Derived from the two flavours:
+///
+/// - `.` and negated bracket expressions (`[^…]`) only where both match the same unit (a
+///   character outside the BMP is one code point on one engine, maybe two UTF-16 units on
+///   another);
+/// - `$` only where both match it at the same places (PCRE's also before a final newline);
+/// - at most one unbounded quantifier (`*`, `+`, `{m,}`) where either backtracks (nested or
+///   adjacent unbounded repeats can take exponential time or hit a match limit).
+///
+/// The fixed subset is verified for RE2 and PCRE only: any other library matches nothing.
+pub(crate) fn portable(pattern: &str, from: &RegexFlavor, to: &RegexFlavor) -> bool {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Prev {
+        /// The start of the pattern, a group or an alternative.
+        Start,
+        /// `^` or `$`.
+        Anchor,
+        /// A character or bracket expression.
+        Atom,
+        /// A group.
+        Group,
+        /// A quantifier.
+        Quantifier,
+    }
+    const META: &[u8] = b".^$|?*+()[]{}\\";
+    const LITERAL: &[u8] = b" !\"#%&',-/:;<=>@_`~";
+    let verified = |f: &RegexFlavor| matches!(f.name, "RE2" | "PCRE");
+    if !verified(from) || !verified(to) {
+        return false;
+    }
+    let any_char = from.unit == to.unit;
+    let dollar = from.dollar == to.dollar;
+    let max_unbounded = if from.backtracks || to.backtracks {
+        1
+    } else {
+        usize::MAX
+    };
+    if !pattern.is_ascii() || pattern.len() > MAX_PATTERN {
+        return false;
+    }
+    let mut unbounded = 0usize;
+    let mut repeats = 0;
+    let b = pattern.as_bytes();
+    let mut prev = Prev::Start;
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        prev = match c {
+            b'\\' => match b.get(i + 1) {
+                Some(n) if META.contains(n) => {
+                    i += 1;
+                    Prev::Atom
+                }
+                _ => return false,
+            },
+            b'^' => Prev::Anchor,
+            b'$' if dollar => Prev::Anchor,
+            b'.' if any_char => Prev::Atom,
+            b'|' => Prev::Start,
+            b'(' => {
+                if b.get(i + 1) == Some(&b'?') {
+                    return false;
+                }
+                depth += 1;
+                Prev::Start
+            }
+            b')' => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+                Prev::Group
+            }
+            b'[' => {
+                let (negated, start) = match b.get(i + 1) {
+                    Some(b'^') if any_char => (true, i + 2),
+                    _ => (false, i + 1),
+                };
+                let Some(len) = bracket(&b[start..]) else {
+                    return false;
+                };
+                i += len + usize::from(negated) + 1;
+                Prev::Atom
+            }
+            b'?' if prev == Prev::Atom => Prev::Quantifier,
+            b'*' | b'+' if prev == Prev::Atom => {
+                unbounded += 1;
+                Prev::Quantifier
+            }
+            b'{' if prev == Prev::Atom => {
+                let Some((len, max)) = bound(&b[i + 1..]) else {
+                    return false;
+                };
+                match max {
+                    None => unbounded += 1,
+                    Some(n) => repeats += n,
+                }
+                i += len + 1;
+                Prev::Quantifier
+            }
+            c if c.is_ascii_alphanumeric() || LITERAL.contains(&c) => Prev::Atom,
+            _ => return false,
+        };
+        i += 1;
+    }
+    depth == 0 && unbounded <= max_unbounded && repeats <= MAX_REPEATS
+}
+
+/// The length of a bracket expression's items and its closing `]` (`b` starts after the `[`,
+/// or after `[^`): letters, digits and ranges within one of `a-z`, `A-Z`, `0-9`; None for
+/// anything else.
+fn bracket(b: &[u8]) -> Option<usize> {
+    let kind = |c: u8| {
+        if c.is_ascii_lowercase() {
+            Some(0)
+        } else if c.is_ascii_uppercase() {
+            Some(1)
+        } else if c.is_ascii_digit() {
+            Some(2)
+        } else {
+            None
+        }
+    };
+    let mut i = 0;
+    loop {
+        let c = *b.get(i)?;
+        if c == b']' {
+            return (i > 0).then_some(i);
+        }
+        let k = kind(c)?;
+        if b.get(i + 1) == Some(&b'-') {
+            let hi = *b.get(i + 2)?;
+            if kind(hi) != Some(k) || hi < c {
+                return None;
+            }
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// The length of a bound's `m`, `m,` or `m,n` and its closing `}` (`b` starts after the `{`),
+/// `m <= n <= MAX_REPEAT`, and its largest count (None for `m,`); None for anything else.
+fn bound(b: &[u8]) -> Option<(usize, Option<u32>)> {
+    let len = b.iter().position(|&c| c == b'}')?;
+    let text = std::str::from_utf8(&b[..len]).ok()?;
+    let count = |s: &str| -> Option<u32> {
+        if s.is_empty() || !s.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        s.parse::<u32>().ok().filter(|&n| n <= MAX_REPEAT)
+    };
+    match text.split_once(',') {
+        None => count(text).map(|m| (len, Some(m))),
+        Some((m, "")) => count(m).map(|_| (len, None)),
+        Some((m, n)) => {
+            let (m, n) = (count(m)?, count(n)?);
+            (m <= n).then_some((len, Some(n)))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::semantics::{DUCKDB, HANA};
+
+    #[test]
+    fn a_flavour_with_itself_allows_what_it_shares() {
+        let re2 = &DUCKDB.regex;
+        let pcre = &HANA.regex;
+        for p in ["a.b", "a[^x]b", "a$", "a+b*"] {
+            assert!(portable(p, re2, re2), "{p}");
+            assert!(!portable(p, re2, pcre), "{p}");
+        }
+        assert!(portable("a.b$", pcre, pcre));
+        assert!(!portable("a+b*", pcre, pcre));
+        assert!(!portable("[^]", re2, re2));
+        assert!(!portable("\\d", re2, re2));
+    }
+}

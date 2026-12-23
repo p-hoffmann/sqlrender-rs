@@ -1,45 +1,61 @@
+//! `regexp_matches` (the source's regular expression match) as the target's: see "Regular
+//! expressions". [`portable_regex`] stays for the tests that compare it with the pair's rule
+//! (`Pair::regex`).
+
+#![allow(dead_code)]
+
 use super::build::predicate;
 use super::scope::{Clause, Scope};
-use super::types::Class;
-use super::{unsupported, Result};
+use super::Result;
+use crate::engine::semantics::FnId;
+use crate::engine::types::Operand;
 use polyglot_sql::expressions::{Literal, RegexOptions, RegexpFunc};
-use polyglot_sql::{DialectType, Expression};
+use polyglot_sql::Expression;
 
 impl Scope<'_, '_> {
-    /// `regexp_matches(s, pattern[, options])` as `s LIKE_REGEXPR pattern [FLAG 'i']`: see
-    /// "Regular expressions".
+    /// `name(s, pattern[, options])`, the source's regular expression match, as the target's
+    /// (`s LIKE_REGEXPR pattern [FLAG 'i']`): see "Regular expressions".
     pub(super) fn regexp_matches(
         &self,
         args: Vec<Expression>,
         clause: Clause,
-    ) -> Result<(Expression, Class)> {
+        name: &str,
+    ) -> Result<(Expression, Operand)> {
         let mut args = args.into_iter();
-        let this = self.text(
-            args.next().expect("two or three arguments"),
-            clause,
-            "regexp_matches",
-        )?;
+        let this = self.text(args.next().expect("two or three arguments"), clause, name)?;
         let pattern = args.next().expect("two or three arguments");
+        let options = || {
+            self.tr
+                .decline(format_args!("{name} options other than 'c' or 'i'"))
+        };
         let case_insensitive = match args.next() {
             None => false,
             Some(Expression::Literal(l)) => match l.as_ref() {
                 Literal::String(o) if o == "c" => false,
                 Literal::String(o) if o == "i" => true,
-                _ => return unsupported("DuckDB regexp_matches options other than 'c' or 'i'"),
+                _ => return options(),
             },
-            Some(_) => return unsupported("DuckDB regexp_matches options other than 'c' or 'i'"),
+            Some(_) => return options(),
         };
+        let pair = self.tr.pair;
         let portable = matches!(&pattern, Expression::Literal(l)
-            if matches!(l.as_ref(), Literal::String(p) if portable_regex(p)));
-        if !portable {
-            return unsupported(
-                "DuckDB regexp_matches pattern other than a literal of the portable subset",
-            );
-        }
+            if matches!(l.as_ref(), Literal::String(p)
+                if pair.regex(p, case_insensitive).agrees()));
+        let target = pair
+            .to
+            .functions
+            .iter()
+            .find(|f| f.id == FnId::RegexpMatch)
+            .and_then(|f| f.names.first());
+        let (true, Some(target)) = (portable, target) else {
+            return self.tr.decline(format_args!(
+                "{name} pattern other than a literal of the portable subset"
+            ));
+        };
         predicate(Expression::RegexpLike(Box::new(RegexpFunc {
             options: Some(RegexOptions {
-                source_dialect: Some(DialectType::HANA),
-                source_name: "LIKE_REGEXPR".to_string(),
+                source_dialect: Some(self.tr.plan.to.base),
+                source_name: target.to_string(),
                 negated: false,
                 start: None,
                 occurrence: None,
@@ -67,7 +83,7 @@ impl Scope<'_, '_> {
 /// BMP is one code point on DuckDB and two UTF-16 units on HANA), `$` (HANA's also matches
 /// before a final newline), other escapes (`\d`, `\b`, `\p{…}`, backreferences), lookaround,
 /// inline options, and lazy (`*?`) or possessive (`*+`) quantifiers.
-pub(super) fn portable_regex(pattern: &str) -> bool {
+pub(crate) fn portable_regex(pattern: &str) -> bool {
     #[derive(PartialEq, Clone, Copy)]
     enum Prev {
         /// The start of the pattern, a group or an alternative.

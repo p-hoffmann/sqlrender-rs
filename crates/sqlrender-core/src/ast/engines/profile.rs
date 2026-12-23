@@ -4,6 +4,7 @@
 use crate::ast::profile::TempStrategy;
 #[cfg(feature = "sqlrender")]
 use crate::ast::{TextTransform, Transform};
+use crate::engine::semantics::EngineSemantics;
 use crate::engine::Engine;
 use polyglot_sql::DialectType;
 
@@ -24,6 +25,9 @@ pub(crate) struct EngineProfile {
     /// The engine as a source: how its SQL is read and where it translates to. `None` for an
     /// engine whose SQL is not read yet.
     pub source: Option<SourceSide>,
+    /// What the engine's SQL means, for `Exact` mode. `None` for an engine whose facts no
+    /// probes pin yet.
+    pub semantics: Option<&'static EngineSemantics>,
 }
 
 /// Everything the translator knows about reading one engine's SQL.

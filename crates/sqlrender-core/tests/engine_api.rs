@@ -378,10 +378,10 @@ fn options_have_one_param_style() {
 
 #[test]
 fn capabilities_follow_the_routes() {
-    let caps = |compatible, preserving, exact| Capabilities {
-        compatible,
-        preserving,
-        exact,
+    let caps = |compatible, preserving, exact| (compatible, preserving, exact);
+    let capabilities = |from, to| {
+        let c: Capabilities = capabilities(from, to);
+        (c.compatible, c.preserving, c.exact)
     };
     assert_eq!(
         capabilities(Engine::SqlServer, Engine::PostgreSql),
