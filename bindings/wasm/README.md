@@ -11,7 +11,8 @@ translate("SELECT TOP 10 * FROM t;", "postgresql"); // "SELECT * FROM t LIMIT 10
 
 `translate(sql, target, options?)` takes `{ tempEmulationSchema?, sessionId? }`.
 `translateFrom(sql, source, target, options?)` reads `"sql server"` (OHDSI, as `translate`) or
-`"hana"` and also takes `schemaPlaceholders` (`{ SCHEMA: "cdm" }` for `$$SCHEMA$$`),
+`"hana"` (`"duckdb"`, `"postgresql"` and `"oracle"` are valid sources too, but throw `Unsupported`:
+their translations are Exact, through `translateBetween`) and also takes `schemaPlaceholders` (`{ SCHEMA: "cdm" }` for `$$SCHEMA$$`),
 `paramStyle` (`"question"` | `"dollar"`) and `paramTypes` (`"text"` | `"number"` | `"date"` |
 `"timestamp"` | `"binary"`, per `?` in order; a `"binary"` value such as a Node `Buffer` is
 never cast); a wrong value, an unknown option name or a `Map` for `schemaPlaceholders` throws

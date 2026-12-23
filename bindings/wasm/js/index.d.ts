@@ -14,8 +14,12 @@ export interface TranslateOptions {
   paramTypes?: Array<"text" | "number" | "date" | "timestamp" | "binary">;
 }
 
-/** The dialects `translateFrom` reads. */
-export type SourceDialect = "sql server" | "hana";
+/**
+ * The dialects `translateFrom` reads. Only `"sql server"` (OHDSI SQL) and `"hana"` translate to
+ * the targets `supportedDialects()` lists; `"duckdb"`, `"postgresql"` and `"oracle"` input
+ * throws `Unsupported` there (their translations are Exact: `translateBetween`).
+ */
+export type SourceDialect = "sql server" | "hana" | "duckdb" | "postgresql" | "oracle";
 
 export type ErrorKind =
   | "UnknownDialect"

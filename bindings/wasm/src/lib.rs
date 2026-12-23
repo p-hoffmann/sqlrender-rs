@@ -605,9 +605,10 @@ pub fn translate_raw(sql: &str, target: &str, options: JsValue) -> Result<String
     translate_with(sql, "sql server", target, &options, true)
 }
 
-/// Translates `sql` written in `source` (`"sql server"`, `"hana"` or `"duckdb"`) into `target`.
-/// `"duckdb"` input throws `Unsupported` for every known target: it translates to HANA only,
-/// through the Rust API's `translate_duckdb_to_hana`, which needs a HANA catalog.
+/// Translates `sql` written in `source` (`"sql server"`, `"hana"`, `"duckdb"`, `"postgresql"` or
+/// `"oracle"`) into `target`. `"duckdb"`, `"postgresql"` and `"oracle"` input throws
+/// `Unsupported` for every known target: their translations are Exact, which needs the target's
+/// catalog (the Rust API's `translate_duckdb_to_hana`, `translate_between`).
 #[wasm_bindgen(js_name = translateFromRaw)]
 pub fn translate_from_raw(
     sql: &str,
