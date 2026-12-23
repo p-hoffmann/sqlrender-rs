@@ -740,6 +740,11 @@ impl Scope<'_, '_> {
         if self.tr.pair.arith_fails_on_target(&l) || self.tr.pair.arith_fails_on_target(&r) {
             return self.tr.declined(self.tr.pair.narrow_arith_message());
         }
+        // Of integers whose overflow may differ, with the pair's own reason (`Pair::arithmetic`).
+        let pair = self.tr.pair;
+        if pair.declines_for_overflow(&pair.arithmetic(arith, &l, &r, true)) {
+            return self.tr.declined(pair.overflow_message());
+        }
         let Some(result) = self.arithmetic_result(arith, &l, &r) else {
             return self.tr.decline(format_args!(
                 "arithmetic on {:?} and {:?}",
@@ -1090,7 +1095,11 @@ impl Scope<'_, '_> {
                     return self.tr.declined(pair.negative_zero_message());
                 }
                 let int = source_is(&op, |n| matches!(n, NType::Int { .. }));
-                if (!int && !literal) || !pair.negate(&op, literal).agrees() {
+                let negated = pair.negate(&op, literal);
+                if int && pair.declines_for_overflow(&negated) {
+                    return self.tr.declined(pair.overflow_message());
+                }
+                if (!int && !literal) || !negated.agrees() {
                     return self.tr.decline(format_args!("unary - of {:?}", class(&op)));
                 }
                 Ok((
@@ -1345,6 +1354,16 @@ impl Scope<'_, '_> {
         // is not written: the target's own cast to text is (`Rewrite::CastDst`), which holds
         // the whole text, where a length may cut it on the target.
         let sized = matches!(text_length, Some(Some(_)));
+        // A narrowing cast of an integer whose overflow may differ, with the pair's own reason.
+        if let Some(to) = &to {
+            if self
+                .tr
+                .pair
+                .declines_for_overflow(&self.tr.pair.cast(&from, to))
+            {
+                return self.tr.declined(self.tr.pair.overflow_message());
+            }
+        }
         let written = to.and_then(|to| match (self.tr.pair.cast(&from, &to), &own) {
             (v, _) if !v.agrees() => None,
             (_, Some(_)) => written_type(&to).map(|t| (t, to)),

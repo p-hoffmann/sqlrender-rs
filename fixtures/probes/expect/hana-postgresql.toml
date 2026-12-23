@@ -170,17 +170,17 @@
 "regexp-non-ascii-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-column-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-date" = { declines = "HANA LIKE_REGEXPR of Date" }
-"alias-order-by-expression-shadow" = { declines = "HANA ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
-"alias-order-by-expression-no-column" = { declines = "HANA ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-expression-shadow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-order-by-expression-no-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 "alias-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "alias-group-by-aggregate" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
-"alias-having-shadows-column" = { declines = "HANA HAVING name of a select-list alias" }
+"alias-having-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 "alias-having-alias" = { declines = "HANA HAVING name of a select-list alias" }
 "alias-derived-text-order" = { declines = "HANA ORDER BY Text" }
 "alias-twice" = { declines = "HANA select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "HANA GROUP BY or ORDER BY alias of an aggregate or window function" }
 "regexp-two-unbounded" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
-"alias-order-by-star" = { declines = "HANA ORDER BY name of a select-list alias that a column of * also has (ambiguous)" }
+"alias-order-by-star" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 "inner-order-text" = { declines = "HANA ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
 "inner-order-join-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
@@ -331,7 +331,7 @@
 "param-group-by-expression" = { declines = "HANA parameter in a GROUP BY item" }
 "param-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "cast-bigint-to-integer-bounds" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
-"cast-integer-to-tinyint-range" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"TINYINT\", parameters: [] } } (conversions differ)" }
+"cast-integer-to-tinyint-range" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 "text-int-cast-canonical" = { declines = "HANA CAST of Text to" }
 "text-bigint-cast-canonical" = { declines = "HANA CAST of Text to" }
 "text-smallint-cast-canonical" = { declines = "HANA CAST of Text to" }
@@ -357,6 +357,25 @@
 "int-divide-by-negative-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
 "string-literal-item" = { declines = "HANA literal or NULL as a select-list item" }
 "regexp-other-option" = { declines = "HANA LIKE_REGEXPR FLAG other than 'i'" }
+"full-join-twice" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"integer-arithmetic" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"cast-varchar-int-date" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-order-by-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-group-by-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-derived-limit" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-distinct-order-by" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-order-by-parenthesised" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"inner-order-derived-where" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"inner-order-nested" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-int-arithmetic" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-int-near-overflow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-bigint-near-overflow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-tinyint-sum" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-int-negate" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-order-by-alias" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-window-partition" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-hoisted-inner-order" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"cast-integer-to-smallint-bounds" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 
 [target-error]
 

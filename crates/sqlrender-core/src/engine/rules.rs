@@ -19,7 +19,8 @@ use super::overrides::{for_pair, Condition, OverrideConstruct, OverrideRule, Pai
 use super::regex;
 use super::semantics::{
     AliasRule, AvgRule, CaseMap, CommaJoin, DivByZero, Edge, EngineSemantics, Escape, FnId,
-    FnResult, FunctionFact, IntDivision, RegexCi, Rounding, TextEquality, TextOrder, TextToInt,
+    FnResult, FunctionFact, IntDivision, Overflow, RegexCi, Rounding, TextEquality, TextOrder,
+    TextToInt,
 };
 use super::types::{NType, Operand, Typed, View};
 use super::Engine;
@@ -577,9 +578,10 @@ impl Pair {
     /// operands numbers that compute alike ([`computes`](Pair::computes)) and compare alike;
     /// where one engine keeps -0.0 and the other does not, no float `*` but by a positive
     /// integer literal and no `/` but of an integer by one; an integer `/` cast to `DOUBLE` on
-    /// the target where the source divides integers so. Integers the source divides as
-    /// `DOUBLE`s are not computed in their own types: they need only be the same value on
-    /// both (a HANA `TINYINT` the view widens, divided by `2`).
+    /// the target where the source divides integers so; an integer `+`, `-` or `*` only where
+    /// an overflow gives the same ([`overflows_alike`](Pair::overflows_alike)). Integers the
+    /// source divides as `DOUBLE`s are not computed in their own types: they need only be the
+    /// same value on both (a HANA `TINYINT` the view widens, divided by `2`).
     pub fn arithmetic(
         &self,
         op: ArithOp,
@@ -630,6 +632,9 @@ impl Pair {
                     "{} arithmetic on integers ({} computes them as NUMBER, {} in fixed widths)",
                     self.from.display, self.from.display, self.to.display
                 ))
+            }
+            ArithOp::Add | ArithOp::Sub | ArithOp::Mul if is_int(&s) && !self.overflows_alike() => {
+                declines(self.overflow_message())
             }
             ArithOp::Add | ArithOp::Sub => Verdict::Agrees,
             ArithOp::Mul if is_float(&s) && zero_differs && !b_positive_int_literal => {
@@ -685,6 +690,41 @@ impl Pair {
         !self.from.numeric.fixed_width_ints && self.to.numeric.fixed_width_ints
     }
 
+    /// Whether an integer `+`, `-`, `*`, unary `-` or narrowing `CAST` whose result leaves its
+    /// type gives the same on both engines (`Numeric::overflow`): the source fails (a source
+    /// error, whatever the target gives, is the error policy), or both engines do the same
+    /// verified thing. Where the source's overflow is unverified, or differs from the target's,
+    /// the source may return a value where the target fails or returns another.
+    pub(crate) fn overflows_alike(&self) -> bool {
+        match (self.from.numeric.overflow, self.to.numeric.overflow) {
+            (Overflow::Error, _) => true,
+            (Overflow::Unverified, _) => false,
+            (f, t) => f == t,
+        }
+    }
+
+    /// The message of an integer computation or narrowing `CAST` that may leave its type where
+    /// the engines' overflow differs or is unverified ([`overflows_alike`](Pair::overflows_alike)).
+    pub(crate) fn overflow_message(&self) -> String {
+        let name = |o: Overflow| match o {
+            Overflow::Error => "an error",
+            Overflow::Widens => "a wider integer",
+            Overflow::Unverified => "unverified",
+        };
+        let (f, t) = (self.from.display, self.to.display);
+        format!(
+            "{f} integer arithmetic or narrowing CAST (an integer past its type is {} on {f}, {} \
+             on {t})",
+            name(self.from.numeric.overflow),
+            name(self.to.numeric.overflow)
+        )
+    }
+
+    /// Whether `v` declines for the overflow alone ([`overflow_message`](Pair::overflow_message)).
+    pub(crate) fn declines_for_overflow(&self, v: &Verdict) -> bool {
+        matches!(v, Verdict::Declines(m) if *m == self.overflow_message())
+    }
+
     /// A `CAST` to the common type `to` (`SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE PRECISION`):
     /// where the source spells that type as another it knows (Oracle's `INTEGER` and `SMALLINT`
     /// are `NUMBER(38)`, its `DOUBLE PRECISION` a decimal float), its cast gives that type,
@@ -723,7 +763,9 @@ impl Pair {
     }
 
     /// Unary `-` of `a` (`literal` when it is a numeric literal): a number that computes alike,
-    /// not a float (but a literal) where one engine keeps -0.0 and the other does not.
+    /// not a float (but a literal) where one engine keeps -0.0 and the other does not, not an
+    /// integer (but a literal) where an overflow may differ
+    /// ([`overflows_alike`](Pair::overflows_alike)).
     pub fn negate(&self, a: &Operand, literal: bool) -> Verdict {
         let no = || declines(format!("{} unary - of {:?}", self.from.display, class(a)));
         let Operand::Typed(t) = a else {
@@ -738,6 +780,10 @@ impl Pair {
         let zero_differs = self.from.numeric.signed_zero != self.to.numeric.signed_zero;
         match (&t.src, &dst) {
             (NType::Int { .. }, NType::Int { .. }) if self.source_unbounded_ints() => no(),
+            // A literal's negation is within its type.
+            (NType::Int { .. }, NType::Int { .. }) if !literal && !self.overflows_alike() => {
+                declines(self.overflow_message())
+            }
             (NType::Int { .. }, NType::Int { .. }) => Verdict::Agrees,
             (NType::Decimal { .. }, NType::Decimal { .. }) if literal => Verdict::Agrees,
             (NType::Float { .. }, NType::Float { .. }) if literal || !zero_differs => {
@@ -755,8 +801,9 @@ impl Pair {
     /// where the target has a type equal to `to` (one of its `EngineSemantics::types`):
     ///
     /// - to a signed integer of at least 16 bits, from an integer that is the same value on
-    ///   both (a value beyond `to` fails on the source: the error policy); not to an unsigned
-    ///   or 8-bit one, whose failures on the two engines are unverified (`overflow`); from a
+    ///   both, a narrower one only where a value beyond `to` fails on the source (the error
+    ///   policy: [`overflows_alike`](Pair::overflows_alike)); not to an unsigned or 8-bit one,
+    ///   whose failures on the two engines are unverified (`overflow`); from a
     ///   float only where both engines convert floats to integers alike (verified);
     /// - to a 64-bit float, from an integer or a float (each engine rounds to the nearest
     ///   `DOUBLE`), or from a decimal where both engines round it correctly; never to a 32-bit
@@ -799,8 +846,14 @@ impl Pair {
         match to {
             NType::Int { bits, signed: true } if *bits >= 16 && same => match (&t.src, &dst) {
                 // A value beyond `to` fails on the source only where its integers are of fixed
-                // widths (`Numeric::fixed_width_ints`).
+                // widths (`Numeric::fixed_width_ints`) and its overflow is an error
+                // (`overflows_alike`).
                 (NType::Int { .. }, NType::Int { .. }) if self.source_unbounded_ints() => no(),
+                (NType::Int { .. }, NType::Int { .. })
+                    if !t.src.range_within(to) && !self.overflows_alike() =>
+                {
+                    declines(self.overflow_message())
+                }
                 (NType::Int { .. }, NType::Int { .. }) => Verdict::Agrees,
                 (NType::Float { .. }, NType::Float { .. })
                     if self.from.numeric.float_to_int == self.to.numeric.float_to_int

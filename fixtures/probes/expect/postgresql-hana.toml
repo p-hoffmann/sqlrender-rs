@@ -173,15 +173,15 @@
 "regexp-column-pattern" = { declines = "PostgreSQL regexp_like expression (no verified HANA mapping)" }
 "regexp-other-option" = { declines = "PostgreSQL regexp_like options other than 'c' or 'i'" }
 "regexp-date" = { declines = "PostgreSQL regexp_like expression (no verified HANA mapping)" }
-"alias-order-by-expression-no-column" = { declines = "PostgreSQL GROUP BY or ORDER BY expression with a select-list alias" }
+"alias-order-by-expression-no-column" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
 "alias-group-by-aggregate" = { declines = "PostgreSQL GROUP BY or ORDER BY alias of an aggregate or window function" }
-"alias-having-shadows-column" = { declines = "PostgreSQL HAVING name of a select-list alias" }
+"alias-having-shadows-column" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
 "alias-having-alias" = { declines = "PostgreSQL HAVING name of a select-list alias" }
 "alias-derived-text-order" = { declines = "PostgreSQL ORDER BY Text" }
 "alias-twice" = { declines = "PostgreSQL select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "PostgreSQL GROUP BY or ORDER BY alias of an aggregate or window function" }
 "regexp-two-unbounded" = { declines = "PostgreSQL regexp_like expression (no verified HANA mapping)" }
-"alias-order-by-star" = { declines = "PostgreSQL ORDER BY name of a select-list alias that a column of * also has (ambiguous)" }
+"alias-order-by-star" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
 "inner-order-text" = { declines = "PostgreSQL ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
 "inner-order-join-reader" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
@@ -355,6 +355,28 @@
 "text-order-ascii" = { declines = "PostgreSQL ORDER BY Text" }
 "decimal-output-round-fewer-digits" = { declines = "(no verified HANA mapping)" }
 "string-literal-item" = { declines = "PostgreSQL literal or NULL as a select-list item" }
+"full-join-twice" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"integer-arithmetic" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"cast-varchar-int-date" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"alias-order-by-shadows-column" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"alias-group-by-shadows-column" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"alias-derived-limit" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"alias-distinct-order-by" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"alias-order-by-parenthesised" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"inner-order-derived-where" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"inner-order-nested" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"param-int-arithmetic" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"param-int-near-overflow" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"param-bigint-near-overflow" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"param-tinyint-sum" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"param-int-negate" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"param-order-by-alias" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"param-window-partition" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"param-hoisted-inner-order" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"cast-integer-to-smallint-bounds" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"alias-order-by-expression-shadow" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"alias-group-by-alias" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
+"cast-integer-to-tinyint-range" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, unverified on HANA)" }
 
 [target-error]
 

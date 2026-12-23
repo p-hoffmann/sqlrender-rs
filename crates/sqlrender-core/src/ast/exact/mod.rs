@@ -293,9 +293,12 @@
 //! difference. The reverse is not exact: where the target fails on values that are ordinary
 //! for the type and the source returns one, the pair declines (the target's
 //! `narrow_arith_fails_bits`: arithmetic on a type the target computes in, failing past it,
-//! as `Pair::computes` declines it on a type the target holds fewer values of). Only trex's
-//! topology falls back to the source on a target error; the engine API has no fallback for
-//! run-time errors.
+//! as `Pair::computes` declines it on a type the target holds fewer values of). An integer
+//! `+`, `-`, `*`, unary `-` (but of a literal) or narrowing `CAST` translates only where its
+//! result past the type is an error on the source (or the same on both): a source whose
+//! integer overflow is unverified (HANA's "may widen") declines it (`Pair::overflows_alike`).
+//! Only trex's topology falls back to the source on a target error; the engine API has no
+//! fallback for run-time errors.
 //!
 //! HANA's `CAST(DECIMAL AS DOUBLE)` is not correctly rounded: for a decimal of more than 17
 //! significant digits it may differ by one unit in the last place from trex's scan, which

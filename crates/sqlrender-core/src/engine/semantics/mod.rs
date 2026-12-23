@@ -292,7 +292,9 @@ pub struct Numeric {
     pub int_div: IntDivision,
     /// Whether a computation keeps -0.0.
     pub signed_zero: SignedZero,
-    /// An integer result past its type.
+    /// An integer result past its type (`+`, `-`, `*`, unary `-`, a narrowing `CAST`): where
+    /// the source's is not an error and differs from the target's or is unverified, the walker
+    /// declines those (`Pair::overflows_alike`).
     pub overflow: Overflow,
     /// The widest integers (in bits) whose `+`, `-`, `*` and unary `-` the engine computes in
     /// the operands' own type, raising an error where the result leaves it, on values that are
@@ -815,7 +817,14 @@ mod tests {
             assert_eq!(DUCKDB.engine, Engine::DuckDb);
         }
         for s in ENTRIES {
-            assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
+            // DuckDB's integer overflow is an error (the error policy rests on it); every other
+            // engine's is unverified, so their integer arithmetic declines (`overflows_alike`).
+            let overflow = if s.engine == Engine::DuckDb {
+                Overflow::Error
+            } else {
+                Overflow::Unverified
+            };
+            assert_eq!(s.numeric.overflow, overflow, "{}", s.display);
             assert_eq!(
                 s.numeric.float_to_int,
                 FloatToInt::Unverified,

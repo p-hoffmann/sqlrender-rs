@@ -368,9 +368,9 @@ mod gaps {
     #[test]
     fn gap_alias_readings() {
         for sql in [
-            r#"SELECT "PERSON_ID", -"YEAR_OF_BIRTH" AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH" + 0"#,
-            r#"SELECT *, -"YEAR_OF_BIRTH" AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH""#,
-            r#"SELECT "YEAR_OF_BIRTH" * 0 AS "Z", COUNT(*) FROM "CDM"."PERSON" GROUP BY "Z""#,
+            r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS BIGINT) AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH" + 0"#,
+            r#"SELECT *, CAST("YEAR_OF_BIRTH" AS BIGINT) AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH""#,
+            r#"SELECT CAST("YEAR_OF_BIRTH" AS BIGINT) AS "Z", COUNT(*) FROM "CDM"."PERSON" GROUP BY "Z""#,
         ] {
             match walked(sql, ParamStyle::Question) {
                 Err(TranslateError::Unsupported { construct, .. }) => {
@@ -386,13 +386,14 @@ mod gaps {
         walked(bare, ParamStyle::Question).unwrap_or_else(|e| panic!("{bare}: {e:?}"));
     }
 
-    /// HANA's reader keeps a `CAST` to `INTEGER` (`param-int-edges`), `SMALLINT`, `TINYINT`
+    /// HANA's reader keeps a `CAST` to `INTEGER` (`param-int-edges`), `BIGINT`, `TINYINT`
     /// or `NVARCHAR(n)` in HANA's own spelling: read by HANA's type facts and written as the
-    /// common type, a text only with a size that holds the operand's text whole.
+    /// common type, a text only with a size that holds the operand's text whole (a narrowing
+    /// one, such as to `SMALLINT`, declines: `gap_integer_overflow`).
     #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_cast_types() {
-        let cast = r#"SELECT "PERSON_ID", CAST(? AS INTEGER) AS "MN", CAST("YEAR_OF_BIRTH" AS SMALLINT) AS "S" FROM "CDM"."PERSON""#;
+        let cast = r#"SELECT "PERSON_ID", CAST(? AS INTEGER) AS "MN", CAST("YEAR_OF_BIRTH" AS BIGINT) AS "S" FROM "CDM"."PERSON""#;
         let t = walked(cast, ParamStyle::Question).unwrap_or_else(|e| panic!("{cast}: {e:?}"));
         assert_eq!(t.binds, [0]);
         let text = r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS NVARCHAR(5000)) AS "Y" FROM "CDM"."PERSON""#;
@@ -534,6 +535,46 @@ mod gaps {
         }
         let plain = r#"SELECT "TI" FROM "CDM"."SMALL" WHERE "TI" > 1"#;
         walked(plain, ParamStyle::Question).unwrap_or_else(|e| panic!("{plain}: {e:?}"));
+    }
+
+    /// HANA's integer overflow is unverified ("may widen"), DuckDB's an error: an integer `+`,
+    /// `-`, `*`, unary `-` (but of a literal) or narrowing `CAST` that HANA computes past its
+    /// type may return a value where DuckDB fails (`Numeric::overflow`, read through
+    /// `Pair::overflows_alike`), so HANA → DuckDB declines it; a widening `CAST`, a negated
+    /// literal and DuckDB → DuckDB (an error on the source either way) still translate.
+    #[cfg(feature = "engine-hana")]
+    #[test]
+    fn gap_integer_overflow() {
+        let message = "HANA integer arithmetic or narrowing CAST (an integer past its type is \
+                       unverified on HANA, an error on DuckDB)";
+        for sql in [
+            r#"SELECT "PERSON_ID" + 1 AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT "YEAR_OF_BIRTH" - "YEAR_OF_BIRTH" AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT "PERSON_ID" * 2 AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT -"YEAR_OF_BIRTH" AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT CAST("PERSON_ID" AS INTEGER) AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT CAST("YEAR_OF_BIRTH" AS SMALLINT) AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" + 1 > 2000"#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert_eq!(construct, message, "{sql}")
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        for sql in [
+            r#"SELECT CAST("YEAR_OF_BIRTH" AS BIGINT) AS "W" FROM "CDM"."PERSON""#,
+            r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" > -1"#,
+        ] {
+            walked(sql, ParamStyle::Question).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+        let same = plan_of(Engine::DuckDb, Engine::DuckDb);
+        let sql =
+            "SELECT person_id + 1 AS p, -year_of_birth AS y, CAST(person_id AS INTEGER) AS i \
+                   FROM cdm.person";
+        super::super::translate(sql, &same, &options(ParamStyle::Dollar))
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
     }
 
     /// The source's `NULL` order is written where the target would sort them otherwise: between

@@ -118,7 +118,7 @@
 "timestamp-cast-date-diff" = { declines = "PostgreSQL extract expression (no verified DuckDB mapping)" }
 "boolean-min-max" = { declines = "PostgreSQL min of Boolean" }
 "signed-zero-negate" = { declines = "PostgreSQL unary - of Double" }
-"signed-zero-integer-by-literal" = { declines = "PostgreSQL function nullif (no verified DuckDB mapping)" }
+"signed-zero-integer-by-literal" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
 "regexp-literal" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
 "regexp-literal-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
 "regexp-option-c" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
@@ -164,9 +164,9 @@
 "regexp-column-pattern" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
 "regexp-other-option" = { declines = "PostgreSQL regexp_like options other than 'c' or 'i'" }
 "regexp-date" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
-"alias-order-by-expression-no-column" = { declines = "PostgreSQL GROUP BY or ORDER BY expression with a select-list alias" }
+"alias-order-by-expression-no-column" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
 "alias-group-by-aggregate" = { declines = "PostgreSQL GROUP BY or ORDER BY alias of an aggregate or window function" }
-"alias-having-shadows-column" = { declines = "PostgreSQL HAVING name of a select-list alias" }
+"alias-having-shadows-column" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
 "alias-having-alias" = { declines = "PostgreSQL HAVING name of a select-list alias" }
 "alias-derived-text-order" = { declines = "PostgreSQL ORDER BY Text" }
 "alias-twice" = { declines = "PostgreSQL select-list alias used for more than one item" }
@@ -346,6 +346,28 @@
 "text-order-ascii" = { declines = "PostgreSQL ORDER BY Text" }
 "decimal-output-round-fewer-digits" = { declines = "(no verified DuckDB mapping)" }
 "string-literal-item" = { declines = "PostgreSQL literal or NULL as a select-list item" }
+"full-join-twice" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"integer-arithmetic" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"cast-varchar-int-date" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"alias-order-by-shadows-column" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"alias-group-by-shadows-column" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"alias-derived-limit" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"alias-distinct-order-by" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"alias-order-by-parenthesised" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"inner-order-derived-where" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"inner-order-nested" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"param-int-arithmetic" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"param-int-near-overflow" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"param-bigint-near-overflow" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"param-tinyint-sum" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"param-int-negate" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"param-order-by-alias" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"param-window-partition" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"param-hoisted-inner-order" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"cast-integer-to-smallint-bounds" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"alias-order-by-expression-shadow" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"alias-group-by-alias" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
+"cast-integer-to-tinyint-range" = { declines = "PostgreSQL integer arithmetic or narrowing CAST (an integer past its type is unverified on PostgreSQL, an error on DuckDB)" }
 
 [target-error]
 
