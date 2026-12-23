@@ -711,10 +711,10 @@ mod cells {
     #[test]
     fn oracle_forms() {
         use super::common::probe::exec_oracle::{
-            catalog_type, created_table, markers, oracle_cell, oracle_config, spelled,
+            catalog_type, created_table, exact_floats, markers, oracle_cell, oracle_config, spelled,
         };
         use oracle_rs::types::{OracleDate, OracleNumber};
-        use oracle_rs::Value;
+        use oracle_rs::{OracleType, Value};
         assert_eq!(
             markers(
                 "SELECT ?, '?', \"b?\" -- ?\n, ? /* ? */ FROM t WHERE x = 'it''s ?'",
@@ -741,16 +741,67 @@ mod cells {
             second: 0,
         });
         assert_eq!(
-            oracle_cell(&date),
+            oracle_cell(&date, OracleType::Date),
             Cell::Timestamp(s("2020-02-14 00:00:00.000000"))
         );
-        assert_eq!(oracle_cell(&Value::Integer(7)), Cell::Exact(s("7")));
+        // oracle-rs's query path: a NUMBER as its decimal text.
+        let n = |v: &str| oracle_cell(&Value::String(s(v)), OracleType::Number);
+        assert_eq!(n("7"), Cell::Exact(s("7")));
+        assert_eq!(n("-0.25"), Cell::Exact(s("-0.25")));
+        assert!(matches!(n(""), Cell::Other(_)));
         assert_eq!(
-            oracle_cell(&Value::Number(OracleNumber::new("1.5"))),
+            oracle_cell(&Value::String(s("7")), OracleType::Varchar),
+            Cell::Text(s("7"))
+        );
+        assert_eq!(
+            oracle_cell(&Value::Integer(7), OracleType::Number),
+            Cell::Exact(s("7"))
+        );
+        assert_eq!(
+            oracle_cell(&Value::Number(OracleNumber::new("1.5")), OracleType::Number),
             Cell::Exact(s("1.5"))
         );
-        assert_eq!(oracle_cell(&Value::Float(0.1)), Cell::Approx(s("0.1")));
-        assert_eq!(oracle_cell(&Value::Null), Cell::Null);
+        // A BINARY_DOUBLE as UTL_RAW.CAST_FROM_BINARY_DOUBLE's big-endian bits.
+        let bits = |x: f64| Value::Bytes(x.to_be_bytes().to_vec());
+        assert_eq!(
+            oracle_cell(&bits(0.1), OracleType::BinaryDouble),
+            Cell::Approx(s("0.1"))
+        );
+        assert_eq!(
+            oracle_cell(&bits(-0.0), OracleType::BinaryDouble),
+            Cell::Approx(s("-0.0"))
+        );
+        assert!(matches!(
+            oracle_cell(&Value::String(s("?")), OracleType::BinaryDouble),
+            Cell::Other(_)
+        ));
+        assert_eq!(
+            oracle_cell(
+                &Value::Bytes(2.5f32.to_be_bytes().to_vec()),
+                OracleType::BinaryFloat
+            ),
+            Cell::Approx(s("2.5"))
+        );
+        assert_eq!(
+            oracle_cell(&Value::String(s("\u{1}")), OracleType::Boolean),
+            Cell::Bool(true)
+        );
+        assert_eq!(oracle_cell(&Value::Null, OracleType::Number), Cell::Null);
+        assert_eq!(
+            exact_floats(
+                "SELECT id, f FROM t ORDER BY f",
+                &[OracleType::Number, OracleType::BinaryDouble]
+            ),
+            Some(s(
+                "WITH Q_ (C1, C2) AS (SELECT id, f FROM t ORDER BY f) SELECT C1, \
+                 UTL_RAW.CAST_FROM_BINARY_DOUBLE(C2) FROM (SELECT ROWNUM AS RN_, Q_.* FROM Q_) \
+                 ORDER BY RN_"
+            ))
+        );
+        assert_eq!(
+            exact_floats("SELECT id FROM t", &[OracleType::Number]),
+            None
+        );
         assert_eq!(
             catalog_type("NUMBER", Some(10), Some(0), None),
             "NUMBER(10,0)"

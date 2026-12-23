@@ -7,9 +7,11 @@
 //! A result's column types are oracle-rs's [`OracleType`](oracle_rs::OracleType) names
 //! (`Number`, `Varchar`, `Date`, …); a catalog's are composed from `ALL_TAB_COLUMNS`
 //! (`NUMBER(9,0)`, `NUMBER`, `VARCHAR2(50)`, `BINARY_DOUBLE`, `DATE`, `TIMESTAMP(6)`), the
-//! spelling `ORACLE`'s `column_type` reads. Values are read as oracle-rs decodes them
-//! ([`oracle_cell`]): a `NUMBER` with its digits, a `BINARY_DOUBLE` bit for bit, a `DATE` as
-//! the timestamp it is (Oracle's `DATE` holds a time of day), a `TIMESTAMP` to the microsecond.
+//! spelling `ORACLE`'s `column_type` reads. Values are read by their column's type
+//! ([`oracle_cell`]): a `NUMBER` with its digits, a `BINARY_DOUBLE` bit for bit (fetched as
+//! `RAW`, [`exact_floats`]), a `DATE` as the timestamp it is (Oracle's `DATE` holds a time of
+//! day), a `TIMESTAMP` to the microsecond. No statement cache: the seed drops and re-creates
+//! tables a cached cursor would still name.
 //!
 //! The seed (`seed/oracle.sql`) holds hana.sql's rows in Oracle's types; Oracle stores the empty
 //! text `''` as `NULL`, so its rows holding `''` hold `NULL`. The table of HANA-only types is
@@ -19,7 +21,7 @@
 use super::cells::{float, withheld, Cell};
 use super::format::{ParamType, Topology};
 use super::{Bound, Column, Executor, Rows, Table};
-use oracle_rs::{Config, Connection, Value};
+use oracle_rs::{ColumnInfo, Config, Connection, OracleType, Row, Value};
 use sqlrender_core::engine::Engine;
 use std::sync::{Mutex, MutexGuard};
 use tokio::runtime::Runtime;
@@ -179,30 +181,61 @@ pub fn timestamp_text(
         .then(|| format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}.{micros:06}"))
 }
 
-/// An Oracle value as oracle-rs decodes it, in its natural [`Cell`] form. A `DATE` is a
-/// [`Cell::Timestamp`] (it holds a time of day; one at midnight equals a date). A value not
+/// An Oracle value of a column of type `ty` as oracle-rs decodes it, in its natural [`Cell`]
+/// form. oracle-rs's query path gives a `NUMBER` as its decimal text ([`Value::String`]), which
+/// is a [`Cell::Exact`] here; a `BINARY_DOUBLE` or `BINARY_FLOAT` as the bytes of its IEEE bits
+/// ([`Value::Bytes`], the form [`exact_floats`] selects; its text form is lossy), which is a
+/// [`Cell::Approx`]; a `BOOLEAN` (23ai) as the text of its bytes, the last 1 for true. A `DATE`
+/// is a [`Cell::Timestamp`] (it holds a time of day; one at midnight equals a date). A value not
 /// modelled here (a time zone's timestamp, a LOB, binary, …) is [`Cell::Other`] naming its kind
 /// only.
-pub fn oracle_cell(v: &Value) -> Cell {
+pub fn oracle_cell(v: &Value, ty: OracleType) -> Cell {
     let other = |name: &str| Cell::Other(format!("oracle {name}"));
-    match v {
-        Value::Null => Cell::Null,
-        Value::String(s) => Cell::Text(s.clone()),
-        Value::Integer(i) => Cell::Exact(i.to_string()),
-        Value::Number(n) if n.is_max_negative => other("NUMBER -1e126"),
-        Value::Number(n) => Cell::Exact(n.value.clone()),
-        Value::Float(x) => Cell::Approx(float(*x, false)),
-        Value::Boolean(b) => Cell::Bool(*b),
-        Value::Date(d) => {
+    match (ty, v) {
+        (_, Value::Null) => Cell::Null,
+        (OracleType::Number, Value::String(n)) => {
+            let digits = n.strip_prefix('-').unwrap_or(n);
+            let numeric = !digits.is_empty()
+                && digits.chars().all(|c| c.is_ascii_digit() || c == '.')
+                && digits.chars().filter(|c| *c == '.').count() <= 1;
+            if numeric {
+                Cell::Exact(n.clone())
+            } else {
+                other("NUMBER")
+            }
+        }
+        (OracleType::BinaryDouble, Value::Bytes(b)) => match <[u8; 8]>::try_from(b.as_slice()) {
+            Ok(bits) => Cell::Approx(float(f64::from_be_bytes(bits), false)),
+            Err(_) => other("BINARY_DOUBLE"),
+        },
+        (OracleType::BinaryFloat, Value::Bytes(b)) => match <[u8; 4]>::try_from(b.as_slice()) {
+            Ok(bits) => Cell::Approx(float(f64::from(f32::from_be_bytes(bits)), false)),
+            Err(_) => other("BINARY_FLOAT"),
+        },
+        (OracleType::BinaryDouble, _) => other("BINARY_DOUBLE"),
+        (OracleType::BinaryFloat, _) => other("BINARY_FLOAT"),
+        (OracleType::Boolean, Value::String(t)) if !t.is_empty() && t.is_ascii() => {
+            Cell::Bool(t.as_bytes().last() == Some(&1))
+        }
+        (OracleType::Boolean, _) => other("BOOLEAN"),
+        (OracleType::Varchar | OracleType::Char | OracleType::Long, Value::String(s)) => {
+            Cell::Text(s.clone())
+        }
+        (_, Value::Integer(i)) => Cell::Exact(i.to_string()),
+        (_, Value::Number(n)) if n.is_max_negative => other("NUMBER -1e126"),
+        (_, Value::Number(n)) => Cell::Exact(n.value.clone()),
+        (_, Value::Float(x)) => Cell::Approx(float(*x, false)),
+        (_, Value::Boolean(b)) => Cell::Bool(*b),
+        (_, Value::Date(d)) => {
             match timestamp_text((d.year, d.month, d.day, d.hour, d.minute, d.second, 0)) {
                 Some(ts) => Cell::Timestamp(ts),
                 None => other("DATE"),
             }
         }
-        Value::Timestamp(t) if t.tz_hour_offset != 0 || t.tz_minute_offset != 0 => {
+        (_, Value::Timestamp(t)) if t.tz_hour_offset != 0 || t.tz_minute_offset != 0 => {
             other("TIMESTAMP WITH TIME ZONE")
         }
-        Value::Timestamp(t) => {
+        (_, Value::Timestamp(t)) => {
             match timestamp_text((
                 t.year,
                 t.month,
@@ -216,10 +249,41 @@ pub fn oracle_cell(v: &Value) -> Cell {
                 None => other("TIMESTAMP"),
             }
         }
-        Value::Bytes(_) => other("RAW"),
-        Value::Lob(_) => other("LOB"),
+        (_, Value::Bytes(_)) => other("RAW"),
+        (_, Value::Lob(_)) => other("LOB"),
         _ => other("value"),
     }
+}
+
+/// `sql` (a query whose result columns are of `types`) selecting each `BINARY_DOUBLE` and
+/// `BINARY_FLOAT` column as the `RAW` of its IEEE bits (`UTL_RAW.CAST_FROM_BINARY_DOUBLE`,
+/// big-endian), every other column as it is, in the rows' order; `None` without such a column.
+/// oracle-rs decodes those types as lossy text on its query path, so their bits are fetched
+/// this way. The query is a factored subquery whose columns are renamed `C1`, `C2`, … (its own
+/// names may repeat); `ROWNUM` over it numbers the rows in its order, which the outer query
+/// keeps.
+pub fn exact_floats(sql: &str, types: &[OracleType]) -> Option<String> {
+    if !types
+        .iter()
+        .any(|t| matches!(t, OracleType::BinaryDouble | OracleType::BinaryFloat))
+    {
+        return None;
+    }
+    let names: Vec<String> = (1..=types.len()).map(|i| format!("C{i}")).collect();
+    let items: Vec<String> = types
+        .iter()
+        .zip(&names)
+        .map(|(t, c)| match t {
+            OracleType::BinaryDouble => format!("UTL_RAW.CAST_FROM_BINARY_DOUBLE({c})"),
+            OracleType::BinaryFloat => format!("UTL_RAW.CAST_FROM_BINARY_FLOAT({c})"),
+            _ => c.clone(),
+        })
+        .collect();
+    Some(format!(
+        "WITH Q_ ({}) AS ({sql}) SELECT {} FROM (SELECT ROWNUM AS RN_, Q_.* FROM Q_) ORDER BY RN_",
+        names.join(", "),
+        items.join(", ")
+    ))
 }
 
 /// The value as oracle-rs binds it. An error names the type only.
@@ -286,7 +350,10 @@ impl Oracle {
             panic!("Oracle: ORACLE_URL is not oracle://<user>:<password>@<host>:<port>/<service>")
         });
         let conn = rt
-            .block_on(Connection::connect_with_config(config))
+            .block_on(Connection::connect_with_config(
+                // No statement cache: a cached cursor outlives the seed's drop of its table.
+                config.with_statement_cache_size(0),
+            ))
             .unwrap_or_else(|e| panic!("Oracle: connect to ORACLE_URL: {}", oracle_error(&e)));
         let user = rt
             .block_on(conn.query("SELECT USER FROM DUAL", &[]))
@@ -304,7 +371,35 @@ impl Oracle {
     }
 
     /// Runs `sql` (its markers as [`markers`] writes them), binding `values`, every row fetched.
+    /// A result with a `BINARY_DOUBLE` or `BINARY_FLOAT` column is fetched again through
+    /// [`exact_floats`], for its bits.
     fn run(&self, sql: &str, values: &[Value]) -> Result<Rows, String> {
+        let (columns, rows) = self.fetch(sql, values)?;
+        let types: Vec<OracleType> = columns.iter().map(|c| c.oracle_type).collect();
+        let rows = match exact_floats(sql, &types) {
+            Some(exact) if !rows.is_empty() => self.fetch(&exact, values)?.1,
+            _ => rows,
+        };
+        Ok(Rows {
+            columns: columns
+                .iter()
+                .map(|c| (c.name.clone(), format!("{:?}", c.oracle_type)))
+                .collect(),
+            rows: rows
+                .iter()
+                .map(|r| {
+                    r.values()
+                        .iter()
+                        .zip(&types)
+                        .map(|(v, t)| oracle_cell(v, *t))
+                        .collect()
+                })
+                .collect(),
+        })
+    }
+
+    /// The result columns and every row of `sql`.
+    fn fetch(&self, sql: &str, values: &[Value]) -> Result<(Vec<ColumnInfo>, Vec<Row>), String> {
         self.rt.block_on(async {
             let mut result = self
                 .conn
@@ -321,16 +416,7 @@ impl Oracle {
                     .map_err(|e| oracle_error(&e))?;
                 rows.append(&mut result.rows);
             }
-            Ok(Rows {
-                columns: columns
-                    .iter()
-                    .map(|c| (c.name.clone(), format!("{:?}", c.oracle_type)))
-                    .collect(),
-                rows: rows
-                    .iter()
-                    .map(|r| r.values().iter().map(oracle_cell).collect())
-                    .collect(),
-            })
+            Ok((columns, rows))
         })
     }
 
@@ -349,26 +435,23 @@ impl Executor for Oracle {
     }
 
     fn seed(&mut self, statements: &[String]) -> Result<(), String> {
-        // The seed's tables that exist are dropped first (the user's other tables are kept).
-        let existing = self
-            .run("SELECT TABLE_NAME FROM USER_TABLES", &[])
-            .map_err(|e| format!("Oracle seed: USER_TABLES: {e}"))?;
-        let existing: Vec<String> = existing
-            .rows
-            .iter()
-            .filter_map(|r| match r.first() {
-                Some(Cell::Text(t)) => Some(t.clone()),
-                _ => None,
-            })
-            .collect();
-        for table in statements.iter().filter_map(|s| created_table(s)) {
-            if existing.contains(&table) {
-                self.execute(&format!(
-                    "DROP TABLE \"{}\" PURGE",
-                    table.replace('"', "\"\"")
-                ))
-                .map_err(|e| format!("Oracle seed: drop {table}: {e}"))?;
-            }
+        // The seed's tables that exist are dropped first (the user's other tables are kept), in
+        // one block on the server: no client-side list of tables to go stale.
+        let tables: Vec<String> = statements.iter().filter_map(|s| created_table(s)).collect();
+        if !tables.is_empty() {
+            let names: Vec<String> = tables
+                .iter()
+                .map(|t| format!("'{}'", t.replace('\'', "''")))
+                .collect();
+            let drop = format!(
+                "BEGIN FOR t IN (SELECT TABLE_NAME FROM USER_TABLES WHERE TABLE_NAME IN ({})) \
+                 LOOP EXECUTE IMMEDIATE 'DROP TABLE \"' || t.TABLE_NAME || '\" PURGE'; \
+                 END LOOP; END;",
+                names.join(", ")
+            );
+            self.rt
+                .block_on(self.conn.execute_plsql(&drop, &[]))
+                .map_err(|e| format!("Oracle seed: drop its tables: {}", oracle_error(&e)))?;
         }
         for s in statements {
             self.execute(s)
