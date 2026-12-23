@@ -851,6 +851,42 @@ mod gaps {
         .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
     }
 
+    /// A window aggregate is written without a frame clause, so it takes the target's default
+    /// frame: SQL Server's is unverified (`QueryRules::default_frame`), so DuckDB → SQL Server
+    /// and SQL Server → DuckDB decline it, with an `ORDER BY` or without; DuckDB → PostgreSQL
+    /// (the same default) is unchanged.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_default_frame() {
+        let sqlserver = |from, to, sql: &str| {
+            super::super::translate(sql, &plan_of(from, to), &options(ParamStyle::Question))
+        };
+        for (from, to) in [
+            (Engine::DuckDb, Engine::SqlServer),
+            (Engine::SqlServer, Engine::DuckDb),
+        ] {
+            for sql in [
+                "SELECT id, count(*) OVER (PARTITION BY d) AS n FROM cdm.events",
+                "SELECT id, max(d) OVER (PARTITION BY id ORDER BY d DESC) AS m FROM cdm.events",
+            ] {
+                match sqlserver(from, to, sql) {
+                    Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                        construct.contains("window aggregate with the default frame"),
+                        "{sql}: {construct}"
+                    ),
+                    other => panic!("{sql}: {other:?}"),
+                }
+            }
+        }
+        let sql = "SELECT id, count(*) OVER (PARTITION BY d) AS n FROM cdm.events";
+        super::super::translate(
+            sql,
+            &plan_of(Engine::DuckDb, Engine::PostgreSql),
+            &options(ParamStyle::Dollar),
+        )
+        .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
     /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
     /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
     /// no fact verifies (to DuckDB as to HANA).

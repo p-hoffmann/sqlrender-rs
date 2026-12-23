@@ -278,7 +278,9 @@
 //! without a frame clause, as HANA's default is the same; or, for an aggregate, the whole
 //! partition (`ROWS` or `RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`), written
 //! without the `ORDER BY`, which then changes nothing. Any other frame is unsupported (a
-//! `ROWS` frame ending at the current row depends on the order of peers).
+//! `ROWS` frame ending at the current row depends on the order of peers). An aggregate,
+//! written without a frame clause, translates only where both engines' default frame is one
+//! and verified (`Pair::default_frame`: SQL Server's is not).
 //!
 //! A partition key of one value for the whole statement (`current_user`) is dropped: one
 //! partition either way.

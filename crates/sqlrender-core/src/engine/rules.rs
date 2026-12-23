@@ -1155,6 +1155,30 @@ impl Pair {
         self.from.queries.keeps_inner_order && !self.to.queries.keeps_inner_order
     }
 
+    /// A window aggregate written without a frame clause (the walker writes none: the default
+    /// frame, or the whole partition without an `ORDER BY`): both engines frame it alike, the
+    /// same verified `QueryRules::default_frame`; else why not (SQL Server's is unverified).
+    pub fn default_frame(&self) -> Result<(), String> {
+        use super::semantics::Frame;
+        let (f, t) = (
+            self.from.queries.default_frame,
+            self.to.queries.default_frame,
+        );
+        let why = if f == Frame::Unverified {
+            format!("unverified on {}", self.from.display)
+        } else if t == Frame::Unverified {
+            format!("unverified on {}", self.to.display)
+        } else if f != t {
+            "the engines' default frames differ".to_string()
+        } else {
+            return Ok(());
+        };
+        Err(format!(
+            "{} window aggregate with the default frame ({why})",
+            self.from.display
+        ))
+    }
+
     /// Whether the target fails at run time on a value the translation builds (a cast of
     /// `'x…'` to an integer, [`Checks::invalid_number_fails`]): the failure every checked
     /// construct writes where its check does not hold, so that the statement runs on the
