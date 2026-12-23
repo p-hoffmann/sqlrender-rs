@@ -4,8 +4,9 @@ use super::scope::{Clause, Col, CteDef, Mode, Parts, Pending, Scope, Source, Tra
 use super::Result;
 use crate::engine::label::class;
 use crate::engine::overrides::{OverrideConstruct, OverrideRule};
+use crate::engine::semantics::{Fold, Match};
 use crate::engine::types::{NType, Operand, Typed};
-use crate::engine::OutputNames;
+use crate::engine::{OutputNames, Table};
 use polyglot_sql::expressions::{
     AggFunc, Alias, Cte, DataType, From, GroupBy, Having, Identifier, Join, JoinKind, Limit,
     Literal, Null, Offset, OrderBy, Ordered, Parameter, Placeholder, Select, Star, Subquery,
@@ -775,13 +776,32 @@ impl Translator<'_> {
             }
             None => {
                 let (schema, name) = self.catalog_name(catalog, schema, name)?;
-                let Some(schema) = self.catalog.schema(schema) else {
+                // A schema the caller names (the default) is the catalog's as it is; one the
+                // source wrote is found as the source reads it (`catalog_lookup`).
+                let found = match &t.schema {
+                    Some(written) => self.catalog_lookup(
+                        "schema",
+                        schema,
+                        written.quoted,
+                        |n| self.catalog.schema(n),
+                        |s: &String| s.as_str(),
+                    )?,
+                    None => self.catalog.schema(schema),
+                };
+                let Some(schema) = found else {
                     return self.decline(format_args!(
                         "table in a schema unknown to {}",
                         self.to_name()
                     ));
                 };
-                let Some(table) = self.catalog.table(&schema, name) else {
+                let table = self.catalog_lookup(
+                    "table",
+                    name,
+                    t.name.quoted,
+                    |n| self.catalog.table(&schema, n),
+                    |t: &Table| t.name.as_str(),
+                )?;
+                let Some(table) = table else {
                     return self.decline(format_args!("table unknown to {}", self.to_name()));
                 };
                 out.name = quoted(&table.name);
@@ -954,6 +974,83 @@ impl Translator<'_> {
         self.used[i].set(true);
         let placeholder = Expression::Placeholder(Placeholder { index: Some(n) });
         Ok((cast(placeholder, to), op))
+    }
+
+    /// The catalog's entry for a schema or table name (`kind`) the source wrote as `written`
+    /// (`quoted` where in quotes), found by `find` and named by `name_of`, as the source reads
+    /// the name. A source that matches names ignoring case (DuckDB, SQL Server) finds it as
+    /// written, as the catalog does. One that folds an unquoted name (HANA and Oracle to upper
+    /// case, PostgreSQL to lower) and matches a quoted one exactly reads the folded name, or
+    /// the quoted one as written: it is found as that name, or in another case where the
+    /// source's name is its own folded spelling and the catalog's the target's (a table both
+    /// created without quotes: HANA's `NUMS`, DuckDB's `nums`). A name the catalog has only in
+    /// another case otherwise, or in more than one case, declines: the source reads a table the
+    /// target may not have, or another one.
+    pub(super) fn catalog_lookup<T>(
+        &self,
+        kind: &str,
+        written: &str,
+        quoted: bool,
+        find: impl Fn(&str) -> Option<T>,
+        name_of: impl Fn(&T) -> &str,
+    ) -> Result<Option<T>> {
+        let ids = &self.pair.from.identifiers;
+        let upper = match ids.unquoted {
+            Fold::Upper => true,
+            Fold::Lower => false,
+            Fold::Insensitive => return Ok(find(written)),
+        };
+        if quoted && ids.quoted == Match::Insensitive {
+            return Ok(find(written));
+        }
+        let fold = |n: &str| {
+            if upper {
+                n.to_ascii_uppercase()
+            } else {
+                n.to_ascii_lowercase()
+            }
+        };
+        let read = if quoted {
+            written.to_string()
+        } else {
+            fold(written)
+        };
+        let mut found: Vec<T> = Vec::new();
+        for n in [
+            read.clone(),
+            read.to_ascii_uppercase(),
+            read.to_ascii_lowercase(),
+        ] {
+            if let Some(t) = find(&n) {
+                if !found.iter().any(|f| name_of(f) == name_of(&t)) {
+                    found.push(t);
+                }
+            }
+        }
+        let Some(entry) = found.pop() else {
+            return Ok(None);
+        };
+        if !found.is_empty() {
+            return self.decline(format_args!(
+                "{kind} name {} has in more than one case",
+                self.to_name()
+            ));
+        }
+        let name = name_of(&entry);
+        let target_spelling = match self.pair.to.identifiers.unquoted {
+            Fold::Upper => name == name.to_ascii_uppercase(),
+            Fold::Lower => name == name.to_ascii_lowercase(),
+            Fold::Insensitive => true,
+        };
+        let same = name == read
+            || (read == fold(&read) && name.eq_ignore_ascii_case(&read) && target_spelling);
+        if !same {
+            return self.decline(format_args!(
+                "{kind} name {} has only in another case",
+                self.to_name()
+            ));
+        }
+        Ok(Some(entry))
     }
 
     /// The schema and name, as the source wrote them, of a table that is not a `WITH` name, if

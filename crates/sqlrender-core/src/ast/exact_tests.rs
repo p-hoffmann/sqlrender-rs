@@ -537,6 +537,138 @@ mod gaps {
         walked(plain, ParamStyle::Question).unwrap_or_else(|e| panic!("{plain}: {e:?}"));
     }
 
+    /// A catalog that finds names exactly as given (a target whose tables were created both
+    /// with and without quotes): schemas `schemas`, each with the tables `tables`, of one
+    /// column `ID INTEGER`.
+    #[cfg(feature = "engine-hana")]
+    struct Cased {
+        schemas: &'static [&'static str],
+        tables: &'static [&'static str],
+    }
+
+    #[cfg(feature = "engine-hana")]
+    impl Catalog for Cased {
+        fn schema(&self, name: &str) -> Option<String> {
+            self.schemas
+                .iter()
+                .find(|s| **s == name)
+                .map(|s| s.to_string())
+        }
+
+        fn table(&self, schema: &str, name: &str) -> Option<Table> {
+            let t = self.tables.iter().find(|t| **t == name)?;
+            self.schemas.contains(&schema).then(|| Table {
+                name: t.to_string(),
+                columns: vec![Column {
+                    name: "id".to_string(),
+                    target_type: "INTEGER".to_string(),
+                    source_type: None,
+                }],
+            })
+        }
+    }
+
+    /// Exact `from` → `to` of `sql` over `catalog`, the default schema `cdm`.
+    #[cfg(feature = "engine-hana")]
+    fn over(
+        from: Engine,
+        to: Engine,
+        catalog: &Cased,
+        sql: &str,
+    ) -> Result<crate::engine::Translated, TranslateError> {
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(catalog),
+            names: NameScope {
+                catalog_alias: None,
+                default_schema: Some("cdm".to_string()),
+            },
+            param_style: ParamStyle::Question,
+            ..Options::default()
+        };
+        super::super::translate(sql, &plan_of(from, to), &opts)
+    }
+
+    /// A schema or table name is found as the source reads it: HANA folds an unquoted name to
+    /// upper case and reads a quoted one as written. Over a catalog that matches exactly,
+    /// HANA's unquoted `CDM.PERSON` finds DuckDB's `cdm.person` (both created without quotes)
+    /// and a quoted `"person"` finds `person`; a quoted `"Person"`, which DuckDB has only as
+    /// `person`, and a name the catalog has in two cases decline. PostgreSQL folds to lower
+    /// case: its `cdm.person` finds HANA's `CDM.PERSON`.
+    #[cfg(feature = "engine-hana")]
+    #[test]
+    fn gap_catalog_name_folding() {
+        let duckdb = Cased {
+            schemas: &["cdm"],
+            tables: &["person"],
+        };
+        for sql in [
+            r#"SELECT COUNT(*) AS "N" FROM CDM.PERSON"#,
+            r#"SELECT COUNT(*) AS "N" FROM cdm.person"#,
+            r#"SELECT COUNT(*) AS "N" FROM CDM."person""#,
+            r#"SELECT COUNT(*) AS "N" FROM "CDM"."PERSON""#,
+        ] {
+            let t = over(Engine::Hana, Engine::DuckDb, &duckdb, sql)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0].contains(r#""cdm"."person""#),
+                "{sql}: {:?}",
+                t.statements
+            );
+        }
+        let two = Cased {
+            schemas: &["cdm"],
+            tables: &["person", "PERSON"],
+        };
+        for (catalog, sql, part) in [
+            (
+                &duckdb,
+                r#"SELECT COUNT(*) AS "N" FROM CDM."Person""#,
+                "HANA table name DuckDB has only in another case",
+            ),
+            (
+                &duckdb,
+                r#"SELECT COUNT(*) AS "N" FROM "Cdm".PERSON"#,
+                "HANA schema name DuckDB has only in another case",
+            ),
+            (
+                &two,
+                r#"SELECT COUNT(*) AS "N" FROM CDM.PERSON"#,
+                "HANA table name DuckDB has in more than one case",
+            ),
+        ] {
+            match over(Engine::Hana, Engine::DuckDb, catalog, sql) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert_eq!(construct, part, "{sql}")
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        #[cfg(feature = "engine-postgresql")]
+        {
+            let hana = Cased {
+                schemas: &["CDM"],
+                tables: &["PERSON"],
+            };
+            let sql = "SELECT count(*) AS n FROM cdm.person";
+            let t = over(Engine::PostgreSql, Engine::Hana, &hana, sql)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0].contains(r#""CDM"."PERSON""#),
+                "{:?}",
+                t.statements
+            );
+            let sql = r#"SELECT count(*) AS n FROM cdm."Person""#;
+            match over(Engine::PostgreSql, Engine::Hana, &hana, sql) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert_eq!(
+                    construct,
+                    "PostgreSQL table name HANA has only in another case"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
+
     /// HANA's integer overflow is unverified ("may widen"), DuckDB's an error: an integer `+`,
     /// `-`, `*`, unary `-` (but of a literal) or narrowing `CAST` that HANA computes past its
     /// type may return a value where DuckDB fails (`Numeric::overflow`, read through

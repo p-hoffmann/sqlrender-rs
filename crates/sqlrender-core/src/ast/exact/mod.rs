@@ -328,6 +328,14 @@
 //! or `<table>` (a one-part name is a `WITH` name first, as in DuckDB). Any other catalog
 //! (DuckDB's own tables, `temp`, another attached database) is unsupported.
 //!
+//! A schema or table name the source wrote is looked up as the source reads it
+//! (`Translator::catalog_lookup`, by the source's `Identifiers`): as written where the source
+//! matches names ignoring case (DuckDB, SQL Server; the catalog matches as it does); else
+//! folded where unquoted, as written where quoted, and found in that spelling, or in another
+//! case only where the source's name is its folded spelling and the catalog's is the
+//! target's (both created without quotes). A name the catalog has only in another case
+//! otherwise, or in more than one case, is unsupported.
+//!
 //! A join's `ON` sees the tables to its left and its own, as in DuckDB.
 //!
 //! An unqualified name in `GROUP BY`, `HAVING` or `ORDER BY` that is also a select-list alias
