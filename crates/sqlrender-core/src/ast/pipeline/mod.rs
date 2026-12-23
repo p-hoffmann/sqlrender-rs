@@ -848,14 +848,14 @@ mod tests {
         };
         let plan = new_plan(
             Engine::DuckDb,
-            Engine::PostgreSql,
+            Engine::Snowflake,
             Mode::Exact,
             Stages::direct(),
         );
         assert_eq!(
             run("SELECT 1", &plan, &opts),
             Err(TranslateError::Engine(
-                "internal error: the Exact stages planned for DuckDB to PostgreSQL, which has no \
+                "internal error: the Exact stages planned for DuckDB to Snowflake, which has no \
                  proven translation"
                     .to_string()
             ))

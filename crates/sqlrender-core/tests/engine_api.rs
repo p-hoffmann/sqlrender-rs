@@ -696,12 +696,17 @@ impl sqlrender_core::engine::Catalog for ProbeTables {
     }
 }
 
-/// Exact `from` → `to` over [`ProbeTables`], natively, parameters written `$n`.
+/// Exact `from` → `to` over [`ProbeTables`], natively, the session schema `probe` (as the
+/// probes run: a table `probe.t` is read in it), parameters written `$n`.
 fn between(sql: &str, from: Engine, to: Engine) -> Result<String, TranslateError> {
     let catalog = ProbeTables { from, to };
     let opts = Options {
         mode: Mode::Exact,
         catalog: Some(&catalog),
+        names: NameScope {
+            catalog_alias: None,
+            default_schema: Some("probe".to_string()),
+        },
         param_style: ParamStyle::Dollar,
         ..Options::default()
     };
@@ -712,9 +717,9 @@ fn between(sql: &str, from: Engine, to: Engine) -> Result<String, TranslateError
 }
 
 /// DuckDB orders text by code point; PostgreSQL's default collation does not, but `COLLATE
-/// "C"` does (`Rewrite::Collate`). The engines' `NULL` orders differ descending, so every
-/// order item says where its `NULL`s go (`Rewrite::NullsExplicit`, as for DuckDB → HANA,
-/// whose descending defaults agree).
+/// "C"` does (`Rewrite::Collate`). Ascending, both engines sort `NULL` last: no `NULLS`
+/// clause is written (PostgreSQL's writer leaves out the `NULLS LAST` it sorts by anyway, as
+/// the probe `order-text` shows).
 #[test]
 fn duckdb_to_postgres_orders_text_by_code_point() {
     let sql = between(
@@ -724,7 +729,7 @@ fn duckdb_to_postgres_orders_text_by_code_point() {
     )
     .unwrap_or_else(|e| panic!("{e:?}"));
     assert!(sql.contains(r#"COLLATE "C""#), "{sql}");
-    assert!(sql.contains("NULLS LAST"), "{sql}");
+    assert!(!sql.contains("NULLS"), "{sql}");
 }
 
 /// Descending, DuckDB sorts `NULL` last and PostgreSQL first: the source's order is written.

@@ -1184,7 +1184,7 @@ mod tests {
 
     #[test]
     fn pairs_need_semantics_on_both_sides() {
-        assert!(pair(Engine::DuckDb, Engine::PostgreSql, &views::NATIVE).is_none());
+        assert!(pair(Engine::DuckDb, Engine::Snowflake, &views::NATIVE).is_none());
         assert!(pair(Engine::Oracle, Engine::Hana, &views::NATIVE).is_none());
         let p = pair(Engine::TrexDb, Engine::Hana, &views::NATIVE).expect("TrexDB is DuckDB");
         assert_eq!(p.from.engine, Engine::DuckDb);

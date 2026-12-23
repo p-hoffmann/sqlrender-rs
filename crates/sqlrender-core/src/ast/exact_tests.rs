@@ -435,8 +435,9 @@ mod gaps {
 
     /// A text ordered by code point on the source is ordered in the target's collation that
     /// orders so (DuckDB → PostgreSQL: `COLLATE "C"`, `Rewrite::Collate`), in a query and in a
-    /// window; `min` and `max`, which take no collation, decline, as does an order the target
-    /// has no collation for (PostgreSQL → DuckDB: its default collation).
+    /// window (`rank()`, which numbers ties alike: `row_number()` needs a total order); `min`
+    /// and `max`, which take no collation, decline, as does an order the target has no
+    /// collation for (PostgreSQL → DuckDB: its default collation).
     #[test]
     fn gap_collate_order() {
         let opts = options(ParamStyle::Dollar);
@@ -444,7 +445,7 @@ mod gaps {
         let to_postgresql = plan_of(Engine::DuckDb, Engine::PostgreSql);
         for sql in [
             "SELECT s FROM cdm.events ORDER BY s",
-            "SELECT id, row_number() OVER (ORDER BY s) AS n FROM cdm.events",
+            "SELECT id, rank() OVER (ORDER BY s) AS n FROM cdm.events",
         ] {
             let t = walk(&to_postgresql, sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
             assert!(
