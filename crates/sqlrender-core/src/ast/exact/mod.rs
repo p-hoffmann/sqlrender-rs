@@ -227,6 +227,11 @@
 //! `hana-lower` override (`Condition::PrintableAsciiChecked`), both engines' `ascii_case` and
 //! the target's `checks` and `end_of_text`.
 //!
+//! The check writes `s` four times. `lower` of a checked `lower` (directly, in parentheses)
+//! reads printable ASCII or has failed: it is written `LOWER(…)` unchecked, so nested `lower`s
+//! write their operand once. Through other calls, at most two checked `lower`s nest (16
+//! copies); a third is unsupported.
+//!
 //! ## Parameters
 //!
 //! DuckDB's positional parameters `$1`, `$2`, … are accepted when the caller gives each one's
@@ -468,6 +473,11 @@
 //! (`Pair::arithmetic`, both operands cast on `Rewrite::CastDst`). Where it does not and the
 //! check does not apply, the decline is the zero quotient's sign where the engines' signed
 //! zeros differ (whatever the operands), else the operands' or the rule's own reason.
+//!
+//! Each operand of a `/` is walked once, for the division as written and the checked one
+//! (walked twice, a chain of n divisions would be walked 2^n times); the integer of an
+//! integral `DECIMAL` literal times an integer is walked on its own too, so it is only taken
+//! where it holds no `/`.
 //!
 //! ## Decimal output columns
 //!

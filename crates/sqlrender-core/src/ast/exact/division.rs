@@ -6,6 +6,7 @@ use super::scope::{Clause, Scope};
 use super::Result;
 use crate::engine::types::{NType, Operand};
 use polyglot_sql::expressions::{BinaryOp, Case, DataType, IsNull, Literal, Null};
+use polyglot_sql::traversal::ExpressionWalk;
 use polyglot_sql::Expression;
 
 /// The integer value of a `DECIMAL` literal with no fraction (`1.0`, `100.0`), of at most 15
@@ -54,10 +55,18 @@ fn between(e: &Expression, low: i64, high: i64) -> Expression {
 }
 
 impl Scope<'_, '_> {
-    /// The target integer a numerator of a checked division stands for: an integer, or an
-    /// integral `DECIMAL` literal times an integer (`CAST(x AS BIGINT) * n`) where the pair
-    /// converts such a product exactly (`Pair::exact_decimal_product`); None for anything else.
-    fn integer_numerator(&self, e: Expression, clause: Clause) -> Result<Option<Expression>> {
+    /// The target integer a numerator of a checked division stands for: an integer (`e`,
+    /// `walked` as an operand), or an integral `DECIMAL` literal times an integer
+    /// (`CAST(x AS BIGINT) * n`) where the pair converts such a product exactly
+    /// (`Pair::exact_decimal_product`); None for anything else. The integer of a product is
+    /// walked on its own, so only one without a `/` in it: walked again at each `/` it holds,
+    /// a chain of such products would be walked 2^n times.
+    fn integer_numerator(
+        &self,
+        e: Expression,
+        walked: Result<(Expression, Operand)>,
+        clause: Clause,
+    ) -> Result<Option<Expression>> {
         let split = match unparen(&e) {
             Expression::Mul(op) if self.tr.pair.exact_decimal_product() => {
                 match (integral_decimal(&op.left), integral_decimal(&op.right)) {
@@ -68,6 +77,7 @@ impl Scope<'_, '_> {
             }
             _ => None,
         };
+        let split = split.filter(|(_, other)| !other.contains(|x| matches!(x, Expression::Div(_))));
         if let Some((literal, other)) = split {
             let (x, op) = self.operand(other, clause)?;
             if !integer(&op) {
@@ -78,7 +88,7 @@ impl Scope<'_, '_> {
                 Expression::number(literal),
             )))));
         }
-        let (n, op) = self.operand(e, clause)?;
+        let (n, op) = walked?;
         Ok(integer(&op).then_some(n))
     }
 
@@ -95,19 +105,26 @@ impl Scope<'_, '_> {
     /// ```
     ///
     /// None where the rule does not admit it, or `n` or `d` is of another shape or type.
+    ///
+    /// `left_walked` is `left` walked as an operand, `right_walked` `right` where it was.
     pub(super) fn checked_division(
         &self,
         left: Expression,
+        left_walked: Result<(Expression, Operand)>,
         right: Expression,
+        right_walked: Option<Result<(Expression, Operand)>>,
         clause: Clause,
     ) -> Result<Option<(Expression, Operand)>> {
         let Some(bound) = self.tr.pair.checked_division() else {
             return Ok(None);
         };
-        let Some(n) = self.integer_numerator(left, clause)? else {
+        let Some(n) = self.integer_numerator(left, left_walked, clause)? else {
             return Ok(None);
         };
-        let (d, op) = self.operand(right, clause)?;
+        let (d, op) = match right_walked {
+            Some(walked) => walked,
+            None => self.operand(right, clause),
+        }?;
         if !integer(&op) {
             return Ok(None);
         }

@@ -383,3 +383,100 @@ fn one_level_deeper_is_declined_by_the_pushdown_guard() {
         }
     }
 }
+
+/// `CDM.PERSON(PERSON_ID INTEGER, B BIGINT, NAME NVARCHAR)`.
+struct TextCatalog;
+
+impl HanaCatalog for TextCatalog {
+    fn schema(&self, name: &str) -> Option<String> {
+        name.eq_ignore_ascii_case("cdm").then(|| "CDM".to_string())
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<HanaTable> {
+        let column = |name: &str, data_type: &str| HanaColumn {
+            name: name.to_string(),
+            data_type: data_type.to_string(),
+        };
+        (schema == "CDM" && name.eq_ignore_ascii_case("person")).then(|| HanaTable {
+            name: "PERSON".to_string(),
+            columns: vec![
+                column("PERSON_ID", "INTEGER"),
+                column("B", "BIGINT"),
+                column("NAME", "NVARCHAR"),
+            ],
+        })
+    }
+}
+
+/// The DuckDB → HANA pushdown of `sql` over [`TextCatalog`], failing the test unless it
+/// returns within 30 seconds.
+fn pushdown_text(sql: &str) -> Result<String, TranslateError> {
+    let sql = sql.to_string();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .stack_size(LARGE_STACK)
+        .spawn(move || {
+            let out = translate_duckdb_to_hana(&sql, "h", None, &TextCatalog).map(|p| p.sql);
+            let _ = tx.send(out);
+        })
+        .unwrap();
+    rx.recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the pushdown returns within 30 seconds")
+}
+
+/// `lower` nested `depth` times around `name`.
+fn nested_lower(depth: usize) -> String {
+    let mut s = String::from("name");
+    for _ in 0..depth {
+        s = format!("lower({s})");
+    }
+    duckdb_select(s)
+}
+
+/// Each operand of a `/` is walked once, for the division as written and the checked one: a
+/// chain of 40 divisions (each by a column, so each checked) is declined at once, where two
+/// walks of each would take 2^40.
+#[test]
+fn chained_divisions_are_walked_once() {
+    let mut s = String::from("person_id");
+    for _ in 0..40 {
+        s = format!("{s} / b");
+    }
+    match pushdown_text(&duckdb_select(s)) {
+        Err(TranslateError::Unsupported { construct, .. }) => assert!(
+            construct.contains("/ other than of an integer by a positive integer literal"),
+            "{construct}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    // One division by a column is still checked.
+    let one = pushdown_text(&duckdb_select("person_id / b".to_string())).unwrap();
+    assert!(one.contains("CASE WHEN"), "{one}");
+}
+
+/// Nested `lower`s write their operand once: 20 of them translate, their text growing by
+/// `LOWER()` at each, where checking each would write the column 4^20 times. Through other
+/// calls a third checked `lower` declines.
+#[test]
+fn nested_lowers_write_their_operand_once() {
+    let one = pushdown_text(&nested_lower(1)).unwrap();
+    let twenty = pushdown_text(&nested_lower(20)).unwrap();
+    assert!(
+        twenty.len() <= one.len() + 19 * "LOWER()".len(),
+        "{} of {}: {twenty}",
+        twenty.len(),
+        one.len()
+    );
+    assert_eq!(
+        one.matches("LIKE_REGEXPR").count(),
+        twenty.matches("LIKE_REGEXPR").count()
+    );
+    let sql = duckdb_select("lower(trim(lower(trim(lower(name)))))".to_string());
+    match pushdown_text(&sql) {
+        Err(TranslateError::Unsupported { construct, .. }) => assert!(
+            construct.contains("lower of a lower of a lower"),
+            "{construct}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}

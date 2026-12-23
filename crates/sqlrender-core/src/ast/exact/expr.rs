@@ -1052,10 +1052,23 @@ impl Scope<'_, '_> {
                     return self.divided(left, &l, right, &r, positive);
                 }
                 // A divisor that is not a literal: as written where the pair's rule agrees,
-                // else checked (see "Division").
-                let plain = self
-                    .arg(op.left.clone(), clause, "/", numeric)
-                    .and_then(|l| Ok((l, self.arg(op.right.clone(), clause, "/", numeric)?)));
+                // else checked (see "Division"). Each operand is walked once, for both: walked
+                // again for the checked division, a chain of n divisions would be walked 2^n
+                // times. The right one only where either needs it.
+                let numeric_arg =
+                    |walked: &Result<(Expression, Operand)>| -> Result<(Expression, Operand)> {
+                        let (e, op) = walked.clone()?;
+                        if !numeric(&op) {
+                            return self.tr.decline(format_args!("/ of {:?}", class(&op)));
+                        }
+                        Ok((e, op))
+                    };
+                let left_walked = self.operand(op.left.clone(), clause);
+                let mut right_walked = None;
+                let plain = numeric_arg(&left_walked).and_then(|l| {
+                    let r = right_walked.insert(self.operand(op.right.clone(), clause));
+                    Ok((l, numeric_arg(r)?))
+                });
                 let plain = match plain {
                     Ok(((left, l), (right, r))) => match quotient(self.tr.pair, &l, &r, false) {
                         Ok(_) => return self.divided(left, &l, right, &r, false),
@@ -1063,7 +1076,9 @@ impl Scope<'_, '_> {
                     },
                     Err(e) => Err(e),
                 };
-                if let Some(quotient) = self.checked_division(op.left, op.right, clause)? {
+                if let Some(quotient) =
+                    self.checked_division(op.left, left_walked, op.right, right_walked, clause)?
+                {
                     return Ok(quotient);
                 }
                 // Where a zero quotient's sign differs, that is why any such `/` declines;
@@ -1184,7 +1199,31 @@ impl Scope<'_, '_> {
                 let Some(check) = self.tr.pair.checked_lower() else {
                     return self.case_mapping(FnId::Lower);
                 };
+                // `lower` of a checked `lower` reads printable ASCII text (or the check has
+                // failed): written as it is, its operand once. Checked again, nested `lower`s
+                // would write their operand 4^n times; through other calls, at most one more
+                // checked `lower` (16 copies).
+                let inner = matches!(unparen(&f.this), E::Lower(_));
+                let twice_below = |x: &Expression| match x {
+                    E::Lower(l) => l.this.contains(|y| matches!(y, E::Lower(_))),
+                    _ => false,
+                };
+                if !inner && f.this.contains(twice_below) {
+                    return self
+                        .tr
+                        .decline("lower of a lower of a lower, other than each directly");
+                }
                 let s = self.text(f.this, clause, "lower")?;
+                if inner {
+                    return Ok((
+                        E::Lower(Box::new(UnaryFunc {
+                            this: s,
+                            original_name: None,
+                            inferred_type: None,
+                        })),
+                        both(text()),
+                    ));
+                }
                 Ok((self.tr.ascii_lower(&check, s)?, both(text())))
             }
             E::Parameter(p) => self.tr.parameter(&p),
