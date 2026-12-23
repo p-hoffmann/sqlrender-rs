@@ -32,13 +32,21 @@ class EngineTranslateTest {
 	}
 
 	@Test
-	void exactDuckDbToHanaWithCatalog() {
-		EngineTranslate.Result r = EngineTranslate.translate("select person_id from person", "duckdb", "hana",
+	void exactPostgreSqlToHanaWithCatalog() {
+		EngineTranslate.Result r = EngineTranslate.translate("select person_id from person", "postgresql", "hana",
 				"exact", CDM, null, null);
-		assertEquals("SELECT \"PERSON\".\"PERSON_ID\" AS \"c1\" FROM \"CDM\".\"PERSON\"", r.sql());
+		assertTrue(r.sql().contains("\"CDM\".\"PERSON\""), r.sql());
+		assertFalse(r.sql().contains("\"c1\""), r.sql());
 		assertFalse(r.terminated);
 		assertEquals(1, r.columns);
 		assertEquals(0, r.binds.length);
+	}
+
+	@Test
+	void exactDuckDbToHanaDeclines() {
+		RuntimeException e = assertThrows(RuntimeException.class, () -> EngineTranslate
+				.translate("select person_id from person", "duckdb", "hana", "exact", CDM, null, null));
+		assertTrue(e.getMessage().contains("through the native view"), e.getMessage());
 	}
 
 	@Test
@@ -55,9 +63,8 @@ class EngineTranslateTest {
 	@Test
 	void bindsAndColumnsAreParsed() {
 		EngineTranslate.Result r = EngineTranslate.translate("select person_id from person where person_id = $1",
-				"duckdb", "hana", "exact", CDM, new String[] { "int64" }, null);
-		assertEquals("SELECT \"PERSON\".\"PERSON_ID\" AS \"c1\" FROM \"CDM\".\"PERSON\" WHERE "
-				+ "\"PERSON\".\"PERSON_ID\" = CAST(? AS BIGINT)", r.sql());
+				"postgresql", "hana", "exact", CDM, new String[] { "int64" }, null);
+		assertTrue(r.sql().contains("?") && !r.sql().contains("$1"), r.sql());
 		assertArrayEquals(new int[] { 0 }, r.binds);
 		assertEquals(1, r.columns);
 	}

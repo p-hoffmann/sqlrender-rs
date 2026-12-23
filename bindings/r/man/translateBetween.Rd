@@ -10,7 +10,8 @@ translateBetween(
   to,
   mode = "preserving",
   catalog = NULL,
-  paramTypes = NULL
+  paramTypes = NULL,
+  paramStyle = NULL
 )
 }
 \arguments{
@@ -29,6 +30,10 @@ or NULL}
 
 \item{paramTypes}{The neutral type of each positional parameter ("int32", "text",
 "decimal(10,2)", ...), or NULL}
+
+\item{paramStyle}{How parameters are written in the output: "question" (\code{?}) or
+"dollar" (\code{$n}), or NULL: "question", and in mode "exact" the style
+the target reads}
 }
 \value{
 The translated SQL as a character string, with the attributes \code{sqlDialect} (the target),
@@ -42,9 +47,11 @@ modes. It is new API: unlike \code{\link{translate}} it is not part of SqlRender
 \details{
 The modes are \code{"compatible"} (SqlRender's output, byte for byte: OHDSI SQL, so \code{from}
 is \code{"sql server"}), \code{"preserving"} (the verified mappings of the source engine, or
-polyglot's transpilation) and \code{"exact"} (results proven identical on both engines: DuckDB
-to HANA and HANA to DuckDB; it needs \code{catalog}, the target's tables). Errors never contain
-parameter values.
+polyglot's transpilation) and \code{"exact"} (results proven identical on both engines, for
+the pairs the probes prove: HANA to DuckDB and PostgreSQL, PostgreSQL to DuckDB and HANA,
+DuckDB to PostgreSQL, SQL Server and Oracle, SQL Server and Oracle to DuckDB; it needs
+\code{catalog}, the target's tables, each engine reading its own tables of the same names).
+Errors never contain parameter values.
 }
 \examples{
 translateBetween("USE my_schema;", from = "sql server", to = "oracle", mode = "compatible")

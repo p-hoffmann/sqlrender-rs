@@ -38,11 +38,12 @@
 //!   (`Engine::lookup`), `mode` is `compatible`, `preserving` or `exact`. `catalogRows` (a `null`
 //!   array is empty) are the target's catalog, `"schema\ttable\tcolumn\ttype"` with an optional
 //!   fifth field, the source type; `paramTypes` are the neutral parameter types (`int32`, `text`,
-//!   `decimal(10,2)`, ...); `paramStyle` is `question` (default, also `null`) or `dollar`. The
-//!   result is the statements followed by three elements: `binds=<comma list>`, `columns=<n or
-//!   empty>` and `terminated=<true|false>` (`sqlrender_core::bindings::translate_between`).
-//!   `exact` resolves one-part names in the catalog's only schema; into HANA it reads the
-//!   catalog through the HANA scan view with positional output names.
+//!   `decimal(10,2)`, ...); `paramStyle` is `question` or `dollar` (`null`: `question`, and in
+//!   `exact` the style the target reads). The result is the statements followed by three
+//!   elements: `binds=<comma list>`, `columns=<n or empty>` and `terminated=<true|false>`
+//!   (`sqlrender_core::bindings::translate_between`). `exact` resolves one-part names in the
+//!   catalog's only schema and reads each engine's own tables natively, the result named as
+//!   written.
 //!
 //! None of these adds translation behaviour: each converts its arguments and calls
 //! `sqlrender_core::bindings`, which the R package uses too. Strings cross the boundary through

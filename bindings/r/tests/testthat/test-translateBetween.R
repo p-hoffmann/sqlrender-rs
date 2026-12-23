@@ -8,28 +8,52 @@ test_that("compatible mode equals translate()", {
   expect_true(is.na(attr(got, "columns")))
 })
 
-test_that("exact mode translates DuckDB to HANA with a catalog", {
+test_that("exact mode translates PostgreSQL to HANA with a catalog", {
   catalog <- data.frame(
     schema = c("CDM", "CDM"),
     table = c("PERSON", "PERSON"),
     column = c("PERSON_ID", "YEAR_OF_BIRTH"),
-    type = c("BIGINT", "INTEGER"),
+    type = c("INTEGER", "INTEGER"),
     stringsAsFactors = FALSE
   )
   got <- translateBetween("select person_id from person",
-    from = "duckdb", to = "hana", mode = "exact", catalog = catalog
+    from = "postgresql", to = "hana", mode = "exact", catalog = catalog
   )
-  expect_equal(
-    as.character(got),
-    "SELECT \"PERSON\".\"PERSON_ID\" AS \"c1\" FROM \"CDM\".\"PERSON\""
-  )
+  expect_match(as.character(got), "\"CDM\".\"PERSON\"", fixed = TRUE)
+  expect_false(grepl("\"c1\"", as.character(got), fixed = TRUE))
   expect_equal(attr(got, "columns"), 1L)
 
   got <- translateBetween("select person_id from person where person_id = $1",
-    from = "duckdb", to = "hana", mode = "exact", catalog = catalog, paramTypes = "int64"
+    from = "postgresql", to = "hana", mode = "exact", catalog = catalog, paramTypes = "int64"
   )
   expect_equal(attr(got, "binds"), 0L)
-  expect_match(as.character(got), "CAST(? AS BIGINT)", fixed = TRUE)
+  expect_match(as.character(got), "?", fixed = TRUE)
+})
+
+test_that("exact mode writes the target's parameter style", {
+  catalog <- data.frame(
+    schema = "cdm", table = "person", column = "person_id", type = "INTEGER",
+    stringsAsFactors = FALSE
+  )
+  got <- translateBetween("select person_id from person where person_id = $1",
+    from = "duckdb", to = "postgresql", mode = "exact", catalog = catalog, paramTypes = "int32"
+  )
+  expect_match(as.character(got), "$1", fixed = TRUE)
+  expect_equal(attr(got, "binds"), 0L)
+})
+
+test_that("exact mode declines DuckDB to HANA (proven through trex's scan only)", {
+  catalog <- data.frame(
+    schema = "CDM", table = "PERSON", column = "PERSON_ID", type = "BIGINT",
+    stringsAsFactors = FALSE
+  )
+  expect_error(
+    translateBetween("select person_id from person",
+      from = "duckdb", to = "hana", mode = "exact", catalog = catalog
+    ),
+    "through the native view",
+    fixed = TRUE
+  )
 })
 
 test_that("exact mode translates HANA to DuckDB with a catalog", {

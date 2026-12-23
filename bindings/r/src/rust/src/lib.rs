@@ -123,7 +123,8 @@ fn rs_temp_prefix() -> Robj {
 /// `bindings::translate_between(sql, from, to, mode, catalog, param_types, param_style)`: the
 /// statements, then `binds=<comma list>`, `columns=<n or empty>` and `terminated=<true|false>`.
 /// `catalog` holds one `"schema\ttable\tcolumn\ttype[\tsource_type]"` per column,
-/// `param_types` the neutral type names; all may be empty.
+/// `param_types` the neutral type names; all may be empty. A blank `param_style` is the core's
+/// default (the target's own style in `exact`).
 /// @noRd
 #[extendr]
 fn rs_translate_between(

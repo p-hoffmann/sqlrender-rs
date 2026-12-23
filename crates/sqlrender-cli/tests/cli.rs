@@ -73,8 +73,39 @@ fn temp_file(name: &str, content: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn translate_duckdb_to_hana_exact() {
-    let catalog = temp_file("catalog.tsv", "CDM\tPERSON\tPERSON_ID\tBIGINT\n");
+fn translate_postgresql_to_hana_exact() {
+    let catalog = temp_file("catalog.tsv", "CDM\tPERSON\tPERSON_ID\tINTEGER\n");
+    let out = Command::cargo_bin("sqlrender")
+        .unwrap()
+        .args([
+            "translate",
+            "--from",
+            "postgresql",
+            "--to",
+            "hana",
+            "--mode",
+            "exact",
+            "--default-schema",
+            "CDM",
+            "--catalog",
+        ])
+        .arg(&catalog)
+        .write_stdin("select person_id from person")
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains(r#""CDM"."PERSON""#), "{stdout}");
+    assert!(!stdout.contains(r#""c1""#), "{stdout}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(stderr.trim_end(), "binds=[] columns=1");
+}
+
+/// DuckDB to HANA is proven through trex's scan only, which the CLI does not read through.
+#[test]
+fn translate_duckdb_to_hana_exact_declines() {
+    let catalog = temp_file("hana_catalog.tsv", "CDM\tPERSON\tPERSON_ID\tBIGINT\n");
     let out = Command::cargo_bin("sqlrender")
         .unwrap()
         .args([
@@ -92,16 +123,12 @@ fn translate_duckdb_to_hana_exact() {
         .arg(&catalog)
         .write_stdin("select person_id from person")
         .assert()
-        .success()
+        .code(1)
         .get_output()
+        .stderr
         .clone();
-    let stdout = String::from_utf8(out.stdout).unwrap();
-    assert_eq!(
-        stdout.trim_end(),
-        r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON""#
-    );
-    let stderr = String::from_utf8(out.stderr).unwrap();
-    assert_eq!(stderr.trim_end(), "binds=[] columns=1");
+    let stderr = String::from_utf8(out).unwrap();
+    assert!(stderr.contains("through the native view"), "{stderr}");
 }
 
 #[test]

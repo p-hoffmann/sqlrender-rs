@@ -6,9 +6,9 @@
 //! Errors are message strings: a core error's `Display` text, or this module's own text for an
 //! argument error. Every function runs under [`guarded_call`].
 
+use crate::engine::semantics::Question;
 use crate::engine::{
-    views, Catalog, CatalogRow, Engine, Mode, NType, NameScope, Options, OutputNames, ParamStyle,
-    RowCatalog,
+    Catalog, CatalogRow, Engine, Mode, NType, NameScope, Options, ParamStyle, RowCatalog,
 };
 use crate::{ParamType, TargetDialect, TranslateOptions};
 use std::panic::AssertUnwindSafe;
@@ -141,17 +141,20 @@ pub fn spark_handle_insert<S: AsRef<str>>(
 
 /// [`crate::translate_between()`] over string arguments: `from` and `to` are engine names
 /// ([`Engine::lookup`]), `mode` a [`Mode`] name and `param_style` a [`ParamStyle`] name (both
-/// ignoring case; `None` or blank: `question`). `catalog_rows` are the target's catalog,
-/// `schema\ttable\tcolumn\ttype[\tsource_type]` each ([`CatalogRow::split`]; none: no
-/// catalog), and `param_types` the neutral type of each positional parameter, both read by
+/// ignoring case; `None` or blank: `question`, and in `exact` the style the target reads:
+/// `question` where it has `?` parameters, else `dollar`). `catalog_rows` are the target's
+/// catalog, `schema\ttable\tcolumn\ttype[\tsource_type]` each ([`CatalogRow::split`]; none:
+/// no catalog), and `param_types` the neutral type of each positional parameter, both read by
 /// [`neutral_type`]. The result is the statements followed by `binds=<comma list>`,
 /// `columns=<n or empty>` and `terminated=<true|false>`.
 ///
 /// `exact` takes the parameter types as [`Options::params`] and resolves a one-part table name
-/// in the catalog's schema when it has one; into HANA it reads the catalog through
-/// [`views::TREX_HANA_SCAN`] and names the result's columns by position. Other modes take them
-/// as SqlRender's types of HANA's `?` parameters. Errors are the core's (or the argument's)
-/// text, never a parameter value.
+/// in the catalog's schema when it has one. It reads the catalog through
+/// [`crate::engine::views::NATIVE`] (each engine its own tables of the same names) and names
+/// the result's columns as written: trex's HANA scan and positional names belong to
+/// [`crate::translate_duckdb_to_hana()`] alone, so a pair proven only through them (DuckDB to
+/// HANA) declines here. Other modes take the types as SqlRender's types of HANA's `?`
+/// parameters. Errors are the core's (or the argument's) text, never a parameter value.
 pub fn translate_between<S: AsRef<str>>(
     sql: &str,
     from: &str,
@@ -166,6 +169,7 @@ pub fn translate_between<S: AsRef<str>>(
         let to = Engine::lookup(to).map_err(|e| e.to_string())?;
         let mode = mode.parse::<Mode>().map_err(|e| e.to_string())?;
         let style = match param_style.map(str::trim).filter(|s| !s.is_empty()) {
+            None if mode == Mode::Exact => exact_style(to),
             None => ParamStyle::Question,
             Some(s) => s.parse::<ParamStyle>().map_err(|e| e.to_string())?,
         };
@@ -190,12 +194,6 @@ pub fn translate_between<S: AsRef<str>>(
                 catalog_alias: None,
                 default_schema: only,
             };
-            if to == Engine::Hana {
-                // The proven DuckDB to HANA translation reads HANA through trex's scan and
-                // names the result's columns c1..cN.
-                opts.view = &views::TREX_HANA_SCAN;
-                opts.output = OutputNames::Positional;
-            }
             opts.params = types;
         } else {
             opts.sqlrender = TranslateOptions::new()
@@ -213,6 +211,19 @@ pub fn translate_between<S: AsRef<str>>(
         result.push(format!("terminated={}", out.terminated));
         Ok(result)
     })
+}
+
+/// The parameter style an `Exact` translation into `to` writes where the caller names none:
+/// `?` where `to` reads it, else `$n`.
+fn exact_style(to: Engine) -> ParamStyle {
+    let question = crate::ast::engines::profile(to)
+        .semantics
+        .is_some_and(|s| s.params.question != Question::None);
+    if question {
+        ParamStyle::Question
+    } else {
+        ParamStyle::Dollar
+    }
 }
 
 /// The catalog of [`translate_between`]'s rows; an error names the row's index (from 0).
@@ -528,29 +539,45 @@ mod tests {
         assert_eq!(trailer, ["binds=", "columns=", "terminated=true"]);
     }
 
+    /// Exact reads the catalog natively, names the result as written and writes the
+    /// parameters as the target reads them: PostgreSQL to HANA (`?`), DuckDB to PostgreSQL
+    /// (`$n`) and HANA to DuckDB translate; DuckDB to HANA, proven through trex's scan only,
+    /// declines.
     #[cfg(feature = "exact")]
     #[test]
-    fn translate_between_exact_both_ways() {
+    fn translate_between_exact_reads_natively() {
         let none: [&str; 0] = [];
         let out = translate_between(
             "select person_id from person where person_id = $1",
-            "duckdb",
+            "postgresql",
             "hana",
             "exact",
-            &["CDM\tPERSON\tPERSON_ID\tBIGINT"],
+            &["CDM\tPERSON\tPERSON_ID\tINTEGER"],
             &["int64"],
             None,
         )
         .unwrap();
-        assert_eq!(
-            out,
-            [
-                r#"SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON" WHERE "PERSON"."PERSON_ID" = CAST(? AS BIGINT)"#,
-                "binds=0",
-                "columns=1",
-                "terminated=false",
-            ]
-        );
+        let (statements, trailer) = out.split_at(out.len() - 3);
+        assert_eq!(statements.len(), 1, "{out:?}");
+        let sql = &statements[0];
+        assert!(sql.contains(r#""CDM"."PERSON""#), "{sql}");
+        assert!(sql.contains('?') && !sql.contains("$1"), "{sql}");
+        assert!(!sql.contains(r#""c1""#), "{sql}");
+        assert_eq!(trailer, ["binds=0", "columns=1", "terminated=false"]);
+
+        let out = translate_between(
+            "select person_id from person where person_id = $1",
+            "duckdb",
+            "postgresql",
+            "exact",
+            &["cdm\tperson\tperson_id\tINTEGER"],
+            &["int32"],
+            None,
+        )
+        .unwrap();
+        assert!(out[0].contains("$1") && !out[0].contains('?'), "{out:?}");
+        assert_eq!(out[1..], ["binds=0", "columns=1", "terminated=false"]);
+
         let out = translate_between(
             r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" ORDER BY "PERSON_ID""#,
             "hana",
@@ -563,5 +590,17 @@ mod tests {
         .unwrap();
         assert!(out[0].contains("NULLS FIRST"), "{out:?}");
         assert_eq!(out[1..], ["binds=", "columns=1", "terminated=false"]);
+
+        let err = translate_between(
+            "select person_id from person",
+            "duckdb",
+            "hana",
+            "exact",
+            &["CDM\tPERSON\tPERSON_ID\tBIGINT"],
+            &none,
+            None,
+        )
+        .unwrap_err();
+        assert!(err.contains("through the native view"), "{err}");
     }
 }

@@ -194,9 +194,11 @@ translate <- function(sql,
 #' @details
 #' The modes are \code{"compatible"} (SqlRender's output, byte for byte: OHDSI SQL, so \code{from}
 #' is \code{"sql server"}), \code{"preserving"} (the verified mappings of the source engine, or
-#' polyglot's transpilation) and \code{"exact"} (results proven identical on both engines: DuckDB
-#' to HANA and HANA to DuckDB; it needs \code{catalog}, the target's tables). Errors never contain
-#' parameter values.
+#' polyglot's transpilation) and \code{"exact"} (results proven identical on both engines, for
+#' the pairs the probes prove: HANA to DuckDB and PostgreSQL, PostgreSQL to DuckDB and HANA,
+#' DuckDB to PostgreSQL, SQL Server and Oracle, SQL Server and Oracle to DuckDB; it needs
+#' \code{catalog}, the target's tables, each engine reading its own tables of the same names).
+#' Errors never contain parameter values.
 #'
 #' @param sql          The SQL to be translated
 #' @param from         The source engine, for example "sql server", "duckdb" or "hana"
@@ -208,6 +210,9 @@ translate <- function(sql,
 #'                     or NULL
 #' @param paramTypes   The neutral type of each positional parameter ("int32", "text",
 #'                     "decimal(10,2)", ...), or NULL
+#' @param paramStyle   How parameters are written in the output: "question" (\code{?}) or
+#'                     "dollar" (\code{$n}), or NULL: "question", and in mode "exact" the style
+#'                     the target reads
 #'
 #' @return
 #' The translated SQL as a character string, with the attributes \code{sqlDialect} (the target),
@@ -222,7 +227,8 @@ translateBetween <- function(sql,
                              to,
                              mode = "preserving",
                              catalog = NULL,
-                             paramTypes = NULL) {
+                             paramTypes = NULL,
+                             paramStyle = NULL) {
   errorMessages <- checkmate::makeAssertCollection()
   checkmate::assertCharacter(sql, len = 1, add = errorMessages)
   checkmate::assertCharacter(from, len = 1, add = errorMessages)
@@ -230,6 +236,7 @@ translateBetween <- function(sql,
   checkmate::assertChoice(mode, c("compatible", "preserving", "exact"), add = errorMessages)
   checkmate::assertDataFrame(catalog, null.ok = TRUE, add = errorMessages)
   checkmate::assertCharacter(paramTypes, null.ok = TRUE, any.missing = FALSE, add = errorMessages)
+  checkmate::assertChoice(paramStyle, c("question", "dollar"), null.ok = TRUE, add = errorMessages)
   checkmate::reportAssertions(collection = errorMessages)
 
   rows <- character(0)
@@ -248,9 +255,11 @@ translateBetween <- function(sql,
     rows <- do.call(paste, c(fields, sep = "\t"))
   }
   paramTypes <- if (is.null(paramTypes)) character(0) else .utf8(paramTypes)
+  # Blank: the core's default, the target's own style in mode "exact".
+  paramStyle <- if (is.null(paramStyle)) "" else paramStyle
 
   out <- .unwrap(rs_translate_between(
-    .utf8(sql), .utf8(from), .utf8(to), mode, rows, paramTypes, "question"
+    .utf8(sql), .utf8(from), .utf8(to), mode, rows, paramTypes, paramStyle
   ))
   n <- length(out) - 3
   trailer <- function(element, prefix) {

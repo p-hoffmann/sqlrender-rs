@@ -12,7 +12,8 @@ import java.util.Locale;
  *
  * <p>Modes: {@code compatible} (SqlRender's output, OHDSI SQL input, {@code from} "sql server"),
  * {@code preserving} (verified mappings or polyglot) and {@code exact} (results proven identical;
- * needs a catalog; DuckDB to HANA and HANA to DuckDB).
+ * needs a catalog, each engine reading its own tables of the same names; the pairs the probes
+ * prove, such as HANA to DuckDB and PostgreSQL to HANA).
  *
  * <p>Errors are {@link RuntimeException}s whose message is the core's text, which never contains
  * parameter values; an unknown mode is an {@link IllegalArgumentException}.
@@ -62,7 +63,7 @@ public final class EngineTranslate {
 	 * @param paramTypes  The neutral type of each positional parameter ("int32", "text",
 	 *                    "decimal(10,2)", ...), or null
 	 * @param paramStyle  How parameters are written in the output: "question" or "dollar"; null is
-	 *                    "question"
+	 *                    "question", and in mode "exact" the style the target reads
 	 * @return The translation
 	 * @throws IllegalArgumentException for an unknown mode
 	 */

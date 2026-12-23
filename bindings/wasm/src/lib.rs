@@ -7,7 +7,7 @@
 //! are unit tested natively; only the exports need a JS host.
 
 use sqlrender_core::engine::{
-    views, Catalog, CatalogRow, Fallback, NType, NameScope, OutputNames, RowCatalog,
+    Catalog, CatalogRow, Fallback, NType, NameScope, OutputNames, RowCatalog,
 };
 use sqlrender_core::{
     Engine, Mode, Options as CoreOptions, ParamStyle, ParamType, TranslateError, TranslateOptions,
@@ -510,13 +510,9 @@ fn between_impl(
         catalog_alias: string_field(&obj, "catalogAlias")?,
         default_schema: string_field(&obj, "defaultSchema")?,
     };
+    // Exact reads each engine's own tables natively and names the result as written, unless
+    // `output` says otherwise: trex's HANA scan is its pushdown API's alone.
     opts.catalog = catalog.as_ref().map(|c| c as &dyn Catalog);
-    if mode == Mode::Exact && to == Engine::Hana {
-        // The proven DuckDB to HANA translation reads HANA through trex's scan and names the
-        // result columns c1..cN.
-        opts.view = &views::TREX_HANA_SCAN;
-        opts.output = OutputNames::Positional;
-    }
     if let Some(output) = output {
         opts.output = output;
     }

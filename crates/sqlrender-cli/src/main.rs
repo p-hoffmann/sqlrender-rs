@@ -2,9 +2,7 @@
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Parser, Subcommand};
-use sqlrender_core::engine::{
-    views, Catalog, NType, NameScope, OutputNames, ParamStyle, RowCatalog, Translated,
-};
+use sqlrender_core::engine::{Catalog, NType, NameScope, ParamStyle, RowCatalog, Translated};
 use sqlrender_core::{
     render::render, translate_between, Engine, Mode, Options, TargetDialect, TranslateOptions,
 };
@@ -174,13 +172,9 @@ fn run(cli: Cli) -> Result<Output, Failure> {
                 catalog_alias,
                 default_schema,
             };
+            // Exact reads each engine's own tables natively and names the result as written
+            // (the default view and names): trex's HANA scan is its pushdown API's alone.
             opts.catalog = catalog.as_ref().map(|c| c as &dyn Catalog);
-            if mode_is_exact_into_hana(opts.mode, to) {
-                // The proven DuckDB to HANA translation reads HANA through trex's scan and
-                // names the result columns c1..cN.
-                opts.view = &views::TREX_HANA_SCAN;
-                opts.output = OutputNames::Positional;
-            }
             let t = translate_between(&sql, from, to, &opts).map_err(|e| e.to_string())?;
             let stderr = (opts.mode == Mode::Exact).then(|| exact_summary(&t));
             Ok(Output {
@@ -197,10 +191,6 @@ fn run(cli: Cli) -> Result<Output, Failure> {
             Ok(render(&sql, &params).map_err(|e| e.to_string())?.into())
         }
     }
-}
-
-fn mode_is_exact_into_hana(mode: Mode, to: Engine) -> bool {
-    mode == Mode::Exact && to == Engine::Hana
 }
 
 /// `binds=[0, 1] columns=3`: the parameters' positions and the result's width. No values exist
