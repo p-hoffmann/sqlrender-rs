@@ -9,7 +9,8 @@
 #   - DuckDB's own files (semantics/duckdb.rs, exec_duckdb.rs, seed/duckdb.sql) and pairs.toml,
 #     the reference side of every pair, select every engine (`duckdb` itself is never listed);
 #   - the shared machinery (other files under engine/, ast/exact/, ast/pipeline/, ast/params/,
-#     the probe runner, format, cells and mod, tests/probes.rs, probes.jsonl, Cargo.lock) selects every engine;
+#     ast/spelling.rs, ast/engines/table.rs, the probe runner, format, cells and mod,
+#     tests/probes.rs, probes.jsonl, Cargo.lock) selects every engine;
 #   - anything else selects none: `[]`.
 # `touched_engines.sh all` prints every engine with an executor. GIT_C (a directory, default .)
 # names the repository.
@@ -45,6 +46,7 @@ classify() {
       e=$(basename "$path" .rs); hit[$e]=1 ;;
     "$crate"/src/engine/*) all=1 ;;
     "$crate"/src/ast/exact/* | "$crate"/src/ast/pipeline/* | "$crate"/src/ast/params/*) all=1 ;;
+    "$crate"/src/ast/spelling.rs | "$crate"/src/ast/engines/table.rs) all=1 ;;
     "$probe_dir"/runner.rs | "$probe_dir"/format.rs | "$probe_dir"/cells.rs | "$probe_dir"/mod.rs | "$crate"/tests/probes.rs) all=1 ;;
     "$probe_dir"/exec_duckdb.rs | fixtures/probes/seed/duckdb.sql | fixtures/probes/pairs.toml) all=1 ;;
     "$probe_dir"/exec_*.rs)
