@@ -13,7 +13,7 @@
 //! - [`EnginePath::Plain`] (`Preserving` without verified mappings): polyglot's own
 //!   transpilation of the whole input, with no hook.
 //! - [`EnginePath::Direct`] (`Exact`): calls, one per stage: the source's parser, the semantic
-//!   pass (`duckdb_to_hana`'s translator), the pair's spelling
+//!   pass (`exact`'s translator), the pair's spelling
 //!   ([`crate::ast::spelling::normalise_pair`]) and the generator that places each `?`
 //!   (`params::place`).
 //!
@@ -516,8 +516,8 @@ fn run_plain(
 /// trex's HANA scan.
 #[cfg(feature = "duckdb-to-hana")]
 fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, TranslateError> {
-    use crate::ast::duckdb_to_hana::{self, DuckDbParamType};
-    use crate::engine::{views, Admission, OutputNames, ValueRule};
+    use crate::engine::{views, NType, OutputNames};
+    use crate::pushdown::DuckDbParamType;
     let (from, to) = plan.engines;
     let Some(catalog) = opts.catalog else {
         return Err(engines::no_route(from, to));
@@ -562,21 +562,24 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
     // The input is one statement (the source side's `Split::Whole`), with nothing to protect.
     record(Stage::Split);
     record(Stage::Protect);
-    let params: Vec<DuckDbParamType> = opts.params.iter().cloned().map(Into::into).collect();
+    // Each parameter type as the translation takes it: one it does not is `OTHER`.
+    let params: Vec<NType> = opts
+        .params
+        .iter()
+        .cloned()
+        .map(|t| NType::from(DuckDbParamType::from(t)))
+        .collect();
     let scan = ScanCatalog {
         catalog,
         typed: std::cell::Cell::new(false),
     };
-    let names = &opts.names;
+    let direct = Options {
+        catalog: Some(&scan),
+        params,
+        ..opts.clone()
+    };
     let result = crate::translate::guarded(std::panic::AssertUnwindSafe(|| {
-        duckdb_to_hana::translate(
-            sql,
-            plan,
-            names.catalog_alias.as_deref().unwrap_or(""),
-            names.default_schema.as_deref(),
-            &scan,
-            &params,
-        )
+        crate::ast::exact::translate(sql, plan, &direct)
     }))?;
     if scan.typed.get() {
         return Err(unsupported(
@@ -584,17 +587,7 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
             to,
         ));
     }
-    let pushdown = result?;
-    Ok(Translated {
-        statements: vec![pushdown.sql],
-        terminated: false,
-        binds: pushdown.binds,
-        admits: Admission {
-            rules: pushdown.params.iter().map(ValueRule::from).collect(),
-        },
-        columns: Some(pushdown.columns),
-        mode: Mode::Exact,
-    })
+    result
 }
 
 /// Whether `opts` sets any of SqlRender's options (its `param_style` aside, which is never
@@ -620,8 +613,8 @@ fn run_direct(_sql: &str, plan: &Plan, _opts: &Options<'_>) -> Result<Translated
     Err(engines::no_route(plan.engines.0, plan.engines.1))
 }
 
-/// A [`crate::engine::Catalog`] as the DuckDB → HANA translation reads it: each column of the
-/// HANA type the catalog gives, seen through trex's scan. A table with a column of its own
+/// The caller's [`crate::engine::Catalog`] as the Exact translation reads it: each column of
+/// the target type the catalog gives, seen through the view. A table with a column of its own
 /// source type is not found, and `typed` is set.
 #[cfg(feature = "duckdb-to-hana")]
 struct ScanCatalog<'a> {
@@ -630,29 +623,18 @@ struct ScanCatalog<'a> {
 }
 
 #[cfg(feature = "duckdb-to-hana")]
-impl crate::ast::duckdb_to_hana::HanaCatalog for ScanCatalog<'_> {
+impl crate::engine::Catalog for ScanCatalog<'_> {
     fn schema(&self, name: &str) -> Option<String> {
         self.catalog.schema(name)
     }
 
-    fn table(&self, schema: &str, name: &str) -> Option<crate::ast::duckdb_to_hana::HanaTable> {
-        use crate::ast::duckdb_to_hana::{HanaColumn, HanaTable};
+    fn table(&self, schema: &str, name: &str) -> Option<crate::engine::Table> {
         let table = self.catalog.table(schema, name)?;
         if table.columns.iter().any(|c| c.source_type.is_some()) {
             self.typed.set(true);
             return None;
         }
-        Some(HanaTable {
-            name: table.name,
-            columns: table
-                .columns
-                .into_iter()
-                .map(|c| HanaColumn {
-                    name: c.name,
-                    data_type: c.target_type,
-                })
-                .collect(),
-        })
+        Some(table)
     }
 }
 

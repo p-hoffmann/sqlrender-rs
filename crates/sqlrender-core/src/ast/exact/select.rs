@@ -1,8 +1,11 @@
-use super::build::{cast, column, is_number, is_zero, number, quoted, take};
-use super::params::{dollar_index, DuckDbParamType};
-use super::scope::{parts, Clause, Col, CteDef, Mode, Parts, Pending, Scope, Source, Translator};
-use super::types::{class_of, exact, orderable, Class, Width};
-use super::{key, unsupported, Result};
+use super::build::{both, cast, column, int, is_number, is_zero, number, quoted, take, text};
+use super::params::dollar_index;
+use super::scope::{Clause, Col, CteDef, Mode, Parts, Pending, Scope, Source, Translator};
+use super::Result;
+use crate::engine::label::class;
+use crate::engine::overrides::{OverrideConstruct, OverrideRule};
+use crate::engine::types::{NType, Operand, Typed};
+use crate::engine::OutputNames;
 use polyglot_sql::expressions::{
     AggFunc, Alias, Cte, DataType, From, GroupBy, Having, Identifier, Join, JoinKind, Limit,
     Literal, Null, Offset, OrderBy, Ordered, Parameter, Placeholder, Select, Star, Subquery,
@@ -42,8 +45,6 @@ pub(super) fn plain_cte(cte: &Cte) -> bool {
     }
 }
 
-/// A join as the translation reads it (`[INNER | LEFT [OUTER] | FULL [OUTER] | CROSS] JOIN t
-/// [ON …]` or a comma), without its table, condition and kind.
 /// `CROSS JOIN this`.
 fn cross_join(this: Expression) -> Join {
     Join {
@@ -73,6 +74,8 @@ fn reads_any(e: &Expression, sources: &[Source]) -> bool {
     })
 }
 
+/// A join as the translation reads it (`[INNER | LEFT [OUTER] | FULL [OUTER] | CROSS] JOIN t
+/// [ON …]` or a comma), without its table, condition and kind.
 pub(super) fn plain_join(join: &Join) -> bool {
     let mut rest = join.clone();
     rest.this = Expression::Null(Null);
@@ -97,19 +100,6 @@ pub(super) fn plain_join(join: &Join) -> bool {
         directed: false,
         nearest: None,
     }
-}
-
-/// A `FULL JOIN` the translation takes (see "Joins"): not in a subquery that may be correlated
-/// (`in_subquery`: DuckDB decorrelates through the join), nor with a subquery in its `ON`.
-pub(super) fn full_join_ok(join: &Join, in_subquery: bool) -> Result<()> {
-    if in_subquery {
-        return unsupported("DuckDB FULL JOIN in an IN or EXISTS subquery");
-    }
-    let subquery = |e: &Expression| matches!(e, Expression::Select(_) | Expression::Subquery(_));
-    if join.on.as_ref().is_some_and(|on| on.contains(subquery)) {
-        return unsupported("DuckDB subquery in a FULL JOIN condition");
-    }
-    Ok(())
 }
 
 /// A `*` as the translation reads it (`*` or `t.*`), without its table.
@@ -154,9 +144,30 @@ pub(super) fn row_count(e: &Expression) -> bool {
 }
 
 impl Translator<'_> {
-    /// The top-level query, and its output column names (`c1` …).
+    /// A `FULL JOIN` the translation takes (see "Joins"): where the pair's override declines
+    /// it, not in a subquery that may be correlated (`in_subquery`: the source may decorrelate
+    /// through the join), nor with a subquery in its `ON`.
+    pub(super) fn full_join_ok(&self, join: &Join, in_subquery: bool) -> Result<()> {
+        let rule = self
+            .pair
+            .override_rule(OverrideConstruct::FullJoinDecorrelation);
+        if !matches!(rule, Some(OverrideRule::Decline(_))) {
+            return Ok(());
+        }
+        if in_subquery {
+            return self.decline("FULL JOIN in an IN or EXISTS subquery");
+        }
+        let subquery =
+            |e: &Expression| matches!(e, Expression::Select(_) | Expression::Subquery(_));
+        if join.on.as_ref().is_some_and(|on| on.contains(subquery)) {
+            return self.decline("subquery in a FULL JOIN condition");
+        }
+        Ok(())
+    }
+
+    /// The top-level query, and its output columns (named as [`OutputNames`] says).
     pub(super) fn query(&self, s: Select) -> Result<(Select, Vec<Col>)> {
-        let mut parts = parts(s)?;
+        let mut parts = self.parts(s)?;
         let mut ctes = Vec::new();
         let with = match parts.with.take() {
             None => None,
@@ -169,23 +180,23 @@ impl Translator<'_> {
 
     pub(super) fn with(&self, mut with: With, defs: &mut Vec<CteDef>) -> Result<With> {
         if !plain_with(&with) {
-            return unsupported("DuckDB recursive WITH or WITH option");
+            return self.decline("recursive WITH or WITH option");
         }
         let mut ctes = Vec::with_capacity(with.ctes.len());
         for mut cte in std::mem::take(&mut with.ctes) {
             if !plain_cte(&cte) {
-                return unsupported("DuckDB WITH query with a column list or options");
+                return self.decline("WITH query with a column list or options");
             }
-            let name = key(&cte.alias.name);
+            let name = self.key(&cte.alias.name);
             if defs.iter().any(|d| d.name == name) {
-                return unsupported("DuckDB WITH name used twice");
+                return self.decline("WITH name used twice");
             }
             let Expression::Select(body) = take(&mut cte.this) else {
-                return unsupported("DuckDB WITH query other than SELECT");
+                return self.decline("WITH query other than SELECT");
             };
-            let body = parts(*body)?;
+            let body = self.parts(*body)?;
             if body.with.is_some() {
-                return unsupported("DuckDB nested WITH");
+                return self.decline("nested WITH");
             }
             let (body, columns, order) = self.select(body, defs, Mode::Cte, None)?;
             cte.alias = quoted(&name);
@@ -203,8 +214,8 @@ impl Translator<'_> {
         Ok(with)
     }
 
-    /// One `SELECT` and its output columns: `c1` … at the top, else the names DuckDB gives
-    /// its columns, in lower case. One level of the recursion through subqueries: on a new
+    /// One `SELECT` and its output columns: at the top as [`OutputNames`] says, else the names
+    /// the source gives its columns ([`Translator::key`]). One level of the recursion through subqueries: on a new
     /// stack segment if little is left (see `stack.rs`).
     pub(super) fn select(
         &self,
@@ -224,15 +235,15 @@ impl Translator<'_> {
         outer: Option<&Scope<'_, '_>>,
     ) -> Result<(Select, Vec<Col>, Vec<Pending>)> {
         if p.with.is_some() {
-            return unsupported("DuckDB WITH in a subquery");
+            return self.decline("WITH in a subquery");
         }
         if matches!(mode, Mode::In | Mode::Exists)
             && (p.order_by.is_some() || p.limit.is_some() || p.offset.is_some())
         {
-            return unsupported("DuckDB ORDER BY or LIMIT in an IN or EXISTS subquery");
+            return self.decline("ORDER BY or LIMIT in an IN or EXISTS subquery");
         }
         let Some(from) = p.from else {
-            return unsupported("DuckDB SELECT without FROM");
+            return self.decline("SELECT without FROM");
         };
         let comma =
             from.expressions.len() > 1 || p.joins.iter().any(|j| j.kind == JoinKind::Implicit);
@@ -265,13 +276,16 @@ impl Translator<'_> {
                 .expressions
                 .iter()
                 .any(|e| e.contains(window_or_aggregate) || e.contains(subquery))
-            // DuckDB plans an IN, EXISTS or scalar subquery as a join (SEMI, ANTI, MARK), which
-            // may reorder the rows.
+            // The source may plan an IN, EXISTS or scalar subquery as a join (SEMI, ANTI,
+            // MARK), which may reorder the rows.
             && !p.where_clause.as_ref().is_some_and(|w| w.this.contains(subquery));
-        // A comma list mixed with JOIN (see "Joins"): each comma item and the joins after it
-        // are one group, the groups crossed; written as one chain, the groups after the first
-        // each from a CROSS JOIN.
+        // A comma list mixed with JOIN (see "Joins"): where the source binds a comma looser
+        // than JOIN, each comma item and the joins after it are one group, the groups crossed;
+        // written as one chain, the groups after the first each from a CROSS JOIN.
         let mixed = comma && explicit;
+        if mixed && !self.pair.comma_groups_joins() {
+            return self.decline("FROM mixing a comma list and JOIN");
+        }
         let mut out = Select::new();
         let mut sources = Vec::new();
         let mut from_out = Vec::with_capacity(from.expressions.len());
@@ -299,9 +313,9 @@ impl Translator<'_> {
                 if group > 0 {
                     // `a, b FULL JOIN c` extends `b FULL JOIN c` once for each row of `a`; the
                     // chain `a CROSS JOIN b FULL JOIN c` extends `c` once.
-                    return unsupported("DuckDB FULL JOIN after a comma in FROM");
+                    return self.decline("FULL JOIN after a comma in FROM");
                 }
-                full_join_ok(&join, outer.is_some())?;
+                self.full_join_ok(&join, outer.is_some())?;
             }
             let mut join = self.join(join, ctes, &mut sources)?;
             if let Some(on) = join.on.take() {
@@ -316,10 +330,11 @@ impl Translator<'_> {
                     outer,
                 };
                 let on = scope.condition(on)?;
-                // DuckDB reads a table of an earlier group in `ON` as a lateral reference (an
-                // error under an outer join): only the group's own tables are accepted.
+                // The source (DuckDB) reads a table of an earlier group in `ON` as a lateral
+                // reference (an error under an outer join): only the group's own tables are
+                // accepted.
                 if group > 0 && reads_any(&on, &sources[..group]) {
-                    return unsupported("DuckDB JOIN … ON reading a table before a comma in FROM");
+                    return self.decline("JOIN … ON reading a table before a comma in FROM");
                 }
                 join.on = Some(on);
             }
@@ -331,9 +346,9 @@ impl Translator<'_> {
             .iter()
             .filter_map(|e| match e {
                 Expression::Alias(a) => {
-                    let alias = key(&a.alias.name);
+                    let alias = self.key(&a.alias.name);
                     match &a.this {
-                        Expression::Column(c) if key(&c.name.name) == alias => None,
+                        Expression::Column(c) if self.key(&c.name.name) == alias => None,
                         _ => Some(alias),
                     }
                 }
@@ -344,8 +359,8 @@ impl Translator<'_> {
             .expressions
             .iter()
             .filter_map(|e| match e {
-                Expression::Alias(a) => Some((key(&a.alias.name), a.this.clone())),
-                Expression::Column(c) => Some((key(&c.name.name), e.clone())),
+                Expression::Alias(a) => Some((self.key(&a.alias.name), a.this.clone())),
+                Expression::Column(c) => Some((self.key(&c.name.name), e.clone())),
                 _ => None,
             })
             .collect();
@@ -380,7 +395,7 @@ impl Translator<'_> {
         if mode == Mode::Exists {
             // EXISTS reads whether there is a row, not the select list; only items that cannot
             // change the number of rows (no aggregate) are accepted.
-            // The columns must still resolve, as DuckDB binds them.
+            // The columns must still resolve, as the source binds them.
             for item in &p.expressions {
                 match item {
                     Expression::Star(star) if plain_star(star) && star.table.is_none() => {}
@@ -389,9 +404,8 @@ impl Translator<'_> {
                         scope.column((**c).clone(), Clause::Other)?;
                     }
                     _ => {
-                        return unsupported(
-                            "DuckDB EXISTS select list other than *, a literal or columns",
-                        )
+                        return self
+                            .decline("EXISTS select list other than *, a literal or columns")
                     }
                 }
             }
@@ -404,11 +418,11 @@ impl Translator<'_> {
                 scope.item(item, mode, &mut items)?;
             }
             if mode == Mode::In && items.len() != 1 {
-                return unsupported("DuckDB IN subquery of other than one column");
+                return self.decline("IN subquery of other than one column");
             }
-            // A HANA DECIMAL value reaching an output column unchanged is written without its
-            // `CAST(… AS DOUBLE)` (see "Errors" above). Not under DISTINCT (HANA would tell
-            // apart decimals DuckDB reads as one DOUBLE), nor a grouped column outside an
+            // A target decimal value reaching an output column unchanged is written without its
+            // `CAST(… AS DOUBLE)` (see "Errors" above). Not under DISTINCT (the target would tell
+            // apart decimals the source reads as one DOUBLE), nor a grouped column outside an
             // aggregate (it must stay as `GROUP BY` writes it), nor in an `IN` subquery (compared).
             let bare_ok = matches!(mode, Mode::Top | Mode::Cte) && !p.distinct;
             let grouped = group_by.is_some();
@@ -418,21 +432,27 @@ impl Translator<'_> {
                     None => (e, false),
                 };
                 // Every output column passes here, `*` and `t.*` expanded included.
-                if mode == Mode::Top && col.class == Class::Midnight {
-                    return unsupported(
-                        "DuckDB TIMESTAMP of date_trunc as an output column (a DATE on HANA)",
-                    );
+                // A source timestamp that is a target date (`date_trunc`'s) is returned as each
+                // engine's own type.
+                if mode == Mode::Top && midnight(&col.op) {
+                    return self.decline(format_args!(
+                        "TIMESTAMP of date_trunc as an output column (a DATE on {})",
+                        self.to_name()
+                    ));
                 }
-                if p.distinct && !orderable(col.class) {
-                    return unsupported(format!("DuckDB DISTINCT on {:?}", col.class));
+                if p.distinct && !self.pair.groups(&col.op).agrees() {
+                    return self.decline(format_args!("DISTINCT on {:?}", class(&col.op)));
                 }
                 let col = match mode {
-                    Mode::Top => Col {
-                        name: format!("c{}", i + 1),
-                        ..col
-                    },
+                    Mode::Top => {
+                        let name = match self.output {
+                            OutputNames::AsWritten if !col.name.is_empty() => col.name.clone(),
+                            _ => format!("c{}", i + 1),
+                        };
+                        Col { name, ..col }
+                    }
                     _ if names.iter().any(|n| n.name == col.name) => {
-                        return unsupported("DuckDB WITH query with a column name used twice")
+                        return self.decline("WITH query with a column name used twice")
                     }
                     _ => col,
                 };
@@ -471,7 +491,7 @@ impl Translator<'_> {
         let mut order = Vec::new();
         if let Some(o) = p.order_by {
             if o.siblings {
-                return unsupported("DuckDB ORDER SIBLINGS BY");
+                return self.decline("ORDER SIBLINGS BY");
             }
             for mut ord in o.expressions {
                 // A bare alias is the select item it names (see "Select-list aliases").
@@ -489,11 +509,11 @@ impl Translator<'_> {
             (None, None) => {}
             (Some(limit), offset) => {
                 if limit.percent || !row_count(&limit.this) {
-                    return unsupported("DuckDB LIMIT other than an INTEGER literal");
+                    return self.decline("LIMIT other than an INTEGER literal");
                 }
-                // Rows equal in the order may be cut either way, by DuckDB and by HANA: the
-                // order must be total (see `Scope::total`), or rows equal in it must be equal in
-                // every output column, bit for bit: not a DOUBLE or REAL (-0.0 and 0.0 are
+                // Rows equal in the order may be cut either way, by either engine: the order
+                // must be total (see `Scope::total`), or rows equal in it must be equal in every
+                // output column, bit for bit (`Pair::same_bits`: not a float, -0.0 and 0.0 being
                 // equal). `LIMIT 0` returns no row either way.
                 let by: Vec<&Expression> = order.iter().map(|o| &o.this).collect();
                 let outputs = || {
@@ -502,13 +522,14 @@ impl Translator<'_> {
                         e => e,
                     })
                 };
-                let identical =
-                    || names.iter().all(|c| exact(c.class)) && outputs().all(|e| by.contains(&e));
+                let identical = || {
+                    names.iter().all(|c| self.pair.same_bits(&c.op))
+                        && outputs().all(|e| by.contains(&e))
+                };
                 let total = !by.is_empty() && (scope.total(&by) || identical());
                 if !total && !is_zero(&limit.this) {
-                    return unsupported(
-                        "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row",
-                    );
+                    return self
+                        .decline("LIMIT or OFFSET without an ORDER BY that orders every row");
                 }
                 out.limit = Some(Limit {
                     this: limit.this,
@@ -517,7 +538,7 @@ impl Translator<'_> {
                 });
                 if let Some(offset) = offset {
                     if offset.rows.is_some() || !row_count(&offset.this) {
-                        return unsupported("DuckDB OFFSET other than an INTEGER literal");
+                        return self.decline("OFFSET other than an INTEGER literal");
                     }
                     out.offset = Some(Offset {
                         this: offset.this,
@@ -525,23 +546,23 @@ impl Translator<'_> {
                     });
                 }
             }
-            (None, Some(_)) => return unsupported("DuckDB OFFSET without LIMIT"),
+            (None, Some(_)) => return self.decline("OFFSET without LIMIT"),
         }
         // An order of its table that this SELECT keeps: hoisted (see "Inner order").
         let inner: Vec<&Source> = sources.iter().filter(|s| !s.order.is_empty()).collect();
         if order.is_empty() && !inner.is_empty() && !matches!(mode, Mode::In | Mode::Exists) {
             if !(keeps_order && inner.len() == 1) {
-                return unsupported(
-                    "DuckDB ORDER BY of a WITH query or derived table whose order the query \
-                     reading it does not keep",
+                return self.decline(
+                    "ORDER BY of a WITH query or derived table whose order the query reading it \
+                     does not keep",
                 );
             }
             let s = inner[0];
             for o in &s.order {
                 let Some(i) = o.column else {
-                    return unsupported(
-                        "DuckDB ORDER BY of a WITH query or derived table on other than its \
-                         output columns",
+                    return self.decline(
+                        "ORDER BY of a WITH query or derived table on other than its output \
+                         columns",
                     );
                 };
                 let by = column(&s.qualifier, &s.columns[i]);
@@ -582,7 +603,8 @@ impl Translator<'_> {
         Ok((out, names, pending))
     }
 
-    /// A join with its table written for HANA, its condition still as DuckDB wrote it.
+    /// A join with its table written for the target, its condition still as the source wrote
+    /// it.
     pub(super) fn join(
         &self,
         mut join: Join,
@@ -595,10 +617,10 @@ impl Translator<'_> {
             _ => false,
         };
         if !join.using.is_empty() {
-            return unsupported("DuckDB JOIN … USING");
+            return self.decline("JOIN … USING");
         }
         if !plain_join(&join) || !kind_ok {
-            return unsupported(format!("DuckDB {:?} join", join.kind));
+            return self.decline(format_args!("{:?} join", join.kind));
         }
         join.this = self.table(take(&mut join.this), ctes, sources)?;
         join.comments.clear();
@@ -610,7 +632,8 @@ impl Translator<'_> {
         Ok(join)
     }
 
-    /// A table of `FROM` or `JOIN`, written for HANA, its [`Source`] added to `sources`.
+    /// A table of `FROM` or `JOIN`, written for the target, its [`Source`] added to `sources`:
+    /// each catalog column as the view shows the source its target type.
     pub(super) fn table(
         &self,
         e: Expression,
@@ -620,7 +643,7 @@ impl Translator<'_> {
         let t = match e {
             Expression::Table(t) => t,
             Expression::Subquery(s) => return self.derived(*s, ctes, sources),
-            e => return unsupported(format!("DuckDB {} in FROM", e.variant_name())),
+            e => return self.decline(format_args!("{} in FROM", e.variant_name())),
         };
         let mut rest = (*t).clone();
         let mut base = TableRef::new("");
@@ -635,13 +658,13 @@ impl Translator<'_> {
             r.span = None;
         }
         if rest != base {
-            return unsupported("DuckDB table reference with options");
+            return self.decline("table reference with options");
         }
         let catalog = t.catalog.as_ref().map(|i| i.name.as_str());
         let schema = t.schema.as_ref().map(|i| i.name.as_str());
         let name = t.name.name.as_str();
         let cte = match (catalog, schema) {
-            (None, None) => ctes.iter().find(|c| c.name == key(name)),
+            (None, None) => ctes.iter().find(|c| c.name == self.key(name)),
             _ => None,
         };
         let mut out = TableRef::new("");
@@ -656,27 +679,31 @@ impl Translator<'_> {
                 }
             }
             None => {
-                let (schema, name) = self.hana_name(catalog, schema, name)?;
+                let (schema, name) = self.catalog_name(catalog, schema, name)?;
                 let Some(schema) = self.catalog.schema(schema) else {
-                    return unsupported("DuckDB table in a schema unknown to HANA");
+                    return self.decline(format_args!(
+                        "table in a schema unknown to {}",
+                        self.to_name()
+                    ));
                 };
                 let Some(table) = self.catalog.table(&schema, name) else {
-                    return unsupported("DuckDB table unknown to HANA");
+                    return self.decline(format_args!("table unknown to {}", self.to_name()));
                 };
                 out.name = quoted(&table.name);
                 out.schema = Some(quoted(&schema));
+                let column_type = self.pair.to.column_type;
                 Source {
-                    key: key(&table.name),
+                    key: self.key(&table.name),
                     qualifier: table.name,
                     columns: table
                         .columns
                         .into_iter()
                         .map(|c| {
-                            let (class, as_double) = class_of(&c.data_type);
+                            let typed = Typed::column(self.view, column_type(&c.target_type));
                             Col {
                                 name: c.name,
-                                class,
-                                as_double,
+                                as_double: typed.cast_dst.is_some(),
+                                op: Operand::Typed(typed),
                             }
                         })
                         .collect(),
@@ -684,7 +711,7 @@ impl Translator<'_> {
                 }
             }
         };
-        let source = match t.alias.as_ref().map(|a| key(&a.name)) {
+        let source = match t.alias.as_ref().map(|a| self.key(&a.name)) {
             Some(alias) => {
                 out.alias = Some(quoted(&alias));
                 out.alias_explicit_as = true;
@@ -697,16 +724,16 @@ impl Translator<'_> {
             None => source,
         };
         if sources.iter().any(|s| s.key == source.key) {
-            return unsupported("DuckDB FROM with a table name used twice");
+            return self.decline("FROM with a table name used twice");
         }
         sources.push(source);
         Ok(Expression::Table(Box::new(out)))
     }
 
-    /// A subquery in `FROM` (a derived table), written for HANA, its [`Source`] added to
-    /// `sources`. It is read as a `WITH` query is (its columns named, their classes kept), in
-    /// a scope of its own: DuckDB would let it read the tables around it (a lateral join), and a
-    /// name it does not find among its own tables is unsupported.
+    /// A subquery in `FROM` (a derived table), written for the target, its [`Source`] added to
+    /// `sources`. It is read as a `WITH` query is (its columns named, their operands kept), in
+    /// a scope of its own: the source may let it read the tables around it (a lateral join),
+    /// and a name it does not find among its own tables is unsupported.
     pub(super) fn derived(
         &self,
         s: Subquery,
@@ -735,18 +762,18 @@ impl Translator<'_> {
             || cluster_by.is_some()
             || lateral
         {
-            return unsupported("DuckDB subquery in FROM with a column list, LATERAL or options");
+            return self.decline("subquery in FROM with a column list, LATERAL or options");
         }
         let Some(alias) = alias else {
-            return unsupported("DuckDB subquery in FROM without an alias");
+            return self.decline("subquery in FROM without an alias");
         };
         let Expression::Select(body) = this else {
-            return unsupported("DuckDB subquery in FROM other than SELECT");
+            return self.decline("subquery in FROM other than SELECT");
         };
-        let (body, columns, order) = self.select(parts(*body)?, ctes, Mode::Cte, None)?;
-        let name = key(&alias.name);
+        let (body, columns, order) = self.select(self.parts(*body)?, ctes, Mode::Cte, None)?;
+        let name = self.key(&alias.name);
         if sources.iter().any(|s| s.key == name) {
-            return unsupported("DuckDB FROM with a table name used twice");
+            return self.decline("FROM with a table name used twice");
         }
         sources.push(Source {
             key: name.clone(),
@@ -773,58 +800,74 @@ impl Translator<'_> {
         })))
     }
 
-    /// A parameter `$n`, written as a typed `?` numbered `n` (see "Parameters"), and its class.
-    pub(super) fn parameter(&self, p: &Parameter) -> Result<(Expression, Class)> {
+    /// A parameter `$n`, written as a typed `?` numbered `n` (see "Parameters"), and its
+    /// operand: its source type as the caller gave it (`Options::params`).
+    pub(super) fn parameter(&self, p: &Parameter) -> Result<(Expression, Operand)> {
         let Some(n) = dollar_index(p) else {
-            return unsupported("DuckDB parameter other than $n (a named parameter)");
+            return self.decline("parameter other than $n (a named parameter)");
         };
         let i = n as usize - 1;
-        let Some(&param_type) = self.params.get(i) else {
-            return unsupported("DuckDB parameter without a type");
+        let Some(param_type) = self.params.get(i) else {
+            return self.decline("parameter without a type");
         };
-        let (to, class) = match param_type {
-            DuckDbParamType::Varchar => (
+        let (to, op) = match param_type {
+            NType::Text {
+                max_units: None,
+                fixed: false,
+            } => (
                 DataType::VarChar {
                     length: None,
                     parenthesized_length: false,
                 },
-                Class::Text,
+                both(text()),
             ),
-            DuckDbParamType::TinyInt | DuckDbParamType::SmallInt | DuckDbParamType::Integer => (
+            NType::Int {
+                bits: 8 | 16 | 32,
+                signed: true,
+            } => (
                 DataType::Int {
                     length: None,
                     integer_spelling: true,
                 },
-                Class::Int(Width::Narrow),
+                both(int(32)),
             ),
-            DuckDbParamType::BigInt => (DataType::BigInt { length: None }, Class::Int(Width::Wide)),
-            DuckDbParamType::Other => {
-                return unsupported(
-                    "DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER \
-                     or BIGINT",
+            NType::Int {
+                bits: 64,
+                signed: true,
+            } => (DataType::BigInt { length: None }, both(int(64))),
+            _ => {
+                return self.decline(
+                    "parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or \
+                     BIGINT",
                 )
             }
         };
         self.used[i].set(true);
         let placeholder = Expression::Placeholder(Placeholder { index: Some(n) });
-        Ok((cast(placeholder, to), class))
+        Ok((cast(placeholder, to), op))
     }
 
-    /// The schema and name, as DuckDB wrote them, of a table that is not a `WITH` name, if it
-    /// is in the HANA catalog.
-    pub(super) fn hana_name<'n>(
+    /// The schema and name, as the source wrote them, of a table that is not a `WITH` name, if
+    /// it is in the target's catalog.
+    pub(super) fn catalog_name<'n>(
         &'n self,
         catalog: Option<&'n str>,
         schema: Option<&'n str>,
         name: &'n str,
     ) -> Result<(&'n str, &'n str)> {
-        let alias = key(self.catalog_alias);
+        let alias = self.key(self.catalog_alias);
         match (catalog, schema, self.default_schema) {
-            (Some(c), Some(s), _) if key(c) == alias => Ok((s, name)),
+            (Some(c), Some(s), _) if self.key(c) == alias => Ok((s, name)),
             // `x.t` with `x` the catalog alias would be that catalog's default schema.
-            (None, Some(s), Some(_)) if key(s) != alias => Ok((s, name)),
+            (None, Some(s), Some(_)) if self.key(s) != alias => Ok((s, name)),
             (None, None, Some(default)) => Ok((default, name)),
-            _ => unsupported("DuckDB table outside the HANA catalog"),
+            _ => self.decline(format_args!("table outside the {} catalog", self.to_name())),
         }
     }
+}
+
+/// Whether `op` is a source timestamp that is a target date (`date_trunc`'s midnight).
+fn midnight(op: &Operand) -> bool {
+    matches!(op, Operand::Typed(t)
+        if matches!((&t.src, &t.dst), (NType::Timestamp { .. }, NType::Date)))
 }

@@ -1,0 +1,62 @@
+name: HANA Express
+description: >-
+  Starts SAP HANA Express in Docker, or waits for it, and sets HANA_TEST_URL for the later
+  steps of the job. Run it twice: `phase: start` early (HANA takes several minutes to start,
+  so build meanwhile), then `phase: wait`.
+inputs:
+  phase:
+    description: start, or wait
+    required: true
+runs:
+  using: composite
+  steps:
+    # The container command is kept in a file so the wait phase can start it again.
+    - name: Start HANA Express
+      if: ${{ inputs.phase == 'start' }}
+      shell: bash
+      env:
+        # The master password of trex's CI HANA Express (integration-tests/docker-compose.hana.yml),
+        # for a throwaway container; not a secret.
+        HANA_TEST_URL: hdbsqls://SYSTEM:Toor1234@localhost:39041/HDB?insecure_omit_server_certificate_check
+      run: |
+        cat > "$RUNNER_TEMP/start-hana.sh" <<'SCRIPT'
+        docker rm -f hana >/dev/null 2>&1 || true
+        docker volume rm hana-data >/dev/null 2>&1 || true
+        # The image is newer than trex's 2.00.082.00.20250528.1, which Docker Hub no longer has.
+        docker run -d --name hana --hostname hana -p 39041:39041 -v hana-data:/hana/mounts \
+          --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+          saplabs/hanaexpress:2.00.089.06.20261109.1 \
+          --agree-to-sap-license --dont-check-system --dont-check-mount-points \
+          --master-password Toor1234
+        SCRIPT
+        bash "$RUNNER_TEMP/start-hana.sh"
+        echo "HANA_TEST_URL=$HANA_TEST_URL" >> "$GITHUB_ENV"
+    # Up to 10 minutes for "Startup finished!"; a container that has not started by then (or
+    # has stopped) is started once more, with another 10 minutes.
+    - name: Wait for HANA Express
+      if: ${{ inputs.phase == 'wait' }}
+      shell: bash
+      run: |
+        wait_hana() {
+          for i in $(seq 1 120); do
+            if docker logs hana 2>&1 | grep -q "Startup finished!"; then
+              echo "HANA startup finished after ~$((i * 5))s of this wait"
+              sleep 5
+              return 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' hana 2>/dev/null)" != true ]; then
+              echo "HANA container is not running"
+              return 1
+            fi
+            sleep 5
+          done
+          echo "Timeout waiting for HANA (10 min)"
+          return 1
+        }
+        wait_hana && exit 0
+        docker logs hana 2>&1 | tail -20
+        echo "Starting HANA Express again"
+        bash "$RUNNER_TEMP/start-hana.sh"
+        wait_hana && exit 0
+        docker logs hana 2>&1 | tail -20
+        exit 1

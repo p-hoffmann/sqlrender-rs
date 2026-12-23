@@ -1,0 +1,224 @@
+# What the DuckDB to HANA pair does with each probe of probes.jsonl, where it does not agree.
+# A probe not listed here agrees. [unsupported]: the translation declines it with a construct
+# containing `declines`. [target-error]: HANA raises an error containing `error`.
+# [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
+# cannot run on this pair (a missing table or executor), with a `reason`.
+
+[unsupported]
+"cast-bigint-to-integer-bounds" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"cast-integer-to-tinyint-range" = { declines = "DuckDB CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)" }
+"where-decimal-vs-decimal-literal" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
+"where-double-vs-decimal-literal-eq" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
+"where-double-vs-decimal-literal-lt" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
+"where-double-vs-negative-decimal" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
+"str-eq-unicode" = { declines = "literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-eq-cjk" = { declines = "literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-col-lt-col" = { declines = "of two texts" }
+"date-eq-timestamp" = { declines = "comparison of DateText and TimestampText (DuckDB and HANA convert differently)" }
+"date-lt-timestamp" = { declines = "comparison of DateText and TimestampText (DuckDB and HANA convert differently)" }
+"date-gte-timestamp" = { declines = "comparison of DateText and TimestampText (DuckDB and HANA convert differently)" }
+"left-join-condition-on-right" = { declines = "comparison of DateText and TimestampText (DuckDB and HANA convert differently)" }
+"full-join-using" = { declines = "JOIN … USING" }
+"full-join-subquery-in-on" = { declines = "subquery in a FULL JOIN condition" }
+"full-join-in-subquery" = { declines = "FULL JOIN in an IN or EXISTS subquery" }
+"full-join-date-vs-timestamp" = { declines = "comparison of DateText and TimestampText" }
+"str-vs-int-literal" = { declines = "comparison of Text and Int(Narrow) (DuckDB and HANA convert differently)" }
+"int-vs-str-literal" = { declines = "comparison of Int(Narrow) and Text (DuckDB and HANA convert differently)" }
+"date-vs-str-literal" = { declines = "comparison of DateText and Text (DuckDB and HANA convert differently)" }
+"timestamp-vs-str-literal" = { declines = "comparison of TimestampText and Text (DuckDB and HANA convert differently)" }
+"date-vs-int" = { declines = "comparison of DateText and Int(Narrow) (DuckDB and HANA convert differently)" }
+"bigint-literal" = { declines = "literal outside INTEGER, 18 decimal digits or a DATE" }
+"boolean-column-as-condition" = { declines = "condition that is not a predicate" }
+"order-by-position" = { declines = "ORDER BY position" }
+"group-by-all" = { declines = "GROUP BY ALL" }
+"table-function" = { declines = "function in FROM" }
+"strftime" = { declines = "function strftime (no verified HANA mapping)" }
+"qualify" = { declines = "SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"using-sample" = { declines = "SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "array_func expression (no verified HANA mapping)" }
+"struct-value" = { declines = "map_func expression (no verified HANA mapping)" }
+"other-catalog" = { declines = "table outside the HANA catalog" }
+"insert" = { declines = "insert statement (only SELECT)" }
+"sum-decimal" = { declines = "sum of Double" }
+"avg-decimal" = { declines = "avg of Double" }
+"min-max-text" = { declines = "min of Text" }
+"cast-decimal-to-integer" = { declines = "CAST of Double to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-double-to-integer" = { declines = "CAST of Double to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-decimal-to-varchar" = { declines = "CAST of Double to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-double-to-varchar" = { declines = "CAST of Double to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"concat" = { declines = "concat expression (no verified HANA mapping)" }
+"ilike" = { declines = "i_like expression (no verified HANA mapping)" }
+"ilike-unicode" = { declines = "i_like expression (no verified HANA mapping)" }
+"ilike-unicode-accent" = { declines = "i_like expression (no verified HANA mapping)" }
+"upper" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"length" = { declines = "length expression (no verified HANA mapping)" }
+"substring" = { declines = "substring expression (no verified HANA mapping)" }
+"replace" = { declines = "function replace (no verified HANA mapping)" }
+"date-trunc-year" = { declines = "TIMESTAMP of date_trunc as an output column (a DATE on HANA)" }
+"date-trunc-month-timestamp" = { declines = "CAST of TimestampText to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"current-date" = { declines = "function current_date" }
+"window-row-number" = { declines = "row_number() whose order is not total" }
+"window-row-number-ties" = { declines = "row_number() whose order is not total" }
+"limit-double-key" = { declines = "LIMIT or OFFSET without an ORDER BY that orders every row" }
+"window-min-max" = { declines = "min of Text" }
+"window-rows-frame" = { declines = "window frame other than the default or the whole partition" }
+"window-rank-no-order" = { declines = "rank() or dense_rank() without ORDER BY" }
+"window-sum-decimal" = { declines = "sum of Double" }
+"window-count-distinct" = { declines = "count(DISTINCT …) OVER (…)" }
+"window-ntile" = { declines = "window function other than count, sum, avg, min, max" }
+"int-division-by-zero" = { declines = "/ other than of an integer by a positive integer literal" }
+"decimal-division" = { declines = "/ other than of an integer by a positive integer literal" }
+"concat-over-5000" = { declines = "concat expression (no verified HANA mapping)" }
+"replace-over-5000" = { declines = "function replace (no verified HANA mapping)" }
+"upper-lower-non-ascii" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"ilike-sharp-s" = { declines = "i_like expression (no verified HANA mapping)" }
+"ilike-umlaut" = { declines = "i_like expression (no verified HANA mapping)" }
+"length-substring-non-bmp" = { declines = "length expression (no verified HANA mapping)" }
+"like-underscore-non-bmp" = { declines = "LIKE pattern other than a literal without _" }
+"nonascii-literal" = { declines = "literal outside INTEGER, 18 decimal digits or a DATE" }
+"date-vs-string-literal-cast" = { declines = "comparison of DateText and Text (DuckDB and HANA convert differently)" }
+"date-trunc-output" = { declines = "TIMESTAMP of date_trunc as an output column (a DATE on HANA)" }
+"decimal-as-double-where" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
+"derived-lateral" = { declines = "column unknown to HANA" }
+"derived-no-alias" = { declines = "subquery in FROM without an alias" }
+"limit-ties-cut" = { declines = "LIMIT or OFFSET without an ORDER BY that orders every row" }
+"limit-no-order" = { declines = "LIMIT or OFFSET without an ORDER BY that orders every row" }
+"with-limit-ties-cut" = { declines = "LIMIT or OFFSET without an ORDER BY that orders every row" }
+"in-subquery-order" = { declines = "ORDER BY or LIMIT in an IN or EXISTS subquery" }
+"timestamp-literal-cast" = { declines = "CAST of Text to Timestamp" }
+"timestamp-literal-typed" = { declines = "literal outside INTEGER, 18 decimal digits or a DATE" }
+"timestamp-literal-as-date" = { declines = "CAST of Text to Timestamp" }
+"like-backslash" = { declines = "LIKE pattern other than a literal without _ or \\" }
+"str-between-column" = { declines = "of two texts" }
+"text-max-window" = { declines = "max of Text" }
+"tinyint-negate" = { declines = "computation on a HANA TINYINT" }
+"tinyint-subtract" = { declines = "computation on a HANA TINYINT" }
+"tinyint-add-columns" = { declines = "computation on a HANA TINYINT" }
+"tinyint-multiply" = { declines = "computation on a HANA TINYINT" }
+"tinyint-sum" = { declines = "sum of Int(Tiny)" }
+"tinyint-avg" = { declines = "avg of Int(Tiny)" }
+"tinyint-coalesce-int" = { declines = "coalesce of [Int(Tiny), Int(Narrow)]" }
+"real-vs-literal" = { declines = "comparison of Real and Int(Narrow)" }
+"real-arithmetic" = { declines = "arithmetic on Real and Real" }
+"smalldecimal-divide" = { declines = "/ other than of an integer by a positive integer literal" }
+"smalldecimal-negate" = { declines = "unary - of a DOUBLE" }
+"time-vs-literal" = { declines = "comparison of TimeText and Text" }
+"seconddate-vs-timestamp" = { declines = "comparison of SecondDateText and TimestampText" }
+"boolean-min-max" = { declines = "min of Boolean" }
+"signed-zero-negate" = { declines = "unary - of a DOUBLE" }
+"signed-zero-multiply" = { declines = "* of a DOUBLE other than by a positive integer literal" }
+"signed-zero-times-negative" = { declines = "* of a DOUBLE other than by a positive integer literal" }
+"signed-zero-divide" = { declines = "/ other than of an integer by a positive integer literal" }
+"regexp-group-quantifiers" = { declines = "regexp_matches pattern" }
+"regexp-value" = { declines = "select-list item of Predicate" }
+"regexp-dot" = { declines = "regexp_matches pattern" }
+"regexp-dollar" = { declines = "regexp_matches pattern" }
+"regexp-negated-class" = { declines = "regexp_matches pattern" }
+"regexp-perl-class" = { declines = "regexp_matches pattern" }
+"regexp-unicode-class" = { declines = "regexp_matches pattern" }
+"regexp-backreference" = { declines = "regexp_matches pattern" }
+"regexp-lookahead" = { declines = "regexp_matches pattern" }
+"regexp-inline-option" = { declines = "regexp_matches pattern" }
+"regexp-non-ascii-pattern" = { declines = "regexp_matches pattern" }
+"regexp-column-pattern" = { declines = "regexp_matches pattern" }
+"regexp-other-option" = { declines = "regexp_matches options" }
+"regexp-date" = { declines = "regexp_matches of DateText" }
+"alias-order-by-expression-no-column" = { declines = "GROUP BY or ORDER BY expression with a select-list alias" }
+"alias-group-by-aggregate" = { declines = "alias of an aggregate or window function" }
+"alias-having-shadows-column" = { declines = "HAVING name of a select-list alias" }
+"alias-having-alias" = { declines = "HAVING name of a select-list alias" }
+"alias-twice" = { declines = "select-list alias used for more than one item" }
+"alias-window-order-by" = { declines = "alias of an aggregate or window function" }
+"regexp-two-unbounded" = { declines = "regexp_matches pattern" }
+"inner-order-aggregate-reader" = { declines = "whose order the query reading it does not keep" }
+"inner-order-join-reader" = { declines = "whose order the query reading it does not keep" }
+"inner-order-where-in" = { declines = "whose order the query reading it does not keep" }
+"inner-order-where-exists" = { declines = "whose order the query reading it does not keep" }
+"inner-order-not-output" = { declines = "on other than its output columns" }
+"upper-two-columns" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-column" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-non-ascii-literal" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-inequality" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-like" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-in-subquery" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-in-column" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-group-by" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-order-by" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-date" = { declines = "upper of DateText" }
+"upper-timestamp" = { declines = "upper of TimestampText" }
+"lower-literal-only" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-cm-lower-case-literal" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-cm-lower-case-in" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-cm-lower-case-not-in" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-cm-lower-of-literal" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"upper-cm-mixed-case" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
+"param-question-mark" = { declines = "? parameter" }
+"param-limit" = { declines = "LIMIT other than an INTEGER literal" }
+"param-offset" = { declines = "OFFSET other than an INTEGER literal" }
+"param-order-by" = { declines = "parameter as a GROUP BY or ORDER BY item" }
+"param-group-by" = { declines = "parameter as a GROUP BY or ORDER BY item" }
+"param-upper-bare" = { declines = "upper or lower other than upper of text compared" }
+"param-text-order" = { declines = "<, <=, >, >= or BETWEEN of two texts" }
+"param-like" = { declines = "LIKE pattern other than a literal" }
+"param-text-vs-int" = { declines = "comparison of Int(Narrow) and Text" }
+"param-bigint-vs-double" = { declines = "comparison of Double and Int(Wide)" }
+"param-other-type" = { declines = "parameter of a type other than" }
+"param-hugeint" = { declines = "parameter of a type other than" }
+"param-untyped" = { declines = "parameter without a type" }
+"param-upper-vs-column" = { declines = "upper or lower other than upper of text compared" }
+"param-upper-vs-lower-case-literal" = { declines = "upper or lower other than upper of text compared" }
+"param-upper-vs-bare-parameter" = { declines = "upper or lower other than upper of text compared" }
+"param-group-by-expression" = { declines = "parameter in a GROUP BY item" }
+"param-group-by-alias" = { declines = "parameter in a GROUP BY item" }
+"alias-derived-text-order" = { declines = "on other than its output columns" }
+"inner-order-text" = { declines = "on other than its output columns" }
+"comma-before-full-join" = { declines = "FULL JOIN after a comma" }
+"comma-on-reads-earlier-group" = { declines = "reading a table before a comma" }
+"decimal-output-round-fewer-digits" = { declines = "function round" }
+
+[target-error]
+"order-text" = { error = "339" }
+"order-text-desc" = { error = "339" }
+"lower" = { error = "339" }
+"order-text-non-bmp" = { error = "339" }
+"text-rank-order" = { error = "339" }
+"signed-zero-integer-divide" = { error = "339" }
+"lower-map" = { error = "339" }
+"lower-dotted-i" = { error = "339" }
+"lower-kelvin" = { error = "339" }
+"lower-dotless-i-long-s" = { error = "339" }
+"lower-sharp-s" = { error = "339" }
+"lower-compatibility" = { error = "339" }
+"lower-literal" = { error = "339" }
+"lower-non-ascii" = { error = "339" }
+"text-int-cast-space" = { error = "339" }
+"text-int-cast-plus" = { error = "339" }
+"text-int-cast-leading-zero" = { error = "339" }
+"text-int-cast-decimal" = { error = "339" }
+"text-int-cast-minus-zero" = { error = "339" }
+"text-int-cast-exponent" = { error = "339" }
+"int-divide-by-negative-column" = { error = "339" }
+
+[not-admitted]
+ids = [
+  "param-upper-of-value",
+  "param-upper-of-value-sharp-s",
+  "param-upper-of-value-kelvin",
+  "param-upper-dotted-capital-i",
+  "param-upper-dotless-i",
+  "param-upper-sharp-s",
+  "param-upper-kelvin-sign",
+  "param-upper-long-s",
+  "param-upper-ligature-fi",
+  "param-upper-of-value-ligature-fi",
+  "param-upper-of-value-long-s",
+  "param-upper-of-value-dotted-capital-i",
+  "param-upper-of-value-capital-sharp-s",
+  "param-upper-of-value-fullwidth-a",
+  "param-text-5001-ascii",
+  "param-text-5001-surrogates",
+  "param-upper-derived-ligature",
+  "param-upper-with-long-s",
+]
+
+[skipped]

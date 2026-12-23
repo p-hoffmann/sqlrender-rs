@@ -130,11 +130,9 @@ columns=2 binds=[] params=[]
 SELECT "NUMS"."ID" AS "c1", "NUMS"."F" AS "c2" FROM "PROBE"."NUMS" ORDER BY "NUMS"."F" DESC NULLS LAST, "NUMS"."ID" NULLS LAST
 columns=2 binds=[] params=[]
 == order-text
-SELECT "TEXTS"."ID" AS "c1", "TEXTS"."S" AS "c2" FROM "PROBE"."TEXTS" ORDER BY CASE WHEN "TEXTS"."S" LIKE_REGEXPR '^[ -~]*\z' THEN "TEXTS"."S" WHEN "TEXTS"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TEXTS"."S") AS INTEGER) AS NVARCHAR(5000)) END NULLS LAST, "TEXTS"."ID" NULLS LAST
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB ORDER BY Text
 == order-text-desc
-SELECT "TEXTS"."ID" AS "c1", "TEXTS"."S" AS "c2" FROM "PROBE"."TEXTS" ORDER BY CASE WHEN "TEXTS"."S" LIKE_REGEXPR '^[ -~]*\z' THEN "TEXTS"."S" WHEN "TEXTS"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TEXTS"."S") AS INTEGER) AS NVARCHAR(5000)) END DESC NULLS LAST, "TEXTS"."ID" NULLS LAST
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB ORDER BY Text
 == order-date
 SELECT "EVENTS"."ID" AS "c1", "EVENTS"."D" AS "c2" FROM "PROBE"."EVENTS" ORDER BY "EVENTS"."D" NULLS LAST, "EVENTS"."ID" NULLS LAST
 columns=2 binds=[] params=[]
@@ -271,8 +269,7 @@ error: unsupported on hana: DuckDB literal outside INTEGER, 18 decimal digits or
 == boolean-column-as-condition
 error: unsupported on hana: DuckDB condition that is not a predicate
 == literal-select-item
-SELECT CAST(1 AS INTEGER) AS "c1" FROM "PROBE"."NUMS"
-columns=1 binds=[] params=[]
+error: unsupported on hana: DuckDB literal or NULL as a select-list item
 == order-by-position
 error: unsupported on hana: DuckDB ORDER BY position
 == group-by-all
@@ -367,8 +364,7 @@ error: unsupported on hana: DuckDB i_like expression (no verified HANA mapping)
 == ilike-unicode-accent
 error: unsupported on hana: DuckDB i_like expression (no verified HANA mapping)
 == lower
-SELECT "TEXTS"."ID" AS "c1", CASE WHEN "TEXTS"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("TEXTS"."S") WHEN "TEXTS"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TEXTS"."S") AS INTEGER) AS NVARCHAR(5000)) END AS "c2" FROM "PROBE"."TEXTS"
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == upper
 error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == length
@@ -533,8 +529,7 @@ columns=3 binds=[] params=[]
 == decimal-as-double-where
 error: unsupported on hana: DuckDB comparison of Double and Decimal (DuckDB and HANA convert differently)
 == order-text-non-bmp
-SELECT "TEXTS"."ID" AS "c1", "TEXTS"."S" AS "c2" FROM "PROBE"."TEXTS" ORDER BY CASE WHEN "TEXTS"."S" LIKE_REGEXPR '^[ -~]*\z' THEN "TEXTS"."S" WHEN "TEXTS"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TEXTS"."S") AS INTEGER) AS NVARCHAR(5000)) END DESC NULLS LAST, "TEXTS"."ID" NULLS LAST
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB ORDER BY Text
 == derived-grouped
 SELECT "b"."g" AS "c1", "b"."n" AS "c2" FROM (SELECT "PERSONS"."GENDER_CONCEPT_ID" AS "g", COUNT(*) AS "n" FROM "PROBE"."PERSONS" GROUP BY "PERSONS"."GENDER_CONCEPT_ID") AS "b" WHERE "b"."n" >= 1
 columns=2 binds=[] params=[]
@@ -609,8 +604,7 @@ columns=1 binds=[] params=[]
 == str-between-column
 error: unsupported on hana: DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, HANA UTF-16 code units)
 == text-rank-order
-SELECT "TEXTS"."ID" AS "c1", RANK() OVER (ORDER BY CASE WHEN "TEXTS"."S" LIKE_REGEXPR '^[ -~]*\z' THEN "TEXTS"."S" WHEN "TEXTS"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TEXTS"."S") AS INTEGER) AS NVARCHAR(5000)) END NULLS LAST) AS "c2" FROM "PROBE"."TEXTS"
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB ORDER BY Text
 == text-max-window
 error: unsupported on hana: DuckDB max of Text
 == tinyint-select
@@ -638,8 +632,7 @@ columns=5 binds=[] params=[]
 SELECT "TYPES"."ID" AS "c1", CAST("TYPES"."TI" AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2" FROM "PROBE"."TYPES" WHERE "TYPES"."TI" > 0
 columns=2 binds=[] params=[]
 == tinyint-divide-by-column
-SELECT "TYPES"."ID" AS "c1", CASE WHEN "TYPES"."TI" IS NULL OR "TYPES"."TI" IS NULL THEN NULL WHEN "TYPES"."TI" >= -9007199254740992 AND "TYPES"."TI" <= 9007199254740992 AND "TYPES"."TI" >= 1 AND "TYPES"."TI" <= 9007199254740992 THEN CAST("TYPES"."TI" AS DOUBLE) / CAST("TYPES"."TI" AS DOUBLE) ELSE CAST(CAST(CONCAT('x', CAST("TYPES"."TI" AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE) END AS "c2" FROM "PROBE"."TYPES" WHERE "TYPES"."TI" > 0
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on HANA)
 == tinyint-window
 SELECT "TYPES"."ID" AS "c1", MAX("TYPES"."TI") OVER (PARTITION BY "TYPES"."TI") AS "c2", RANK() OVER (ORDER BY "TYPES"."TI" NULLS LAST) AS "c3" FROM "PROBE"."TYPES"
 columns=3 binds=[] params=[]
@@ -726,8 +719,7 @@ columns=2 binds=[] params=[]
 SELECT "TYPES"."ID" AS "c1", "TYPES"."VC" AS "c2" FROM "PROBE"."TYPES"
 columns=2 binds=[] params=[]
 == varchar-order
-SELECT "TYPES"."ID" AS "c1", "TYPES"."VC" AS "c2" FROM "PROBE"."TYPES" ORDER BY CASE WHEN "TYPES"."VC" LIKE_REGEXPR '^[ -~]*\z' THEN "TYPES"."VC" WHEN "TYPES"."VC" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TYPES"."VC") AS INTEGER) AS NVARCHAR(5000)) END NULLS LAST, "TYPES"."ID" NULLS LAST
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB ORDER BY Text
 == time-select
 SELECT "TYPES"."ID" AS "c1", "TYPES"."T" AS "c2" FROM "PROBE"."TYPES"
 columns=2 binds=[] params=[]
@@ -821,8 +813,7 @@ error: unsupported on hana: DuckDB / other than of an integer by a positive inte
 SELECT "ZEROS"."ID" AS "c1", CAST(("ZEROS"."ID" - 1) AS DOUBLE) / CAST(2 AS DOUBLE) AS "c2" FROM "PROBE"."ZEROS"
 columns=2 binds=[] params=[]
 == signed-zero-integer-divide
-SELECT "ZEROS"."ID" AS "c1", CASE WHEN ("ZEROS"."ID" - 1) IS NULL OR ("ZEROS"."ID" - 3) IS NULL THEN NULL WHEN ("ZEROS"."ID" - 1) >= -9007199254740992 AND ("ZEROS"."ID" - 1) <= 9007199254740992 AND ("ZEROS"."ID" - 3) >= 1 AND ("ZEROS"."ID" - 3) <= 9007199254740992 THEN CAST(("ZEROS"."ID" - 1) AS DOUBLE) / CAST(("ZEROS"."ID" - 3) AS DOUBLE) ELSE CAST(CAST(CONCAT('x', CAST(("ZEROS"."ID" - 3) AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE) END AS "c2" FROM "PROBE"."ZEROS" WHERE "ZEROS"."ID" <> 3
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on HANA)
 == regexp-literal
 SELECT "RX"."ID" AS "c1" FROM "PROBE"."RX" WHERE "RX"."S" LIKE_REGEXPR 'diab'
 columns=1 binds=[] params=[]
@@ -971,7 +962,7 @@ error: unsupported on hana: DuckDB HAVING name of a select-list alias
 SELECT "x"."id" AS "c1" FROM (SELECT -"NUMS"."ID" AS "id" FROM "PROBE"."NUMS" ORDER BY -"NUMS"."ID" NULLS LAST LIMIT 2) AS "x" ORDER BY "x"."id" NULLS LAST
 columns=1 binds=[] params=[]
 == alias-derived-text-order
-error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table on other than its output columns
+error: unsupported on hana: DuckDB ORDER BY Text
 == alias-distinct-order-by
 SELECT DISTINCT -"NUMS"."I" AS "c1" FROM "PROBE"."NUMS" ORDER BY -"NUMS"."I" NULLS LAST
 columns=1 binds=[] params=[]
@@ -1000,7 +991,7 @@ columns=1 binds=[] params=[]
 SELECT "y"."v" AS "c1" FROM (SELECT "x"."v" AS "v" FROM (SELECT -"NUMS"."ID" AS "v" FROM "PROBE"."NUMS") AS "x") AS "y" ORDER BY "y"."v" NULLS LAST
 columns=1 binds=[] params=[]
 == inner-order-text
-error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table on other than its output columns
+error: unsupported on hana: DuckDB ORDER BY Text
 == inner-order-aggregate-reader
 error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep
 == inner-order-join-reader
@@ -1015,8 +1006,7 @@ error: unsupported on hana: DuckDB ORDER BY of a WITH query or derived table on 
 SELECT "CM"."ID" AS "c1", CASE WHEN UPPER("CM"."S") = 'I' THEN 'I' WHEN UPPER("CM"."S") = 'S' THEN 'S' WHEN UPPER("CM"."S") = 'K' THEN 'K' WHEN UPPER("CM"."S") IN ('SS', 'FF', 'FI', 'FL', 'FFI', 'FFL', 'ST') THEN 'two' WHEN UPPER("CM"."S") IN ('A', '1', ' ', 'N', 'J', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'APPLE', 'A B') THEN 'word' WHEN UPPER("CM"."S") = '' THEN 'empty' ELSE '-' END AS "c2" FROM "PROBE"."CM"
 columns=2 binds=[] params=[]
 == lower-map
-SELECT "CM"."ID" AS "c1", CASE WHEN CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END = 'i' THEN 'i' WHEN CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END = 's' THEN 's' WHEN CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END = 'k' THEN 'k' WHEN CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END IN ('ss', 'ff', 'fi', 'fl', 'ffi', 'ffl', 'st') THEN 'two' WHEN CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END IN ('a', '1', ' ', 'n', 'j', 'ii', 'sugar', 'strasse', 'kelvin', 'istanbul', 'fix', 'apple', 'a b') THEN 'word' WHEN CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END = '' THEN 'empty' ELSE '-' END AS "c2" FROM "PROBE"."CM"
-columns=2 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == upper-dotless-i
 SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") = 'I'
 columns=1 binds=[] params=[]
@@ -1042,20 +1032,15 @@ columns=1 binds=[] params=[]
 SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('K', 'KELVIN')
 columns=1 binds=[] params=[]
 == lower-dotted-i
-SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END IN ('i', 'istanbul')
-columns=1 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == lower-kelvin
-SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END IN ('k', 'kelvin')
-columns=1 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == lower-dotless-i-long-s
-SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END IN ('i', 's', 'sugar', 'ii')
-columns=1 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == lower-sharp-s
-SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END IN ('ss', 'strasse')
-columns=1 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == lower-compatibility
-SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE CASE WHEN "CM"."S" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("CM"."S") WHEN "CM"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "CM"."S") AS INTEGER) AS NVARCHAR(5000)) END IN ('a', '1', ' ', 'i', 'fi', 'ff', 'st')
-columns=1 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == upper-non-bmp
 SELECT "CM"."ID" AS "c1" FROM "PROBE"."CM" WHERE UPPER("CM"."S") IN ('AB', 'A B')
 columns=1 binds=[] params=[]
@@ -1090,11 +1075,9 @@ columns=1 binds=[] params=[]
 SELECT "TEXTS"."ID" AS "c1", CASE WHEN UPPER("TEXTS"."S") = 'APPLE' THEN 1 ELSE 0 END AS "c2" FROM "PROBE"."TEXTS"
 columns=2 binds=[] params=[]
 == lower-literal
-SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE CASE WHEN "TEXTS"."S2" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("TEXTS"."S2") WHEN "TEXTS"."S2" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TEXTS"."S2") AS INTEGER) AS NVARCHAR(5000)) END = CASE WHEN 'ZEBRA' LIKE_REGEXPR '^[ -~]*\z' THEN LOWER('ZEBRA') WHEN 'ZEBRA' IS NOT NULL THEN CAST(CAST(CONCAT('x', 'ZEBRA') AS INTEGER) AS NVARCHAR(5000)) END
-columns=1 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == lower-non-ascii
-SELECT "TEXTS"."ID" AS "c1" FROM "PROBE"."TEXTS" WHERE CASE WHEN "TEXTS"."S2" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("TEXTS"."S2") WHEN "TEXTS"."S2" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TEXTS"."S2") AS INTEGER) AS NVARCHAR(5000)) END IN ('apple', 'strasse', 'i', 'ete')
-columns=1 binds=[] params=[]
+error: unsupported on hana: DuckDB upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (DuckDB and HANA map case differently beyond ASCII)
 == upper-cast-integer
 SELECT "NUMS"."ID" AS "c1" FROM "PROBE"."NUMS" WHERE UPPER(CAST("NUMS"."I" AS NVARCHAR(5000))) = UPPER('7')
 columns=1 binds=[] params=[]
@@ -1558,84 +1541,10 @@ error: unsupported on hana: DuckDB upper or lower other than upper of text compa
 error: unsupported on hana: DuckDB parameter in a GROUP BY item
 == param-group-by-alias
 error: unsupported on hana: DuckDB parameter in a GROUP BY item
-== text-int-cast-canonical
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '2147483647' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '-2147483648' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS INTEGER) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" <= 8
-columns=2 binds=[] params=[]
-== text-bigint-cast-canonical
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,17})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{18}\z' AND "NUMTEXT"."S" <= '9223372036854775807' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{18}\z' AND "NUMTEXT"."S" <= '-9223372036854775808' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS BIGINT) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" <= 8 OR "NUMTEXT"."ID" = 15
-columns=2 binds=[] params=[]
-== text-smallint-cast-canonical
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,3})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{4}\z' AND "NUMTEXT"."S" <= '32767' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{4}\z' AND "NUMTEXT"."S" <= '-32768' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS SMALLINT) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" IN (1, 2, 3, 4, 7, 8)
-columns=2 binds=[] params=[]
-== text-int-cast-case
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."ID" <= 8 THEN CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '2147483647' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '-2147483648' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END ELSE NULL END AS INTEGER) AS "c2" FROM "PROBE"."NUMTEXT"
-columns=2 binds=[] params=[]
-== text-int-cast-join
-SELECT "n"."ID" AS "c1", "p"."NAME" AS "c2" FROM "PROBE"."NUMTEXT" AS "n" INNER JOIN "PROBE"."PERSONS" AS "p" ON CAST(CASE WHEN "n"."ID" <= 8 THEN CASE WHEN "n"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "n"."S" WHEN "n"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "n"."S" <= '2147483647' THEN "n"."S" WHEN "n"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "n"."S" <= '-2147483648' THEN "n"."S" WHEN "n"."S" IS NOT NULL THEN CONCAT("n"."S", 'x') END ELSE NULL END AS INTEGER) = "p"."PERSON_ID"
-columns=2 binds=[] params=[]
-== text-int-cast-space
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '2147483647' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '-2147483648' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS INTEGER) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" = 9
-columns=2 binds=[] params=[]
-== text-int-cast-plus
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '2147483647' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '-2147483648' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS INTEGER) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" = 10
-columns=2 binds=[] params=[]
-== text-int-cast-leading-zero
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '2147483647' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '-2147483648' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS INTEGER) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" = 11
-columns=2 binds=[] params=[]
-== text-int-cast-decimal
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '2147483647' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '-2147483648' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS INTEGER) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" = 12
-columns=2 binds=[] params=[]
-== text-int-cast-minus-zero
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '2147483647' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '-2147483648' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS INTEGER) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" = 13
-columns=2 binds=[] params=[]
-== text-int-cast-exponent
-SELECT "NUMTEXT"."ID" AS "c1", CAST(CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '2147483647' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND "NUMTEXT"."S" <= '-2147483648' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CONCAT("NUMTEXT"."S", 'x') END AS INTEGER) AS "c2" FROM "PROBE"."NUMTEXT" WHERE "NUMTEXT"."ID" = 14
-columns=2 binds=[] params=[]
-== concat-text-and-integers
-SELECT "TEXTS"."ID" AS "c1", CASE WHEN LENGTH(COALESCE("TEXTS"."S", '')) + LENGTH(COALESCE('|', '')) + LENGTH(COALESCE("TEXTS"."S2", '')) + LENGTH(COALESCE(CAST("TEXTS"."ID" AS NVARCHAR(5000)), '')) <= 5000 THEN COALESCE("TEXTS"."S", '') || COALESCE('|', '') || COALESCE("TEXTS"."S2", '') || COALESCE(CAST("TEXTS"."ID" AS NVARCHAR(5000)), '') ELSE CAST(CAST(CONCAT('x', COALESCE("TEXTS"."S", '')) AS INTEGER) AS NVARCHAR(5000)) END AS "c2" FROM "PROBE"."TEXTS"
-columns=2 binds=[] params=[]
-== concat-nested
-SELECT "TEXTS"."ID" AS "c1", CASE WHEN LENGTH(COALESCE("TEXTS"."S", '')) + LENGTH(COALESCE('-', '')) + LENGTH(COALESCE("TEXTS"."S2", '')) <= 5000 THEN COALESCE("TEXTS"."S", '') || COALESCE('-', '') || COALESCE("TEXTS"."S2", '') ELSE CAST(CAST(CONCAT('x', COALESCE("TEXTS"."S", '')) AS INTEGER) AS NVARCHAR(5000)) END AS "c2" FROM "PROBE"."TEXTS"
-columns=2 binds=[] params=[]
-== concat-all-null-columns
-SELECT "TEXTS"."ID" AS "c1", CASE WHEN LENGTH(COALESCE("TEXTS"."S", '')) + LENGTH(COALESCE("TEXTS"."S", '')) <= 5000 THEN COALESCE("TEXTS"."S", '') || COALESCE("TEXTS"."S", '') ELSE CAST(CAST(CONCAT('x', COALESCE("TEXTS"."S", '')) AS INTEGER) AS NVARCHAR(5000)) END AS "c2" FROM "PROBE"."TEXTS" WHERE "TEXTS"."ID" = 4
-columns=2 binds=[] params=[]
-== comma-after-join
-SELECT "n"."ID" AS "c1", "p"."PERSON_ID" AS "c2", "e"."ID" AS "c3" FROM "PROBE"."PERSONS" AS "p" INNER JOIN "PROBE"."EVENTS" AS "e" ON "e"."PERSON_ID" = "p"."PERSON_ID" CROSS JOIN "PROBE"."NUMS" AS "n" WHERE "n"."ID" <= 2
+== cast-bigint-to-integer-bounds
+error: unsupported on hana: DuckDB literal outside INTEGER, 18 decimal digits or a DATE
+== cast-integer-to-smallint-bounds
+SELECT "NUMS"."ID" AS "c1", CAST("NUMS"."I" AS SMALLINT) AS "c2", CAST("NUMS"."I" + 32760 AS SMALLINT) AS "c3" FROM "PROBE"."NUMS"
 columns=3 binds=[] params=[]
-== comma-before-join
-SELECT "n"."ID" AS "c1", "p"."PERSON_ID" AS "c2", "e"."ID" AS "c3" FROM "PROBE"."NUMS" AS "n" CROSS JOIN "PROBE"."PERSONS" AS "p" INNER JOIN "PROBE"."EVENTS" AS "e" ON "e"."PERSON_ID" = "p"."PERSON_ID" WHERE "n"."ID" <= 2
-columns=3 binds=[] params=[]
-== comma-before-left-join
-SELECT "n"."ID" AS "c1", "p"."PERSON_ID" AS "c2", "e"."ID" AS "c3" FROM "PROBE"."NUMS" AS "n" CROSS JOIN "PROBE"."PERSONS" AS "p" LEFT JOIN "PROBE"."EVENTS" AS "e" ON "e"."PERSON_ID" = "p"."PERSON_ID" WHERE "n"."ID" <= 2
-columns=3 binds=[] params=[]
-== comma-before-full-join
-error: unsupported on hana: DuckDB FULL JOIN after a comma in FROM
-== comma-on-reads-earlier-group
-error: unsupported on hana: DuckDB JOIN … ON reading a table before a comma in FROM
-== decimal-times-int-divide
-SELECT "NUMS"."ID" AS "c1", CASE WHEN CAST("NUMS"."I" AS BIGINT) * 100 IS NULL OR "NUMS"."B" IS NULL THEN NULL WHEN CAST("NUMS"."I" AS BIGINT) * 100 >= -9007199254740992 AND CAST("NUMS"."I" AS BIGINT) * 100 <= 9007199254740992 AND "NUMS"."B" >= 1 AND "NUMS"."B" <= 9007199254740992 THEN CAST(CAST("NUMS"."I" AS BIGINT) * 100 AS DOUBLE) / CAST("NUMS"."B" AS DOUBLE) ELSE CAST(CAST(CONCAT('x', CAST("NUMS"."B" AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE) END AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."B" > 0
-columns=2 binds=[] params=[]
-== int-divide-by-column
-SELECT "NUMS"."ID" AS "c1", CASE WHEN "NUMS"."I" IS NULL OR "NUMS"."B" IS NULL THEN NULL WHEN "NUMS"."I" >= -9007199254740992 AND "NUMS"."I" <= 9007199254740992 AND "NUMS"."B" >= 1 AND "NUMS"."B" <= 9007199254740992 THEN CAST("NUMS"."I" AS DOUBLE) / CAST("NUMS"."B" AS DOUBLE) ELSE CAST(CAST(CONCAT('x', CAST("NUMS"."B" AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE) END AS "c2", 1000 * (CASE WHEN CAST("NUMS"."I" AS BIGINT) * 1 IS NULL OR "NUMS"."B" IS NULL THEN NULL WHEN CAST("NUMS"."I" AS BIGINT) * 1 >= -9007199254740992 AND CAST("NUMS"."I" AS BIGINT) * 1 <= 9007199254740992 AND "NUMS"."B" >= 1 AND "NUMS"."B" <= 9007199254740992 THEN CAST(CAST("NUMS"."I" AS BIGINT) * 1 AS DOUBLE) / CAST("NUMS"."B" AS DOUBLE) ELSE CAST(CAST(CONCAT('x', CAST("NUMS"."B" AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE) END) AS "c3" FROM "PROBE"."NUMS" WHERE "NUMS"."B" > 0
-columns=3 binds=[] params=[]
-== int-divide-by-negative-column
-SELECT "NUMS"."ID" AS "c1", CASE WHEN "NUMS"."I" IS NULL OR "NUMS"."B" IS NULL THEN NULL WHEN "NUMS"."I" >= -9007199254740992 AND "NUMS"."I" <= 9007199254740992 AND "NUMS"."B" >= 1 AND "NUMS"."B" <= 9007199254740992 THEN CAST("NUMS"."I" AS DOUBLE) / CAST("NUMS"."B" AS DOUBLE) ELSE CAST(CAST(CONCAT('x', CAST("NUMS"."B" AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE) END AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."B" IS NOT NULL
-columns=2 binds=[] params=[]
-== decimal-output-round
-SELECT "NUMS"."ID" AS "c1", 1000 * (CASE WHEN CAST("NUMS"."I" AS BIGINT) * 1 IS NULL OR "NUMS"."B" IS NULL THEN NULL WHEN CAST("NUMS"."I" AS BIGINT) * 1 >= -9007199254740992 AND CAST("NUMS"."I" AS BIGINT) * 1 <= 9007199254740992 AND "NUMS"."B" >= 1 AND "NUMS"."B" <= 9007199254740992 THEN CAST(CAST("NUMS"."I" AS BIGINT) * 1 AS DOUBLE) / CAST("NUMS"."B" AS DOUBLE) ELSE CAST(CAST(CONCAT('x', CAST("NUMS"."B" AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE) END) AS "c2" FROM "PROBE"."NUMS" WHERE "NUMS"."B" > 0
-columns=2 binds=[] params=[]
-== decimal-output-round-fewer-digits
-error: unsupported on hana: DuckDB function round (no verified HANA mapping)
-== text-order-ascii
-SELECT "NUMTEXT"."ID" AS "c1", "NUMTEXT"."S" AS "c2" FROM "PROBE"."NUMTEXT" ORDER BY CASE WHEN "NUMTEXT"."S" LIKE_REGEXPR '^[ -~]*\z' THEN "NUMTEXT"."S" WHEN "NUMTEXT"."S" IS NOT NULL THEN CAST(CAST(CONCAT('x', "NUMTEXT"."S") AS INTEGER) AS NVARCHAR(5000)) END NULLS LAST, "NUMTEXT"."ID" NULLS LAST
-columns=2 binds=[] params=[]
-== lower-ascii
-SELECT "TYPES"."ID" AS "c1", CASE WHEN "TYPES"."VC" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("TYPES"."VC") WHEN "TYPES"."VC" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TYPES"."VC") AS INTEGER) AS NVARCHAR(5000)) END AS "c2" FROM "PROBE"."TYPES"
-columns=2 binds=[] params=[]
-== lower-ascii-where
-SELECT "TYPES"."ID" AS "c1" FROM "PROBE"."TYPES" WHERE CASE WHEN "TYPES"."VC" LIKE_REGEXPR '^[ -~]*\z' THEN LOWER("TYPES"."VC") WHEN "TYPES"."VC" IS NOT NULL THEN CAST(CAST(CONCAT('x', "TYPES"."VC") AS INTEGER) AS NVARCHAR(5000)) END = 'banana'
-columns=1 binds=[] params=[]
-== string-literal-item
-SELECT "NUMS"."ID" AS "c1", CAST('Days supply' AS NVARCHAR(5000)) AS "c2" FROM "PROBE"."NUMS"
-columns=2 binds=[] params=[]
+== cast-integer-to-tinyint-range
+error: unsupported on hana: DuckDB CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)

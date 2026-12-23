@@ -1,4 +1,8 @@
-//! DuckDB SQL pushed down to SAP HANA (see [`crate::translate_duckdb_to_hana()`]).
+//! The generic walker of `Exact` mode: a statement of the source engine rebuilt node by node
+//! where the pair's rules (`engine::rules::Pair`, derived from both engines' semantics and the
+//! source's view of the target's columns) say both engines give the same result. Its one pair
+//! so far is DuckDB SQL pushed down to SAP HANA (see [`crate::translate_duckdb_to_hana()`]),
+//! which the rest of this documentation describes.
 //!
 //! The statement is parsed by polyglot's DuckDB reader and rebuilt node by node; what is
 //! rebuilt then goes through polyglot's DuckDB → HANA rewrites
@@ -8,46 +12,16 @@
 //! on HANA must be DuckDB's. This module owns what needs types or scopes: which operands a
 //! construct takes, the type of what it returns, names, and the order of `NULL`s.
 //!
-//! ## What DuckDB sees
-//!
-//! DuckDB reads a HANA table through trex's HANA scan, which gives each column a DuckDB type:
-//! `TINYINT` and `SMALLINT` → `SMALLINT`, `INTEGER`, `BIGINT`, `REAL` → `FLOAT`, `DOUBLE`,
-//! `DECIMAL` and `SMALLDECIMAL` → `DOUBLE`, `BOOLEAN`, and everything else, `DATE`, `TIME`,
-//! `SECONDDATE` and `TIMESTAMP` included, → `VARCHAR` (temporals as ISO text, a `TIMESTAMP`
-//! with all its digits but trailing fractional zeros). The translation computes what DuckDB
-//! computes on those types; a change to that mapping must change [`class_of`](types::class_of).
-//!
 //! ## Classes
 //!
-//! Every operand has a [`Class`](types::Class): a column's from its HANA type ([`HanaColumn::data_type`]),
-//! a literal's from its kind, a call's from its result. Two operands compare (and mix in a
-//! `CASE`, `COALESCE` or `IN`) only when DuckDB and HANA convert them alike:
-//!
-//! - integers with integers and with decimal literals (exact on both). A HANA `TINYINT` is
-//!   unsigned (0 to 255), a `SMALLINT` on DuckDB: it is compared, ordered, grouped, returned,
-//!   divided and cast, but never computed with in its own type (`+`, `-`, `*`, unary `-`,
-//!   `sum`, `avg`, a `CASE` or `coalesce` mixing it with other integers), where HANA may keep
-//!   the result within 0 to 255;
-//! - `DOUBLE` with `DOUBLE` and with integers of up to 32 bits (converted exactly); a HANA
-//!   `DECIMAL` column, `DOUBLE` on DuckDB, is written `CAST(c AS DOUBLE)` wherever it is
-//!   computed or compared, and without the cast where it reaches an output column unchanged
-//!   (see "Errors");
-//! - `REAL` only with `REAL` (DuckDB compares `FLOAT` with a literal as `FLOAT`);
-//! - text (`VARCHAR`, `NVARCHAR`) with text; `CHAR`, `NCHAR`, `ALPHANUM`, `SHORTTEXT`, LOBs and
-//!   other types are unknown: selected as they are, never compared, grouped or computed. Text
-//!   is equal alike on both, but ordered alike only against ASCII: DuckDB orders `VARCHAR` by
-//!   UTF-8 bytes (code points), HANA by CESU-8 (UTF-16 code units), which puts U+E000 to U+FFFF
-//!   after the characters past U+FFFF. So text is never ordered as it is (`min`, `max`; an
-//!   `ORDER BY` key is checked, see "Text order"), and `<`, `<=`, `>`, `>=` and `BETWEEN` take
-//!   two texts only when one is a string literal (ASCII);
-//! - a HANA `DATE`, `TIME`, `SECONDDATE` or `TIMESTAMP` column only with a column of the same
-//!   type: DuckDB compares their ISO text, which orders as the values do, HANA the values. A
-//!   `DATE` column against a `TIMESTAMP` column or against a string literal is a text
-//!   comparison on DuckDB and a chronological one on HANA: unsupported;
-//! - a DuckDB `DATE` (`CAST(… AS DATE)`, `DATE '…'`) with a `DATE` and with `date_trunc` of a
-//!   `DATE`, a `TIMESTAMP` at midnight on DuckDB and a `DATE` on HANA (the same value; its
-//!   text differs, so it is neither cast to `VARCHAR` nor an output column of the statement);
-//! - `BOOLEAN` with `BOOLEAN`; `NULL` with any known class.
+//! Every operand is an `engine::types::Operand`, labelled by its class
+//! (`engine::label::Class`) in messages: a column's from its source type through the view, a
+//! literal's from its kind, a call's from its result. Whether two operands compare, order,
+//! group or mix in a `CASE`, `COALESCE` or `IN` alike on both engines is the pair's rule
+//! (`engine::rules::Pair`), derived from the two engines' facts: what each engine does with
+//! integers, decimals, floats, text, temporals, `BOOLEAN` and `NULL` is documented with the
+//! facts, in `engine::semantics::hana` (HANA's types, text order, signed zero, temporals) and
+//! `engine::semantics::duckdb` (DuckDB's types and what it sees of a HANA table).
 //!
 //! A predicate (a comparison, `LIKE`, `IN`, `EXISTS`, `IS NULL`, …) is a condition only:
 //! `WHERE`, `ON`, `HAVING`, `WHEN` and `AND`, `OR`, `NOT` take predicates and nothing else.
@@ -142,7 +116,7 @@
 //! only (each row of `a × b` is matched or extended as the row of `b` is), so a join after a
 //! comma is not `FULL` (`(a × b) FULL JOIN c` extends an unmatched `c` once, not once for each
 //! row of `a`) and its `ON` reads only the tables of its own group (and of the queries
-//! around).
+//! around). The pair's rule: `Pair::comma_groups_joins`, from the source's `comma_join`.
 //!
 //! `[INNER] JOIN … ON`, `LEFT [OUTER] JOIN … ON`, `FULL [OUTER] JOIN … ON` (written
 //! `FULL OUTER JOIN`) and `CROSS JOIN`, the `ON` a condition under the class rules above. A
@@ -177,8 +151,8 @@
 //!
 //! DuckDB maps case one code point at a time (utf8proc's simple mapping: `upper('ß')` is
 //! `'ẞ'`, the ligatures stay); HANA maps UTF-16 text, and its mapping beyond ASCII is not
-//! DuckDB's, so `upper` and `lower` are never values (select items, operands, `GROUP BY`,
-//! `ORDER BY`, `LIKE`, `<`, …). `upper(s)` of text `s` is accepted in a comparison with a
+//! DuckDB's, so `upper` is never a value (select items, operands, `GROUP BY`, `ORDER BY`,
+//! `LIKE`, `<`, …), and `lower` only of printable ASCII (below). `upper(s)` of text `s` is accepted in a comparison with a
 //! constant only: `=` or `<>` against an ASCII string literal without a lower-case letter
 //! (`a` to `z`) or `upper` of an ASCII string literal, either side, and `upper(s) [NOT] IN
 //! (…)` of such constants, written as it is (HANA's `UPPER`). The constant has no lower-case
@@ -192,7 +166,7 @@
 //! `upper(s)` (`upper(s) = $1`): either may hold a lower-case letter.
 //!
 //! A statement with any `upper` takes ASCII values (or `NULL`) only for every one of its text
-//! parameters ([`ParamRule::ascii`], checked by [`PushdownSql::admits`]), wherever they are: a
+//! parameters ([`crate::ParamRule::ascii`], checked by [`crate::PushdownSql::admits`]), wherever they are: a
 //! parameter reaches `upper` directly, inside an expression (`upper(coalesce($1, s))`), or
 //! through a derived table or `WITH` column, which the translation does not trace. A column's
 //! text is the seed's and the probes', a parameter's any text a caller binds, and characters
@@ -232,12 +206,14 @@
 //! statement. `\z` is the end of the text in PCRE (`$` would also match before a final
 //! newline). Should HANA read `\z` otherwise, the pattern matches nothing and every non-`NULL`
 //! `s` fails: a fallback to DuckDB, never a different value. The same check, the same error,
-//! is the "Text order" key below.
+//! is the "Text order" key below. The pair's rule: `Pair::checked_lower`, from the
+//! `hana-lower` override (`Condition::PrintableAsciiChecked`), both engines' `ascii_case` and
+//! the target's `checks` and `end_of_text`.
 //!
 //! ## Parameters
 //!
 //! DuckDB's positional parameters `$1`, `$2`, … are accepted when the caller gives each one's
-//! DuckDB type ([`DuckDbParamType`]): `VARCHAR`, or `TINYINT`, `SMALLINT`, `INTEGER` or `BIGINT`. A
+//! DuckDB type ([`crate::DuckDbParamType`]): `VARCHAR`, or `TINYINT`, `SMALLINT`, `INTEGER` or `BIGINT`. A
 //! parameter of any other type (`HUGEINT`, the unsigned integers, `DOUBLE`, `DATE`, …), a `$n`
 //! without a type, `?` (DuckDB numbers these by their place in the text, which the AST does not
 //! keep) and a named parameter (`$name`) are unsupported.
@@ -256,15 +232,15 @@
 //! Not as `LIMIT` or `OFFSET` (integer literals only), nor as a bare `GROUP BY` or `ORDER BY`
 //! item, which DuckDB may read otherwise (a position).
 //!
-//! [`PushdownSql::binds`] gives, for each `?` of the HANA statement in order, the parameter it
+//! [`crate::PushdownSql::binds`] gives, for each `?` of the HANA statement in order, the parameter it
 //! binds: a `$n` written twice, or copied by the translation (the argument of `avg`, the item an
 //! `ORDER BY` alias names, a hoisted order), binds once per `?`.
 //!
 //! The values are not known when the statement is translated, so the translation says what they
-//! must be ([`PushdownSql::params`], checked by [`PushdownSql::admits`]): of the parameter's
+//! must be ([`crate::PushdownSql::params`], checked by [`crate::PushdownSql::admits`]): of the parameter's
 //! type, or `NULL`; a text of at most 5000 UTF-16 code units (it is an `NVARCHAR(5000)` on
 //! HANA); and ASCII for a text parameter of a statement with `upper` (see "Case mapping"). A
-//! caller MUST call [`PushdownSql::admits`] with the values of every execution before it binds
+//! caller MUST call [`crate::PushdownSql::admits`] with the values of every execution before it binds
 //! them, binds them only where they are admitted, and runs that execution on DuckDB otherwise.
 //!
 //! ## Windows
@@ -314,7 +290,7 @@
 //! ## Names
 //!
 //! DuckDB matches every name ignoring case, quoted or not; HANA matches a quoted name exactly.
-//! Each table is resolved through the [`HanaCatalog`] to HANA's spelling of its schema, name
+//! Each table is resolved through the [`crate::HanaCatalog`] to HANA's spelling of its schema, name
 //! and columns, and every column reference is written qualified and quoted
 //! (`"PERSON"."PERSON_ID"`), so HANA never resolves a name on its own. Names are compared in
 //! ASCII lower case; a name DuckDB folds otherwise does not resolve, which fails closed. A
@@ -392,14 +368,16 @@
 //! reads it otherwise. Where `s` is a searched `CASE`, the check is written at each of its
 //! results that is not `NULL` (`CAST(CASE WHEN a = 406 THEN <check of stratum_2> ELSE NULL
 //! END AS INTEGER)`, WebAPI's shape): the same value, as the check of `NULL` is `NULL`. `\z`:
-//! see "Case mapping".
+//! see "Case mapping". The pair's rule: `Pair::checked_text_to_int`, from both engines'
+//! `text_to_int` and the target's `checks` and `end_of_text`.
 //!
 //! ## Text order
 //!
 //! A text `ORDER BY` key (of a query or a window) is ordered alike where it is printable
 //! ASCII, which DuckDB (UTF-8 bytes) and HANA (UTF-16 code units) both order by code point.
 //! The key is written as `lower` is (see "Case mapping"), the value itself in place of
-//! `LOWER(s)`: other text fails on HANA. `NULL` keeps its place (`NULLS LAST`/`FIRST`).
+//! `LOWER(s)`: other text fails on HANA. `NULL` keeps its place (`NULLS LAST`/`FIRST`). The
+//! pair's rule: `Pair::checked_text_order`.
 //!
 //! ## concat
 //!
@@ -419,7 +397,8 @@
 //! HANA's `''` is the empty text, not `NULL`. What HANA does with a concatenation past 5000
 //! characters (its longest `NVARCHAR`) is not verified, so a longer result, counted by HANA's
 //! `LENGTH` in HANA's own units, is a HANA error. Arguments of other classes (temporal text,
-//! `DOUBLE`, …) are unsupported: their text differs.
+//! `DOUBLE`, …) are unsupported: their text differs. The pair's rule: `Pair::checked_concat`,
+//! from the source's `concat` fact (`Edge::NullSkipped`) and the target's `concat_units`.
 //!
 //! ## Division
 //!
@@ -442,7 +421,8 @@
 //! past 2^53 its conversion of a negative `DECIMAL` is not correctly rounded), so both divide
 //! the same two `DOUBLE`s, correctly rounded. `d >= 1` leaves out what differs: a zero `n` by
 //! a negative `d` is -0.0 on DuckDB (0.0 on HANA), and DuckDB's `x / 0` is infinite (DuckDB
-//! 1.5.3) where HANA fails. Those, and values past 2^53, are a HANA error.
+//! 1.5.3) where HANA fails. Those, and values past 2^53, are a HANA error. The pair's rule:
+//! `Pair::checked_division`, from the source's `int_div` and both engines' `ieee_double`.
 //!
 //! ## Decimal output columns
 //!
@@ -452,7 +432,8 @@
 //! integer `x`, is written as `x` alone: the caller casts each output column to DuckDB's type
 //! of it (see "Output columns"), and that cast is the same DuckDB conversion of the same
 //! value, rounding included. Its column is of no class the translation compares or orders: it
-//! is not under `DISTINCT`, nor an `ORDER BY` key through its alias.
+//! is not under `DISTINCT`, nor an `ORDER BY` key through its alias. The pair's rule:
+//! `Pair::caller_casts_output`, from the view (`View::source_casts_output`).
 //!
 //! ## Output columns
 //!
@@ -471,60 +452,67 @@
 //! `NULLS LAST`.
 
 mod build;
-mod catalog;
 mod concat;
 mod division;
 mod expr;
 mod params;
-mod regex;
+pub(crate) mod regex;
 mod scope;
 mod select;
 mod text_guard;
-mod types;
 mod window;
 
-pub use catalog::{HanaCatalog, HanaColumn, HanaTable};
-pub use params::{DuckDbParamType, ParamRule, ParamValue, PushdownSql, MAX_TEXT_PARAM};
+#[cfg(test)]
+#[path = "../exact_tests.rs"]
+mod tests;
 
 use super::is_parse_error;
 use super::params::place::place;
 use super::pipeline::{record, Plan, Stage};
 use super::spelling::normalise_pair;
+use crate::engine::rules::pair;
+use crate::engine::types::NType;
+use crate::engine::{Admission, Mode, Options, Translated, ValueRule};
 use crate::error::TranslateError;
 use polyglot_sql::Expression;
 use scope::Translator;
 use std::cell::Cell;
 
-const TARGET: &str = "hana";
-
 type Result<T> = std::result::Result<T, TranslateError>;
 
-fn unsupported<T>(construct: impl Into<String>) -> Result<T> {
-    Err(TranslateError::Unsupported {
-        construct: construct.into(),
-        target: TARGET.to_string(),
-    })
-}
-
-/// How names are compared: DuckDB's case-insensitive match, in ASCII.
-fn key(name: &str) -> String {
-    name.to_ascii_lowercase()
-}
-
-/// The parse to bind stages of `plan` (DuckDB to HANA, [`EnginePath::Direct`]) on `sql`, as
-/// calls: DuckDB's parser, the one `SELECT` taken, the semantic pass ([`Translator`]), the
-/// pair's spelling ([`normalise_pair`]), and HANA's generator with each `?` placed
-/// ([`place`]).
+/// The parse to bind stages of `plan` ([`EnginePath::Direct`]) on `sql`, as calls: the
+/// source's parser, the one `SELECT` taken, the semantic pass ([`Translator`], which asks the
+/// pair's rules), the pair's spelling ([`normalise_pair`]), and the target's generator with
+/// each `?` placed ([`place`]). `opts.catalog` is the target's catalog, each column seen
+/// through `opts.view`; `opts.params` the source types of the parameters `$1` …; the output
+/// columns are named as `opts.output` says.
 ///
 /// [`EnginePath::Direct`]: super::pipeline::EnginePath::Direct
-pub(crate) fn translate(
-    sql: &str,
-    plan: &Plan,
-    catalog_alias: &str,
-    default_schema: Option<&str>,
-    catalog: &dyn HanaCatalog,
-    params: &[DuckDbParamType],
-) -> Result<PushdownSql> {
+pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated> {
+    let Some(pair) = pair(plan.from.engine, plan.to.engine, opts.view) else {
+        return Err(TranslateError::Engine(format!(
+            "internal error: no semantics for {} to {}",
+            plan.from.display, plan.to.display
+        )));
+    };
+    let Some(catalog) = opts.catalog else {
+        return Err(TranslateError::Engine(format!(
+            "internal error: the Exact stages of {} to {} without a catalog",
+            plan.from.display, plan.to.display
+        )));
+    };
+    let translator = Translator {
+        pair: &pair,
+        plan,
+        catalog_alias: opts.names.catalog_alias.as_deref().unwrap_or(""),
+        default_schema: opts.names.default_schema.as_deref(),
+        catalog,
+        view: opts.view,
+        params: &opts.params,
+        output: opts.output,
+        used: opts.params.iter().map(|_| Cell::new(false)).collect(),
+        upper: Cell::new(false),
+    };
     record(Stage::Parse);
     let statements = super::parse_builtin(sql, plan.from.base).map_err(|e| {
         if is_parse_error(&e) {
@@ -536,30 +524,22 @@ pub(crate) fn translate(
             super::engine_error(&e)
         }
     })?;
-    // DuckDB's reader needs no normalisation: the stage takes the statement's one `SELECT`.
+    // The source's reader needs no normalisation: the stage takes the statement's one `SELECT`.
     record(Stage::SourceNormalise);
     let statement = match <[Expression; 1]>::try_from(statements) {
         Ok([statement]) => statement,
-        Err(_) => return unsupported("DuckDB input of other than one statement"),
+        Err(_) => return translator.decline("input of other than one statement"),
     };
     let Expression::Select(select) = statement else {
-        return unsupported(format!(
-            "DuckDB {} statement (only SELECT)",
+        return translator.decline(format!(
+            "{} statement (only SELECT)",
             statement.variant_name()
         ));
     };
     record(Stage::Semantic);
-    let translator = Translator {
-        catalog_alias,
-        default_schema,
-        catalog,
-        params,
-        used: params.iter().map(|_| Cell::new(false)).collect(),
-        upper: Cell::new(false),
-    };
     let (select, names) = translator.query(*select)?;
     record(Stage::Target);
-    let hana = normalise_pair(
+    let written = normalise_pair(
         Expression::Select(Box::new(select)),
         plan.from.engine,
         plan.to.engine,
@@ -567,30 +547,38 @@ pub(crate) fn translate(
     .map_err(|e| match e {
         polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {
             construct: feature,
-            target: TARGET.to_string(),
+            target: plan.to.engine.name().to_string(),
         },
         other => super::engine_error(&other),
     })?;
     record(Stage::Generate);
     record(Stage::Bind);
-    let (sql, binds) = place(hana, plan.to.base)?;
-    // With any `upper` in the statement, every text parameter takes ASCII values only (see
-    // "Case mapping"): a parameter may reach `upper` through a derived table, a `WITH` column
-    // or an expression, which the AST does not trace back to it.
-    let upper = translator.upper.get();
-    let params = params
+    let (sql, binds) = place(written, plan.to.base)?;
+    // With an `upper` the case-mapping override admits only with ASCII text parameters, every
+    // text parameter takes ASCII values only (see "Case mapping"): a parameter may reach `upper`
+    // through a derived table, a `WITH` column or an expression, which the AST does not trace
+    // back to it.
+    let ascii = translator.upper.get();
+    let rules = opts
+        .params
         .iter()
         .zip(&translator.used)
-        .map(|(&param_type, used)| ParamRule {
-            param_type,
-            used: used.get(),
-            ascii: upper && param_type == DuckDbParamType::Varchar,
+        .map(|(ty, used)| {
+            let text = matches!(ty, NType::Text { .. });
+            ValueRule {
+                ty: ty.clone(),
+                used: used.get(),
+                ascii: ascii && text,
+                max_text_units: if text { pair.text_param_units() } else { None },
+            }
         })
         .collect();
-    Ok(PushdownSql {
-        sql,
-        columns: names.len(),
+    Ok(Translated {
+        statements: vec![sql],
+        terminated: false,
         binds,
-        params,
+        admits: Admission { rules },
+        columns: Some(names.len()),
+        mode: Mode::Exact,
     })
 }
