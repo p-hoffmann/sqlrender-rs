@@ -983,9 +983,11 @@ impl Translator<'_> {
     /// case, PostgreSQL to lower) and matches a quoted one exactly reads the folded name, or
     /// the quoted one as written: it is found as that name, or in another case where the
     /// source's name is its own folded spelling and the catalog's the target's (a table both
-    /// created without quotes: HANA's `NUMS`, DuckDB's `nums`). A name the catalog has only in
-    /// another case otherwise, or in more than one case, declines: the source reads a table the
-    /// target may not have, or another one.
+    /// created without quotes: HANA's `NUMS`, DuckDB's `nums`). A target that matches every
+    /// name ignoring case (DuckDB, SQL Server) holds one table of a name in any case, so the
+    /// one it has is found. A name the catalog has only in another case otherwise, or in more
+    /// than one case, declines: the source reads a table the target may not have, or another
+    /// one.
     pub(super) fn catalog_lookup<T>(
         &self,
         kind: &str,
@@ -1035,6 +1037,11 @@ impl Translator<'_> {
                 "{kind} name {} has in more than one case",
                 self.to_name()
             ));
+        }
+        // A target that matches every name ignoring case (DuckDB, SQL Server) holds no other
+        // table of that name in another case: the one it has is the one its SQL binds.
+        if self.pair.to.identifiers.quoted == Match::Insensitive {
+            return Ok(Some(entry));
         }
         let name = name_of(&entry);
         let target_spelling = match self.pair.to.identifiers.unquoted {

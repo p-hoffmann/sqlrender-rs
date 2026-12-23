@@ -338,8 +338,9 @@
 //! matches names ignoring case (DuckDB, SQL Server; the catalog matches as it does); else
 //! folded where unquoted, as written where quoted, and found in that spelling, or in another
 //! case only where the source's name is its folded spelling and the catalog's is the
-//! target's (both created without quotes). A name the catalog has only in another case
-//! otherwise, or in more than one case, is unsupported.
+//! target's (both created without quotes), or the target matches every name ignoring case
+//! (DuckDB, SQL Server: it holds one table of a name in any case). A name the catalog has only
+//! in another case otherwise, or in more than one case, is unsupported.
 //!
 //! A join's `ON` sees the tables to its left and its own, as in DuckDB.
 //!

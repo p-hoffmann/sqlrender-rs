@@ -599,9 +599,12 @@ mod gaps {
     /// A schema or table name is found as the source reads it: HANA folds an unquoted name to
     /// upper case and reads a quoted one as written. Over a catalog that matches exactly,
     /// HANA's unquoted `CDM.PERSON` finds DuckDB's `cdm.person` (both created without quotes)
-    /// and a quoted `"person"` finds `person`; a quoted `"Person"`, which DuckDB has only as
-    /// `person`, and a name the catalog has in two cases decline. PostgreSQL folds to lower
-    /// case: its `cdm.person` finds HANA's `CDM.PERSON`.
+    /// and a quoted `"person"` finds `person`; DuckDB matches every name ignoring case, so a
+    /// quoted `"Person"` finds its one `person` too (the Eunomia corpus's quoted lower-case
+    /// names over DuckDB's tables), and only a name the catalog has in two cases declines.
+    /// PostgreSQL folds to lower case: its `cdm.person` finds HANA's `CDM.PERSON`, and its
+    /// quoted `"Person"`, which HANA (matching quoted names exactly) has only as `PERSON`,
+    /// declines.
     #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_catalog_name_folding() {
@@ -614,6 +617,8 @@ mod gaps {
             r#"SELECT COUNT(*) AS "N" FROM cdm.person"#,
             r#"SELECT COUNT(*) AS "N" FROM CDM."person""#,
             r#"SELECT COUNT(*) AS "N" FROM "CDM"."PERSON""#,
+            r#"SELECT COUNT(*) AS "N" FROM CDM."Person""#,
+            r#"SELECT COUNT(*) AS "N" FROM "Cdm".PERSON"#,
         ] {
             let t = over(Engine::Hana, Engine::DuckDb, &duckdb, sql)
                 .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
@@ -627,29 +632,13 @@ mod gaps {
             schemas: &["cdm"],
             tables: &["person", "PERSON"],
         };
-        for (catalog, sql, part) in [
-            (
-                &duckdb,
-                r#"SELECT COUNT(*) AS "N" FROM CDM."Person""#,
-                "HANA table name DuckDB has only in another case",
+        let sql = r#"SELECT COUNT(*) AS "N" FROM CDM.PERSON"#;
+        match over(Engine::Hana, Engine::DuckDb, &two, sql) {
+            Err(TranslateError::Unsupported { construct, .. }) => assert_eq!(
+                construct,
+                "HANA table name DuckDB has in more than one case"
             ),
-            (
-                &duckdb,
-                r#"SELECT COUNT(*) AS "N" FROM "Cdm".PERSON"#,
-                "HANA schema name DuckDB has only in another case",
-            ),
-            (
-                &two,
-                r#"SELECT COUNT(*) AS "N" FROM CDM.PERSON"#,
-                "HANA table name DuckDB has in more than one case",
-            ),
-        ] {
-            match over(Engine::Hana, Engine::DuckDb, catalog, sql) {
-                Err(TranslateError::Unsupported { construct, .. }) => {
-                    assert_eq!(construct, part, "{sql}")
-                }
-                other => panic!("{sql}: {other:?}"),
-            }
+            other => panic!("{sql}: {other:?}"),
         }
         #[cfg(feature = "engine-postgresql")]
         {
