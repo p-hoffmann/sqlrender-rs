@@ -7,543 +7,543 @@
 
 [unsupported]
 "select-star" = { declines = "Oracle select-list item of Unknown" }
-"select-columns-alias" = { declines = "Oracle" }
+"select-columns-alias" = { declines = "Oracle select-list item of Unknown" }
 "select-table-star" = { declines = "Oracle select-list item of Unknown" }
-"select-boolean-column" = { declines = "Oracle" }
-"select-timestamp-column" = { declines = "Oracle" }
-"select-date-column" = { declines = "Oracle" }
+"select-boolean-column" = { declines = "Oracle select-list item of Unknown" }
+"select-timestamp-column" = { declines = "Oracle select-list item of Unknown" }
+"select-date-column" = { declines = "Oracle select-list item of Unknown" }
 "empty-result" = { declines = "Oracle select-list item of Unknown" }
-"empty-result-where" = { declines = "Oracle" }
-"where-int-eq" = { declines = "Oracle" }
-"where-int-neq-skips-null" = { declines = "Oracle" }
-"where-is-null" = { declines = "Oracle" }
-"where-is-not-null" = { declines = "Oracle" }
-"where-and-or-not" = { declines = "Oracle" }
-"where-not-null-operand" = { declines = "Oracle" }
-"where-int-col-vs-col" = { declines = "Oracle" }
-"where-bigint-vs-int-literal" = { declines = "Oracle" }
-"where-decimal-vs-decimal-literal" = { declines = "Oracle" }
-"where-decimal-vs-int-literal" = { declines = "Oracle" }
-"where-double-vs-decimal-literal-eq" = { declines = "Oracle" }
-"where-double-vs-decimal-literal-lt" = { declines = "Oracle" }
-"where-double-vs-int-literal" = { declines = "Oracle" }
-"where-double-vs-negative-decimal" = { declines = "Oracle" }
-"where-int-vs-negative-decimal" = { declines = "Oracle" }
-"where-double-vs-decimal-col" = { declines = "Oracle" }
-"where-null-literal" = { declines = "Oracle" }
-"str-eq-literal" = { declines = "Oracle" }
-"str-eq-is-case-sensitive" = { declines = "Oracle" }
-"str-eq-unicode" = { declines = "Oracle" }
-"str-eq-cjk" = { declines = "Oracle" }
-"str-eq-trailing-space" = { declines = "Oracle" }
-"str-eq-with-trailing-space" = { declines = "Oracle" }
-"str-eq-empty" = { declines = "Oracle" }
-"str-neq-literal" = { declines = "Oracle" }
-"str-lt-literal" = { declines = "Oracle" }
-"str-gt-literal-unicode" = { declines = "Oracle" }
-"str-gte-uppercase" = { declines = "Oracle" }
-"str-col-vs-col" = { declines = "Oracle" }
-"str-col-lt-col" = { declines = "Oracle" }
-"date-eq-timestamp" = { declines = "Oracle" }
-"date-lt-timestamp" = { declines = "Oracle" }
-"date-gte-timestamp" = { declines = "Oracle" }
-"order-nulls-asc" = { declines = "Oracle" }
-"order-nulls-desc" = { declines = "Oracle" }
-"order-nulls-first-explicit" = { declines = "Oracle" }
-"order-nulls-last-desc-explicit" = { declines = "Oracle" }
-"order-decimal" = { declines = "Oracle" }
-"order-double-desc" = { declines = "Oracle" }
-"order-text" = { declines = "Oracle" }
-"order-text-desc" = { declines = "Oracle" }
-"order-date" = { declines = "Oracle" }
-"order-timestamp-desc" = { declines = "Oracle" }
-"inner-join" = { declines = "Oracle" }
-"left-join" = { declines = "Oracle" }
-"left-join-condition-on-right" = { declines = "Oracle" }
-"cross-join-empty" = { declines = "Oracle" }
-"cross-join" = { declines = "Oracle" }
-"comma-join" = { declines = "Oracle" }
-"full-join" = { declines = "Oracle" }
-"full-join-duplicate-keys" = { declines = "Oracle" }
-"full-join-empty-right" = { declines = "Oracle" }
-"full-join-empty-left" = { declines = "Oracle" }
-"full-join-on-constant" = { declines = "Oracle" }
-"full-join-on-constant-empty-side" = { declines = "Oracle" }
-"full-join-on-constant-both-empty" = { declines = "Oracle" }
-"full-join-derived" = { declines = "Oracle" }
-"full-join-in-with" = { declines = "Oracle" }
-"full-join-aggregates" = { declines = "Oracle" }
-"full-join-group-by-null-extended" = { declines = "Oracle" }
-"full-join-where-null-extended" = { declines = "Oracle" }
-"full-join-ordered" = { declines = "Oracle" }
-"full-join-then-left-join" = { declines = "Oracle" }
-"full-join-twice" = { declines = "Oracle" }
-"full-join-condition-on-one-side" = { declines = "Oracle" }
-"full-join-non-equi" = { declines = "Oracle" }
-"full-join-text-key" = { declines = "Oracle" }
-"full-join-in-derived-table" = { declines = "Oracle" }
-"full-join-double-key" = { declines = "Oracle" }
-"full-join-date-key" = { declines = "Oracle" }
-"full-join-group-order-limit" = { declines = "Oracle" }
-"full-join-using" = { declines = "Oracle" }
-"full-join-subquery-in-on" = { declines = "Oracle" }
-"full-join-in-subquery" = { declines = "Oracle" }
-"full-join-date-vs-timestamp" = { declines = "Oracle" }
-"group-by-null-group" = { declines = "Oracle" }
-"group-by-two" = { declines = "Oracle" }
-"group-by-order" = { declines = "Oracle" }
-"with-query" = { declines = "Oracle" }
-"with-query-join" = { declines = "Oracle" }
-"identifier-case" = { declines = "Oracle" }
-"identifier-case-upper" = { declines = "Oracle" }
-"str-vs-int-literal" = { declines = "Oracle" }
-"int-vs-str-literal" = { declines = "Oracle" }
-"date-vs-str-literal" = { declines = "Oracle" }
-"timestamp-vs-str-literal" = { declines = "Oracle" }
-"date-vs-int" = { declines = "Oracle" }
-"bigint-literal" = { declines = "Oracle" }
-"boolean-column-as-condition" = { declines = "Oracle" }
-"literal-select-item" = { declines = "Oracle" }
-"order-by-position" = { declines = "Oracle" }
-"group-by-all" = { declines = "Oracle" }
-"table-function" = { declines = "Oracle" }
-"regexp" = { declines = "Oracle" }
-"strftime" = { declines = "Oracle" }
-"qualify" = { declines = "Oracle" }
-"using-sample" = { declines = "Oracle" }
-"list-value" = { declines = "Oracle" }
-"struct-value" = { declines = "Oracle" }
-"other-catalog" = { declines = "Oracle" }
-"insert" = { declines = "Oracle" }
-"limit-offset" = { declines = "Oracle" }
-"sum-int-type" = { declines = "Oracle" }
-"sum-bigint" = { declines = "Oracle" }
-"sum-decimal" = { declines = "Oracle" }
-"sum-empty" = { declines = "Oracle" }
-"avg-int" = { declines = "Oracle" }
-"avg-decimal" = { declines = "Oracle" }
-"min-max-int" = { declines = "Oracle" }
-"min-max-text" = { declines = "Oracle" }
-"min-max-date" = { declines = "Oracle" }
-"group-by-count" = { declines = "Oracle" }
-"cast-int-to-varchar" = { declines = "Oracle" }
-"cast-decimal-to-integer" = { declines = "Oracle" }
-"cast-double-to-integer" = { declines = "Oracle" }
-"cast-decimal-to-varchar" = { declines = "Oracle" }
-"cast-double-to-varchar" = { declines = "Oracle" }
-"cast-date-to-varchar" = { declines = "Oracle" }
-"cast-timestamp-to-varchar" = { declines = "Oracle" }
-"concat" = { declines = "Oracle" }
-"like" = { declines = "Oracle" }
-"ilike" = { declines = "Oracle" }
-"ilike-unicode" = { declines = "Oracle" }
-"ilike-unicode-accent" = { declines = "Oracle" }
-"lower" = { declines = "Oracle" }
-"upper" = { declines = "Oracle" }
-"length" = { declines = "Oracle" }
-"substring" = { declines = "Oracle" }
-"trim" = { declines = "Oracle" }
-"replace" = { declines = "Oracle" }
-"date-trunc-year" = { declines = "Oracle" }
-"date-trunc-month-timestamp" = { declines = "Oracle" }
-"year" = { declines = "Oracle" }
-"date-diff-day" = { declines = "Oracle" }
-"current-date" = { declines = "Oracle" }
-"date-literal" = { declines = "Oracle" }
-"coalesce" = { declines = "Oracle" }
-"case" = { declines = "Oracle" }
-"in-list" = { declines = "Oracle" }
-"in-subquery" = { declines = "Oracle" }
-"not-in-subquery-null" = { declines = "Oracle" }
-"exists" = { declines = "Oracle" }
-"window-row-number" = { declines = "Oracle" }
-"window-row-number-ties" = { declines = "Oracle" }
-"window-row-number-grouped" = { declines = "Oracle" }
-"window-row-number-grouped-desc-nulls-first" = { declines = "Oracle" }
-"window-row-number-grouped-desc-null-key" = { declines = "Oracle" }
-"limit-double-key" = { declines = "Oracle" }
-"window-count-partition-null" = { declines = "Oracle" }
-"window-count-running-ties" = { declines = "Oracle" }
-"window-count-default-frame-explicit" = { declines = "Oracle" }
-"window-whole-frame" = { declines = "Oracle" }
-"window-sum-running" = { declines = "Oracle" }
-"window-avg" = { declines = "Oracle" }
-"window-min-max" = { declines = "Oracle" }
-"window-min-max-temporal" = { declines = "Oracle" }
-"window-max-decimal" = { declines = "Oracle" }
-"window-rank" = { declines = "Oracle" }
-"window-current-user" = { declines = "Oracle" }
-"window-over-grouped" = { declines = "Oracle" }
-"window-in-with" = { declines = "Oracle" }
-"window-empty" = { declines = "Oracle" }
-"window-rows-frame" = { declines = "Oracle" }
-"window-rank-no-order" = { declines = "Oracle" }
-"window-sum-decimal" = { declines = "Oracle" }
-"window-count-distinct" = { declines = "Oracle" }
-"window-ntile" = { declines = "Oracle" }
-"int-division" = { declines = "Oracle" }
-"int-division-by-zero" = { declines = "Oracle" }
-"decimal-times-integer" = { declines = "Oracle" }
-"decimal-division" = { declines = "Oracle" }
-"integer-arithmetic" = { declines = "Oracle" }
-"concat-over-5000" = { declines = "Oracle" }
-"replace-over-5000" = { declines = "Oracle" }
-"upper-lower-non-ascii" = { declines = "Oracle" }
-"ilike-sharp-s" = { declines = "Oracle" }
-"ilike-umlaut" = { declines = "Oracle" }
-"length-substring-non-bmp" = { declines = "Oracle" }
-"like-underscore-non-bmp" = { declines = "Oracle" }
-"like-percent" = { declines = "Oracle" }
-"nonascii-literal" = { declines = "Oracle" }
-"date-vs-string-literal-cast" = { declines = "Oracle" }
-"date-trunc-output" = { declines = "Oracle" }
-"date-trunc-where" = { declines = "Oracle" }
-"cast-varchar-int-date" = { declines = "Oracle" }
-"decimal-as-double" = { declines = "Oracle" }
-"decimal-case-coalesce" = { declines = "Oracle" }
-"decimal-as-double-where" = { declines = "Oracle" }
-"order-text-non-bmp" = { declines = "Oracle" }
-"derived-grouped" = { declines = "Oracle" }
-"derived-distinct-basequery" = { declines = "Oracle" }
-"derived-join" = { declines = "Oracle" }
-"derived-decimal" = { declines = "Oracle" }
-"derived-nested" = { declines = "Oracle" }
-"derived-empty" = { declines = "Oracle" }
-"derived-lateral" = { declines = "Oracle" }
-"derived-no-alias" = { declines = "Oracle" }
-"limit-ties-identical-rows" = { declines = "Oracle" }
-"limit-ties-cut" = { declines = "Oracle" }
-"limit-no-order" = { declines = "Oracle" }
-"limit-zero" = { declines = "Oracle" }
-"limit-grouped" = { declines = "Oracle" }
-"with-order-no-limit" = { declines = "Oracle" }
-"with-order-limit" = { declines = "Oracle" }
-"derived-order-limit" = { declines = "Oracle" }
-"with-limit-ties-cut" = { declines = "Oracle" }
-"in-subquery-order" = { declines = "Oracle" }
-"timestamp-literal-cast" = { declines = "Oracle" }
-"timestamp-literal-typed" = { declines = "Oracle" }
-"timestamp-literal-as-date" = { declines = "Oracle" }
-"like-backslash" = { declines = "Oracle" }
-"text-group-by-non-bmp" = { declines = "Oracle" }
-"text-distinct-non-bmp" = { declines = "Oracle" }
-"text-partition-non-bmp" = { declines = "Oracle" }
-"str-between-literals-non-bmp" = { declines = "Oracle" }
-"str-gt-literal-non-bmp" = { declines = "Oracle" }
-"str-between-column" = { declines = "Oracle" }
-"text-rank-order" = { declines = "Oracle" }
-"text-max-window" = { declines = "Oracle" }
-"timestamp-cast-date" = { declines = "Oracle" }
-"timestamp-cast-date-compare" = { declines = "Oracle" }
-"timestamp-cast-date-diff" = { declines = "Oracle" }
-"boolean-order" = { declines = "Oracle" }
-"boolean-min-max" = { declines = "Oracle" }
-"boolean-count-distinct" = { declines = "Oracle" }
-"boolean-distinct-group" = { declines = "Oracle" }
-"boolean-compare-columns" = { declines = "Oracle" }
-"signed-zero-select" = { declines = "Oracle" }
-"signed-zero-negate" = { declines = "Oracle" }
-"signed-zero-min-max" = { declines = "Oracle" }
-"signed-zero-times-integer" = { declines = "Oracle" }
-"signed-zero-multiply" = { declines = "Oracle" }
-"signed-zero-times-negative" = { declines = "Oracle" }
-"signed-zero-divide" = { declines = "Oracle" }
-"signed-zero-integer-by-literal" = { declines = "Oracle" }
-"signed-zero-integer-divide" = { declines = "Oracle" }
-"regexp-literal" = { declines = "Oracle" }
-"regexp-literal-i" = { declines = "Oracle" }
-"regexp-option-c" = { declines = "Oracle" }
-"regexp-empty" = { declines = "Oracle" }
-"regexp-empty-i" = { declines = "Oracle" }
-"regexp-quotes-i" = { declines = "Oracle" }
-"regexp-letter-i" = { declines = "Oracle" }
-"regexp-anchor-i" = { declines = "Oracle" }
-"regexp-anchor-newline" = { declines = "Oracle" }
-"regexp-anchor-non-bmp" = { declines = "Oracle" }
-"regexp-alternation-groups" = { declines = "Oracle" }
-"regexp-class-bounds" = { declines = "Oracle" }
-"regexp-class-plus" = { declines = "Oracle" }
-"regexp-class-non-bmp" = { declines = "Oracle" }
-"regexp-group-quantifiers" = { declines = "Oracle" }
-"regexp-optional" = { declines = "Oracle" }
-"regexp-open-bound" = { declines = "Oracle" }
-"regexp-escaped-dot" = { declines = "Oracle" }
-"regexp-kelvin-i" = { declines = "Oracle" }
-"regexp-long-s-i" = { declines = "Oracle" }
-"regexp-class-kelvin-long-s-i" = { declines = "Oracle" }
-"regexp-upper-class-i" = { declines = "Oracle" }
-"regexp-ascii-ks-i" = { declines = "Oracle" }
-"regexp-dotted-i" = { declines = "Oracle" }
-"regexp-dotless-i-lower" = { declines = "Oracle" }
-"regexp-dotless-i-upper" = { declines = "Oracle" }
-"regexp-dotless-i-word" = { declines = "Oracle" }
-"regexp-sharp-s-i" = { declines = "Oracle" }
-"regexp-not" = { declines = "Oracle" }
-"regexp-case" = { declines = "Oracle" }
-"regexp-integer-text" = { declines = "Oracle" }
-"regexp-in-join" = { declines = "Oracle" }
-"regexp-value" = { declines = "Oracle" }
-"regexp-dot" = { declines = "Oracle" }
-"regexp-dollar" = { declines = "Oracle" }
-"regexp-negated-class" = { declines = "Oracle" }
-"regexp-perl-class" = { declines = "Oracle" }
-"regexp-unicode-class" = { declines = "Oracle" }
-"regexp-backreference" = { declines = "Oracle" }
-"regexp-lookahead" = { declines = "Oracle" }
-"regexp-inline-option" = { declines = "Oracle" }
-"regexp-non-ascii-pattern" = { declines = "Oracle" }
-"regexp-column-pattern" = { declines = "Oracle" }
-"regexp-other-option" = { declines = "Oracle" }
-"regexp-date" = { declines = "Oracle" }
-"alias-order-by-shadows-column" = { declines = "Oracle" }
-"alias-order-by-expression-shadow" = { declines = "Oracle" }
-"alias-order-by-expression-no-column" = { declines = "Oracle" }
-"alias-order-by-aggregate" = { declines = "Oracle" }
-"alias-group-by-shadows-column" = { declines = "Oracle" }
-"alias-group-by-alias" = { declines = "Oracle" }
-"alias-group-by-aggregate" = { declines = "Oracle" }
-"alias-having-shadows-column" = { declines = "Oracle" }
-"alias-having-alias" = { declines = "Oracle" }
-"alias-derived-limit" = { declines = "Oracle" }
-"alias-derived-text-order" = { declines = "Oracle" }
-"alias-distinct-order-by" = { declines = "Oracle" }
-"alias-twice" = { declines = "Oracle" }
-"alias-window-order-by" = { declines = "Oracle" }
-"regexp-two-unbounded" = { declines = "Oracle" }
-"alias-order-by-parenthesised" = { declines = "Oracle" }
+"empty-result-where" = { declines = "Oracle select-list item of Unknown" }
+"where-int-eq" = { declines = "Oracle select-list item of Unknown" }
+"where-int-neq-skips-null" = { declines = "Oracle select-list item of Unknown" }
+"where-is-null" = { declines = "Oracle select-list item of Unknown" }
+"where-is-not-null" = { declines = "Oracle select-list item of Unknown" }
+"where-and-or-not" = { declines = "Oracle select-list item of Unknown" }
+"where-not-null-operand" = { declines = "Oracle select-list item of Unknown" }
+"where-int-col-vs-col" = { declines = "Oracle select-list item of Unknown" }
+"where-bigint-vs-int-literal" = { declines = "Oracle select-list item of Unknown" }
+"where-decimal-vs-decimal-literal" = { declines = "Oracle select-list item of Unknown" }
+"where-decimal-vs-int-literal" = { declines = "Oracle select-list item of Unknown" }
+"where-double-vs-decimal-literal-eq" = { declines = "Oracle select-list item of Unknown" }
+"where-double-vs-decimal-literal-lt" = { declines = "Oracle select-list item of Unknown" }
+"where-double-vs-int-literal" = { declines = "Oracle select-list item of Unknown" }
+"where-double-vs-negative-decimal" = { declines = "Oracle select-list item of Unknown" }
+"where-int-vs-negative-decimal" = { declines = "Oracle select-list item of Unknown" }
+"where-double-vs-decimal-col" = { declines = "Oracle select-list item of Unknown" }
+"where-null-literal" = { declines = "Oracle select-list item of Unknown" }
+"str-eq-literal" = { declines = "Oracle select-list item of Unknown" }
+"str-eq-is-case-sensitive" = { declines = "Oracle select-list item of Unknown" }
+"str-eq-unicode" = { declines = "Oracle select-list item of Unknown" }
+"str-eq-cjk" = { declines = "Oracle select-list item of Unknown" }
+"str-eq-trailing-space" = { declines = "Oracle select-list item of Unknown" }
+"str-eq-with-trailing-space" = { declines = "Oracle select-list item of Unknown" }
+"str-eq-empty" = { declines = "Oracle select-list item of Unknown" }
+"str-neq-literal" = { declines = "Oracle select-list item of Unknown" }
+"str-lt-literal" = { declines = "Oracle select-list item of Unknown" }
+"str-gt-literal-unicode" = { declines = "Oracle select-list item of Unknown" }
+"str-gte-uppercase" = { declines = "Oracle select-list item of Unknown" }
+"str-col-vs-col" = { declines = "Oracle select-list item of Unknown" }
+"str-col-lt-col" = { declines = "Oracle select-list item of Unknown" }
+"date-eq-timestamp" = { declines = "Oracle select-list item of Unknown" }
+"date-lt-timestamp" = { declines = "Oracle select-list item of Unknown" }
+"date-gte-timestamp" = { declines = "Oracle select-list item of Unknown" }
+"order-nulls-asc" = { declines = "Oracle select-list item of Unknown" }
+"order-nulls-desc" = { declines = "Oracle select-list item of Unknown" }
+"order-nulls-first-explicit" = { declines = "Oracle select-list item of Unknown" }
+"order-nulls-last-desc-explicit" = { declines = "Oracle select-list item of Unknown" }
+"order-decimal" = { declines = "Oracle select-list item of Unknown" }
+"order-double-desc" = { declines = "Oracle select-list item of Unknown" }
+"order-text" = { declines = "Oracle select-list item of Unknown" }
+"order-text-desc" = { declines = "Oracle select-list item of Unknown" }
+"order-date" = { declines = "Oracle select-list item of Unknown" }
+"order-timestamp-desc" = { declines = "Oracle select-list item of Unknown" }
+"inner-join" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"left-join" = { declines = "Oracle select-list item of Unknown" }
+"left-join-condition-on-right" = { declines = "Oracle select-list item of Unknown" }
+"cross-join-empty" = { declines = "Oracle select-list item of Unknown" }
+"cross-join" = { declines = "Oracle select-list item of Unknown" }
+"comma-join" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"full-join" = { declines = "Oracle select-list item of Unknown" }
+"full-join-duplicate-keys" = { declines = "Oracle select-list item of Unknown" }
+"full-join-empty-right" = { declines = "Oracle select-list item of Unknown" }
+"full-join-empty-left" = { declines = "Oracle select-list item of Unknown" }
+"full-join-on-constant" = { declines = "Oracle select-list item of Unknown" }
+"full-join-on-constant-empty-side" = { declines = "Oracle select-list item of Unknown" }
+"full-join-on-constant-both-empty" = { declines = "Oracle select-list item of Unknown" }
+"full-join-derived" = { declines = "Oracle select-list item of Unknown" }
+"full-join-in-with" = { declines = "Oracle select-list item of Unknown" }
+"full-join-aggregates" = { declines = "Oracle sum of Unknown" }
+"full-join-group-by-null-extended" = { declines = "Oracle select-list item of Unknown" }
+"full-join-where-null-extended" = { declines = "Oracle select-list item of Unknown" }
+"full-join-ordered" = { declines = "Oracle select-list item of Unknown" }
+"full-join-then-left-join" = { declines = "Oracle select-list item of Unknown" }
+"full-join-twice" = { declines = "Oracle arithmetic on Unknown and Int(Narrow)" }
+"full-join-condition-on-one-side" = { declines = "Oracle select-list item of Unknown" }
+"full-join-non-equi" = { declines = "Oracle FULL JOIN without an = of the joined table and the tables to its left in its ON (Oracle runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-text-key" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"full-join-in-derived-table" = { declines = "Oracle select-list item of Unknown" }
+"full-join-double-key" = { declines = "Oracle comparison of Decimal and Double (Oracle and DuckDB convert differently)" }
+"full-join-date-key" = { declines = "Oracle select-list item of Unknown" }
+"full-join-group-order-limit" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"full-join-using" = { declines = "Oracle JOIN … USING" }
+"full-join-subquery-in-on" = { declines = "Oracle FULL JOIN without an = of the joined table and the tables to its left in its ON (Oracle runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-in-subquery" = { declines = "Oracle select-list item of Unknown" }
+"full-join-date-vs-timestamp" = { declines = "Oracle select-list item of Unknown" }
+"group-by-null-group" = { declines = "Oracle select-list item of Unknown" }
+"group-by-two" = { declines = "Oracle select-list item of Unknown" }
+"group-by-order" = { declines = "Oracle select-list item of Unknown" }
+"with-query" = { declines = "Oracle select-list item of Unknown" }
+"with-query-join" = { declines = "Oracle select-list item of Unknown" }
+"identifier-case" = { declines = "Oracle select-list item of Unknown" }
+"identifier-case-upper" = { declines = "Oracle select-list item of Unknown" }
+"str-vs-int-literal" = { declines = "Oracle select-list item of Unknown" }
+"int-vs-str-literal" = { declines = "Oracle select-list item of Unknown" }
+"date-vs-str-literal" = { declines = "Oracle select-list item of Unknown" }
+"timestamp-vs-str-literal" = { declines = "Oracle select-list item of Unknown" }
+"date-vs-int" = { declines = "Oracle select-list item of Unknown" }
+"bigint-literal" = { declines = "Oracle select-list item of Unknown" }
+"boolean-column-as-condition" = { declines = "Oracle select-list item of Unknown" }
+"literal-select-item" = { declines = "Oracle literal or NULL as a select-list item" }
+"order-by-position" = { declines = "Oracle select-list item of Unknown" }
+"group-by-all" = { declines = "Oracle GROUP BY ALL" }
+"table-function" = { declines = "Oracle function in FROM" }
+"regexp" = { declines = "Oracle select-list item of Unknown" }
+"strftime" = { declines = "Oracle function TO_CHAR (no verified DuckDB mapping)" }
+"qualify" = { declines = "Oracle select-list item of Unknown" }
+"using-sample" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "Oracle array_func expression (no verified DuckDB mapping)" }
+"struct-value" = { declines = "Oracle map_func expression (no verified DuckDB mapping)" }
+"other-catalog" = { declines = "Oracle table outside the DuckDB catalog" }
+"insert" = { declines = "Oracle insert statement (only SELECT)" }
+"limit-offset" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"sum-int-type" = { declines = "Oracle sum of Unknown" }
+"sum-bigint" = { declines = "Oracle sum of Unknown" }
+"sum-decimal" = { declines = "Oracle sum of Decimal" }
+"sum-empty" = { declines = "Oracle sum of Unknown" }
+"avg-int" = { declines = "Oracle avg of Unknown" }
+"avg-decimal" = { declines = "Oracle avg of Decimal" }
+"min-max-int" = { declines = "Oracle select-list item of Unknown" }
+"min-max-text" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"min-max-date" = { declines = "Oracle TIMESTAMP of date_trunc as an output column (a DATE on DuckDB)" }
+"group-by-count" = { declines = "Oracle select-list item of Unknown" }
+"cast-int-to-varchar" = { declines = "Oracle select-list item of Unknown" }
+"cast-decimal-to-integer" = { declines = "Oracle select-list item of Unknown" }
+"cast-double-to-integer" = { declines = "Oracle select-list item of Unknown" }
+"cast-decimal-to-varchar" = { declines = "Oracle select-list item of Unknown" }
+"cast-double-to-varchar" = { declines = "Oracle select-list item of Unknown" }
+"cast-date-to-varchar" = { declines = "Oracle select-list item of Unknown" }
+"cast-timestamp-to-varchar" = { declines = "Oracle select-list item of Unknown" }
+"concat" = { declines = "Oracle select-list item of Unknown" }
+"like" = { declines = "Oracle select-list item of Unknown" }
+"ilike" = { declines = "Oracle select-list item of Unknown" }
+"ilike-unicode" = { declines = "Oracle select-list item of Unknown" }
+"ilike-unicode-accent" = { declines = "Oracle select-list item of Unknown" }
+"lower" = { declines = "Oracle select-list item of Unknown" }
+"upper" = { declines = "Oracle select-list item of Unknown" }
+"length" = { declines = "Oracle select-list item of Unknown" }
+"substring" = { declines = "Oracle select-list item of Unknown" }
+"trim" = { declines = "Oracle select-list item of Unknown" }
+"replace" = { declines = "Oracle select-list item of Unknown" }
+"date-trunc-year" = { declines = "Oracle select-list item of Unknown" }
+"date-trunc-month-timestamp" = { declines = "Oracle select-list item of Unknown" }
+"year" = { declines = "Oracle select-list item of Unknown" }
+"date-diff-day" = { declines = "Oracle select-list item of Unknown" }
+"current-date" = { declines = "Oracle select-list item of Unknown" }
+"date-literal" = { declines = "Oracle select-list item of Unknown" }
+"coalesce" = { declines = "Oracle select-list item of Unknown" }
+"case" = { declines = "Oracle select-list item of Unknown" }
+"in-list" = { declines = "Oracle select-list item of Unknown" }
+"in-subquery" = { declines = "Oracle select-list item of Unknown" }
+"not-in-subquery-null" = { declines = "Oracle select-list item of Unknown" }
+"exists" = { declines = "Oracle select-list item of Unknown" }
+"window-row-number" = { declines = "Oracle select-list item of Unknown" }
+"window-row-number-ties" = { declines = "Oracle select-list item of Unknown" }
+"window-row-number-grouped" = { declines = "Oracle select-list item of Unknown" }
+"window-row-number-grouped-desc-nulls-first" = { declines = "Oracle select-list item of Unknown" }
+"window-row-number-grouped-desc-null-key" = { declines = "Oracle select-list item of Unknown" }
+"limit-double-key" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"window-count-partition-null" = { declines = "Oracle select-list item of Unknown" }
+"window-count-running-ties" = { declines = "Oracle select-list item of Unknown" }
+"window-count-default-frame-explicit" = { declines = "Oracle select-list item of Unknown" }
+"window-whole-frame" = { declines = "Oracle select-list item of Unknown" }
+"window-sum-running" = { declines = "Oracle select-list item of Unknown" }
+"window-avg" = { declines = "Oracle select-list item of Unknown" }
+"window-min-max" = { declines = "Oracle select-list item of Unknown" }
+"window-min-max-temporal" = { declines = "Oracle select-list item of Unknown" }
+"window-max-decimal" = { declines = "Oracle select-list item of Unknown" }
+"window-rank" = { declines = "Oracle select-list item of Unknown" }
+"window-current-user" = { declines = "Oracle select-list item of Unknown" }
+"window-over-grouped" = { declines = "Oracle select-list item of Unknown" }
+"window-in-with" = { declines = "Oracle select-list item of Unknown" }
+"window-empty" = { declines = "Oracle select-list item of Unknown" }
+"window-rows-frame" = { declines = "Oracle select-list item of Unknown" }
+"window-rank-no-order" = { declines = "Oracle select-list item of Unknown" }
+"window-sum-decimal" = { declines = "Oracle select-list item of Unknown" }
+"window-count-distinct" = { declines = "Oracle select-list item of Unknown" }
+"window-ntile" = { declines = "Oracle select-list item of Unknown" }
+"int-division" = { declines = "Oracle select-list item of Unknown" }
+"int-division-by-zero" = { declines = "Oracle select-list item of Unknown" }
+"decimal-times-integer" = { declines = "Oracle select-list item of Unknown" }
+"decimal-division" = { declines = "Oracle select-list item of Unknown" }
+"integer-arithmetic" = { declines = "Oracle select-list item of Unknown" }
+"concat-over-5000" = { declines = "Oracle select-list item of Unknown" }
+"replace-over-5000" = { declines = "Oracle select-list item of Unknown" }
+"upper-lower-non-ascii" = { declines = "Oracle select-list item of Unknown" }
+"ilike-sharp-s" = { declines = "Oracle select-list item of Unknown" }
+"ilike-umlaut" = { declines = "Oracle select-list item of Unknown" }
+"length-substring-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"like-underscore-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"like-percent" = { declines = "Oracle select-list item of Unknown" }
+"nonascii-literal" = { declines = "Oracle select-list item of Unknown" }
+"date-vs-string-literal-cast" = { declines = "Oracle select-list item of Unknown" }
+"date-trunc-output" = { declines = "Oracle select-list item of Unknown" }
+"date-trunc-where" = { declines = "Oracle select-list item of Unknown" }
+"cast-varchar-int-date" = { declines = "Oracle select-list item of Unknown" }
+"decimal-as-double" = { declines = "Oracle select-list item of Unknown" }
+"decimal-case-coalesce" = { declines = "Oracle select-list item of Unknown" }
+"decimal-as-double-where" = { declines = "Oracle select-list item of Unknown" }
+"order-text-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"derived-grouped" = { declines = "Oracle select-list item of Unknown" }
+"derived-distinct-basequery" = { declines = "Oracle select-list item of Unknown" }
+"derived-join" = { declines = "Oracle select-list item of Unknown" }
+"derived-decimal" = { declines = "Oracle select-list item of Unknown" }
+"derived-nested" = { declines = "Oracle select-list item of Unknown" }
+"derived-empty" = { declines = "Oracle select-list item of Unknown" }
+"derived-lateral" = { declines = "Oracle select-list item of Unknown" }
+"derived-no-alias" = { declines = "Oracle subquery in FROM without an alias" }
+"limit-ties-identical-rows" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"limit-ties-cut" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"limit-no-order" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"limit-zero" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"limit-grouped" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"with-order-no-limit" = { declines = "Oracle select-list item of Unknown" }
+"with-order-limit" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"derived-order-limit" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"with-limit-ties-cut" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"in-subquery-order" = { declines = "Oracle select-list item of Unknown" }
+"timestamp-literal-cast" = { declines = "Oracle select-list item of Unknown" }
+"timestamp-literal-typed" = { declines = "Oracle select-list item of Unknown" }
+"timestamp-literal-as-date" = { declines = "Oracle select-list item of Unknown" }
+"like-backslash" = { declines = "Oracle select-list item of Unknown" }
+"text-group-by-non-bmp" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-distinct-non-bmp" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-partition-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"str-between-literals-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"str-gt-literal-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"str-between-column" = { declines = "Oracle select-list item of Unknown" }
+"text-rank-order" = { declines = "Oracle select-list item of Unknown" }
+"text-max-window" = { declines = "Oracle select-list item of Unknown" }
+"timestamp-cast-date" = { declines = "Oracle select-list item of Unknown" }
+"timestamp-cast-date-compare" = { declines = "Oracle select-list item of Unknown" }
+"timestamp-cast-date-diff" = { declines = "Oracle select-list item of Unknown" }
+"boolean-order" = { declines = "Oracle select-list item of Unknown" }
+"boolean-min-max" = { declines = "Oracle min of Unknown" }
+"boolean-count-distinct" = { declines = "Oracle count of Unknown" }
+"boolean-distinct-group" = { declines = "Oracle select-list item of Unknown" }
+"boolean-compare-columns" = { declines = "Oracle comparison of Unknown and Unknown (Oracle and DuckDB convert differently)" }
+"signed-zero-select" = { declines = "Oracle select-list item of Unknown" }
+"signed-zero-negate" = { declines = "Oracle select-list item of Unknown" }
+"signed-zero-min-max" = { declines = "Oracle comparison of Double and Int(Narrow) (Oracle and DuckDB convert differently)" }
+"signed-zero-times-integer" = { declines = "Oracle select-list item of Unknown" }
+"signed-zero-multiply" = { declines = "Oracle select-list item of Unknown" }
+"signed-zero-times-negative" = { declines = "Oracle select-list item of Unknown" }
+"signed-zero-divide" = { declines = "Oracle select-list item of Unknown" }
+"signed-zero-integer-by-literal" = { declines = "Oracle select-list item of Unknown" }
+"signed-zero-integer-divide" = { declines = "Oracle select-list item of Unknown" }
+"regexp-literal" = { declines = "Oracle select-list item of Unknown" }
+"regexp-literal-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-option-c" = { declines = "Oracle select-list item of Unknown" }
+"regexp-empty" = { declines = "Oracle select-list item of Unknown" }
+"regexp-empty-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-quotes-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-letter-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-anchor-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-anchor-newline" = { declines = "Oracle select-list item of Unknown" }
+"regexp-anchor-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"regexp-alternation-groups" = { declines = "Oracle select-list item of Unknown" }
+"regexp-class-bounds" = { declines = "Oracle select-list item of Unknown" }
+"regexp-class-plus" = { declines = "Oracle select-list item of Unknown" }
+"regexp-class-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"regexp-group-quantifiers" = { declines = "Oracle select-list item of Unknown" }
+"regexp-optional" = { declines = "Oracle select-list item of Unknown" }
+"regexp-open-bound" = { declines = "Oracle select-list item of Unknown" }
+"regexp-escaped-dot" = { declines = "Oracle select-list item of Unknown" }
+"regexp-kelvin-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-long-s-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-class-kelvin-long-s-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-upper-class-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-ascii-ks-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-dotted-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-dotless-i-lower" = { declines = "Oracle select-list item of Unknown" }
+"regexp-dotless-i-upper" = { declines = "Oracle select-list item of Unknown" }
+"regexp-dotless-i-word" = { declines = "Oracle select-list item of Unknown" }
+"regexp-sharp-s-i" = { declines = "Oracle select-list item of Unknown" }
+"regexp-not" = { declines = "Oracle select-list item of Unknown" }
+"regexp-case" = { declines = "Oracle select-list item of Unknown" }
+"regexp-integer-text" = { declines = "Oracle select-list item of Unknown" }
+"regexp-in-join" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-value" = { declines = "Oracle select-list item of Unknown" }
+"regexp-dot" = { declines = "Oracle select-list item of Unknown" }
+"regexp-dollar" = { declines = "Oracle select-list item of Unknown" }
+"regexp-negated-class" = { declines = "Oracle select-list item of Unknown" }
+"regexp-perl-class" = { declines = "Oracle select-list item of Unknown" }
+"regexp-unicode-class" = { declines = "Oracle select-list item of Unknown" }
+"regexp-backreference" = { declines = "Oracle select-list item of Unknown" }
+"regexp-lookahead" = { declines = "Oracle select-list item of Unknown" }
+"regexp-inline-option" = { declines = "Oracle select-list item of Unknown" }
+"regexp-non-ascii-pattern" = { declines = "Oracle select-list item of Unknown" }
+"regexp-column-pattern" = { declines = "Oracle select-list item of Unknown" }
+"regexp-other-option" = { declines = "Oracle select-list item of Unknown" }
+"regexp-date" = { declines = "Oracle select-list item of Unknown" }
+"alias-order-by-shadows-column" = { declines = "Oracle select-list item of Unknown" }
+"alias-order-by-expression-shadow" = { declines = "Oracle select-list item of Unknown" }
+"alias-order-by-expression-no-column" = { declines = "Oracle select-list item of Unknown" }
+"alias-order-by-aggregate" = { declines = "Oracle select-list item of Unknown" }
+"alias-group-by-shadows-column" = { declines = "Oracle GROUP BY name of a select-list alias (the source may read the alias first)" }
+"alias-group-by-alias" = { declines = "Oracle GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"alias-group-by-aggregate" = { declines = "Oracle GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"alias-having-shadows-column" = { declines = "Oracle GROUP BY name of a select-list alias (the source may read the alias first)" }
+"alias-having-alias" = { declines = "Oracle select-list item of Unknown" }
+"alias-derived-limit" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"alias-derived-text-order" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"alias-distinct-order-by" = { declines = "Oracle unary - of a BINARY_DOUBLE (Oracle negates 0.0 to 0.0, DuckDB to -0.0)" }
+"alias-twice" = { declines = "Oracle select-list item of Unknown" }
+"alias-window-order-by" = { declines = "Oracle select-list item of Unknown" }
+"regexp-two-unbounded" = { declines = "Oracle select-list item of Unknown" }
+"alias-order-by-parenthesised" = { declines = "Oracle select-list item of Unknown" }
 "alias-order-by-star" = { declines = "Oracle select-list item of Unknown" }
-"inner-order-derived-where" = { declines = "Oracle" }
-"inner-order-with" = { declines = "Oracle" }
-"inner-order-d2e-shape" = { declines = "Oracle" }
-"inner-order-nested" = { declines = "Oracle" }
-"inner-order-text" = { declines = "Oracle" }
-"inner-order-aggregate-reader" = { declines = "Oracle" }
-"inner-order-join-reader" = { declines = "Oracle" }
-"inner-order-where-in" = { declines = "Oracle" }
-"inner-order-where-exists" = { declines = "Oracle" }
-"inner-order-not-output" = { declines = "Oracle" }
-"upper-map" = { declines = "Oracle" }
-"lower-map" = { declines = "Oracle" }
-"upper-dotless-i" = { declines = "Oracle" }
-"upper-dotless-i-word" = { declines = "Oracle" }
-"upper-long-s" = { declines = "Oracle" }
-"upper-sharp-s" = { declines = "Oracle" }
-"upper-ligatures" = { declines = "Oracle" }
-"upper-compatibility" = { declines = "Oracle" }
-"upper-dotted-i" = { declines = "Oracle" }
-"upper-kelvin" = { declines = "Oracle" }
-"lower-dotted-i" = { declines = "Oracle" }
-"lower-kelvin" = { declines = "Oracle" }
-"lower-dotless-i-long-s" = { declines = "Oracle" }
-"lower-sharp-s" = { declines = "Oracle" }
-"lower-compatibility" = { declines = "Oracle" }
-"upper-non-bmp" = { declines = "Oracle" }
-"upper-literal" = { declines = "Oracle" }
-"upper-literal-reversed" = { declines = "Oracle" }
-"upper-literal-parens" = { declines = "Oracle" }
-"upper-neq" = { declines = "Oracle" }
-"upper-not" = { declines = "Oracle" }
-"upper-in" = { declines = "Oracle" }
-"upper-not-in" = { declines = "Oracle" }
-"upper-empty" = { declines = "Oracle" }
-"upper-trailing-space" = { declines = "Oracle" }
-"upper-null-case" = { declines = "Oracle" }
-"lower-literal" = { declines = "Oracle" }
-"lower-non-ascii" = { declines = "Oracle" }
-"upper-cast-integer" = { declines = "Oracle" }
-"upper-coalesce" = { declines = "Oracle" }
-"upper-case-subject" = { declines = "Oracle" }
-"upper-corpus-literal" = { declines = "Oracle" }
-"upper-in-join" = { declines = "Oracle" }
-"upper-constant" = { declines = "Oracle" }
-"upper-two-columns" = { declines = "Oracle" }
-"upper-column" = { declines = "Oracle" }
-"upper-non-ascii-literal" = { declines = "Oracle" }
-"upper-inequality" = { declines = "Oracle" }
-"upper-like" = { declines = "Oracle" }
-"upper-in-subquery" = { declines = "Oracle" }
-"upper-in-column" = { declines = "Oracle" }
-"upper-group-by" = { declines = "Oracle" }
-"upper-order-by" = { declines = "Oracle" }
-"upper-date" = { declines = "Oracle" }
-"upper-timestamp" = { declines = "Oracle" }
-"lower-literal-only" = { declines = "Oracle" }
-"upper-cm-in" = { declines = "Oracle" }
-"upper-cm-not-in" = { declines = "Oracle" }
-"upper-cm-neq" = { declines = "Oracle" }
-"upper-cm-not" = { declines = "Oracle" }
-"upper-cm-reversed" = { declines = "Oracle" }
-"upper-cm-upper-literal" = { declines = "Oracle" }
-"upper-cm-join-on" = { declines = "Oracle" }
-"upper-cm-left-join-on" = { declines = "Oracle" }
-"upper-cm-having" = { declines = "Oracle" }
-"upper-cm-case-order-by" = { declines = "Oracle" }
-"upper-cm-case-group-by" = { declines = "Oracle" }
-"upper-cm-aggregate" = { declines = "Oracle" }
-"upper-cm-in-row" = { declines = "Oracle" }
-"upper-cm-not-in-row" = { declines = "Oracle" }
-"upper-cm-neq-row" = { declines = "Oracle" }
-"upper-cm-not-row" = { declines = "Oracle" }
-"upper-cm-reversed-row" = { declines = "Oracle" }
-"upper-cm-upper-literal-row" = { declines = "Oracle" }
-"upper-cm-join-on-row" = { declines = "Oracle" }
-"upper-cm-left-join-on-row" = { declines = "Oracle" }
-"upper-cm-having-row" = { declines = "Oracle" }
-"upper-cm-case-order-by-row" = { declines = "Oracle" }
-"upper-cm-case-group-by-row" = { declines = "Oracle" }
-"upper-cm-aggregate-row" = { declines = "Oracle" }
-"upper-map-row" = { declines = "Oracle" }
-"upper-cm-lower-case-literal" = { declines = "Oracle" }
-"upper-cm-lower-case-in" = { declines = "Oracle" }
-"upper-cm-lower-case-not-in" = { declines = "Oracle" }
-"upper-cm-lower-of-literal" = { declines = "Oracle" }
-"upper-cm-mixed-case" = { declines = "Oracle" }
-"param-text-eq" = { declines = "Oracle" }
-"param-text-eq-non-ascii" = { declines = "Oracle" }
-"param-text-eq-non-bmp" = { declines = "Oracle" }
-"param-text-null" = { declines = "Oracle" }
-"param-text-is-null" = { declines = "Oracle" }
-"param-text-is-null-value" = { declines = "Oracle" }
-"param-text-coalesce" = { declines = "Oracle" }
-"param-text-coalesce-null" = { declines = "Oracle" }
-"param-text-repeated" = { declines = "Oracle" }
-"param-text-numbering" = { declines = "Oracle" }
-"param-text-in" = { declines = "Oracle" }
-"param-text-not-in-null" = { declines = "Oracle" }
-"param-text-select" = { declines = "Oracle" }
-"param-text-select-null" = { declines = "Oracle" }
-"param-text-trim" = { declines = "Oracle" }
-"param-case" = { declines = "Oracle" }
-"param-case-operand" = { declines = "Oracle" }
-"param-join-on" = { declines = "Oracle" }
-"param-left-join-on" = { declines = "Oracle" }
-"param-having" = { declines = "Oracle" }
-"param-having-integer" = { declines = "Oracle" }
-"param-in-subquery" = { declines = "Oracle" }
-"param-exists" = { declines = "Oracle" }
-"param-int-eq" = { declines = "Oracle" }
-"param-int-null" = { declines = "Oracle" }
-"param-int-is-null" = { declines = "Oracle" }
-"param-bigint-eq" = { declines = "Oracle" }
-"param-int-edges" = { declines = "Oracle" }
-"param-narrow-edges" = { declines = "Oracle" }
-"param-int-arithmetic" = { declines = "Oracle" }
-"param-int-near-overflow" = { declines = "Oracle" }
-"param-bigint-near-overflow" = { declines = "Oracle" }
-"param-tinyint-sum" = { declines = "Oracle" }
-"param-int-negate" = { declines = "Oracle" }
-"param-int-divide" = { declines = "Oracle" }
-"param-int-double" = { declines = "Oracle" }
-"param-int-in" = { declines = "Oracle" }
-"param-int-not-in-null" = { declines = "Oracle" }
-"param-int-between" = { declines = "Oracle" }
-"param-avg" = { declines = "Oracle" }
-"param-avg-null" = { declines = "Oracle" }
-"param-order-by-alias" = { declines = "Oracle" }
-"param-cast-varchar" = { declines = "Oracle" }
-"param-window-partition" = { declines = "Oracle" }
-"param-with" = { declines = "Oracle" }
-"param-derived" = { declines = "Oracle" }
-"param-upper-i" = { declines = "Oracle" }
-"param-upper-ss" = { declines = "Oracle" }
-"param-upper-kelvin" = { declines = "Oracle" }
-"param-upper-k" = { declines = "Oracle" }
-"param-upper-s" = { declines = "Oracle" }
-"param-upper-fi" = { declines = "Oracle" }
-"param-upper-ff" = { declines = "Oracle" }
-"param-upper-st" = { declines = "Oracle" }
-"param-upper-sugar" = { declines = "Oracle" }
-"param-upper-ss-capital" = { declines = "Oracle" }
-"param-upper-i-capital" = { declines = "Oracle" }
-"param-upper-istanbul" = { declines = "Oracle" }
-"param-upper-strasse" = { declines = "Oracle" }
-"param-upper-empty" = { declines = "Oracle" }
-"param-upper-null" = { declines = "Oracle" }
-"param-upper-row-table" = { declines = "Oracle" }
-"param-upper-reversed" = { declines = "Oracle" }
-"param-upper-neq" = { declines = "Oracle" }
-"param-upper-not" = { declines = "Oracle" }
-"param-upper-in" = { declines = "Oracle" }
-"param-upper-not-in" = { declines = "Oracle" }
-"param-upper-case" = { declines = "Oracle" }
-"param-upper-join-on" = { declines = "Oracle" }
-"param-upper-having" = { declines = "Oracle" }
-"param-upper-corpus" = { declines = "Oracle" }
-"param-upper-both" = { declines = "Oracle" }
-"param-upper-of-value" = { declines = "Oracle" }
-"param-upper-of-value-sharp-s" = { declines = "Oracle" }
-"param-upper-of-value-kelvin" = { declines = "Oracle" }
-"param-upper-dotted-capital-i" = { declines = "Oracle" }
-"param-upper-dotless-i" = { declines = "Oracle" }
-"param-upper-sharp-s" = { declines = "Oracle" }
-"param-upper-kelvin-sign" = { declines = "Oracle" }
-"param-upper-long-s" = { declines = "Oracle" }
-"param-upper-ligature-fi" = { declines = "Oracle" }
-"param-question-mark" = { declines = "Oracle" }
-"param-offset" = { declines = "Oracle" }
-"param-order-by" = { declines = "Oracle" }
-"param-group-by" = { declines = "Oracle" }
-"param-upper-bare" = { declines = "Oracle" }
-"param-text-order" = { declines = "Oracle" }
-"param-like" = { declines = "Oracle" }
-"param-text-vs-int" = { declines = "Oracle" }
-"param-bigint-vs-double" = { declines = "Oracle" }
-"param-other-type" = { declines = "Oracle" }
-"param-hugeint" = { declines = "Oracle" }
-"param-untyped" = { declines = "Oracle" }
-"param-upper-of-value-ligature-fi" = { declines = "Oracle" }
-"param-upper-of-value-long-s" = { declines = "Oracle" }
-"param-upper-of-value-dotted-capital-i" = { declines = "Oracle" }
-"param-upper-of-value-capital-sharp-s" = { declines = "Oracle" }
-"param-upper-of-value-fullwidth-a" = { declines = "Oracle" }
-"param-upper-of-value-ascii" = { declines = "Oracle" }
-"param-text-5000-ascii" = { declines = "Oracle" }
-"param-text-5000-surrogates" = { declines = "Oracle" }
-"param-text-5000-compare" = { declines = "Oracle" }
-"param-text-5001-ascii" = { declines = "Oracle" }
-"param-text-5001-surrogates" = { declines = "Oracle" }
-"param-full-join-on" = { declines = "Oracle" }
-"param-regexp-subject-kelvin" = { declines = "Oracle" }
-"param-regexp-subject-long-s" = { declines = "Oracle" }
-"param-regexp-subject-null" = { declines = "Oracle" }
-"param-hoisted-inner-order" = { declines = "Oracle" }
-"param-upper-derived-ascii" = { declines = "Oracle" }
-"param-upper-derived-ligature" = { declines = "Oracle" }
-"param-upper-with-long-s" = { declines = "Oracle" }
-"param-upper-vs-column" = { declines = "Oracle" }
-"param-upper-vs-lower-case-literal" = { declines = "Oracle" }
-"param-upper-vs-bare-parameter" = { declines = "Oracle" }
-"param-group-by-expression" = { declines = "Oracle" }
-"param-group-by-alias" = { declines = "Oracle" }
-"cast-bigint-to-integer-bounds" = { declines = "Oracle" }
-"cast-integer-to-smallint-bounds" = { declines = "Oracle" }
-"cast-integer-to-tinyint-range" = { declines = "Oracle" }
-"text-int-cast-canonical" = { declines = "Oracle" }
-"text-bigint-cast-canonical" = { declines = "Oracle" }
-"text-smallint-cast-canonical" = { declines = "Oracle" }
-"text-int-cast-case" = { declines = "Oracle" }
-"text-int-cast-join" = { declines = "Oracle" }
-"text-int-cast-space" = { declines = "Oracle" }
-"text-int-cast-plus" = { declines = "Oracle" }
-"text-int-cast-leading-zero" = { declines = "Oracle" }
-"text-int-cast-decimal" = { declines = "Oracle" }
-"text-int-cast-minus-zero" = { declines = "Oracle" }
-"text-int-cast-exponent" = { declines = "Oracle" }
-"concat-text-and-integers" = { declines = "Oracle" }
-"concat-nested" = { declines = "Oracle" }
-"concat-all-null-columns" = { declines = "Oracle" }
-"comma-after-join" = { declines = "Oracle" }
-"comma-before-join" = { declines = "Oracle" }
-"comma-before-left-join" = { declines = "Oracle" }
-"comma-before-full-join" = { declines = "Oracle" }
-"comma-on-reads-earlier-group" = { declines = "Oracle" }
-"decimal-times-int-divide" = { declines = "Oracle" }
-"int-divide-by-column" = { declines = "Oracle" }
-"int-divide-by-negative-column" = { declines = "Oracle" }
-"decimal-output-round" = { declines = "Oracle" }
-"decimal-output-round-fewer-digits" = { declines = "Oracle" }
-"text-order-ascii" = { declines = "Oracle" }
-"string-literal-item" = { declines = "Oracle" }
+"inner-order-derived-where" = { declines = "Oracle unary - of a BINARY_DOUBLE (Oracle negates 0.0 to 0.0, DuckDB to -0.0)" }
+"inner-order-with" = { declines = "Oracle select-list item of Unknown" }
+"inner-order-d2e-shape" = { declines = "Oracle select-list item of Unknown" }
+"inner-order-nested" = { declines = "Oracle unary - of a BINARY_DOUBLE (Oracle negates 0.0 to 0.0, DuckDB to -0.0)" }
+"inner-order-text" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"inner-order-aggregate-reader" = { declines = "Oracle select-list item of Unknown" }
+"inner-order-join-reader" = { declines = "Oracle select-list item of Unknown" }
+"inner-order-where-in" = { declines = "Oracle select-list item of Unknown" }
+"inner-order-where-exists" = { declines = "Oracle select-list item of Unknown" }
+"inner-order-not-output" = { declines = "Oracle select-list item of Unknown" }
+"upper-map" = { declines = "Oracle select-list item of Unknown" }
+"lower-map" = { declines = "Oracle select-list item of Unknown" }
+"upper-dotless-i" = { declines = "Oracle select-list item of Unknown" }
+"upper-dotless-i-word" = { declines = "Oracle select-list item of Unknown" }
+"upper-long-s" = { declines = "Oracle select-list item of Unknown" }
+"upper-sharp-s" = { declines = "Oracle select-list item of Unknown" }
+"upper-ligatures" = { declines = "Oracle select-list item of Unknown" }
+"upper-compatibility" = { declines = "Oracle select-list item of Unknown" }
+"upper-dotted-i" = { declines = "Oracle select-list item of Unknown" }
+"upper-kelvin" = { declines = "Oracle select-list item of Unknown" }
+"lower-dotted-i" = { declines = "Oracle select-list item of Unknown" }
+"lower-kelvin" = { declines = "Oracle select-list item of Unknown" }
+"lower-dotless-i-long-s" = { declines = "Oracle select-list item of Unknown" }
+"lower-sharp-s" = { declines = "Oracle select-list item of Unknown" }
+"lower-compatibility" = { declines = "Oracle select-list item of Unknown" }
+"upper-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"upper-literal" = { declines = "Oracle select-list item of Unknown" }
+"upper-literal-reversed" = { declines = "Oracle select-list item of Unknown" }
+"upper-literal-parens" = { declines = "Oracle select-list item of Unknown" }
+"upper-neq" = { declines = "Oracle select-list item of Unknown" }
+"upper-not" = { declines = "Oracle select-list item of Unknown" }
+"upper-in" = { declines = "Oracle select-list item of Unknown" }
+"upper-not-in" = { declines = "Oracle select-list item of Unknown" }
+"upper-empty" = { declines = "Oracle select-list item of Unknown" }
+"upper-trailing-space" = { declines = "Oracle select-list item of Unknown" }
+"upper-null-case" = { declines = "Oracle select-list item of Unknown" }
+"lower-literal" = { declines = "Oracle select-list item of Unknown" }
+"lower-non-ascii" = { declines = "Oracle select-list item of Unknown" }
+"upper-cast-integer" = { declines = "Oracle select-list item of Unknown" }
+"upper-coalesce" = { declines = "Oracle select-list item of Unknown" }
+"upper-case-subject" = { declines = "Oracle select-list item of Unknown" }
+"upper-corpus-literal" = { declines = "Oracle select-list item of Unknown" }
+"upper-in-join" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-constant" = { declines = "Oracle select-list item of Unknown" }
+"upper-two-columns" = { declines = "Oracle select-list item of Unknown" }
+"upper-column" = { declines = "Oracle select-list item of Unknown" }
+"upper-non-ascii-literal" = { declines = "Oracle select-list item of Unknown" }
+"upper-inequality" = { declines = "Oracle select-list item of Unknown" }
+"upper-like" = { declines = "Oracle select-list item of Unknown" }
+"upper-in-subquery" = { declines = "Oracle select-list item of Unknown" }
+"upper-in-column" = { declines = "Oracle select-list item of Unknown" }
+"upper-group-by" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-order-by" = { declines = "Oracle select-list item of Unknown" }
+"upper-date" = { declines = "Oracle select-list item of Unknown" }
+"upper-timestamp" = { declines = "Oracle select-list item of Unknown" }
+"lower-literal-only" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-in" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-not-in" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-neq" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-not" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-reversed" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-upper-literal" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-join-on" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-cm-left-join-on" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-cm-having" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"upper-cm-case-order-by" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-case-group-by" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-cm-aggregate" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-cm-in-row" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-not-in-row" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-neq-row" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-not-row" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-reversed-row" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-upper-literal-row" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-join-on-row" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-cm-left-join-on-row" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-cm-having-row" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"upper-cm-case-order-by-row" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-case-group-by-row" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-cm-aggregate-row" = { declines = "Oracle function Upper of [] (unverified)" }
+"upper-map-row" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-lower-case-literal" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-lower-case-in" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-lower-case-not-in" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-lower-of-literal" = { declines = "Oracle select-list item of Unknown" }
+"upper-cm-mixed-case" = { declines = "Oracle select-list item of Unknown" }
+"param-text-eq" = { declines = "Oracle select-list item of Unknown" }
+"param-text-eq-non-ascii" = { declines = "Oracle select-list item of Unknown" }
+"param-text-eq-non-bmp" = { declines = "Oracle select-list item of Unknown" }
+"param-text-null" = { declines = "Oracle select-list item of Unknown" }
+"param-text-is-null" = { declines = "Oracle select-list item of Unknown" }
+"param-text-is-null-value" = { declines = "Oracle select-list item of Unknown" }
+"param-text-coalesce" = { declines = "Oracle select-list item of Unknown" }
+"param-text-coalesce-null" = { declines = "Oracle select-list item of Unknown" }
+"param-text-repeated" = { declines = "Oracle select-list item of Unknown" }
+"param-text-numbering" = { declines = "Oracle select-list item of Unknown" }
+"param-text-in" = { declines = "Oracle select-list item of Unknown" }
+"param-text-not-in-null" = { declines = "Oracle select-list item of Unknown" }
+"param-text-select" = { declines = "Oracle select-list item of Unknown" }
+"param-text-select-null" = { declines = "Oracle select-list item of Unknown" }
+"param-text-trim" = { declines = "Oracle select-list item of Unknown" }
+"param-case" = { declines = "Oracle select-list item of Unknown" }
+"param-case-operand" = { declines = "Oracle select-list item of Unknown" }
+"param-join-on" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-left-join-on" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-having" = { declines = "Oracle select-list item of Unknown" }
+"param-having-integer" = { declines = "Oracle select-list item of Unknown" }
+"param-in-subquery" = { declines = "Oracle select-list item of Unknown" }
+"param-exists" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-int-eq" = { declines = "Oracle select-list item of Unknown" }
+"param-int-null" = { declines = "Oracle select-list item of Unknown" }
+"param-int-is-null" = { declines = "Oracle select-list item of Unknown" }
+"param-bigint-eq" = { declines = "Oracle select-list item of Unknown" }
+"param-int-edges" = { declines = "Oracle select-list item of Unknown" }
+"param-narrow-edges" = { declines = "Oracle select-list item of Unknown" }
+"param-int-arithmetic" = { declines = "Oracle select-list item of Unknown" }
+"param-int-near-overflow" = { declines = "Oracle select-list item of Unknown" }
+"param-bigint-near-overflow" = { declines = "Oracle select-list item of Unknown" }
+"param-tinyint-sum" = { declines = "Oracle select-list item of Unknown" }
+"param-int-negate" = { declines = "Oracle select-list item of Unknown" }
+"param-int-divide" = { declines = "Oracle select-list item of Unknown" }
+"param-int-double" = { declines = "Oracle select-list item of Unknown" }
+"param-int-in" = { declines = "Oracle select-list item of Unknown" }
+"param-int-not-in-null" = { declines = "Oracle select-list item of Unknown" }
+"param-int-between" = { declines = "Oracle select-list item of Unknown" }
+"param-avg" = { declines = "Oracle avg of Int(Narrow)" }
+"param-avg-null" = { declines = "Oracle avg of Int(Narrow)" }
+"param-order-by-alias" = { declines = "Oracle select-list item of Unknown" }
+"param-cast-varchar" = { declines = "Oracle select-list item of Unknown" }
+"param-window-partition" = { declines = "Oracle select-list item of Unknown" }
+"param-with" = { declines = "Oracle select-list item of Unknown" }
+"param-derived" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-i" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-ss" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-kelvin" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-k" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-s" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-fi" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-ff" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-st" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-sugar" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-ss-capital" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-i-capital" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-istanbul" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-strasse" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-empty" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-null" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-row-table" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-reversed" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-neq" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-not" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-in" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-not-in" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-case" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-join-on" = { declines = "Oracle function Upper of [] (unverified)" }
+"param-upper-having" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-upper-corpus" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-both" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value-sharp-s" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value-kelvin" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-dotted-capital-i" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-dotless-i" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-sharp-s" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-kelvin-sign" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-long-s" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-ligature-fi" = { declines = "Oracle select-list item of Unknown" }
+"param-question-mark" = { declines = "Oracle select-list item of Unknown" }
+"param-offset" = { declines = "Oracle SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"param-order-by" = { declines = "Oracle select-list item of Unknown" }
+"param-group-by" = { declines = "Oracle parameter as a GROUP BY or ORDER BY item (Oracle may read it as a position)" }
+"param-upper-bare" = { declines = "Oracle select-list item of Unknown" }
+"param-text-order" = { declines = "Oracle select-list item of Unknown" }
+"param-like" = { declines = "Oracle select-list item of Unknown" }
+"param-text-vs-int" = { declines = "Oracle select-list item of Unknown" }
+"param-bigint-vs-double" = { declines = "Oracle select-list item of Unknown" }
+"param-other-type" = { declines = "Oracle select-list item of Unknown" }
+"param-hugeint" = { declines = "Oracle select-list item of Unknown" }
+"param-untyped" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value-ligature-fi" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value-long-s" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value-dotted-capital-i" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value-capital-sharp-s" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value-fullwidth-a" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-of-value-ascii" = { declines = "Oracle select-list item of Unknown" }
+"param-text-5000-ascii" = { declines = "Oracle select-list item of Unknown" }
+"param-text-5000-surrogates" = { declines = "Oracle select-list item of Unknown" }
+"param-text-5000-compare" = { declines = "Oracle select-list item of Unknown" }
+"param-text-5001-ascii" = { declines = "Oracle select-list item of Unknown" }
+"param-text-5001-surrogates" = { declines = "Oracle select-list item of Unknown" }
+"param-full-join-on" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-regexp-subject-kelvin" = { declines = "Oracle select-list item of Unknown" }
+"param-regexp-subject-long-s" = { declines = "Oracle select-list item of Unknown" }
+"param-regexp-subject-null" = { declines = "Oracle select-list item of Unknown" }
+"param-hoisted-inner-order" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-derived-ascii" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-upper-derived-ligature" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-upper-with-long-s" = { declines = "Oracle nvl expression (no verified DuckDB mapping)" }
+"param-upper-vs-column" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-vs-lower-case-literal" = { declines = "Oracle select-list item of Unknown" }
+"param-upper-vs-bare-parameter" = { declines = "Oracle select-list item of Unknown" }
+"param-group-by-expression" = { declines = "Oracle parameter in a GROUP BY item" }
+"param-group-by-alias" = { declines = "Oracle GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"cast-bigint-to-integer-bounds" = { declines = "Oracle select-list item of Unknown" }
+"cast-integer-to-smallint-bounds" = { declines = "Oracle select-list item of Unknown" }
+"cast-integer-to-tinyint-range" = { declines = "Oracle select-list item of Unknown" }
+"text-int-cast-canonical" = { declines = "Oracle select-list item of Unknown" }
+"text-bigint-cast-canonical" = { declines = "Oracle select-list item of Unknown" }
+"text-smallint-cast-canonical" = { declines = "Oracle select-list item of Unknown" }
+"text-int-cast-case" = { declines = "Oracle select-list item of Unknown" }
+"text-int-cast-join" = { declines = "Oracle text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-space" = { declines = "Oracle select-list item of Unknown" }
+"text-int-cast-plus" = { declines = "Oracle select-list item of Unknown" }
+"text-int-cast-leading-zero" = { declines = "Oracle select-list item of Unknown" }
+"text-int-cast-decimal" = { declines = "Oracle select-list item of Unknown" }
+"text-int-cast-minus-zero" = { declines = "Oracle select-list item of Unknown" }
+"text-int-cast-exponent" = { declines = "Oracle select-list item of Unknown" }
+"concat-text-and-integers" = { declines = "Oracle select-list item of Unknown" }
+"concat-nested" = { declines = "Oracle select-list item of Unknown" }
+"concat-all-null-columns" = { declines = "Oracle select-list item of Unknown" }
+"comma-after-join" = { declines = "Oracle FROM mixing a comma list and JOIN" }
+"comma-before-join" = { declines = "Oracle FROM mixing a comma list and JOIN" }
+"comma-before-left-join" = { declines = "Oracle FROM mixing a comma list and JOIN" }
+"comma-before-full-join" = { declines = "Oracle FROM mixing a comma list and JOIN" }
+"comma-on-reads-earlier-group" = { declines = "Oracle FROM mixing a comma list and JOIN" }
+"decimal-times-int-divide" = { declines = "Oracle select-list item of Unknown" }
+"int-divide-by-column" = { declines = "Oracle select-list item of Unknown" }
+"int-divide-by-negative-column" = { declines = "Oracle select-list item of Unknown" }
+"decimal-output-round" = { declines = "Oracle select-list item of Unknown" }
+"decimal-output-round-fewer-digits" = { declines = "Oracle select-list item of Unknown" }
+"text-order-ascii" = { declines = "Oracle select-list item of Unknown" }
+"string-literal-item" = { declines = "Oracle select-list item of Unknown" }
 
 [target-error]
 
