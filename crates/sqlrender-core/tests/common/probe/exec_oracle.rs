@@ -11,7 +11,8 @@
 //! ([`oracle_cell`]): a `NUMBER` with its digits, a `BINARY_DOUBLE` bit for bit (fetched as
 //! `RAW`, [`exact_floats`]), a `DATE` as the timestamp it is (Oracle's `DATE` holds a time of
 //! day), a `TIMESTAMP` to the microsecond. No statement cache: the seed drops and re-creates
-//! tables a cached cursor would still name.
+//! tables a cached cursor would still name. A session is replaced after a failed statement
+//! (Oracle Free ends it) and after [`CURSORS`] statements (oracle-rs closes no cursor).
 //!
 //! The seed (`seed/oracle.sql`) holds hana.sql's rows in Oracle's types; Oracle stores the empty
 //! text `''` as `NULL`, so its rows holding `''` hold `NULL`. The table of HANA-only types is
@@ -23,6 +24,7 @@ use super::format::{ParamType, Topology};
 use super::{Bound, Column, Executor, Rows, Table};
 use oracle_rs::{BindParam, ColumnInfo, Config, Connection, OracleType, Row, Value};
 use sqlrender_core::engine::Engine;
+use std::cell::Cell;
 use std::sync::{Mutex, MutexGuard};
 use tokio::runtime::Runtime;
 
@@ -34,6 +36,12 @@ static ORACLE: Mutex<()> = Mutex::new(());
 
 /// The rows fetched per round trip after the first.
 const FETCH: u32 = 100;
+
+/// The statements a session runs before it is replaced. oracle-rs never closes a cursor (it
+/// sends no close-cursors message), so each statement keeps one open on the server, and
+/// Oracle ends a statement past `OPEN_CURSORS` (300 by default) with ORA-01000, which this
+/// client reads as a closed connection.
+const CURSORS: u32 = 200;
 
 /// An Oracle error as `[ORA-nnnnn] message` (so that [`withheld`] keeps its code), else the
 /// client's text.
@@ -341,6 +349,8 @@ pub fn catalog_type(
 pub struct Oracle {
     // Dropped in this order: the connection before its runtime, both before the guard.
     conn: Connection,
+    /// The statements run on `conn` (each holds a cursor; see [`CURSORS`]).
+    opened: Cell<u32>,
     rt: Runtime,
     _held: MutexGuard<'static, ()>,
 }
@@ -357,6 +367,7 @@ impl Oracle {
         let conn = Self::open(&rt);
         Oracle {
             conn,
+            opened: Cell::new(0),
             rt,
             _held: held,
         }
@@ -390,6 +401,17 @@ impl Oracle {
     fn reconnect(&mut self) {
         let _ = self.rt.block_on(self.conn.close());
         self.conn = Self::open(&self.rt);
+        self.opened.set(0);
+    }
+
+    /// Counts a statement about to run on the connection (its cursor stays open).
+    fn opens(&self) {
+        self.opened.set(self.opened.get() + 1);
+    }
+
+    /// Whether the connection has run its [`CURSORS`] statements.
+    fn spent(&self) -> bool {
+        self.opened.get() >= CURSORS
     }
 
     /// Why the query `sql` failed where its error came without details (the connection
@@ -415,6 +437,7 @@ impl Oracle {
             BindParam::input(Value::String(sql.to_string())),
             BindParam::output(OracleType::Varchar, 4000),
         ];
+        self.opens();
         let found = self.rt.block_on(self.conn.execute_plsql(block, &params));
         let message = match found {
             Ok(r) => r.out_values.iter().find_map(|v| match v {
@@ -462,6 +485,7 @@ impl Oracle {
 
     /// The result columns and every row of `sql`.
     fn fetch(&self, sql: &str, values: &[Value]) -> Result<(Vec<ColumnInfo>, Vec<Row>), String> {
+        self.opens();
         self.rt.block_on(async {
             let mut result = self
                 .conn
@@ -484,6 +508,7 @@ impl Oracle {
 
     /// Runs a statement without rows (no parameters).
     fn execute(&self, sql: &str) -> Result<(), String> {
+        self.opens();
         self.rt
             .block_on(self.conn.execute(sql, &[]))
             .map(|_| ())
@@ -513,11 +538,19 @@ impl Executor for Oracle {
                  END LOOP; END;",
                 names.join(", ")
             );
+            self.opens();
             self.rt
                 .block_on(self.conn.execute_plsql(&drop, &[]))
                 .map_err(|e| format!("Oracle seed: drop its tables: {}", oracle_error(&e)))?;
         }
         for s in statements {
+            if self.spent() {
+                // What the seed wrote so far is kept: committed before the new session.
+                self.rt
+                    .block_on(self.conn.commit())
+                    .map_err(|e| format!("Oracle seed: commit: {}", oracle_error(&e)))?;
+                self.reconnect();
+            }
             self.execute(s)
                 .map_err(|e| format!("Oracle seed: {e}\n{s}"))?;
         }
@@ -564,6 +597,9 @@ impl Executor for Oracle {
     }
 
     fn query(&mut self, sql: &str, binds: &[Bound]) -> Result<Rows, String> {
+        if self.spent() {
+            self.reconnect();
+        }
         let (sql, order) = markers(sql, binds.len())?;
         let values: Vec<Value> = order
             .iter()
