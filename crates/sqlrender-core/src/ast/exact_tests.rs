@@ -524,4 +524,39 @@ mod gaps {
         let hana = r#"SELECT "ID", YEAR("D") AS "Y" FROM "CDM"."EVENTS""#;
         walked(hana, ParamStyle::Question).unwrap_or_else(|e| panic!("{hana}: {e:?}"));
     }
+
+    /// PostgreSQL runs a `FULL JOIN` only on a merge- or hash-joinable condition
+    /// (`QueryRules::full_join_any_condition`): with it on either side, a `FULL JOIN` without
+    /// an `=` of the joined table and the tables to its left declines (PostgreSQL → DuckDB
+    /// would return rows where the source fails, DuckDB → PostgreSQL fail on the target); one
+    /// with such an `=` among its `AND` terms, or a constant condition, translates. Between
+    /// engines that run any condition (DuckDB → DuckDB) nothing changes.
+    #[test]
+    fn gap_full_join_conditions() {
+        let opts = options(ParamStyle::Dollar);
+        let walk = |from, to, sql: &str| super::super::translate(sql, &plan_of(from, to), &opts);
+        let non_equi = "SELECT e.id, p.person_id FROM cdm.events AS e FULL JOIN cdm.person AS p \
+                        ON e.id < p.person_id";
+        let joinable = [
+            "SELECT e.id, p.person_id FROM cdm.events AS e FULL JOIN cdm.person AS p \
+             ON e.id = p.person_id AND p.year_of_birth > 1",
+            "SELECT e.id, p.person_id FROM cdm.events AS e FULL JOIN cdm.person AS p ON 1 = 1",
+        ];
+        for (from, to) in [
+            (Engine::PostgreSql, Engine::DuckDb),
+            (Engine::DuckDb, Engine::PostgreSql),
+        ] {
+            match walk(from, to, non_equi) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(construct.contains("FULL JOIN without an ="), "{construct}")
+                }
+                other => panic!("{non_equi}: {other:?}"),
+            }
+            for sql in joinable {
+                walk(from, to, sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            }
+        }
+        walk(Engine::DuckDb, Engine::DuckDb, non_equi)
+            .unwrap_or_else(|e| panic!("{non_equi}: {e:?}"));
+    }
 }

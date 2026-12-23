@@ -396,6 +396,10 @@ pub struct QueryRules {
     pub default_frame: Frame,
     /// Whether `min` and `max` take a boolean.
     pub min_max_bool: bool,
+    /// Whether a `FULL JOIN` runs whatever its `ON` condition; else only where the condition
+    /// joins by merging or hashing: an `=` of a column of the joined table with one of the
+    /// tables to its left among the top-level `AND` terms, or no column at all (a constant).
+    pub full_join_any_condition: bool,
 }
 
 /// How a clause reads a name that is both a select-list alias and a column.

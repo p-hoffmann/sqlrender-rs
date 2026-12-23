@@ -105,7 +105,8 @@ use crate::engine::Engine;
 ///   (`alias-having-alias`, `alias-having-shadows-column` decline); a parameter is never a position; the default
 ///   frame as DuckDB's (`mod.rs` "Windows"; `window-count-running-ties`,
 ///   `window-count-default-frame-explicit`); no `MIN` or `MAX` of a `BOOLEAN`
-///   (`boolean-min-max`: `[266] inconsistent datatype`).
+///   (`boolean-min-max`: `[266] inconsistent datatype`); a `FULL JOIN` on any condition
+///   (`full-join-non-equi`, `full-join-subquery-in-on` run on HANA).
 /// - `params`: `?` in order of appearance (`ast/params/place.rs` writes each as a typed
 ///   `?`); no `$n` or named parameters; a text parameter `CAST(? AS NVARCHAR(5000))`.
 /// - `functions`: the HANA spellings polyglot's `normalization/duckdb_to_hana.rs` writes
@@ -201,6 +202,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         bare_param_key_is_position: false,
         default_frame: Frame::RangeToCurrentRow,
         min_max_bool: false,
+        full_join_any_condition: true,
     },
     params: ParamSyntax {
         dollar: false,

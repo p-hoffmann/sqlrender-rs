@@ -136,6 +136,75 @@ impl Translator<'_> {
         Ok(())
     }
 
+    /// Whether both engines run a `FULL JOIN` on `on`, its condition as the source wrote it
+    /// (`QueryRules::full_join_any_condition`): any condition where both do; else one without
+    /// a column (a constant), or with an `=` among its top-level `AND` terms whose one side
+    /// reads the joined table (the last of `sources`) only and the other the tables to its
+    /// left only, each column qualified and no subquery in it.
+    pub(super) fn full_join_runs(&self, on: Option<&Expression>, sources: &[Source]) -> bool {
+        let (from, to) = (&self.pair.from.queries, &self.pair.to.queries);
+        if from.full_join_any_condition && to.full_join_any_condition {
+            return true;
+        }
+        let Some(on) = on else {
+            return true;
+        };
+        let column = |e: &Expression| matches!(e, Expression::Column(_));
+        if !on.contains(column) {
+            return true;
+        }
+        let Some((joined, left)) = sources.split_last() else {
+            return false;
+        };
+        // The side the columns of `e` read: `Some(true)` the joined table only, `Some(false)`
+        // the tables to its left only; `None` for no column, both sides, an unqualified or
+        // unknown qualifier, or a subquery.
+        let side = |e: &Expression| -> Option<bool> {
+            if e.contains(|x| matches!(x, Expression::Select(_) | Expression::Subquery(_))) {
+                return None;
+            }
+            let mut seen = None;
+            for c in e.find_all(column) {
+                let Expression::Column(c) = c else {
+                    continue;
+                };
+                let key = self.key(&c.table.as_ref()?.name);
+                let here = if key == joined.key {
+                    true
+                } else if left.iter().any(|s| s.key == key) {
+                    false
+                } else {
+                    return None;
+                };
+                if seen.is_some_and(|s| s != here) {
+                    return None;
+                }
+                seen = Some(here);
+            }
+            seen
+        };
+        let mut terms = vec![on];
+        while let Some(term) = terms.pop() {
+            match term {
+                Expression::Paren(p) => terms.push(&p.this),
+                Expression::And(op) => {
+                    terms.push(&op.left);
+                    terms.push(&op.right);
+                }
+                Expression::Eq(op)
+                    if matches!(
+                        (side(&op.left), side(&op.right)),
+                        (Some(a), Some(b)) if a != b
+                    ) =>
+                {
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// The top-level query, and its output columns (named as [`OutputNames`] says).
     pub(super) fn query(&self, s: Select) -> Result<(Select, Vec<Col>)> {
         let mut parts = self.parts(s)?;
@@ -265,10 +334,24 @@ impl Translator<'_> {
         });
         let no_aliases = HashSet::new();
         for join in p.joins {
-            if join.kind == JoinKind::Full {
+            let full = join.kind == JoinKind::Full;
+            if full {
                 self.full_join_ok(&join, outer.is_some())?;
             }
             let mut join = self.join(join, ctes, &mut sources)?;
+            if full && !self.full_join_runs(join.on.as_ref(), &sources) {
+                let queries = &self.pair.from.queries;
+                let engine = if queries.full_join_any_condition {
+                    self.to_name()
+                } else {
+                    self.source_display()
+                };
+                return self.decline(format_args!(
+                    "FULL JOIN without an = of the joined table and the tables to its left in \
+                     its ON ({engine} runs a FULL JOIN only on a merge- or hash-joinable \
+                     condition)"
+                ));
+            }
             if let Some(on) = join.on.take() {
                 // The tables to the left of the join, and its own.
                 let scope = Scope {

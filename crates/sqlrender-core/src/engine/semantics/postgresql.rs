@@ -80,7 +80,10 @@ use crate::engine::Engine;
 ///   (`alias-having-alias`, `alias-having-shadows-column`); a parameter is never a position
 ///   (`param-order-by`, `param-group-by`); the default frame `RANGE … CURRENT ROW` with peers
 ///   (`window-count-running-ties`, `window-count-default-frame-explicit`); no `min` or `max`
-///   of a `BOOLEAN` (`boolean-min-max`).
+///   of a `BOOLEAN` (`boolean-min-max`); a `FULL JOIN` only on a merge- or hash-joinable
+///   condition (`full-join-non-equi`, `full-join-subquery-in-on`: [0A000] FULL JOIN is only
+///   supported with merge-joinable or hash-joinable join conditions; `full-join-on-constant`,
+///   `full-join-condition-on-one-side` run).
 /// - `params`: `$n` only (no `?`, no named parameters); a text parameter `TEXT`.
 /// - `functions`: `count`, `sum`, `avg`, `min`, `max`, `trim`, `upper`, `lower` (unverified),
 ///   `date_trunc`, `EXTRACT(YEAR | MONTH | DAY FROM d)` (a `NUMERIC`), `regexp_like` and `~`,
@@ -169,6 +172,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         bare_param_key_is_position: false,
         default_frame: Frame::RangeToCurrentRow,
         min_max_bool: false,
+        full_join_any_condition: false,
     },
     params: ParamSyntax {
         dollar: true,

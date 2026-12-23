@@ -84,7 +84,8 @@ use crate::engine::Engine;
 ///   aliases"); a bare parameter key may be a position (`param-order-by`, `param-group-by`;
 ///   `expr.rs` `parameter_key`); the default frame `RANGE … CURRENT ROW` with peers
 ///   (`window-count-running-ties`, `window-count-default-frame-explicit`); `min`/`max` of a
-///   `BOOLEAN` (`boolean-min-max` runs on DuckDB).
+///   `BOOLEAN` (`boolean-min-max` runs on DuckDB); a `FULL JOIN` on any condition
+///   (`full-join-non-equi`, `full-join-subquery-in-on` run on DuckDB).
 /// - `params`: `$n`, `?` numbered by its place in the text (`param-question-mark`; `expr.rs`
 ///   `E::Placeholder`), named `$name` (`mod.rs` "Parameters"); text parameters `VARCHAR`.
 /// - `functions`: those `expr.rs` maps (`trim`, `year`, `month`, `day`, `date_trunc`,
@@ -182,6 +183,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         bare_param_key_is_position: true,
         default_frame: Frame::RangeToCurrentRow,
         min_max_bool: true,
+        full_join_any_condition: true,
     },
     params: ParamSyntax {
         dollar: true,
