@@ -89,7 +89,7 @@ mod pair_rules {
         };
         let duckdb_hana = of(Engine::DuckDb, Engine::Hana);
         let check = duckdb_hana.text_check().expect("HANA checks text");
-        assert_eq!((check.regex, check.end), ("LIKE_REGEXPR", "\\z"));
+        assert_eq!(check.end, "\\z");
         assert_eq!(
             duckdb_hana.checked_text_to_int(&text(), &int(32)),
             Some(check)

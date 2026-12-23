@@ -7,12 +7,11 @@ use super::scope::{Clause, Col, Found, Mode, Scope, Source};
 use super::select::{plain_agg, plain_star};
 use super::text_guard::text_type;
 use super::Result;
-use crate::ast::spelling;
 use crate::engine::label::{class, Class, Width};
 use crate::engine::overrides::{Condition, OverrideConstruct, OverrideRule};
 use crate::engine::rules::{decimal_literal, AliasClause, ArithOp, LiteralKind, Pair};
 use crate::engine::semantics::{AliasRule, EngineSemantics, FnId, FnResult, IntDivision};
-use crate::engine::types::{NType, Operand, Typed};
+use crate::engine::types::{engine_type, NType, Operand, Typed};
 use crate::engine::{Rewrite, Verdict};
 use polyglot_sql::expressions::{
     AggFunc, Between, BinaryOp, Case, Cast, Column, CountFunc, DataType, Exists, GroupBy, In,
@@ -562,7 +561,7 @@ impl Scope<'_, '_> {
             v if v.agrees() => this,
             _ => match pair.checked_text_order(&op) {
                 // Text that orders alike where it is printable ASCII (see "Text order").
-                Some(check) => self.tr.ascii_order_key(&check, this),
+                Some(check) => self.tr.ascii_order_key(&check, this)?,
                 None => return self.tr.decline(format_args!("ORDER BY {:?}", class(&op))),
             },
         };
@@ -1177,7 +1176,7 @@ impl Scope<'_, '_> {
                     return self.case_mapping(FnId::Lower);
                 };
                 let s = self.text(f.this, clause, "lower")?;
-                Ok((self.tr.ascii_lower(&check, s), both(text())))
+                Ok((self.tr.ascii_lower(&check, s)?, both(text())))
             }
             E::Parameter(p) => self.tr.parameter(&p),
             E::Placeholder(_) => self.tr.decline(format_args!(
@@ -1308,8 +1307,7 @@ impl Scope<'_, '_> {
         }
         // A type in the source engine's own spelling is read by the source's facts and written
         // as the common type of what it is (`engine_cast_type`).
-        let own = spelling::engine_type(&c.to)
-            .map(|(name, sizes)| self.engine_cast_type(name, sizes, &from));
+        let own = engine_type(&c.to).map(|(name, sizes)| self.engine_cast_type(name, sizes, &from));
         let to = match &own {
             Some(t) => t.clone(),
             None => source_type(&c.to),
@@ -1337,7 +1335,7 @@ impl Scope<'_, '_> {
             {
                 if let Some(e) = self
                     .tr
-                    .text_to_integer(&check, this.clone(), int, int_written)
+                    .text_to_integer(&check, this.clone(), int, int_written)?
                 {
                     return Ok((e, both(int.clone())));
                 }
@@ -1366,7 +1364,7 @@ impl Scope<'_, '_> {
     }
 
     /// The neutral type of a `CAST` target the source names in its own spelling
-    /// (`spelling::engine_type`): one of the source's `types`, by its `column_type`, without a
+    /// (`engine_type`): one of the source's `types`, by its `column_type`, without a
     /// size; a text only with a size that holds the text of `from` whole (an integer's at most
     /// 20 characters, a date's 10), as an unsized or short text may cut it on the source.
     /// `None` for any other.
@@ -1591,7 +1589,7 @@ impl Scope<'_, '_> {
         let id = self.tr.function_id(&f.name);
         let count = f.args.len();
         if id == Some(FnId::RegexpMatch) && matches!(count, 2 | 3) {
-            return self.regexp_matches(f.args, clause, &name);
+            return self.regexp_matches(f, clause, &name);
         }
         if id == Some(FnId::Concat) && count >= 1 {
             return self.concat(f.args, clause, &name);
@@ -1625,10 +1623,14 @@ impl Scope<'_, '_> {
                 ))
             }
         };
+        // The source's call, kept with its arguments as walked (named by the source's case
+        // rule, as the walker reads it).
         Ok((
-            Expression::Function(Box::new(polyglot_sql::expressions::Function::new(
-                name, args,
-            ))),
+            Expression::Function(Box::new(polyglot_sql::expressions::Function {
+                name,
+                args,
+                ..f
+            })),
             op,
         ))
     }

@@ -52,12 +52,11 @@ pub(crate) fn pair(from: Engine, to: Engine, view: &'static View) -> Option<Pair
 }
 
 /// How the target checks a text at run time ([`Pair::text_check`]): `s <regex> '^…<end>'`, its
-/// regular expression match anchored at the end of the text, and the failure of
-/// [`Pair::fails_on_value`] where the check does not hold.
+/// regular expression match (`FnId::RegexpMatch`, as polyglot's `regex_match` writes it)
+/// anchored at the end of the text, and the failure of [`Pair::fails_on_value`] where the
+/// check does not hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TextCheck {
-    /// The target's name of its regular expression match (`FnId::RegexpMatch`).
-    pub regex: &'static str,
     /// The target's escape matching at the end of the text only.
     pub end: &'static str,
 }
@@ -1361,9 +1360,11 @@ impl Pair {
         if !self.fails_on_value() {
             return None;
         }
-        let regex = *fact(self.to, FnId::RegexpMatch)?.names.first()?;
+        if fact(self.to, FnId::RegexpMatch)?.names.is_empty() {
+            return None;
+        }
         let end = self.to.regex.end_of_text?;
-        Some(TextCheck { regex, end })
+        Some(TextCheck { end })
     }
 
     /// Whether both engines order printable ASCII by code point (ordering by code point or by

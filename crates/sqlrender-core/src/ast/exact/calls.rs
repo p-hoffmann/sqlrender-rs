@@ -5,15 +5,13 @@
 //! walker reads as a typed node is rewritten into that node before the walk, so the rules
 //! of the typed node (see "Case mapping", "Allow-list") hold for either reader. A regular
 //! expression match a reader gives as a predicate node named as the source writes it (HANA's
-//! `s LIKE_REGEXPR pattern [FLAG f]`) is rewritten into the plain call of that name, which
-//! the walker reads as DuckDB's `regexp_matches` (see "Regular expressions").
+//! `s LIKE_REGEXPR pattern [FLAG f]`) is found by that name ([`Translator::match_name`]) and
+//! read as that node (see "Regular expressions").
 
 use super::build::unary;
 use super::scope::Translator;
 use crate::engine::semantics::FnId;
-use polyglot_sql::expressions::{
-    DateTimeField, ExtractFunc, Function, Literal, RegexpFunc, UnaryOp, VarArgFunc,
-};
+use polyglot_sql::expressions::{DateTimeField, ExtractFunc, Function, RegexpFunc, VarArgFunc};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
@@ -31,14 +29,12 @@ impl Translator<'_> {
 
     /// `e` with every plain call of a function the walker reads as a typed node rewritten into
     /// that node: `upper`, `lower`, `year`, `month`, `day` of one argument, `coalesce` of at
-    /// least one; every named regular expression match as its plain call
-    /// ([`Self::named_match`]); and `EXTRACT` of a date part as that part's node
-    /// ([`Self::typed_extract`]). Any other call stays as it is.
+    /// least one; and `EXTRACT` of a date part as that part's node ([`Self::typed_extract`]).
+    /// Any other call stays as it is.
     pub(super) fn typed_calls(&self, e: Expression) -> polyglot_sql::Result<Expression> {
         transform_all(e, &|node| {
             Ok(match node {
                 Expression::Function(f) => self.typed_call(*f),
-                Expression::RegexpLike(r) => self.named_match(*r),
                 Expression::Extract(x) => self.typed_extract(*x),
                 other => other,
             })
@@ -59,31 +55,6 @@ impl Translator<'_> {
             })
             .map(|o| o.source_name.clone())
             .filter(|name| self.function_id(name) == Some(FnId::RegexpMatch))
-    }
-
-    /// A named regular expression match ([`Self::match_name`]) without a flag or with the
-    /// flag `'i'`: as the plain call `name(s, pattern[, flag])`, under a `NOT` where it is
-    /// negated. Any other stays as it is (with another flag, the walker declines it:
-    /// `Scope::regexp_like`).
-    fn named_match(&self, r: RegexpFunc) -> Expression {
-        let flag_i = match &r.flags {
-            None => true,
-            Some(Expression::Literal(l)) => matches!(l.as_ref(), Literal::String(f) if f == "i"),
-            Some(_) => false,
-        };
-        let named = self.match_name(&r).filter(|_| flag_i);
-        let Some(name) = named else {
-            return Expression::RegexpLike(Box::new(r));
-        };
-        let negated = r.options.as_ref().is_some_and(|o| o.negated);
-        let mut args = vec![r.this, r.pattern];
-        args.extend(r.flags);
-        let call = Expression::Function(Box::new(Function::new(name, args)));
-        if negated {
-            Expression::Not(Box::new(UnaryOp::new(call)))
-        } else {
-            call
-        }
     }
 
     /// `EXTRACT(YEAR | MONTH | DAY FROM d)` as the date part's node (`year(d)`, …), where the

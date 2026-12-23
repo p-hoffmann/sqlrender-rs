@@ -3,7 +3,6 @@
 
 use super::build::{both, cast, double_type, unparen, FLOAT64};
 use super::scope::{Clause, Scope};
-use super::text_guard::fail;
 use super::Result;
 use crate::engine::types::{NType, Operand};
 use polyglot_sql::expressions::{BinaryOp, Case, DataType, IsNull, Literal, Null};
@@ -123,13 +122,13 @@ impl Scope<'_, '_> {
         )));
         // The target's failure, of a value: no constant to fold.
         let failure = cast(
-            fail(&cast(
+            self.tr.fail(&cast(
                 d,
                 DataType::VarChar {
                     length: None,
                     parenthesized_length: false,
                 },
-            )),
+            ))?,
             double_type(),
         );
         Ok(Some((

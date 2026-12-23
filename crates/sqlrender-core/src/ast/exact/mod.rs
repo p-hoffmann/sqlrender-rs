@@ -507,11 +507,11 @@ use super::is_parse_error;
 use super::params::place::place;
 use super::params::protect::protect;
 use super::pipeline::{record, Plan, Stage};
-use super::spelling::normalise_pair;
 use crate::engine::rules::pair;
 use crate::engine::types::NType;
 use crate::engine::{Admission, Mode, Options, Translated, ValueRule};
 use crate::error::TranslateError;
+use polyglot_sql::dialects::normalize_pair;
 use polyglot_sql::Expression;
 use scope::Translator;
 use std::cell::Cell;
@@ -520,10 +520,10 @@ type Result<T> = std::result::Result<T, TranslateError>;
 
 /// The parse to bind stages of `plan` ([`EnginePath::Direct`]) on `sql`, as calls: the
 /// source's parser, the one `SELECT` taken, the semantic pass ([`Translator`], which asks the
-/// pair's rules), the pair's spelling ([`normalise_pair`]), and the target's generator with
-/// each `?` placed ([`place`]). `opts.catalog` is the target's catalog, each column seen
-/// through `opts.view`; `opts.params` the source types of the parameters `$1` …; the output
-/// columns are named as `opts.output` says.
+/// pair's rules), the pair's spelling (polyglot's [`normalize_pair`]), and the target's
+/// generator with each `?` placed ([`place`]). `opts.catalog` is the target's catalog, each
+/// column seen through `opts.view`; `opts.params` the source types of the parameters `$1` …;
+/// the output columns are named as `opts.output` says.
 ///
 /// [`EnginePath::Direct`]: super::pipeline::EnginePath::Direct
 pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated> {
@@ -604,10 +604,10 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
     record(Stage::Semantic);
     let (select, names) = translator.query(*select)?;
     record(Stage::Target);
-    let written = normalise_pair(
+    let written = normalize_pair(
         Expression::Select(Box::new(select)),
-        plan.from.engine,
-        plan.to.engine,
+        plan.from.base,
+        plan.to.base,
     )
     .map_err(|e| match e {
         polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {

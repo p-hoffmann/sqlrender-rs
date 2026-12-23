@@ -161,9 +161,6 @@ pub(crate) mod pipeline;
 pub(crate) mod profile;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod spark_insert;
-#[cfg(any(feature = "sqlrender", feature = "exact"))]
-#[cfg_attr(not(feature = "exact"), allow(dead_code))]
-pub(crate) mod spelling;
 #[cfg(feature = "sqlrender")]
 pub(crate) mod transforms;
 

@@ -13,9 +13,9 @@
 //! - [`EnginePath::Plain`] (`Preserving` without verified mappings): polyglot's own
 //!   transpilation of the whole input, with no hook.
 //! - [`EnginePath::Direct`] (`Exact`): calls, one per stage: the source's parser, the semantic
-//!   pass (`exact`'s translator), the pair's spelling
-//!   ([`crate::ast::spelling::normalise_pair`]) and the generator that places each `?`
-//!   (`params::place`).
+//!   pass (`exact`'s translator), the pair's spelling (polyglot's
+//!   [`normalize_pair`](polyglot_sql::dialects::normalize_pair)) and the generator that places
+//!   each `?` (`params::place`).
 //!
 //! Every option a route cannot honour is declined ([`TranslateError::Unsupported`] naming the
 //! option), never ignored.
