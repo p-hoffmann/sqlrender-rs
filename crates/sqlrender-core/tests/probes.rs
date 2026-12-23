@@ -590,6 +590,9 @@ mod cells {
         assert!(cast_removes("TINYINT", "SMALLINT"));
         assert!(!cast_removes("REAL", "INTEGER"));
         assert!(!cast_removes("NVARCHAR", "DATE"));
+        // DuckDB's own cast of the same DOUBLE (outer_decimal_cast).
+        assert!(cast_removes("DOUBLE", "DECIMAL(18,3)"));
+        assert!(!cast_removes("DOUBLE", "DECIMAL"));
         assert_eq!(
             duckdb_spelling(
                 "CREATE COLUMN TABLE t (a TINYINT, b SECONDDATE, c SMALLDECIMAL, \"TINYINT\" INTEGER)"

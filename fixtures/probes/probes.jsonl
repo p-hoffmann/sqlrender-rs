@@ -45,8 +45,8 @@
 {"id": "order-nulls-last-desc-explicit", "sql": "SELECT id, i FROM probe.nums ORDER BY i DESC NULLS LAST, id", "ordered": true}
 {"id": "order-decimal", "sql": "SELECT id, d FROM probe.nums ORDER BY d, id", "ordered": true}
 {"id": "order-double-desc", "sql": "SELECT id, f FROM probe.nums ORDER BY f DESC, id", "ordered": true}
-{"id": "order-text", "sql": "SELECT id, s FROM probe.texts ORDER BY s, id", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
-{"id": "order-text-desc", "sql": "SELECT id, s FROM probe.texts ORDER BY s DESC, id", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "order-text", "sql": "SELECT id, s FROM probe.texts ORDER BY s, id", "note": "text order is checked: a text not printable ASCII is a HANA error (see \"Text order\"); the table holds such text, so HANA fails and trex runs it on DuckDB", "ordered": true}
+{"id": "order-text-desc", "sql": "SELECT id, s FROM probe.texts ORDER BY s DESC, id", "note": "text order is checked: a text not printable ASCII is a HANA error (see \"Text order\"); the table holds such text, so HANA fails and trex runs it on DuckDB", "ordered": true}
 {"id": "order-date", "sql": "SELECT id, d FROM probe.events ORDER BY d, id", "ordered": true}
 {"id": "order-timestamp-desc", "sql": "SELECT id, ts FROM probe.events ORDER BY ts DESC, id", "ordered": true}
 {"id": "inner-join", "sql": "SELECT p.name, e.id FROM probe.persons AS p INNER JOIN probe.events AS e ON p.person_id = e.person_id"}
@@ -96,7 +96,7 @@
 {"id": "date-vs-int", "sql": "SELECT e.id FROM probe.events AS e WHERE e.d > e.id"}
 {"id": "bigint-literal", "sql": "SELECT id FROM probe.nums WHERE b = 10000000000"}
 {"id": "boolean-column-as-condition", "sql": "SELECT id FROM probe.nums WHERE flag"}
-{"id": "literal-select-item", "sql": "SELECT 1 FROM probe.nums"}
+{"id": "literal-select-item", "sql": "SELECT 1 FROM probe.nums", "note": "an integer literal item is written CAST(1 AS INTEGER) (see \"Allow-list\")"}
 {"id": "order-by-position", "sql": "SELECT id FROM probe.nums ORDER BY 1"}
 {"id": "group-by-all", "sql": "SELECT i FROM probe.nums GROUP BY ALL"}
 {"id": "table-function", "sql": "SELECT * FROM read_csv('x.csv')", "sql_by": {"duckdb": "SELECT * FROM read_csv('x.csv')"}}
@@ -135,7 +135,7 @@
 {"id": "ilike", "sql": "SELECT id FROM probe.texts WHERE s ILIKE 'a%'", "note": "Task 2 declines it: ILIKE (Unicode case mapping)"}
 {"id": "ilike-unicode", "sql": "SELECT id FROM probe.texts WHERE s ILIKE 'äPFEL'", "note": "Task 2 declines it: ILIKE, and a non-ASCII literal"}
 {"id": "ilike-unicode-accent", "sql": "SELECT id FROM probe.texts WHERE s ILIKE 'ÉMILE'", "note": "Task 2 declines it: ILIKE, and a non-ASCII literal"}
-{"id": "lower", "sql": "SELECT id, lower(s) FROM probe.texts", "note": "lower as a value: Unicode case mapping differs beyond ASCII"}
+{"id": "lower", "sql": "SELECT id, lower(s) FROM probe.texts", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
 {"id": "upper", "sql": "SELECT id, upper(s) FROM probe.texts", "note": "upper as a value: Unicode case mapping differs beyond ASCII (DuckDB upper('ß') is 'ẞ')"}
 {"id": "length", "sql": "SELECT id, length(s) FROM probe.texts", "note": "Task 2 declines it: length (character counting on non-BMP text)"}
 {"id": "substring", "sql": "SELECT id, substring(s, 2, 3) FROM probe.texts", "note": "Task 2 declines it: substring (character counting on non-BMP text)"}
@@ -200,7 +200,7 @@
 {"id": "decimal-min-max", "sql": "SELECT min(x), max(x), count(*) FROM probe.decs", "note": "min/max of a long DECIMAL(38,20), written bare (Ruling N)"}
 {"id": "decimal-case-coalesce", "sql": "SELECT id, CASE WHEN id > 2 THEN x END, coalesce(x, NULL) FROM probe.decs", "note": "CASE and coalesce keeping a long DECIMAL(38,20) bare (Ruling N)"}
 {"id": "decimal-as-double-where", "sql": "SELECT id FROM probe.decs WHERE x > 0.33333333333333333", "note": "Task 2 declines it: a HANA DECIMAL column (DOUBLE in trex) vs a decimal literal"}
-{"id": "order-text-non-bmp", "sql": "SELECT id, s FROM probe.texts ORDER BY s DESC, id", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "order-text-non-bmp", "sql": "SELECT id, s FROM probe.texts ORDER BY s DESC, id", "note": "text order is checked: a text not printable ASCII is a HANA error (see \"Text order\"); the table holds such text, so HANA fails and trex runs it on DuckDB", "ordered": true}
 {"id": "derived-grouped", "sql": "SELECT b.g, b.n FROM (SELECT gender_concept_id AS g, count(*) AS n FROM probe.persons GROUP BY gender_concept_id) AS b WHERE b.n >= 1", "rows": "nonempty", "note": "a subquery in FROM with a NULL group"}
 {"id": "derived-distinct-basequery", "sql": "SELECT basequery.v FROM (SELECT DISTINCT (e.person_id) AS v, count(DISTINCT e.id) AS gr_cnt FROM probe.events AS e GROUP BY e.person_id) AS basequery WHERE basequery.gr_cnt >= 1", "rows": "nonempty", "note": "D2E's BASEQUERY shape"}
 {"id": "derived-join", "sql": "SELECT p.name, e.cnt FROM probe.persons AS p LEFT JOIN (SELECT person_id AS pid, count(*) AS cnt FROM probe.events GROUP BY person_id) AS e ON e.pid = p.person_id", "rows": "nonempty", "note": "a derived table joined; person 4 has no events"}
@@ -229,7 +229,7 @@
 {"id": "str-between-literals-non-bmp", "sql": "SELECT id FROM probe.texts WHERE s BETWEEN 'a' AND 'z'", "note": "against ASCII literals, UTF-8 and UTF-16 orders agree"}
 {"id": "str-gt-literal-non-bmp", "sql": "SELECT id FROM probe.texts WHERE s >= 'a'", "note": "against an ASCII literal, UTF-8 and UTF-16 orders agree"}
 {"id": "str-between-column", "sql": "SELECT id FROM probe.texts WHERE s BETWEEN s2 AND 'z'", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
-{"id": "text-rank-order", "sql": "SELECT id, rank() OVER (ORDER BY s) FROM probe.texts", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "text-rank-order", "sql": "SELECT id, rank() OVER (ORDER BY s) FROM probe.texts", "note": "text order is checked: a text not printable ASCII is a HANA error (see \"Text order\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
 {"id": "text-max-window", "sql": "SELECT id, max(s2) OVER (PARTITION BY id) FROM probe.texts", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
 {"id": "tinyint-select", "sql": "SELECT id, ti FROM probe.types", "note": "HANA TINYINT 0 to 255, SMALLINT in trex"}
 {"id": "tinyint-compare-literals", "sql": "SELECT id FROM probe.types WHERE ti > 100 OR ti = -1 OR ti < 300", "note": "literals outside 0 to 255"}
@@ -239,7 +239,7 @@
 {"id": "tinyint-group-by", "sql": "SELECT ti, count(*) FROM probe.types GROUP BY ti"}
 {"id": "tinyint-cast", "sql": "SELECT id, CAST(ti AS INTEGER) - 300, -CAST(ti AS SMALLINT), CAST(ti AS VARCHAR), CAST(ti AS DOUBLE) FROM probe.types", "note": "cast to a signed type, then computed"}
 {"id": "tinyint-divide", "sql": "SELECT id, ti / 2 FROM probe.types WHERE ti > 0"}
-{"id": "tinyint-divide-by-column", "sql": "SELECT id, ti / ti FROM probe.types WHERE ti > 0"}
+{"id": "tinyint-divide-by-column", "sql": "SELECT id, ti / ti FROM probe.types WHERE ti > 0", "note": "an integer by an integer of at least 1 (see \"Division\")"}
 {"id": "tinyint-window", "sql": "SELECT id, max(ti) OVER (PARTITION BY ti), rank() OVER (ORDER BY ti) FROM probe.types"}
 {"id": "tinyint-negate", "sql": "SELECT id, -ti FROM probe.types", "note": "HANA may keep -ti within 0 to 255"}
 {"id": "tinyint-subtract", "sql": "SELECT id, ti - 1 FROM probe.types"}
@@ -272,7 +272,7 @@
 {"id": "varchar-group-by", "sql": "SELECT vc, count(*) FROM probe.types GROUP BY vc"}
 {"id": "varchar-trim-like", "sql": "SELECT id, trim(vc) FROM probe.types WHERE vc LIKE '%a%'"}
 {"id": "varchar-cast", "sql": "SELECT id, CAST(vc AS VARCHAR) FROM probe.types"}
-{"id": "varchar-order", "sql": "SELECT id, vc FROM probe.types ORDER BY vc, id"}
+{"id": "varchar-order", "sql": "SELECT id, vc FROM probe.types ORDER BY vc, id", "ordered": true, "note": "ASCII text (and NULL) orders alike (see \"Text order\")"}
 {"id": "time-select", "sql": "SELECT id, t FROM probe.types", "note": "HANA TIME as hh:mm:ss text in trex"}
 {"id": "time-order", "sql": "SELECT id, t FROM probe.types ORDER BY t DESC, id", "ordered": true}
 {"id": "time-aggregates", "sql": "SELECT min(t), max(t), count(DISTINCT t) FROM probe.types"}
@@ -306,7 +306,7 @@
 {"id": "signed-zero-times-negative", "sql": "SELECT id, f * -2 FROM probe.zeros", "note": "0.0 times -2: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
 {"id": "signed-zero-divide", "sql": "SELECT a.id, b.id, a.f / b.f FROM probe.zeros AS a, probe.zeros AS b WHERE b.f <> 0", "note": "0.0 over -2.0: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
 {"id": "signed-zero-integer-by-literal", "sql": "SELECT id, (id - 1) / 2 FROM probe.zeros", "note": "0 / 2 is 0.0"}
-{"id": "signed-zero-integer-divide", "sql": "SELECT id, (id - 1) / (id - 3) FROM probe.zeros WHERE id <> 3", "note": "0 / -2: -0.0 on DuckDB, 0.0 on HANA (run 50631666119)"}
+{"id": "signed-zero-integer-divide", "sql": "SELECT id, (id - 1) / (id - 3) FROM probe.zeros WHERE id <> 3", "note": "an integer by a divisor below 1 is a HANA error (see \"Division\"): DuckDB gives -0.0 for 0 / -2"}
 {"id": "regexp-literal", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'diab'"}, "note": "a match anywhere on both; non-ASCII and characters past U+FFFF around the match"}
 {"id": "regexp-literal-i", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab', 'i')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'diab' FLAG 'i'"}, "note": "the corpus's pattern and option"}
 {"id": "regexp-option-c", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'DIAB', 'c')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'DIAB'"}}
@@ -362,7 +362,7 @@
 {"id": "alias-having-shadows-column", "sql": "SELECT i * 0 AS i, count(*) FROM probe.nums GROUP BY i HAVING i > 1", "note": "DuckDB reads the grouped column i (duckdb_reads_select_list_aliases); HANA's reading is not verified"}
 {"id": "alias-having-alias", "sql": "SELECT gender_concept_id, count(*) AS n FROM probe.persons GROUP BY gender_concept_id HAVING n > 1"}
 {"id": "alias-derived-limit", "sql": "SELECT x.id FROM (SELECT -id AS id FROM probe.nums ORDER BY id LIMIT 2) AS x", "note": "the derived table's LIMIT keeps the two smallest -id (ids -6, -5), not the smallest id; the statement keeps the inner order: written at the top too", "ordered": true}
-{"id": "alias-derived-text-order", "sql": "SELECT b.v FROM (SELECT DISTINCT s AS v, count(*) AS n FROM probe.texts GROUP BY s ORDER BY v NULLS FIRST) AS b WHERE b.n >= 1", "note": "D2E's shape over text: the statement keeps the inner order, which HANA orders differently"}
+{"id": "alias-derived-text-order", "sql": "SELECT b.v FROM (SELECT DISTINCT s AS v, count(*) AS n FROM probe.texts GROUP BY s ORDER BY v NULLS FIRST) AS b WHERE b.n >= 1", "note": "the text key is checked (see \"Text order\"), so it is no longer a bare output column the inner order can pass on"}
 {"id": "alias-distinct-order-by", "sql": "SELECT DISTINCT -i AS i FROM probe.nums ORDER BY i", "ordered": true}
 {"id": "alias-twice", "sql": "SELECT id AS x, i AS x FROM probe.nums ORDER BY x"}
 {"id": "alias-window-order-by", "sql": "SELECT id, rank() OVER (ORDER BY id) AS r FROM probe.nums ORDER BY r", "note": "rank() translates as a select item; ORDER BY its alias is declined"}
@@ -373,14 +373,14 @@
 {"id": "inner-order-with", "sql": "WITH q AS (SELECT id, i FROM probe.nums ORDER BY i DESC NULLS FIRST, id) SELECT q.id FROM q", "ordered": true, "note": "the order is on columns q returns, not on what the statement selects"}
 {"id": "inner-order-d2e-shape", "sql": "SELECT b.v FROM (SELECT DISTINCT (person_id) AS v, count(*) AS n FROM probe.events GROUP BY person_id ORDER BY v ASC NULLS FIRST) AS b WHERE b.n >= 1", "ordered": true, "note": "D2E DomainValues over an integer value"}
 {"id": "inner-order-nested", "sql": "SELECT y.v FROM (SELECT x.v FROM (SELECT -id AS v FROM probe.nums ORDER BY v) AS x) AS y", "ordered": true}
-{"id": "inner-order-text", "sql": "SELECT x.s FROM (SELECT s FROM probe.texts ORDER BY s) AS x"}
+{"id": "inner-order-text", "sql": "SELECT x.s FROM (SELECT s FROM probe.texts ORDER BY s) AS x", "note": "the text key is checked (see \"Text order\"), so it is no longer a bare output column the inner order can pass on"}
 {"id": "inner-order-aggregate-reader", "sql": "SELECT count(*) FROM (SELECT id FROM probe.nums ORDER BY id) AS x"}
 {"id": "inner-order-join-reader", "sql": "SELECT x.id, p.person_id FROM (SELECT id FROM probe.nums ORDER BY id) AS x INNER JOIN probe.persons AS p ON p.person_id = x.id"}
 {"id": "inner-order-where-in", "sql": "SELECT x.id FROM (SELECT id FROM probe.nums ORDER BY id) AS x WHERE x.id IN (SELECT person_id FROM probe.persons)", "note": "DuckDB plans the subquery as a SEMI, ANTI or MARK join, which may reorder rows"}
 {"id": "inner-order-where-exists", "sql": "SELECT x.id FROM (SELECT id FROM probe.nums ORDER BY id) AS x WHERE NOT EXISTS (SELECT 1 FROM probe.persons AS p WHERE p.person_id = x.id)", "note": "DuckDB plans the subquery as a SEMI, ANTI or MARK join, which may reorder rows"}
 {"id": "inner-order-not-output", "sql": "SELECT x.id FROM (SELECT id FROM probe.nums ORDER BY i) AS x"}
 {"id": "upper-map", "sql": "SELECT id, CASE WHEN upper(s) = 'I' THEN 'I' WHEN upper(s) = 'S' THEN 'S' WHEN upper(s) = 'K' THEN 'K' WHEN upper(s) IN ('SS', 'FF', 'FI', 'FL', 'FFI', 'FFL', 'ST') THEN 'two' WHEN upper(s) IN ('A', '1', ' ', 'N', 'J', 'II', 'SUGAR', 'STRASSE', 'KELVIN', 'ISTANBUL', 'FIX', 'APPLE', 'A B') THEN 'word' WHEN upper(s) = '' THEN 'empty' ELSE '-' END FROM probe.cm", "note": "every cm row: which ASCII text upper gives, if any. DuckDB: only ASCII, ı (I) and ſ (S) reach ASCII; ß is ẞ, ligatures stay"}
-{"id": "lower-map", "sql": "SELECT id, CASE WHEN lower(s) = 'i' THEN 'i' WHEN lower(s) = 's' THEN 's' WHEN lower(s) = 'k' THEN 'k' WHEN lower(s) IN ('ss', 'ff', 'fi', 'fl', 'ffi', 'ffl', 'st') THEN 'two' WHEN lower(s) IN ('a', '1', ' ', 'n', 'j', 'ii', 'sugar', 'strasse', 'kelvin', 'istanbul', 'fix', 'apple', 'a b') THEN 'word' WHEN lower(s) = '' THEN 'empty' ELSE '-' END FROM probe.cm", "note": "agreed on HANA Express (db-exec 50822841778): LOWER in a CASE maps like DuckDB here, but not in a WHERE (lower-dotted-i …); lower of a column is declined"}
+{"id": "lower-map", "sql": "SELECT id, CASE WHEN lower(s) = 'i' THEN 'i' WHEN lower(s) = 's' THEN 's' WHEN lower(s) = 'k' THEN 'k' WHEN lower(s) IN ('ss', 'ff', 'fi', 'fl', 'ffi', 'ffl', 'st') THEN 'two' WHEN lower(s) IN ('a', '1', ' ', 'n', 'j', 'ii', 'sugar', 'strasse', 'kelvin', 'istanbul', 'fix', 'apple', 'a b') THEN 'word' WHEN lower(s) = '' THEN 'empty' ELSE '-' END FROM probe.cm", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
 {"id": "upper-dotless-i", "sql": "SELECT id FROM probe.cm WHERE upper(s) = 'I'", "note": "ı (U+0131) upper is I on DuckDB: HANA must agree"}
 {"id": "upper-dotless-i-word", "sql": "SELECT id FROM probe.cm WHERE upper(s) = 'II'", "note": "'ıi'"}
 {"id": "upper-long-s", "sql": "SELECT id FROM probe.cm WHERE upper(s) IN ('S', 'SUGAR')", "note": "ſ (U+017F) upper is S on DuckDB: HANA must agree"}
@@ -389,11 +389,11 @@
 {"id": "upper-compatibility", "sql": "SELECT id FROM probe.cm WHERE upper(s) IN ('A', '1', ' ', 'I', 'N', 'J')", "note": "no NFKC: fullwidth a, Roman numeral one, circled and superscript one, no-break space, ŉ, ǰ stay non-ASCII"}
 {"id": "upper-dotted-i", "sql": "SELECT id FROM probe.cm WHERE upper(s) IN ('I', 'ISTANBUL')", "note": "İ (U+0130) stays İ: 'İstanbul' does not match"}
 {"id": "upper-kelvin", "sql": "SELECT id FROM probe.cm WHERE upper(s) IN ('K', 'KELVIN')", "note": "KELVIN SIGN stays itself under upper"}
-{"id": "lower-dotted-i", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('i', 'istanbul')", "note": "HANA Express (db-exec 50822841778): WHERE LOWER(s) IN ('i', 'istanbul') matched ı (1), not İ (3) or 'İstanbul' (47); DuckDB the reverse"}
-{"id": "lower-kelvin", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('k', 'kelvin')", "note": "HANA Express (db-exec 50822841778): KELVIN SIGN (4) and 'Kelvin' with it (46) did not match 'k', 'kelvin'; DuckDB maps it to k"}
-{"id": "lower-dotless-i-long-s", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('i', 's', 'sugar', 'ii')", "note": "HANA Express (db-exec 50822841778): ı, ſ, 'ıi', 'ſugar' (1, 2, 48, 51) matched i, s, ii, sugar; İ (3) did not; DuckDB the reverse"}
-{"id": "lower-sharp-s", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('ss', 'strasse')", "note": "agreed on HANA Express (db-exec 50822841778); lower of a column is declined"}
-{"id": "lower-compatibility", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('a', '1', ' ', 'i', 'fi', 'ff', 'st')", "note": "HANA Express (db-exec 50822841778): ı (1) matched 'i', İ (3) did not"}
+{"id": "lower-dotted-i", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('i', 'istanbul')", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
+{"id": "lower-kelvin", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('k', 'kelvin')", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
+{"id": "lower-dotless-i-long-s", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('i', 's', 'sugar', 'ii')", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
+{"id": "lower-sharp-s", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('ss', 'strasse')", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
+{"id": "lower-compatibility", "sql": "SELECT id FROM probe.cm WHERE lower(s) IN ('a', '1', ' ', 'i', 'fi', 'ff', 'st')", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
 {"id": "upper-non-bmp", "sql": "SELECT id FROM probe.cm WHERE upper(s) IN ('AB', 'A B')", "note": "'a😀b' is 'A😀B' on both: only the ASCII 'a b' row"}
 {"id": "upper-literal", "sql": "SELECT id FROM probe.texts WHERE upper(s) = upper('apple')"}
 {"id": "upper-literal-reversed", "sql": "SELECT id FROM probe.texts WHERE 'BANANA' = upper(s)"}
@@ -405,8 +405,8 @@
 {"id": "upper-empty", "sql": "SELECT id FROM probe.texts WHERE upper(s) = ''"}
 {"id": "upper-trailing-space", "sql": "SELECT id FROM probe.texts WHERE upper(s) = 'ZEBRA'", "note": "'zebra ' (trailing space) does not equal 'ZEBRA' on either"}
 {"id": "upper-null-case", "sql": "SELECT id, CASE WHEN upper(s) = 'APPLE' THEN 1 ELSE 0 END FROM probe.texts", "note": "NULL s: NULL comparison, ELSE on both"}
-{"id": "lower-literal", "sql": "SELECT id FROM probe.texts WHERE lower(s2) = lower('ZEBRA')", "note": "agreed on HANA Express (db-exec 50822841778) over ASCII text; lower of a column is declined"}
-{"id": "lower-non-ascii", "sql": "SELECT id FROM probe.texts WHERE lower(s2) IN ('apple', 'strasse', 'i', 'ete')", "note": "HANA Express (db-exec 50822841778): 'İ' (11) did not match 'i'"}
+{"id": "lower-literal", "sql": "SELECT id FROM probe.texts WHERE lower(s2) = lower('ZEBRA')", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
+{"id": "lower-non-ascii", "sql": "SELECT id FROM probe.texts WHERE lower(s2) IN ('apple', 'strasse', 'i', 'ete')", "note": "lower is checked: a text not printable ASCII is a HANA error (see \"Case mapping\"); the table holds such text, so HANA fails and trex runs it on DuckDB"}
 {"id": "upper-cast-integer", "sql": "SELECT id FROM probe.nums WHERE upper(CAST(i AS VARCHAR)) = upper('7')", "note": "the corpus shape: UPPER(CAST(x AS VARCHAR)) = UPPER($1)"}
 {"id": "upper-coalesce", "sql": "SELECT id FROM probe.texts WHERE upper(CAST(coalesce(s, 'No matching concept') AS VARCHAR)) = upper('no matching concept')", "note": "the corpus shape over coalesce: the NULL row"}
 {"id": "upper-case-subject", "sql": "SELECT person_id FROM probe.persons WHERE upper(CASE WHEN gender_concept_id = 8532 THEN 'Female' ELSE 'Other' END) = upper('FEMALE')"}
@@ -576,3 +576,31 @@
 {"id": "cast-bigint-to-integer-bounds", "sql": "SELECT id, CAST(b - 10000000000 + 2147483647 AS INTEGER), CAST(b - 10000000000 - 2147483648 AS INTEGER) FROM probe.nums WHERE id = 1", "note": "narrowing CAST at INTEGER's largest and smallest values (2147483647, -2147483648); an out-of-range value raises on both engines, which a probe cannot show: a source error fails the run"}
 {"id": "cast-integer-to-smallint-bounds", "sql": "SELECT id, CAST(i AS SMALLINT), CAST(i + 32760 AS SMALLINT) FROM probe.nums", "note": "narrowing CAST in range, up to SMALLINT's largest value (32767 for i = 7)"}
 {"id": "cast-integer-to-tinyint-range", "sql": "SELECT id, CAST(i + 120 AS TINYINT) FROM probe.nums WHERE i + 120 BETWEEN 0 AND 127", "sql_by": {"hana": "SELECT id, CAST(i + 120 AS TINYINT) FROM probe.nums WHERE i + 120 BETWEEN 0 AND 127"}, "note": "narrowing CAST up to TINYINT's largest common value (127 for i = 7); HANA's TINYINT is unsigned (0 to 255), DuckDB's signed (-128 to 127), so only 0 to 127 is common"}
+{"id": "text-int-cast-canonical", "sql": "SELECT id, CAST(s AS INTEGER) FROM probe.numtext WHERE id <= 8", "note": "canonical integer text within INTEGER, NULL (see \"Text to integer\")"}
+{"id": "text-bigint-cast-canonical", "sql": "SELECT id, CAST(s AS BIGINT) FROM probe.numtext WHERE id <= 8 OR id = 15", "note": "canonical integer text up to BIGINT's largest"}
+{"id": "text-smallint-cast-canonical", "sql": "SELECT id, CAST(s AS SMALLINT) FROM probe.numtext WHERE id IN (1, 2, 3, 4, 7, 8)", "note": "canonical integer text within SMALLINT"}
+{"id": "text-int-cast-case", "sql": "SELECT id, CAST(CASE WHEN id <= 8 THEN s ELSE NULL END AS INT) FROM probe.numtext", "note": "WebAPI's shape: the check inside the CASE; the other rows are NULL"}
+{"id": "text-int-cast-join", "sql": "SELECT n.id, p.name FROM probe.numtext AS n INNER JOIN probe.persons AS p ON CAST(CASE WHEN n.id <= 8 THEN n.s ELSE NULL END AS INT) = p.person_id", "note": "WebAPI's drilldown join"}
+{"id": "text-int-cast-space", "sql": "SELECT id, CAST(s AS INTEGER) FROM probe.numtext WHERE id = 9", "note": "DuckDB reads ' 12' as 12; not canonical, so a HANA error"}
+{"id": "text-int-cast-plus", "sql": "SELECT id, CAST(s AS INTEGER) FROM probe.numtext WHERE id = 10", "note": "DuckDB reads '+12' as 12"}
+{"id": "text-int-cast-leading-zero", "sql": "SELECT id, CAST(s AS INTEGER) FROM probe.numtext WHERE id = 11", "note": "DuckDB reads '012' as 12"}
+{"id": "text-int-cast-decimal", "sql": "SELECT id, CAST(s AS INTEGER) FROM probe.numtext WHERE id = 12", "note": "DuckDB reads '1.5' as 2"}
+{"id": "text-int-cast-minus-zero", "sql": "SELECT id, CAST(s AS INTEGER) FROM probe.numtext WHERE id = 13", "note": "DuckDB reads '-0' as 0"}
+{"id": "text-int-cast-exponent", "sql": "SELECT id, CAST(s AS INTEGER) FROM probe.numtext WHERE id = 14", "note": "DuckDB reads '1e2' as 100"}
+{"id": "concat-text-and-integers", "sql": "SELECT id, concat(s, '|', s2, id, NULL) FROM probe.texts", "note": "NULLs skipped, an integer as its text, any text (see \"concat\")"}
+{"id": "concat-nested", "sql": "SELECT id, concat(concat(s, '-'), s2) FROM probe.texts", "note": "a concat argument read as its arguments"}
+{"id": "concat-all-null-columns", "sql": "SELECT id, concat(s, s) FROM probe.texts WHERE id = 4", "note": "every argument NULL: ''"}
+{"id": "comma-after-join", "sql": "SELECT n.id, p.person_id, e.id FROM probe.persons AS p INNER JOIN probe.events AS e ON e.person_id = p.person_id, probe.nums AS n WHERE n.id <= 2", "note": "a comma after a join chain: written CROSS JOIN (see \"Joins\")"}
+{"id": "comma-before-join", "sql": "SELECT n.id, p.person_id, e.id FROM probe.nums AS n, probe.persons AS p INNER JOIN probe.events AS e ON e.person_id = p.person_id WHERE n.id <= 2", "note": "FROM a, b JOIN c: a crossed with b JOIN c"}
+{"id": "comma-before-left-join", "sql": "SELECT n.id, p.person_id, e.id FROM probe.nums AS n, probe.persons AS p LEFT JOIN probe.events AS e ON e.person_id = p.person_id WHERE n.id <= 2", "note": "a LEFT JOIN on its own group's tables"}
+{"id": "comma-before-full-join", "sql": "SELECT n.id, p.person_id, e.id FROM probe.nums AS n, probe.persons AS p FULL JOIN probe.events AS e ON e.person_id = p.person_id"}
+{"id": "comma-on-reads-earlier-group", "sql": "SELECT n.id, p.person_id FROM probe.nums AS n, probe.persons AS p INNER JOIN probe.events AS e ON e.id = n.id"}
+{"id": "decimal-times-int-divide", "sql": "SELECT id, 100.0 * i / b FROM probe.nums WHERE b > 0", "note": "an integral decimal literal times an integer, by an integer of at least 1 (see \"Division\")"}
+{"id": "int-divide-by-column", "sql": "SELECT id, i / b, 1000 * (1.0 * i / b) FROM probe.nums WHERE b > 0", "note": "WebAPI's prevalence shape"}
+{"id": "int-divide-by-negative-column", "sql": "SELECT id, i / b FROM probe.nums WHERE b IS NOT NULL", "note": "a divisor below 1 (-5, 0): DuckDB gives -0.0 or inf where HANA would differ"}
+{"id": "decimal-output-round", "sql": "SELECT id, round(CAST(1000 * (1.0 * i / b) AS NUMERIC), 5) FROM probe.nums WHERE b > 0", "note": "written as the DOUBLE; trex's outer CAST to DECIMAL(18,3) is DuckDB's (see \"Decimal output columns\")"}
+{"id": "decimal-output-round-fewer-digits", "sql": "SELECT id, round(CAST(i AS NUMERIC), 1) FROM probe.nums"}
+{"id": "text-order-ascii", "sql": "SELECT id, s FROM probe.numtext ORDER BY s, id", "note": "printable ASCII text and NULL order alike (see \"Text order\")", "ordered": true}
+{"id": "lower-ascii", "sql": "SELECT id, lower(vc) FROM probe.types", "note": "printable ASCII text (and NULL) lowers alike (see \"Case mapping\")"}
+{"id": "lower-ascii-where", "sql": "SELECT id FROM probe.types WHERE lower(vc) = 'banana'", "note": "WebAPI's lower(vocabulary_id) = 'condition type'"}
+{"id": "string-literal-item", "sql": "SELECT id, 'Days supply' AS category FROM probe.nums", "note": "written CAST('…' AS NVARCHAR(5000))"}

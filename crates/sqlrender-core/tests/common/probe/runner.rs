@@ -37,7 +37,8 @@
 //! - Under [`Topology::TrexHanaScan`] the target's values are read as trex's hana scan delivers
 //!   them ([`trex_value`]); its columns must be `c1` … `cN` (trex reads a pushed-down result by
 //!   position) and each column's type must be the source's up to what trex's outer `CAST`
-//!   removes ([`cast_removes`], on the driver's result types).
+//!   removes ([`cast_removes`], on the driver's result types); a target `DOUBLE` the source
+//!   types `DECIMAL(p,s)` is cast so by the source first ([`outer_decimal_cast`]).
 //! - An `ORDER BY` at the top level of the translation needs `ordered`, or `ties` with the reason
 //!   in `note` ([`order_check`]), so that no written order goes unchecked.
 //!
@@ -48,7 +49,7 @@
 //! statement without binding), and differing rows of a probe with parameters are counted, not
 //! shown.
 
-use super::cells::{conform_rows, kinds, trex_value, withheld, Cell};
+use super::cells::{conform_rows, float, kinds, trex_value, withheld, Cell};
 use super::exec_duckdb::as_hana;
 use super::exec_hana::{cast_removes, trex_type};
 use super::format::{
@@ -678,7 +679,7 @@ fn live(
         Ok(rows) => rows,
         Err(failed) => return failed,
     };
-    let outcome = compare(pair, probe, t, &rows, to);
+    let outcome = compare(pair, probe, t, &rows, from, to);
     if t.admitted {
         return outcome;
     }
@@ -704,12 +705,13 @@ fn compare(
     probe: &Probe,
     t: &Ready,
     truth: &Rows,
+    from: &mut dyn Executor,
     to: &mut dyn Executor,
 ) -> Outcome {
     let (source, target) = (display(pair.from), display(pair.to));
     let sql = &t.sql;
     let target_binds: Vec<Bound> = t.target_binds.iter().map(|&i| t.binds[i].clone()).collect();
-    let result = match to.query(sql, &target_binds) {
+    let mut result = match to.query(sql, &target_binds) {
         Ok(rows) => rows,
         Err(e) => return Outcome::TargetError(redacted(e, &t.binds)),
     };
@@ -743,6 +745,11 @@ fn compare(
                 "column types: {}\n    {target} SQL: {sql}",
                 types.join("; ")
             ));
+        }
+    }
+    if trex {
+        if let Err(e) = outer_decimal_cast(from, truth, &mut result) {
+            return Outcome::Fails(e);
         }
     }
     let target_rows: Vec<Vec<Cell>> = if trex {
@@ -799,6 +806,44 @@ fn compare(
         "{what}{}\n    {target} SQL: {sql}\n    {rows}",
         if probe.ordered { " (in order)" } else { "" },
     ))
+}
+
+/// trex's outer `CAST` of a target `DOUBLE` column to the source's `DECIMAL(p,s)` (see
+/// [`cast_removes`]), run on the source (DuckDB) for each value: this cast changes the value,
+/// and is DuckDB's own conversion of the same `DOUBLE` (the translator's "Decimal output
+/// columns"). The result is kept as the `DOUBLE` of its decimal text, which [`conform`]
+/// compares as an exact number (the probes' decimals have fewer than 16 significant digits,
+/// which a `DOUBLE`'s shortest text keeps).
+///
+/// [`conform`]: super::cells::conform
+fn outer_decimal_cast(
+    from: &mut dyn Executor,
+    truth: &Rows,
+    target: &mut Rows,
+) -> Result<(), String> {
+    for (i, (_, ty)) in truth.columns.iter().enumerate() {
+        let double = target.columns.get(i).is_some_and(|(_, h)| h == "DOUBLE");
+        if !ty.starts_with("DECIMAL(") || !double {
+            continue;
+        }
+        let sql = format!("SELECT CAST(CAST(? AS DOUBLE) AS {ty})::VARCHAR");
+        for row in &mut target.rows {
+            let Some(Cell::Approx(x)) = row.get(i) else {
+                continue;
+            };
+            let x: f64 = x.parse().map_err(|e| format!("{x}: {e}"))?;
+            let cast = from
+                .query(&sql, &[Bound::Float(x)])
+                .map_err(|e| format!("outer CAST to {ty}: {e}"))?;
+            let text = match cast.rows.first().and_then(|r| r.first()) {
+                Some(Cell::Text(text)) => text.clone(),
+                other => return Err(format!("outer CAST to {ty}: {other:?}")),
+            };
+            let value: f64 = text.parse().map_err(|e| format!("{text}: {e}"))?;
+            row[i] = Cell::Approx(float(value, false));
+        }
+    }
+    Ok(())
 }
 
 /// The rows that differ, side by side (by position), at most a dozen.

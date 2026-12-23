@@ -224,6 +224,34 @@
 "tinyint-multiply" = { declines = "HANA arithmetic on an integer DuckDB computes in 8 bits (it fails past them)" }
 "upper-coalesce" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
 "upper-corpus-literal" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"text-int-cast-canonical" = { declines = "HANA CAST of Text to" }
+"text-bigint-cast-canonical" = { declines = "HANA CAST of Text to" }
+"text-smallint-cast-canonical" = { declines = "HANA CAST of Text to" }
+"text-int-cast-case" = { declines = "HANA CAST of Text to" }
+"text-int-cast-join" = { declines = "HANA CAST of Text to" }
+"text-int-cast-space" = { declines = "HANA CAST of Text to" }
+"text-int-cast-plus" = { declines = "HANA CAST of Text to" }
+"text-int-cast-leading-zero" = { declines = "HANA CAST of Text to" }
+"text-int-cast-decimal" = { declines = "HANA CAST of Text to" }
+"text-int-cast-minus-zero" = { declines = "HANA CAST of Text to" }
+"text-int-cast-exponent" = { declines = "HANA CAST of Text to" }
+"concat-text-and-integers" = { declines = "(no verified DuckDB mapping)" }
+"concat-nested" = { declines = "(no verified DuckDB mapping)" }
+"concat-all-null-columns" = { declines = "(no verified DuckDB mapping)" }
+"decimal-output-round" = { declines = "(no verified DuckDB mapping)" }
+"decimal-output-round-fewer-digits" = { declines = "(no verified DuckDB mapping)" }
+"comma-after-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"comma-before-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"comma-before-left-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"comma-before-full-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"comma-on-reads-earlier-group" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"decimal-times-int-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"int-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"int-divide-by-negative-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"text-order-ascii" = { declines = "HANA ORDER BY Text" }
+"lower-ascii" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
+"lower-ascii-where" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
+"string-literal-item" = { declines = "HANA literal or NULL as a select-list item" }
 
 [not-admitted]
 ids = [

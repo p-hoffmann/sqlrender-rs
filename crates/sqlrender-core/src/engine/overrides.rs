@@ -78,6 +78,9 @@ pub(crate) enum Condition {
         /// The message of `upper` or `lower` in any other form.
         declines: &'static str,
     },
+    /// `lower(s)` checked on the target: its value where `s` is printable ASCII, a target
+    /// error elsewhere (`Pair::checked_lower`).
+    PrintableAsciiChecked,
 }
 
 impl Condition {
@@ -85,6 +88,7 @@ impl Condition {
     pub(crate) fn declines(&self) -> &'static str {
         match self {
             Condition::UpperAgainstAsciiUpperConstant { declines, .. } => declines,
+            Condition::PrintableAsciiChecked => CASE_MAPPING,
         }
     }
 }
@@ -100,14 +104,15 @@ pub(crate) enum Probes {
 
 /// The overrides of every pair.
 pub(crate) static OVERRIDES: [PairOverride; 6] = [
-    // The derived rule (HANA's `case_map` and `LOWER` unverified) declines `lower` already;
-    // the override keeps the observed mismatch on record, with the message unchanged.
+    // The derived rule (HANA's `case_map` and `LOWER` unverified) declines `lower` as written;
+    // the override keeps the observed mismatch on record and admits `lower` checked: of
+    // printable ASCII only, which both map alike (`ascii_case`), a HANA error elsewhere.
     PairOverride {
         id: "hana-lower",
         from: Engine::DuckDb,
         to: Engine::Hana,
         construct: OverrideConstruct::Function(FnId::Lower),
-        rule: OverrideRule::Decline(CASE_MAPPING),
+        rule: OverrideRule::AllowOnly(Condition::PrintableAsciiChecked),
         probes: Probes::Ids(&[
             "lower",
             "lower-map",
@@ -119,10 +124,13 @@ pub(crate) static OVERRIDES: [PairOverride; 6] = [
             "lower-literal",
             "lower-non-ascii",
             "lower-literal-only",
+            "lower-ascii",
+            "lower-ascii-where",
         ]),
         reason: "HANA's LOWER in a WHERE matched U+0131 and U+017F as i and s and not U+0130 \
                  or KELVIN SIGN as i and k, the reverse of DuckDB's lower (db-exec run \
-                 50822841778)",
+                 50822841778); over printable ASCII both map A-Z to a-z (lower-ascii, \
+                 lower-ascii-where), so lower is written checked, a HANA error on other text",
     },
     PairOverride {
         id: "hana-upper-ascii-constant",
@@ -171,6 +179,8 @@ pub(crate) static OVERRIDES: [PairOverride; 6] = [
     },
     // The two case-mapping overrides of DuckDB → HANA, for HANA → DuckDB: what they rule is
     // what both engines' `upper` and `lower` give on the same text, whichever is the source.
+    // `lower` stays declined: DuckDB fails on no value a check builds (`checks`), so it
+    // cannot be written checked as for HANA.
     PairOverride {
         id: "hana-to-duckdb-lower",
         from: Engine::Hana,
@@ -188,6 +198,8 @@ pub(crate) static OVERRIDES: [PairOverride; 6] = [
             "lower-literal",
             "lower-non-ascii",
             "lower-literal-only",
+            "lower-ascii",
+            "lower-ascii-where",
         ]),
         reason: "HANA's LOWER in a WHERE matched U+0131 and U+017F as i and s and not U+0130 \
                  or KELVIN SIGN as i and k, the reverse of DuckDB's lower (db-exec run \

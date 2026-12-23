@@ -73,6 +73,50 @@ mod pair_rules {
         );
         assert_eq!(average(&of(Engine::DuckDb, Engine::Hana), &tinyint()), None);
     }
+
+    /// The checked constructs follow the facts: DuckDB → HANA checks on HANA (`\z`,
+    /// `LIKE_REGEXPR`, a cast of `'x…'` that fails); HANA → DuckDB has no such failure on
+    /// record for DuckDB, so none is checked there.
+    #[test]
+    fn checked_constructs_follow_the_facts() {
+        let text = || {
+            both(NType::Text {
+                max_units: None,
+                fixed: false,
+            })
+        };
+        let duckdb_hana = of(Engine::DuckDb, Engine::Hana);
+        let check = duckdb_hana.text_check().expect("HANA checks text");
+        assert_eq!((check.regex, check.end), ("LIKE_REGEXPR", "\\z"));
+        assert_eq!(
+            duckdb_hana.checked_text_to_int(&text(), &int(32)),
+            Some(check)
+        );
+        assert_eq!(
+            duckdb_hana.checked_text_to_int(&text(), &int(64)),
+            Some(check)
+        );
+        assert_eq!(
+            duckdb_hana.checked_text_to_int(&both(int(32)), &int(32)),
+            None
+        );
+        assert_eq!(duckdb_hana.checked_text_order(&text()), Some(check));
+        assert_eq!(duckdb_hana.checked_text_order(&both(int(32))), None);
+        assert_eq!(duckdb_hana.checked_lower(), Some(check));
+        assert_eq!(duckdb_hana.checked_concat(), Some(5000));
+        assert_eq!(duckdb_hana.checked_division(), Some(1 << 53));
+        assert!(duckdb_hana.comma_groups_joins());
+        assert!(duckdb_hana.caller_casts_output());
+        let hana_duckdb = of(Engine::Hana, Engine::DuckDb);
+        assert_eq!(hana_duckdb.text_check(), None);
+        assert_eq!(hana_duckdb.checked_text_to_int(&text(), &int(32)), None);
+        assert_eq!(hana_duckdb.checked_lower(), None);
+        assert_eq!(hana_duckdb.checked_concat(), None);
+        assert_eq!(hana_duckdb.checked_division(), None);
+        assert!(!hana_duckdb.comma_groups_joins());
+        let native = pair(Engine::DuckDb, Engine::Hana, &views::NATIVE).expect("semantics");
+        assert!(!native.caller_casts_output());
+    }
 }
 
 /// The gaps HANA → DuckDB found in the walker and its stages (each test named after its gap),

@@ -1,0 +1,1 @@
+SELECT min(CAST(CASE WHEN ar1.analysis_id = 109 THEN ar1.stratum_1 ELSE NULL END AS INT)) AS minValue, max(CAST(CASE WHEN ar1.analysis_id = 109 THEN ar1.stratum_1 ELSE NULL END AS INT)) AS maxValue, 1 AS intervalSize FROM h.RESULTSDEID.achilles_results AS ar1 WHERE ar1.analysis_id = 109

@@ -5,6 +5,7 @@ use super::build::{
 use super::params::{case_mapped, has_parameter, upper_constant, upper_parameter};
 use super::scope::{Clause, Col, Found, Mode, Scope, Source};
 use super::select::{plain_agg, plain_star};
+use super::text_guard::text_type;
 use super::Result;
 use crate::ast::spelling;
 use crate::engine::label::{class, Class, Width};
@@ -62,6 +63,80 @@ impl Scope<'_, '_> {
             Expression::Column(c) => (Some(self.tr.key(&c.name.name)), Expression::Column(c)),
             e => (None, e),
         };
+        // Only where the caller casts each output column to the source's type of it (trex's
+        // view): natively the target's type of the literal is the column's, which no fact
+        // verifies to be the source's (HANA → DuckDB declines it, `literal-select-item`).
+        let literal = Some(unparen(&this)).filter(|_| self.tr.pair.caller_casts_output());
+        let typed = match literal {
+            Some(Expression::Literal(l)) => match l.as_ref() {
+                Literal::String(_) => Some(text_type()),
+                Literal::Number(n) if n.bytes().all(|b| b.is_ascii_digit()) => {
+                    Some(DataType::Int {
+                        length: None,
+                        integer_spelling: false,
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(to) = typed {
+            // A string literal or an integer literal (within what both engines read as
+            // written), cast to the source's type of it, so that the target does not type it
+            // by its length or value (see "Output columns").
+            let (e, op) = self.expr(this, Clause::Other)?;
+            let name = match (name, mode) {
+                (Some(name), _) => name,
+                (None, Mode::Cte) => {
+                    return self
+                        .tr
+                        .decline("WITH query column without a name (alias it)")
+                }
+                (None, _) => String::new(),
+            };
+            items.push((
+                cast(e, to),
+                Col {
+                    name,
+                    op,
+                    as_double: false,
+                },
+            ));
+            return Ok(());
+        }
+        if mode == Mode::Top && self.tr.pair.caller_casts_output() {
+            if let Some(inner) = self.decimal_output(&this) {
+                // See "Decimal output columns".
+                let (e, op) = self.expr(inner, Clause::Other)?;
+                let number = |n: &NType| matches!(n, NType::Int { .. } | NType::Float { bits: 64 });
+                let Operand::Typed(t) = &op else {
+                    return self
+                        .tr
+                        .decline(format_args!("CAST of {:?} to DECIMAL", class(&op)));
+                };
+                if !(number(&t.src) && number(&t.dst)) {
+                    return self
+                        .tr
+                        .decline(format_args!("CAST of {:?} to DECIMAL", class(&op)));
+                }
+                // Of no type the translation compares, orders or computes: the caller's cast
+                // makes it the source's decimal.
+                let op = Operand::Typed(Typed {
+                    src: NType::Opaque("DECIMAL".to_string()),
+                    dst: t.dst.clone(),
+                    cast_dst: None,
+                });
+                items.push((
+                    e,
+                    Col {
+                        name: name.unwrap_or_default(),
+                        op,
+                        as_double: false,
+                    },
+                ));
+                return Ok(());
+            }
+        }
         if matches!(unparen(&this), Expression::Literal(_) | Expression::Null(_)) {
             // The engines' types of a bare literal differ (and HANA has no NULL type).
             return self.tr.decline("literal or NULL as a select-list item");
@@ -468,9 +543,15 @@ impl Scope<'_, '_> {
             return self.parameter_key();
         }
         let (this, op) = self.expr(ord.this, clause)?;
-        if !self.tr.pair.orders(&op).agrees() {
+        let pair = self.tr.pair;
+        let this = if pair.orders(&op).agrees() {
+            this
+        } else if let Some(check) = pair.checked_text_order(&op) {
+            // Text that orders alike where it is printable ASCII (see "Text order").
+            self.tr.ascii_order_key(&check, this)
+        } else {
             return self.tr.decline(format_args!("ORDER BY {:?}", class(&op)));
-        }
+        };
         // The source's default `NULL` order, always written (`Rewrite::NullsExplicit` where the
         // engines' defaults differ).
         let nulls = &self.tr.pair.from.nulls;
@@ -940,11 +1021,29 @@ impl Scope<'_, '_> {
                         matches!(n, NType::Int { .. } | NType::Float { bits: 64 })
                     })
                 };
-                let (left, l) = self.arg(op.left, clause, "/", numeric)?;
-                let (right, r) = self.arg(op.right, clause, "/", numeric)?;
-                match quotient(self.tr.pair, &l, &r, positive_integer(&right)) {
-                    Ok(result) => Ok((E::Div(Box::new(BinaryOp::new(left, right))), result)),
-                    Err(message) => self.tr.declined(message),
+                let literal = numeric_literal(&op.right)
+                    || matches!(unparen(&op.right), E::Neg(n) if numeric_literal(&n.this));
+                if literal {
+                    let (left, l) = self.arg(op.left, clause, "/", numeric)?;
+                    let (right, r) = self.arg(op.right, clause, "/", numeric)?;
+                    return match quotient(self.tr.pair, &l, &r, positive_integer(&right)) {
+                        Ok(result) => Ok((E::Div(Box::new(BinaryOp::new(left, right))), result)),
+                        Err(message) => self.tr.declined(message),
+                    };
+                }
+                // A divisor that is not a literal: as written where the pair's rule agrees,
+                // else checked (see "Division").
+                let plain = self
+                    .arg(op.left.clone(), clause, "/", numeric)
+                    .and_then(|l| Ok((l, self.arg(op.right.clone(), clause, "/", numeric)?)));
+                if let Ok(((left, l), (right, r))) = plain {
+                    if let Ok(result) = quotient(self.tr.pair, &l, &r, false) {
+                        return Ok((E::Div(Box::new(BinaryOp::new(left, right))), result));
+                    }
+                }
+                match self.checked_division(op.left, op.right, clause)? {
+                    Some(quotient) => Ok(quotient),
+                    None => self.tr.declined(self.tr.pair.divide_message()),
                 }
             }
             E::Neg(op) => {
@@ -1053,7 +1152,14 @@ impl Scope<'_, '_> {
             )),
             E::Function(f) => self.function(*f, clause),
             E::Upper(_) => self.case_mapping(FnId::Upper),
-            E::Lower(_) => self.case_mapping(FnId::Lower),
+            E::Lower(f) => {
+                // Checked: of printable ASCII text only (see "Case mapping").
+                let Some(check) = self.tr.pair.checked_lower() else {
+                    return self.case_mapping(FnId::Lower);
+                };
+                let s = self.text(f.this, clause, "lower")?;
+                Ok((self.tr.ascii_lower(&check, s), both(text())))
+            }
             E::Parameter(p) => self.tr.parameter(&p),
             E::Placeholder(_) => self.tr.decline(format_args!(
                 "? parameter ({} numbers it by its place in the text; use $n)",
@@ -1170,6 +1276,24 @@ impl Scope<'_, '_> {
             // Already text on the source (a target temporal as ISO text): no cast, and the
             // operand stays, as the target still holds the column's own type.
             return Ok((this, from));
+        }
+        if let Some(int) = to.as_ref().filter(|t| matches!(t, NType::Int { .. })) {
+            // Exact for canonical integer text, the target's failure otherwise (see "Text to
+            // integer"). A type in the source's own spelling is written as its common type.
+            let int_written = match own {
+                Some(_) => written_type(int),
+                None => Some(c.to.clone()),
+            };
+            if let (Some(check), Some(int_written)) =
+                (self.tr.pair.checked_text_to_int(&from, int), int_written)
+            {
+                if let Some(e) = self
+                    .tr
+                    .text_to_integer(&check, this.clone(), int, int_written)
+                {
+                    return Ok((e, both(int.clone())));
+                }
+            }
         }
         let written = to
             .filter(|to| self.tr.pair.cast(&from, to).agrees())
@@ -1356,6 +1480,9 @@ impl Scope<'_, '_> {
         if id == Some(FnId::RegexpMatch) && matches!(count, 2 | 3) {
             return self.regexp_matches(f.args, clause, &name);
         }
+        if id == Some(FnId::Concat) && count >= 1 {
+            return self.concat(f.args, clause, &name);
+        }
         let mut args = f.args.into_iter();
         let mut next = || args.next().expect("argument count checked");
         let (args, op) = match (id, count) {
@@ -1389,6 +1516,67 @@ impl Scope<'_, '_> {
             ))),
             op,
         ))
+    }
+}
+
+impl Scope<'_, '_> {
+    /// `x` of an output column `CAST(x AS DECIMAL…)`, or `round(CAST(x AS DECIMAL(p, s)), k)`
+    /// with an integer literal `k` of at least `s` (which leaves the value and type as they
+    /// are; the source's `round`, `FnId::Round`); None for anything else. A `DECIMAL` without
+    /// a width is the source's (`EngineSemantics::column_type`).
+    fn decimal_output(&self, e: &Expression) -> Option<Expression> {
+        let round = |name: &str| {
+            let k = self.tr.key(name);
+            self.tr
+                .pair
+                .from
+                .functions
+                .iter()
+                .any(|f| f.id == FnId::Round && f.names.iter().any(|n| *n == k))
+        };
+        let (c, digits) = match unparen(e) {
+            Expression::Cast(c) => (c, None),
+            Expression::Function(f)
+                if round(&f.name)
+                    && f.args.len() == 2
+                    && !f.quoted
+                    && f.qualified_name.is_empty()
+                    && !f.distinct =>
+            {
+                let Expression::Cast(c) = unparen(&f.args[0]) else {
+                    return None;
+                };
+                let Expression::Literal(l) = unparen(&f.args[1]) else {
+                    return None;
+                };
+                let Literal::Number(k) = l.as_ref() else {
+                    return None;
+                };
+                (c, Some(k.parse::<u32>().ok()?))
+            }
+            _ => return None,
+        };
+        if c.format.is_some() || c.default.is_some() {
+            return None;
+        }
+        let scale = match &c.to {
+            DataType::Decimal {
+                precision: None,
+                scale: None,
+            } => match (self.tr.pair.from.column_type)("DECIMAL") {
+                NType::Decimal { scale, .. } => u32::from(scale?),
+                _ => return None,
+            },
+            DataType::Decimal {
+                precision: Some(_),
+                scale,
+            } => scale.unwrap_or(0),
+            _ => return None,
+        };
+        if digits.is_some_and(|k| k < scale) {
+            return None;
+        }
+        Some(c.this.clone())
     }
 }
 

@@ -35,8 +35,9 @@
 //! ## Allow-list
 //!
 //! - One `SELECT` [`DISTINCT`], with a `WITH` (not recursive) at the top: `FROM` with catalog
-//!   tables, `WITH` names and subqueries with an alias (derived tables), either a comma list
-//!   or a chain of `CROSS`, `INNER`, `LEFT` and `FULL` joins (see "Joins"), `WHERE`,
+//!   tables, `WITH` names and subqueries with an alias (derived tables), a comma list, a chain
+//!   of `CROSS`, `INNER`, `LEFT` and `FULL` joins, or a comma list of such chains (see
+//!   "Joins"), `WHERE`,
 //!   `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT n [OFFSET m]` (integer literals). An `ORDER BY`
 //!   without `LIMIT` in a `WITH` query or derived table: see "Inner order". `IN` and `EXISTS`
 //!   subqueries: no `ORDER BY` or `LIMIT`.
@@ -49,15 +50,22 @@
 //!   of its columns kept), in a scope of its own: DuckDB lets it read the tables to its left
 //!   (a lateral join), and a name it does not find among its own tables is unsupported.
 //! - Select items: `*`, `t.*`, columns and expressions of a known class other than a
-//!   predicate or a decimal; not a bare literal or `NULL`. A `WITH` query names each computed
-//!   item with an alias.
+//!   predicate or a decimal; an ASCII string literal, written `CAST('…' AS NVARCHAR(5000))`,
+//!   and an integer literal, written `CAST(n AS INTEGER)` (DuckDB's `VARCHAR` and `INTEGER`;
+//!   the cast keeps HANA from typing the literal by its length or value; only where the
+//!   caller casts each output column to the source's type, `Pair::caller_casts_output`, so
+//!   HANA → DuckDB declines it); not `NULL` or a decimal literal; at the top, a `CAST` to
+//!   `DECIMAL` (see "Decimal output columns"). A `WITH` query names each computed item with
+//!   an alias.
 //! - Operands: columns; ASCII string literals (HANA reads a quoted literal as `VARCHAR`; no
 //!   `N'…'`); integer literals within `INTEGER`; decimal literals
 //!   of at most 18 digits; `DATE 'yyyy-mm-dd'`; `NULL`; parentheses; parameters `$n` of text and
 //!   integer types (see "Parameters").
 //! - `+`, `-`, `*` on integers (an integer result) or on `DOUBLE` and 32-bit integers (a
 //!   `DOUBLE`); unary `-` on integers and numeric literals; `/` of an integer by an integer
-//!   literal of at least 1 (a `DOUBLE`, both sides cast to `DOUBLE`). HANA returns no -0.0: it
+//!   literal of at least 1 (a `DOUBLE`, both sides cast to `DOUBLE`), and of an integer, or an
+//!   integral decimal literal times an integer, by another integer (see "Division"). HANA
+//!   returns no -0.0: it
 //!   gives 0.0 where DuckDB gives -0.0 (`-x`, `x * y` and `x / y` of a zero and a negative), so
 //!   a `DOUBLE` is negated, multiplied (but by an integer literal of at least 1) or divided
 //!   only where its result cannot be -0.0 on DuckDB.
@@ -66,8 +74,8 @@
 //!   `ESCAPE`; `_` is one code point on DuckDB, maybe one UTF-16 unit on HANA; whether either
 //!   engine reads `\` as a default escape is unverified),
 //!   `IS [NOT] NULL` (not of a predicate), `regexp_matches` of text (see "Regular
-//!   expressions"), `upper(s)` compared with upper-case ASCII constants (see "Case
-//!   mapping"), `AND`, `OR`, `NOT`.
+//!   expressions"), `upper(s)` compared with upper-case ASCII constants and `lower(s)` of
+//!   printable ASCII text (see "Case mapping"), `AND`, `OR`, `NOT`.
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
@@ -79,20 +87,22 @@
 //!   it (it averages `BIGINT` in `long double`, and sums floating point in an order of its own,
 //!   so those are unsupported).
 //! - Window functions: see "Windows".
-//! - On text: `trim(s)` (spaces).
+//! - On text: `trim(s)` (spaces); `concat(…)` of text and integers (see "concat").
 //! - On a DuckDB `DATE`: `year`, `month`, `day` (a `BIGINT`), `date_trunc('year' | 'month' |
 //!   'day', d)` (see above),
 //!   `date_diff('day' | 'month' | 'year', a, b)` (a `BIGINT`).
 //! - `CAST` / `::` to `VARCHAR`: of text and of HANA temporal columns (already `VARCHAR` on
 //!   DuckDB) no cast is written; of integers and a DuckDB `DATE` (short text)
 //!   `NVARCHAR(5000)`; to `SMALLINT`, `INTEGER`, `BIGINT`
-//!   from integers; to `DOUBLE` from integers, `DOUBLE` and `REAL`; to `DATE` from a HANA
+//!   from integers, and from text (see "Text to integer"); to `DOUBLE` from integers, `DOUBLE` and `REAL`; to `DATE` from a HANA
 //!   `DATE`, `SECONDDATE` or `TIMESTAMP` column, a DuckDB `DATE` or a `'yyyy-mm-dd'` literal.
 //!
-//! Not on it, among others: `lower`, `upper` as a value (DuckDB's `upper('ß')` is `'ẞ'`),
+//! Not on it, among others: `upper` as a value (DuckDB's `upper('ß')` is `'ẞ'`), `lower` of
+//! other than printable ASCII,
 //! `ILIKE`,
 //! `length` and `substring` (characters outside the BMP may count differently), `||` and
-//! `replace` (HANA's behaviour past 5000 characters is unverified), `current_date` (DuckDB's
+//! `replace` (HANA's behaviour past 5000 characters is unverified; `concat` checks the
+//! length), `current_date` (DuckDB's
 //! is in the session's time zone), list, struct and map values, `regexp_*` other than
 //! `regexp_matches`, `strftime`, `QUALIFY`, `USING SAMPLE`, table functions such as `read_csv`,
 //! set operations, window functions other than those under "Windows", aggregates with `FILTER`
@@ -102,6 +112,19 @@
 //! equal).
 //!
 //! ## Joins
+//!
+//! DuckDB binds a comma looser than `JOIN`: `FROM a, b JOIN c ON …` is `a` crossed with
+//! `b JOIN c`, and each comma item with the joins after it is one group, the groups crossed.
+//! (DuckDB reads a table of an earlier group in an `ON` as a lateral reference; with
+//! `a = {1, 2}`, `b = {1}`, `c = {1, 3}`, `FROM a, b FULL JOIN c ON b.y = c.z` gives four
+//! rows, and `FROM a, b LEFT JOIN c ON a.x = c.z` fails: "Non-inner join on correlated
+//! columns not supported".) The groups are written as one chain, each group after the first
+//! from a `CROSS JOIN` (`FROM a CROSS JOIN b INNER JOIN c ON …`), which HANA evaluates left to
+//! right: `(a × b) ⋈ c` equals `a × (b ⋈ c)` for an inner join and a left join on `b` and `c`
+//! only (each row of `a × b` is matched or extended as the row of `b` is), so a join after a
+//! comma is not `FULL` (`(a × b) FULL JOIN c` extends an unmatched `c` once, not once for each
+//! row of `a`) and its `ON` reads only the tables of its own group (and of the queries
+//! around). The pair's rule: `Pair::comma_groups_joins`, from the source's `comma_join`.
 //!
 //! `[INNER] JOIN … ON`, `LEFT [OUTER] JOIN … ON`, `FULL [OUTER] JOIN … ON` (written
 //! `FULL OUTER JOIN`) and `CROSS JOIN`, the `ON` a condition under the class rules above. A
@@ -136,8 +159,8 @@
 //!
 //! DuckDB maps case one code point at a time (utf8proc's simple mapping: `upper('ß')` is
 //! `'ẞ'`, the ligatures stay); HANA maps UTF-16 text, and its mapping beyond ASCII is not
-//! DuckDB's, so `upper` and `lower` are never values (select items, operands, `GROUP BY`,
-//! `ORDER BY`, `LIKE`, `<`, …). `upper(s)` of text `s` is accepted in a comparison with a
+//! DuckDB's, so `upper` is never a value (select items, operands, `GROUP BY`, `ORDER BY`,
+//! `LIKE`, `<`, …), and `lower` only of printable ASCII (below). `upper(s)` of text `s` is accepted in a comparison with a
 //! constant only: `=` or `<>` against an ASCII string literal without a lower-case letter
 //! (`a` to `z`) or `upper` of an ASCII string literal, either side, and `upper(s) [NOT] IN
 //! (…)` of such constants, written as it is (HANA's `UPPER`). The constant has no lower-case
@@ -174,12 +197,32 @@
 //!
 //! HANA → DuckDB reads HANA's `UPPER` and `LOWER` alike, by the pair's own overrides
 //! (`hana-to-duckdb-upper-ascii-constant`, `hana-to-duckdb-lower`): the facts above are about
-//! both engines' mappings of the same text, whichever is the source.
+//! both engines' mappings of the same text, whichever is the source. There `lower` stays
+//! declined (`hana-to-duckdb-lower`): DuckDB fails on no value a check builds (its `checks`),
+//! so the checked `lower` below is DuckDB → HANA's only.
 //!
-//! `lower` is declined. Observed on HANA Express (db-exec run 50822841778, table `cm` made by
-//! a plain `CREATE TABLE`): `LOWER(s) IN (…)` in a `WHERE` matched U+0131 and U+017F as `i`
-//! and `s` and did not match U+0130 or KELVIN SIGN as `i` and `k`, the reverse of DuckDB's
-//! `lower`; a select-list `CASE WHEN LOWER(s) = …` over the same rows agreed with DuckDB.
+//! `lower` of other than ASCII text differs. Observed on HANA Express (db-exec run 50822841778,
+//! table `cm` made by a plain `CREATE TABLE`): `LOWER(s) IN (…)` in a `WHERE` matched U+0131
+//! and U+017F as `i` and `s` and did not match U+0130 or KELVIN SIGN as `i` and `k`, the
+//! reverse of DuckDB's `lower`; a select-list `CASE WHEN LOWER(s) = …` over the same rows
+//! agreed with DuckDB. So `lower(s)` of text `s` is a value (of any use text has) only where
+//! `s` is printable ASCII (`' '` to `'~'`), which both map alike (`A`–`Z` to `a`–`z`, the rest
+//! as it is), and a HANA error elsewhere:
+//!
+//! ```sql
+//! CASE WHEN s LIKE_REGEXPR '^[ -~]*\z' THEN LOWER(s)
+//!   WHEN s IS NOT NULL THEN CAST(CAST(CONCAT('x', s) AS INTEGER) AS NVARCHAR(5000))
+//! END
+//! ```
+//!
+//! `NULL` stays `NULL`. The error is a cast of a text that is no number (`'x…'`, `[339]
+//! invalid number`), of a value, so that HANA cannot fold it to a constant and fail every
+//! statement. `\z` is the end of the text in PCRE (`$` would also match before a final
+//! newline). Should HANA read `\z` otherwise, the pattern matches nothing and every non-`NULL`
+//! `s` fails: a fallback to DuckDB, never a different value. The same check, the same error,
+//! is the "Text order" key below. The pair's rule: `Pair::checked_lower`, from the
+//! `hana-lower` override (`Condition::PrintableAsciiChecked`), both engines' `ascii_case` and
+//! the target's `checks` and `end_of_text`.
 //!
 //! ## Parameters
 //!
@@ -321,6 +364,101 @@
 //! expression, or no alias in `GROUP BY`, or fails on a bare `ORDER BY` name that a column
 //! of `*` also has.
 //!
+//! ## Text to integer
+//!
+//! DuckDB's `CAST(s AS INTEGER)` of text reads much that is no canonical integer (DuckDB
+//! 1.5.3): `' 12'`, `'12 '`, `'12\n'` and `'\n12'` (whitespace), `'+12'`, `'012'` and `'-0'`
+//! as 12, 12 and 0, `'1.5'` as 2, `'1.4'` as 1 and `'2.5'` as 3 (rounded), `'1e2'` as
+//! 100, `'1_000'` as 1000, `'0x10'` as 16; `''`, `'12a'`, fullwidth digits and values out of
+//! range fail (`Conversion Error`); `NULL` is `NULL`. `BIGINT` and `SMALLINT` alike, with their
+//! own range. HANA's reading of those is not DuckDB's (or unverified), so the translation
+//! casts only canonical text, an optional `-` and digits without a leading zero (or `0`)
+//! within the type's range, and makes every other non-`NULL` text a HANA error:
+//!
+//! ```sql
+//! CAST(CASE
+//!   WHEN s LIKE_REGEXPR '^(0|-?[1-9][0-9]{0,8})\z' THEN s
+//!   WHEN s LIKE_REGEXPR '^[1-9][0-9]{9}\z' AND s <= '2147483647' THEN s
+//!   WHEN s LIKE_REGEXPR '^-[1-9][0-9]{9}\z' AND s <= '-2147483648' THEN s
+//!   WHEN s IS NOT NULL THEN CONCAT(s, 'x')
+//! END AS INTEGER)
+//! ```
+//!
+//! A canonical text is the same integer on both. Of ten digits (the bound's length), text
+//! order is number order, as the texts are ASCII digits of one length (after one `-`, the
+//! larger magnitude is the larger text, so `s <= '-2147483648'` bounds a negative). Any other
+//! text becomes a text ending in `x`, which no engine reads as a number: HANA fails
+//! (`[339] invalid number`) and the statement runs on DuckDB, which either fails as well or
+//! reads it otherwise. Where `s` is a searched `CASE`, the check is written at each of its
+//! results that is not `NULL` (`CAST(CASE WHEN a = 406 THEN <check of stratum_2> ELSE NULL
+//! END AS INTEGER)`, WebAPI's shape): the same value, as the check of `NULL` is `NULL`. `\z`:
+//! see "Case mapping". The pair's rule: `Pair::checked_text_to_int`, from both engines'
+//! `text_to_int` and the target's `checks` and `end_of_text`.
+//!
+//! ## Text order
+//!
+//! A text `ORDER BY` key (of a query or a window) is ordered alike where it is printable
+//! ASCII, which DuckDB (UTF-8 bytes) and HANA (UTF-16 code units) both order by code point.
+//! The key is written as `lower` is (see "Case mapping"), the value itself in place of
+//! `LOWER(s)`: other text fails on HANA. `NULL` keeps its place (`NULLS LAST`/`FIRST`). The
+//! pair's rule: `Pair::checked_text_order`.
+//!
+//! ## concat
+//!
+//! DuckDB's `concat(a, b, …)` skips `NULL` arguments (all `NULL`: `''`), and reads an integer
+//! as its text. It is written
+//!
+//! ```sql
+//! CASE WHEN LENGTH(COALESCE(a, '')) + LENGTH(COALESCE(b, '')) + … <= 5000
+//!   THEN COALESCE(a, '') || COALESCE(b, '') || …
+//!   ELSE CAST(CAST(CONCAT('x', COALESCE(a, '')) AS INTEGER) AS NVARCHAR(5000))
+//! END
+//! ```
+//!
+//! for text and integer arguments (an integer as `CAST(i AS NVARCHAR(5000))`, the canonical
+//! text on both, as for `CAST`), a `NULL` literal left out, a `concat` argument read as its
+//! own arguments (it is never `NULL`, so `concat(concat(a, b), c)` is `concat(a, b, c)`).
+//! HANA's `''` is the empty text, not `NULL`. What HANA does with a concatenation past 5000
+//! characters (its longest `NVARCHAR`) is not verified, so a longer result, counted by HANA's
+//! `LENGTH` in HANA's own units, is a HANA error. Arguments of other classes (temporal text,
+//! `DOUBLE`, …) are unsupported: their text differs. The pair's rule: `Pair::checked_concat`,
+//! from the source's `concat` fact (`Edge::NullSkipped`) and the target's `concat_units`.
+//!
+//! ## Division
+//!
+//! DuckDB's `/` of integers, or of a `DECIMAL` and an integer, is a `DOUBLE`: both sides are
+//! converted to `DOUBLE` and divided. For `n / d`, `n` an integer or an integral decimal
+//! literal times one (`1.0 * x`, `100.0 * x`: DuckDB's `DECIMAL` product, the integer
+//! `100 * x`), and `d` an integer, the translation writes
+//!
+//! ```sql
+//! CASE WHEN n IS NULL OR d IS NULL THEN NULL
+//!   WHEN n >= -2^53 AND n <= 2^53 AND d >= 1 AND d <= 2^53
+//!     THEN CAST(n AS DOUBLE) / CAST(d AS DOUBLE)
+//!   ELSE CAST(CAST(CONCAT('x', CAST(d AS NVARCHAR(5000))) AS INTEGER) AS DOUBLE)
+//! END
+//! ```
+//!
+//! (`n` as `CAST(x AS BIGINT) * 100` on HANA, which fails past `BIGINT` where DuckDB does
+//! not). Within ±2^53 every integer is a `DOUBLE` exactly, on both engines: DuckDB converts
+//! an integral `DECIMAL` exactly there (checked over 4 million values of every magnitude;
+//! past 2^53 its conversion of a negative `DECIMAL` is not correctly rounded), so both divide
+//! the same two `DOUBLE`s, correctly rounded. `d >= 1` leaves out what differs: a zero `n` by
+//! a negative `d` is -0.0 on DuckDB (0.0 on HANA), and DuckDB's `x / 0` is infinite (DuckDB
+//! 1.5.3) where HANA fails. Those, and values past 2^53, are a HANA error. The pair's rule:
+//! `Pair::checked_division`, from the source's `int_div` and both engines' `ieee_double`.
+//!
+//! ## Decimal output columns
+//!
+//! A top-level select item `CAST(x AS DECIMAL(p, s))` (`NUMERIC` alike; DuckDB's `DECIMAL`
+//! without arguments is `DECIMAL(18, 3)`), or `round` of one to `k >= s` digits (which keeps
+//! its value and type: `round(CAST(… AS NUMERIC), 5)` is `DECIMAL(18, 3)`), of a `DOUBLE` or
+//! integer `x`, is written as `x` alone: the caller casts each output column to DuckDB's type
+//! of it (see "Output columns"), and that cast is the same DuckDB conversion of the same
+//! value, rounding included. Its column is of no class the translation compares or orders: it
+//! is not under `DISTINCT`, nor an `ORDER BY` key through its alias. The pair's rule:
+//! `Pair::caller_casts_output`, from the view (`View::source_casts_output`).
+//!
 //! ## Output columns
 //!
 //! The top-level select list is aliased `"c1"` … `"cN"`, `*` and `t.*` expanded from the
@@ -339,11 +477,14 @@
 
 mod build;
 mod calls;
+mod concat;
+mod division;
 mod expr;
 mod params;
 pub(crate) mod regex;
 mod scope;
 mod select;
+mod text_guard;
 mod window;
 
 #[cfg(test)]

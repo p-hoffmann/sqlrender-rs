@@ -12,7 +12,7 @@
 ]
 
 [duckdb_to_hana]
-"DuckDB ORDER BY Text" = [
+"DuckDB ORDER BY of a WITH query or derived table on other than its output columns" = [
   "hana-0004", "hana-0005",
 ]
 "DuckDB SELECT without FROM" = [
