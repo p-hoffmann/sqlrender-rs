@@ -239,7 +239,6 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         min_max_bool: false,
         full_join_any_condition: true,
         comma_join: CommaJoin::Unverified,
-        grouped_count_distinct: true,
     },
     params: ParamSyntax {
         dollar: false,

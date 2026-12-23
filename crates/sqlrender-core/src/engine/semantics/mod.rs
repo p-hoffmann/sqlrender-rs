@@ -486,9 +486,6 @@ pub struct QueryRules {
     pub full_join_any_condition: bool,
     /// How `FROM a, b JOIN c ON …` groups its tables.
     pub comma_join: CommaJoin,
-    /// Whether a grouped query with a `count(DISTINCT …)` runs (probe
-    /// `derived-distinct-basequery`): Oracle Free ends the session with a run-time error on it.
-    pub grouped_count_distinct: bool,
 }
 
 /// How a `FROM` mixing a comma list and `JOIN` groups its tables.
