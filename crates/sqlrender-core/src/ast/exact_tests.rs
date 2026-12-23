@@ -844,6 +844,27 @@ mod gaps {
         }
     }
 
+    /// Oracle's `DATE` holds a time of day (`column_type("DATE")` is a timestamp), and reads
+    /// `CAST('2020-01-15' AS DATE)` by the session's date format: DuckDB → Oracle declines the
+    /// literal's cast, naming why; DuckDB → DuckDB and DuckDB → PostgreSQL read it as before.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_date_cast() {
+        let sql =
+            "SELECT count(*) AS n FROM cdm.events WHERE CAST('2020-01-15' AS DATE) IS NOT NULL";
+        declined(
+            Engine::DuckDb,
+            Engine::Oracle,
+            sql,
+            "DuckDB CAST to DATE (Oracle's DATE holds a time of day)",
+        );
+        let opts = options(ParamStyle::Dollar);
+        for to in [Engine::DuckDb, Engine::PostgreSql] {
+            super::super::translate(sql, &plan_of(Engine::DuckDb, to), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+    }
+
     /// SQL Server's `COUNT` and `YEAR` are `INT`, DuckDB's `BIGINT`, and SQL Server computes an
     /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
     /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them

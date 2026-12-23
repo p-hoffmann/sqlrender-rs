@@ -1278,8 +1278,11 @@ impl Scope<'_, '_> {
             return self.tr.decline("CAST with a format or default");
         }
         // A `'yyyy-mm-dd'` literal as a DATE reads alike on both (`Pair::cast` does not see
-        // literals).
+        // literals), where each engine's `DATE` is a date (`Pair::date_cast`).
         if c.to == DataType::Date {
+            if let Err(m) = self.tr.pair.date_cast() {
+                return self.tr.declined(m);
+            }
             if let Expression::Literal(l) = &c.this {
                 if matches!(l.as_ref(), Literal::String(s) if is_date(s)) {
                     return Ok((cast(c.this, DataType::Date), both(NType::Date)));

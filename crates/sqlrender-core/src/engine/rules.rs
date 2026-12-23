@@ -1042,6 +1042,25 @@ impl Pair {
         }
     }
 
+    /// A `CAST` to `DATE`: both engines' `DATE` is a date (`column_type("DATE")`); else why
+    /// not. Oracle's holds a time of day: as the target, `CAST('yyyy-mm-dd' AS DATE)` reads the
+    /// text by the session's date format (and gives a timestamp); as the source, its
+    /// `CAST(x AS DATE)` keeps the time a date drops.
+    pub(crate) fn date_cast(&self) -> Result<(), String> {
+        for s in [self.from, self.to] {
+            let what = match (s.column_type)("DATE") {
+                NType::Date => continue,
+                NType::Timestamp { .. } => "holds a time of day",
+                _ => "is not a date",
+            };
+            return Err(format!(
+                "{} CAST to DATE ({}'s DATE {what})",
+                self.from.display, s.display
+            ));
+        }
+        Ok(())
+    }
+
     /// A text value (a column, a parameter, `''`): where one engine reads the empty text as
     /// `NULL` and the other keeps it (`TextSemantics::empty_is_null`), a text that is `''` on
     /// one engine is `NULL` on the other, so no text value translates; else `Ok`.
