@@ -632,7 +632,8 @@ fn translate_from_routes_by_profile_table() {
         [
             TargetDialect::Hana,
             TargetDialect::PostgreSql,
-            TargetDialect::SqlServer
+            TargetDialect::SqlServer,
+            TargetDialect::Oracle
         ]
     );
     assert_eq!(SourceDialect::SqlServer.targets(), supported_dialects());

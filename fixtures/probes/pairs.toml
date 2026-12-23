@@ -53,6 +53,19 @@ to = "duckdb"
 mode = "exact"
 topology = "native"
 
+[[pair]]
+from = "duckdb"
+to = "oracle"
+mode = "exact"
+topology = "native"
+
+[[pair]]
+from = "oracle"
+to = "duckdb"
+mode = "exact"
+topology = "native"
+
 [skip_tables]
 postgresql = ["types"]
 sqlserver = ["types"]
+oracle = ["types"]

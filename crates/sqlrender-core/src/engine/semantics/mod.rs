@@ -1,6 +1,6 @@
 //! What each engine's SQL means, as data: one [`EngineSemantics`] per engine whose facts the
-//! probes pin ([`DUCKDB`], [`HANA`], [`POSTGRESQL`], [`SQLSERVER`]). A pair's `Exact` rules are
-//! derived from the two entries;
+//! probes pin ([`DUCKDB`], [`HANA`], [`POSTGRESQL`], [`SQLSERVER`], [`ORACLE`]). A pair's `Exact`
+//! rules are derived from the two entries;
 //! a fact no probe confirms is `Unverified`, and a construct that depends on it declines.
 //!
 //! Each entry's documentation names, for every fact, the probes (in
@@ -10,11 +10,13 @@
 
 mod duckdb;
 mod hana;
+mod oracle;
 mod postgresql;
 mod sqlserver;
 
 pub(crate) use duckdb::DUCKDB;
 pub(crate) use hana::HANA;
+pub(crate) use oracle::ORACLE;
 pub(crate) use postgresql::POSTGRESQL;
 pub(crate) use sqlserver::SQLSERVER;
 
@@ -747,7 +749,7 @@ mod tests {
 
     #[test]
     fn entries_are_consistent() {
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER] {
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
             let mut ids = HashSet::new();
             let mut names = HashSet::new();
             for f in s.functions {
@@ -773,7 +775,7 @@ mod tests {
             }
         );
         assert_eq!(DUCKDB.engine, Engine::DuckDb);
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER] {
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
             assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
             assert_eq!(
                 s.numeric.float_to_int,
@@ -785,7 +787,8 @@ mod tests {
         assert_eq!(HANA.engine, Engine::Hana);
         assert_eq!(POSTGRESQL.engine, Engine::PostgreSql);
         assert_eq!(SQLSERVER.engine, Engine::SqlServer);
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER] {
+        assert_eq!(ORACLE.engine, Engine::Oracle);
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
             for name in s.types {
                 assert!(
                     !matches!((s.column_type)(name), NType::Opaque(_)),
@@ -1024,5 +1027,74 @@ mod tests {
         assert_eq!(SQLSERVER.numeric.int_div, IntDivision::Truncating);
         assert!(SQLSERVER.nulls.asc_first && !SQLSERVER.nulls.desc_first);
         assert!(!SQLSERVER.nulls.nulls_clause);
+    }
+
+    #[test]
+    fn oracle_column_types() {
+        let t = ORACLE.column_type;
+        let decimal = |p: Option<u8>, s: Option<u8>| NType::Decimal {
+            precision: p,
+            scale: s,
+        };
+        // Every number but a binary float is a NUMBER, a decimal.
+        assert_eq!(t("NUMBER(9,0)"), decimal(Some(9), Some(0)));
+        assert_eq!(t("number(10, 2)"), decimal(Some(10), Some(2)));
+        assert_eq!(t("NUMBER(18)"), decimal(Some(18), Some(0)));
+        assert_eq!(t("NUMBER(*,0)"), decimal(None, Some(0)));
+        assert_eq!(t("NUMBER"), decimal(None, None));
+        assert_eq!(t("INTEGER"), decimal(Some(38), Some(0)));
+        assert_eq!(t("NUMBER(39,0)"), NType::Opaque("NUMBER(39,0)".into()));
+        assert_eq!(t("NUMBER(2,-3)"), NType::Opaque("NUMBER(2,-3)".into()));
+        assert_eq!(t("BINARY_DOUBLE"), NType::Float { bits: 64 });
+        assert_eq!(t("BINARY_FLOAT"), NType::Float { bits: 32 });
+        // FLOAT and DOUBLE PRECISION are decimal floats (FLOAT(126)).
+        assert_eq!(t("FLOAT"), NType::Opaque("FLOAT".into()));
+        assert_eq!(
+            t("DOUBLE PRECISION"),
+            NType::Opaque("DOUBLE PRECISION".into())
+        );
+        let text = NType::Text {
+            max_units: None,
+            fixed: false,
+        };
+        assert_eq!(t("VARCHAR2(50)"), text);
+        assert_eq!(t("varchar2(50 char)"), text);
+        assert_eq!(t("NVARCHAR2(10)"), text);
+        assert_eq!(
+            t("CHAR(3 BYTE)"),
+            NType::Text {
+                max_units: Some(3),
+                fixed: true
+            }
+        );
+        // DATE holds a time of day.
+        assert_eq!(t("DATE"), NType::Timestamp { frac_digits: 0 });
+        assert_eq!(t("TIMESTAMP(6)"), NType::Timestamp { frac_digits: 6 });
+        assert_eq!(t("TIMESTAMP"), NType::Timestamp { frac_digits: 6 });
+        assert_eq!(
+            t("TIMESTAMP(6) WITH TIME ZONE"),
+            NType::Opaque("TIMESTAMP(6) WITH TIME ZONE".into())
+        );
+        assert_eq!(t("BOOLEAN"), NType::Opaque("BOOLEAN".into()));
+        assert!(ORACLE.types.is_empty());
+        let ora = ORACLE.coerce;
+        let int = |bits| NType::Int { bits, signed: true };
+        assert_eq!(ora(&int(32), &int(64)), Some(int(64)));
+        assert_eq!(
+            ora(&decimal(Some(9), Some(0)), &int(32)),
+            Some(decimal(Some(10), Some(0)))
+        );
+        assert_eq!(
+            ora(&decimal(Some(9), Some(0)), &NType::Float { bits: 64 }),
+            None
+        );
+        let ts = NType::Timestamp { frac_digits: 6 };
+        assert_eq!(ora(&NType::Timestamp { frac_digits: 0 }, &ts), Some(ts));
+        assert_eq!(ora(&NType::Date, &NType::Date), None);
+        assert_eq!(ORACLE.numeric.int_div, IntDivision::ToDecimal);
+        assert!(!ORACLE.nulls.asc_first && ORACLE.nulls.desc_first);
+        assert!(ORACLE.nulls.nulls_clause);
+        assert_eq!(ORACLE.identifiers.unquoted, Fold::Upper);
+        assert_eq!(ORACLE.identifiers.quoted, Match::Exact);
     }
 }
