@@ -1274,6 +1274,18 @@ impl Scope<'_, '_> {
             }
         }
         let (this, from) = self.operand(c.this, clause)?;
+        // A common text type is the whole text only where the source's cast keeps it
+        // (`Pair::source_text_cast`): a length, or none, may cut it on the source.
+        let text_length = match &c.to {
+            DataType::VarChar { length, .. } | DataType::String { length } => Some(*length),
+            DataType::Text => Some(None),
+            _ => None,
+        };
+        if let Some(length) = text_length {
+            if let Err(m) = self.tr.pair.source_text_cast(length) {
+                return self.tr.declined(m);
+            }
+        }
         // A type in the source engine's own spelling is read by the source's facts and written
         // as the common type of what it is (`engine_cast_type`).
         let own = spelling::engine_type(&c.to)

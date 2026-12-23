@@ -764,6 +764,47 @@ mod gaps {
         assert!(!out.contains("AS VARCHAR)"), "{out}");
     }
 
+    /// A source's `CAST` to a common text type is read as the whole text only where the source
+    /// keeps it (`TextSemantics::cast`): SQL Server's `VARCHAR` is `VARCHAR(30)` in its code
+    /// page, so SQL Server → DuckDB declines it, of text or of an integer (the translation would
+    /// drop the cut, or write unbounded text); PostgreSQL's `VARCHAR(n)` cuts to `n`, its
+    /// `VARCHAR` does not; DuckDB ignores a length.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_source_text_casts() {
+        let opts = options(ParamStyle::Dollar);
+        for sql in [
+            "SELECT id, CAST(s AS VARCHAR) AS v FROM cdm.events",
+            "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events",
+        ] {
+            declined(
+                Engine::SqlServer,
+                Engine::DuckDb,
+                sql,
+                "SQL Server CAST to text without a length",
+            );
+        }
+        declined(
+            Engine::PostgreSql,
+            Engine::DuckDb,
+            "SELECT id, CAST(s AS VARCHAR(3)) AS v FROM cdm.events",
+            "PostgreSQL CAST to VARCHAR(3)",
+        );
+        for (from, sql) in [
+            (
+                Engine::PostgreSql,
+                "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events",
+            ),
+            (
+                Engine::DuckDb,
+                "SELECT id, CAST(s AS VARCHAR(3)) AS v FROM cdm.events",
+            ),
+        ] {
+            super::super::translate(sql, &plan_of(from, Engine::DuckDb), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+    }
+
     /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
     /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
     /// no fact verifies (to DuckDB as to HANA).

@@ -18,8 +18,8 @@ use super::{
     Checks, CommaJoin, DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId,
     FnResult, Fold, Frame, FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match,
     NullOrder, Numeric, Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor,
-    Rounding, SignedZero, Temporal, TextEquality, TextOrder, TextSemantics, TextToInt, TextUnit,
-    Wording, Zone,
+    Rounding, SignedZero, Temporal, TextCast, TextEquality, TextOrder, TextSemantics, TextToInt,
+    TextUnit, Wording, Zone,
 };
 use crate::engine::types::NType;
 use crate::engine::Engine;
@@ -164,6 +164,8 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         max_param_units: None,
         ascii_case: true,
         concat_units: None,
+        // A length is ignored (DuckDB reads `VARCHAR(n)` as `VARCHAR`).
+        cast: TextCast::Whole,
     },
     nulls: NullOrder {
         asc_first: false,

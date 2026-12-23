@@ -17,8 +17,8 @@ use super::{
     Checks, CommaJoin, DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId,
     FnResult, Fold, Frame, FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match,
     NullOrder, Numeric, Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor,
-    Rounding, SignedZero, Temporal, TextEquality, TextOrder, TextSemantics, TextToInt, TextUnit,
-    Wording, Zone,
+    Rounding, SignedZero, Temporal, TextCast, TextEquality, TextOrder, TextSemantics, TextToInt,
+    TextUnit, Wording, Zone,
 };
 use crate::engine::types::NType;
 use crate::engine::Engine;
@@ -150,6 +150,8 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         max_param_units: None,
         ascii_case: false,
         concat_units: None,
+        // `VARCHAR` and `TEXT` are unbounded; an explicit cast to `VARCHAR(n)` cuts to `n`.
+        cast: TextCast::WholeWithoutLength,
     },
     nulls: NullOrder {
         asc_first: false,

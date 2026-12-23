@@ -1017,6 +1017,29 @@ impl Pair {
         }
     }
 
+    /// A source's `CAST` to a common text type, of `length` (`VARCHAR(n)`) or none (`VARCHAR`,
+    /// `TEXT`): read as unbounded text only where the source's cast gives the whole text
+    /// (`TextSemantics::cast`); else why not (SQL Server's `VARCHAR` is `VARCHAR(30)`).
+    pub fn source_text_cast(&self, length: Option<u32>) -> Result<(), String> {
+        use super::semantics::TextCast;
+        let whole = match self.from.text.cast {
+            TextCast::Whole => true,
+            TextCast::WholeWithoutLength => length.is_none(),
+            TextCast::Bounded | TextCast::Unverified => false,
+        };
+        if whole {
+            return Ok(());
+        }
+        let what = match length {
+            Some(n) => format!("VARCHAR({n})"),
+            None => "text without a length".to_string(),
+        };
+        Err(format!(
+            "{} CAST to {what} ({} may cut or convert the text)",
+            self.from.display, self.from.display
+        ))
+    }
+
     /// A `LIKE` pattern (a literal, no `ESCAPE`): both engines compare text alike (the same
     /// verified `TextEquality`: SQL Server's case-insensitive `LIKE 'a%'` also matches `'A…'`);
     /// no `_` where the engines' `_` matches different units, no `\` where either engine's

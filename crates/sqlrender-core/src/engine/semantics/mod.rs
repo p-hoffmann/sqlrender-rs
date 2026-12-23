@@ -155,6 +155,23 @@ pub struct TextSemantics {
     /// The longest result of `||` whose value is verified, in [`TextSemantics::unit`]s
     /// (`None`: not verified).
     pub concat_units: Option<u32>,
+    /// What a `CAST` to the common text types (`VARCHAR`, `VARCHAR(n)`, `TEXT`) gives on the
+    /// engine as the source.
+    pub cast: TextCast,
+}
+
+/// What a `CAST` to the common text types gives on an engine as the source: where it may cut
+/// or convert the text, the translation, which writes unbounded text, declines it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextCast {
+    /// The whole text, with or without a length (a length is ignored).
+    Whole,
+    /// The whole text without a length (`VARCHAR`, `TEXT`); `VARCHAR(n)` cuts it to `n`.
+    WholeWithoutLength,
+    /// Cut or converted either way (SQL Server: `VARCHAR` is `VARCHAR(30)`, in the code page).
+    Bounded,
+    /// Not verified.
+    Unverified,
 }
 
 /// How texts order.
