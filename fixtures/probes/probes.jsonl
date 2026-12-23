@@ -45,8 +45,8 @@
 {"id": "order-nulls-last-desc-explicit", "sql": "SELECT id, i FROM probe.nums ORDER BY i DESC NULLS LAST, id", "ordered": true}
 {"id": "order-decimal", "sql": "SELECT id, d FROM probe.nums ORDER BY d, id", "ordered": true}
 {"id": "order-double-desc", "sql": "SELECT id, f FROM probe.nums ORDER BY f DESC, id", "ordered": true}
-{"id": "order-text", "sql": "SELECT id, s FROM probe.texts ORDER BY s, id", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
-{"id": "order-text-desc", "sql": "SELECT id, s FROM probe.texts ORDER BY s DESC, id", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "order-text", "sql": "SELECT id, s FROM probe.texts ORDER BY s, id", "ordered": true, "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "order-text-desc", "sql": "SELECT id, s FROM probe.texts ORDER BY s DESC, id", "ordered": true, "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
 {"id": "order-date", "sql": "SELECT id, d FROM probe.events ORDER BY d, id", "ordered": true}
 {"id": "order-timestamp-desc", "sql": "SELECT id, ts FROM probe.events ORDER BY ts DESC, id", "ordered": true}
 {"id": "inner-join", "sql": "SELECT p.name, e.id FROM probe.persons AS p INNER JOIN probe.events AS e ON p.person_id = e.person_id"}
@@ -87,8 +87,8 @@
 {"id": "group-by-order", "sql": "SELECT gender_concept_id FROM probe.persons GROUP BY gender_concept_id ORDER BY gender_concept_id DESC", "ordered": true}
 {"id": "with-query", "sql": "WITH x AS (SELECT id, i FROM probe.nums WHERE i IS NOT NULL) SELECT * FROM x WHERE i = 7"}
 {"id": "with-query-join", "sql": "WITH x AS (SELECT person_id FROM probe.persons WHERE year_of_birth < 1985) SELECT x.person_id, e.id FROM x INNER JOIN probe.events AS e ON x.person_id = e.person_id"}
-{"id": "identifier-case", "sql": "SELECT id, val FROM probe.mixed WHERE val = 'a'", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" WHERE \"Val\" = 'a'"}}
-{"id": "identifier-case-upper", "sql": "SELECT ID, VAL FROM PROBE.MIXED ORDER BY ID", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" ORDER BY \"Id\"", "duckdb": "SELECT ID, VAL FROM H.PROBE.MIXED ORDER BY ID"}, "ordered": true}
+{"id": "identifier-case", "sql": "SELECT id, val FROM probe.mixed WHERE val = 'a'", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" WHERE \"Val\" = 'a'", "postgresql": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" WHERE \"Val\" = 'a'"}}
+{"id": "identifier-case-upper", "sql": "SELECT ID, VAL FROM PROBE.MIXED ORDER BY ID", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" ORDER BY \"Id\"", "duckdb": "SELECT ID, VAL FROM H.PROBE.MIXED ORDER BY ID", "postgresql": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" ORDER BY \"Id\""}, "ordered": true}
 {"id": "str-vs-int-literal", "sql": "SELECT id FROM probe.texts WHERE s = 5"}
 {"id": "int-vs-str-literal", "sql": "SELECT id FROM probe.nums WHERE i = '7'"}
 {"id": "date-vs-str-literal", "sql": "SELECT id FROM probe.events WHERE d = '2020-01-15'"}
@@ -200,7 +200,7 @@
 {"id": "decimal-min-max", "sql": "SELECT min(x), max(x), count(*) FROM probe.decs", "note": "min/max of a long DECIMAL(38,20), written bare (Ruling N)"}
 {"id": "decimal-case-coalesce", "sql": "SELECT id, CASE WHEN id > 2 THEN x END, coalesce(x, NULL) FROM probe.decs", "note": "CASE and coalesce keeping a long DECIMAL(38,20) bare (Ruling N)"}
 {"id": "decimal-as-double-where", "sql": "SELECT id FROM probe.decs WHERE x > 0.33333333333333333", "note": "Task 2 declines it: a HANA DECIMAL column (DOUBLE in trex) vs a decimal literal"}
-{"id": "order-text-non-bmp", "sql": "SELECT id, s FROM probe.texts ORDER BY s DESC, id", "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
+{"id": "order-text-non-bmp", "sql": "SELECT id, s FROM probe.texts ORDER BY s DESC, id", "ordered": true, "note": "DuckDB orders text by UTF-8 (code points), HANA by UTF-16 code units: texts holds U+FF5E, U+E000 and characters past U+FFFF (I2)"}
 {"id": "derived-grouped", "sql": "SELECT b.g, b.n FROM (SELECT gender_concept_id AS g, count(*) AS n FROM probe.persons GROUP BY gender_concept_id) AS b WHERE b.n >= 1", "rows": "nonempty", "note": "a subquery in FROM with a NULL group"}
 {"id": "derived-distinct-basequery", "sql": "SELECT basequery.v FROM (SELECT DISTINCT (e.person_id) AS v, count(DISTINCT e.id) AS gr_cnt FROM probe.events AS e GROUP BY e.person_id) AS basequery WHERE basequery.gr_cnt >= 1", "rows": "nonempty", "note": "D2E's BASEQUERY shape"}
 {"id": "derived-join", "sql": "SELECT p.name, e.cnt FROM probe.persons AS p LEFT JOIN (SELECT person_id AS pid, count(*) AS cnt FROM probe.events GROUP BY person_id) AS e ON e.pid = p.person_id", "rows": "nonempty", "note": "a derived table joined; person 4 has no events"}
