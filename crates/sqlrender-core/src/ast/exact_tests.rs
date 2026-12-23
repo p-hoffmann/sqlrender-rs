@@ -954,7 +954,7 @@ mod gaps {
             ("SELECT count(*) * 1000 AS n FROM cdm.person", "Oracle"),
             (
                 "SELECT count(*) AS n FROM cdm.person WHERE $1 * $2 > 0",
-                "Oracle arithmetic on integers",
+                "Oracle arithmetic on Int",
             ),
         ] {
             match super::super::translate(sql, &plan, &opts) {
