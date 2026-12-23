@@ -1598,7 +1598,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."STOP_REASON") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."drug_exposure" AS I ON I."person_id" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."STOP_REASON" AS TEXT), 'diab', 'i')) GROUP BY I."STOP_REASON" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0299
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "f64fcd71", P0."person_id" AS "39d3fd60" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."drug_exposure" AS "63f5dba3" ON (P0."person_id" = "63f5dba3"."person_id") WHERE ("63f5dba3"."DRUG_EXPOSURE_END_DATE" >= CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."f64fcd71")) AS "43087c34", PatientRequest0."39d3fd60" AS "39d3fd60", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."39d3fd60"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."39d3fd60") AS "43087c34" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -1652,7 +1652,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."LOT_NUMBER") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."drug_exposure" AS I ON I."person_id" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."LOT_NUMBER" AS TEXT), 'diab', 'i')) GROUP BY I."LOT_NUMBER" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0308
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "86e32592", P0."person_id" AS "0b117784" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."drug_exposure" AS "0f7ee0bf" ON (P0."person_id" = "0f7ee0bf"."person_id") WHERE (UPPER(CAST("0f7ee0bf"."DRUG_EXPOSURE_ID" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."86e32592")) AS "3465f004", PatientRequest0."0b117784" AS "0b117784", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."0b117784"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."0b117784") AS "3465f004" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -1688,7 +1688,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."SIG") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."drug_exposure" AS I ON I."person_id" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."SIG" AS TEXT), 'diab', 'i')) GROUP BY I."SIG" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0314
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "0dbd0c48", P0."person_id" AS "b9fcc232" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."drug_exposure" AS "b500d463" ON (P0."person_id" = "b500d463"."person_id") WHERE (UPPER(CAST("b500d463".person_id AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."0dbd0c48")) AS "9d865124", PatientRequest0."b9fcc232" AS "b9fcc232", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."b9fcc232"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."b9fcc232") AS "9d865124" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -2036,7 +2036,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."VALUE_AS_STRING") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."observation" AS I ON I."person_id" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."VALUE_AS_STRING" AS TEXT), 'diab', 'i')) GROUP BY I."VALUE_AS_STRING" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0374
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "8f704849", P0."person_id" AS "1664c5df" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."observation" AS "60bcf540" ON (P0."person_id" = "60bcf540"."person_id") WHERE ("60bcf540"."VALUE_AS_NUMBER" >= 1) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."8f704849")) AS "09e82c87", PatientRequest0."1664c5df" AS "1664c5df", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."1664c5df"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."1664c5df") AS "09e82c87" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -2864,7 +2864,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."STATUS") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.CONSENT_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."STATUS" AS TEXT), 'diab', 'i')) GROUP BY I."STATUS" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0518
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "068f60d9", P0."person_id" AS "055d2a3b" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.CONSENT_BASE" AS "a2d3f01d" ON (P0."person_id" = "a2d3f01d"."PERSON_ID") WHERE (UPPER(CAST("a2d3f01d"."VALUE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."068f60d9")) AS "c471fc25", PatientRequest0."055d2a3b" AS "055d2a3b", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."055d2a3b"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."055d2a3b") AS "c471fc25" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -2882,7 +2882,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."VALUE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.CONSENT_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."VALUE" AS TEXT), 'diab', 'i')) GROUP BY I."VALUE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0521
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "7e410fc2", P0."person_id" AS "8ab0aaf0" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.CONSENT_BASE" AS "3abc3591" ON (P0."person_id" = "3abc3591"."PERSON_ID") WHERE (UPPER(CAST("3abc3591"."TYPE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."7e410fc2")) AS "a4c11e9c", PatientRequest0."8ab0aaf0" AS "8ab0aaf0", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."8ab0aaf0"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."8ab0aaf0") AS "a4c11e9c" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -2900,7 +2900,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."TYPE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.CONSENT_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."TYPE" AS TEXT), 'diab', 'i')) GROUP BY I."TYPE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0524
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "1843bc77", P0."person_id" AS "4d72f074" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.CONSENT_BASE" AS "fec544a0" ON (P0."person_id" = "fec544a0"."PERSON_ID") WHERE (UPPER(CAST("fec544a0"."ATTRIBUTE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."1843bc77")) AS "cc871111", PatientRequest0."4d72f074" AS "4d72f074", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."4d72f074"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."4d72f074") AS "cc871111" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -2918,7 +2918,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."ATTRIBUTE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.CONSENT_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."ATTRIBUTE" AS TEXT), 'diab', 'i')) GROUP BY I."ATTRIBUTE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0527
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "91358c48", P0."person_id" AS "c5b531cc" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.CONSENT_BASE" AS "d07fb025" ON (P0."person_id" = "d07fb025"."PERSON_ID") WHERE (UPPER(CAST("d07fb025"."ATTRIBUTE_GROUP_ID" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."91358c48")) AS "4adf4d4e", PatientRequest0."c5b531cc" AS "c5b531cc", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."c5b531cc"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."c5b531cc") AS "4adf4d4e" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -2972,7 +2972,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."LINK_ID") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."LINK_ID" AS TEXT), 'diab', 'i')) GROUP BY I."LINK_ID" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0536
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "60cbcb1e", P0."person_id" AS "cdd2db75" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "8cf19d86" ON (P0."person_id" = "8cf19d86"."PERSON_ID") WHERE (UPPER(CAST("8cf19d86"."VALUECODING_CODE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."60cbcb1e")) AS "112f5e59", PatientRequest0."cdd2db75" AS "cdd2db75", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."cdd2db75"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."cdd2db75") AS "112f5e59" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -2990,7 +2990,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."VALUECODING_CODE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."VALUECODING_CODE" AS TEXT), 'diab', 'i')) GROUP BY I."VALUECODING_CODE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0539
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "84427415", P0."person_id" AS "ba42734c" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "d4153bb7" ON (P0."person_id" = "d4153bb7"."PERSON_ID") WHERE ("d4153bb7"."ID" = $1) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."84427415")) AS "4a0e6123", PatientRequest0."ba42734c" AS "ba42734c", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."ba42734c"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."ba42734c") AS "4a0e6123" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3008,7 +3008,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."ID") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."ID" AS TEXT), 'diab', 'i')) GROUP BY I."ID" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0542
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "ea9df1a6", P0."person_id" AS "a76a9cb6" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "b3d5958e" ON (P0."person_id" = "b3d5958e"."PERSON_ID") WHERE (UPPER(CAST("b3d5958e"."LANGUAGE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."ea9df1a6")) AS "197b8259", PatientRequest0."a76a9cb6" AS "a76a9cb6", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."a76a9cb6"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."a76a9cb6") AS "197b8259" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3026,7 +3026,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."LANGUAGE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."LANGUAGE" AS TEXT), 'diab', 'i')) GROUP BY I."LANGUAGE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0545
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "e3839c16", P0."person_id" AS "786fe06f" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "1295efed" ON (P0."person_id" = "1295efed"."PERSON_ID") WHERE (UPPER(CAST("1295efed"."STATUS" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."e3839c16")) AS "0621f064", PatientRequest0."786fe06f" AS "786fe06f", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."786fe06f"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."786fe06f") AS "0621f064" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3044,7 +3044,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."STATUS") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."STATUS" AS TEXT), 'diab', 'i')) GROUP BY I."STATUS" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0548
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "4527cceb", P0."person_id" AS "a5ebdd7b" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "a9b32613" ON (P0."person_id" = "a9b32613"."PERSON_ID") WHERE (UPPER(CAST("a9b32613"."AUTHORED" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."4527cceb")) AS "aa8debec", PatientRequest0."a5ebdd7b" AS "a5ebdd7b", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."a5ebdd7b"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."a5ebdd7b") AS "aa8debec" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3080,7 +3080,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."TEXT") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."TEXT" AS TEXT), 'diab', 'i')) GROUP BY I."TEXT" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0554
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "1e404f89", P0."person_id" AS "9e9870e4" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "03f5af4d" ON (P0."person_id" = "03f5af4d"."PERSON_ID") WHERE (UPPER(CAST("03f5af4d"."VALUE_TYPE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."1e404f89")) AS "79198d25", PatientRequest0."9e9870e4" AS "9e9870e4", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."9e9870e4"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."9e9870e4") AS "79198d25" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3098,7 +3098,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."VALUE_TYPE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."VALUE_TYPE" AS TEXT), 'diab', 'i')) GROUP BY I."VALUE_TYPE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0557
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "59fd9431", P0."person_id" AS "bc4c756e" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "3b6e44c2" ON (P0."person_id" = "3b6e44c2"."PERSON_ID") WHERE (UPPER(CAST("3b6e44c2"."VALUE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."59fd9431")) AS "b2a35b45", PatientRequest0."bc4c756e" AS "bc4c756e", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."bc4c756e"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."bc4c756e") AS "b2a35b45" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3116,7 +3116,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."VALUE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."VALUE" AS TEXT), 'diab', 'i')) GROUP BY I."VALUE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0560
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "6c88f123", P0."person_id" AS "33bccda5" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "72f533d7" ON (P0."person_id" = "72f533d7"."PERSON_ID") WHERE (UPPER(CAST("72f533d7"."QUESTIONNAIRE_REFERENCE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."6c88f123")) AS "9796a954", PatientRequest0."33bccda5" AS "33bccda5", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."33bccda5"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."33bccda5") AS "9796a954" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3134,7 +3134,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."QUESTIONNAIRE_REFERENCE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."QUESTIONNAIRE_REFERENCE" AS TEXT), 'diab', 'i')) GROUP BY I."QUESTIONNAIRE_REFERENCE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0563
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "69eaf397", P0."person_id" AS "0a342f72" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "336ee239" ON (P0."person_id" = "336ee239"."PERSON_ID") WHERE (UPPER(CAST("336ee239"."QUESTIONNAIRE_VERSION" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."69eaf397")) AS "f1637204", PatientRequest0."0a342f72" AS "0a342f72", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."0a342f72"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."0a342f72") AS "f1637204" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3152,7 +3152,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."QUESTIONNAIRE_VERSION") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."QUESTIONNAIRE_VERSION" AS TEXT), 'diab', 'i')) GROUP BY I."QUESTIONNAIRE_VERSION" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0566
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "b92608a4", P0."person_id" AS "18cfa0bd" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "511ee5aa" ON (P0."person_id" = "511ee5aa"."PERSON_ID") WHERE (UPPER(CAST("511ee5aa"."EXTENSION_EFFECTIVE_DATE_URL" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."b92608a4")) AS "a52ef3dc", PatientRequest0."18cfa0bd" AS "18cfa0bd", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."18cfa0bd"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."18cfa0bd") AS "a52ef3dc" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3170,7 +3170,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."EXTENSION_EFFECTIVE_DATE_URL") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."EXTENSION_EFFECTIVE_DATE_URL" AS TEXT), 'diab', 'i')) GROUP BY I."EXTENSION_EFFECTIVE_DATE_URL" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0569
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "7c291513", P0."person_id" AS "553ef860" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "9f9299f6" ON (P0."person_id" = "9f9299f6"."PERSON_ID") WHERE (UPPER(CAST("9f9299f6"."EXTENSION_VALUEDATE" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."7c291513")) AS "5fec5f02", PatientRequest0."553ef860" AS "553ef860", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."553ef860"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."553ef860") AS "5fec5f02" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3188,7 +3188,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."EXTENSION_VALUEDATE") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."EXTENSION_VALUEDATE" AS TEXT), 'diab', 'i')) GROUP BY I."EXTENSION_VALUEDATE" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0572
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "985585a9", P0."person_id" AS "ecb2e19d" FROM h."cdm"."person" AS P0 INNER JOIN h."results".cohort AS "a63928f7" ON (P0."person_id" = "a63928f7"."subject_id") WHERE ("a63928f7"."cohort_definition_id" = $1) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."985585a9")) AS "c573c184", PatientRequest0."ecb2e19d" AS "ecb2e19d", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."ecb2e19d"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."ecb2e19d") AS "c573c184" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3332,7 +3332,7 @@ collapsed binds=[]
 SELECT BASEQUERY."value" FROM (SELECT DISTINCT (I."ITEM_ID") AS "value", COUNT(DISTINCT P."person_id") AS "gr_cnt" FROM h."cdm"."person" AS P INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS I ON I."PERSON_ID" = P."person_id" WHERE (1 = 1) AND (REGEXP_MATCHES(CAST(I."ITEM_ID" AS TEXT), 'diab', 'i')) GROUP BY I."ITEM_ID" ORDER BY "value" ASC NULLS FIRST) AS BASEQUERY WHERE BASEQUERY."gr_cnt" >= 1
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
+collapsed: [duckdb_to_hana] DuckDB ORDER BY of a WITH query or derived table on other than its output columns
 collapsed binds=-
 == hana-0597
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "5575a73f", P0."person_id" AS "a3f49cf1" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."VIEW::GDM.QUESTIONNAIRE_RESPONSE_BASE" AS "cafb9b35" ON (P0."person_id" = "cafb9b35"."PERSON_ID") WHERE (UPPER(CAST("cafb9b35"."TEXT" AS TEXT)) = UPPER($1)) GROUP BY P0."person_id", P0."person_id"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."5575a73f")) AS "0c1b20f3", PatientRequest0."a3f49cf1" AS "a3f49cf1", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."a3f49cf1"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."a3f49cf1") AS "0c1b20f3" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 1) SELECT * FROM TotalPatientCount
@@ -3578,8 +3578,8 @@ collapsed binds=[]
 SELECT DISTINCT (R.CONCEPT_NAME) AS "value" FROM h."vocab".CONCEPT AS R WHERE R.DOMAIN_ID = 'Gender' AND R.STANDARD_CONCEPT = 'S' AND (REGEXP_MATCHES(CAST(CAST(R.CONCEPT_NAME AS TEXT) AS TEXT), 'diab', 'i')) ORDER BY "value" ASC NULLS FIRST
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
-collapsed binds=-
+collapsed: SELECT DISTINCT ("r"."CONCEPT_NAME") AS "c1" FROM "VOCAB"."CONCEPT" AS "r" WHERE "r"."DOMAIN_ID" = 'Gender' AND "r"."STANDARD_CONCEPT" = 'S' AND ("r"."CONCEPT_NAME" LIKE_REGEXPR 'diab' FLAG 'i') ORDER BY CASE WHEN ("r"."CONCEPT_NAME") LIKE_REGEXPR '^[ -~]*\z' THEN ("r"."CONCEPT_NAME") WHEN ("r"."CONCEPT_NAME") IS NOT NULL THEN CAST(CAST(CONCAT('x', ("r"."CONCEPT_NAME")) AS INTEGER) AS NVARCHAR(5000)) END NULLS FIRST
+collapsed binds=[]
 == hana-0657
 WITH PatientRequest0 AS (SELECT P0."PERSON_ID" AS "773bedef", P0."PERSON_ID" AS "6370854e" FROM h."cdm"."PERSON" AS P0 LEFT JOIN h."vocab".CONCEPT AS P0CONCEPT___REFconceptidPATIENTraceconceptid ON (1 = 1 AND P0CONCEPT___REFconceptidPATIENTraceconceptid.concept_id = P0.race_concept_id) WHERE (UPPER(CAST(COALESCE(P0CONCEPT___REFconceptidPATIENTraceconceptid.CONCEPT_NAME, 'No matching concept') AS TEXT)) = UPPER($1)) GROUP BY P0."PERSON_ID", P0."PERSON_ID"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."773bedef")) AS "761e44ac", PatientRequest0."6370854e" AS "6370854e", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."6370854e"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."6370854e") AS "761e44ac" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 10) SELECT * FROM TotalPatientCount
 [duckdb_to_hana] DuckDB table unknown to HANA
@@ -3596,8 +3596,8 @@ collapsed binds=[]
 SELECT DISTINCT (R.CONCEPT_NAME) AS "value", R."CONCEPT_NAME" AS "text" FROM h."vocab".CONCEPT AS R WHERE R.DOMAIN_ID = 'Race' AND R.STANDARD_CONCEPT = 'S' AND (REGEXP_MATCHES(CAST(CAST(R.CONCEPT_NAME AS TEXT) AS TEXT), 'diab', 'i')) ORDER BY "value" ASC NULLS FIRST
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
-collapsed binds=-
+collapsed: SELECT DISTINCT ("r"."CONCEPT_NAME") AS "c1", "r"."CONCEPT_NAME" AS "c2" FROM "VOCAB"."CONCEPT" AS "r" WHERE "r"."DOMAIN_ID" = 'Race' AND "r"."STANDARD_CONCEPT" = 'S' AND ("r"."CONCEPT_NAME" LIKE_REGEXPR 'diab' FLAG 'i') ORDER BY CASE WHEN ("r"."CONCEPT_NAME") LIKE_REGEXPR '^[ -~]*\z' THEN ("r"."CONCEPT_NAME") WHEN ("r"."CONCEPT_NAME") IS NOT NULL THEN CAST(CAST(CONCAT('x', ("r"."CONCEPT_NAME")) AS INTEGER) AS NVARCHAR(5000)) END NULLS FIRST
+collapsed binds=[]
 == hana-0660
 WITH PatientRequest0 AS (SELECT P0."PERSON_ID" AS "11a0dbc3", P0."PERSON_ID" AS "9c014415" FROM h."cdm"."PERSON" AS P0 LEFT JOIN h."vocab".CONCEPT AS P0CONCEPT___REFconceptidPATIENTraceconceptid ON (1 = 1 AND P0CONCEPT___REFconceptidPATIENTraceconceptid.concept_id = P0.race_concept_id) WHERE (UPPER(CAST(COALESCE(P0CONCEPT___REFconceptidPATIENTraceconceptid.CONCEPT_NAME, 'No matching concept') AS TEXT)) = UPPER($1)) GROUP BY P0."PERSON_ID", P0."PERSON_ID"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."11a0dbc3")) AS "4f1aa008", PatientRequest0."9c014415" AS "9c014415", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."9c014415"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."9c014415") AS "4f1aa008" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 10) SELECT * FROM TotalPatientCount
 [duckdb_to_hana] DuckDB table unknown to HANA
@@ -3614,8 +3614,8 @@ collapsed binds=[]
 SELECT DISTINCT (R.CONCEPT_NAME) AS "value", R."CONCEPT_NAME" AS "text" FROM h."vocab".CONCEPT AS R WHERE R.DOMAIN_ID = 'Ethnicity' AND R.STANDARD_CONCEPT = 'S' AND (REGEXP_MATCHES(CAST(CAST(R.CONCEPT_NAME AS TEXT) AS TEXT), 'diab', 'i')) ORDER BY "value" ASC NULLS FIRST
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
-collapsed binds=-
+collapsed: SELECT DISTINCT ("r"."CONCEPT_NAME") AS "c1", "r"."CONCEPT_NAME" AS "c2" FROM "VOCAB"."CONCEPT" AS "r" WHERE "r"."DOMAIN_ID" = 'Ethnicity' AND "r"."STANDARD_CONCEPT" = 'S' AND ("r"."CONCEPT_NAME" LIKE_REGEXPR 'diab' FLAG 'i') ORDER BY CASE WHEN ("r"."CONCEPT_NAME") LIKE_REGEXPR '^[ -~]*\z' THEN ("r"."CONCEPT_NAME") WHEN ("r"."CONCEPT_NAME") IS NOT NULL THEN CAST(CAST(CONCAT('x', ("r"."CONCEPT_NAME")) AS INTEGER) AS NVARCHAR(5000)) END NULLS FIRST
+collapsed binds=[]
 == hana-0663
 WITH PatientRequest0 AS (SELECT P0."PERSON_ID" AS "f9d2f86d", P0."PERSON_ID" AS "403bc3cc" FROM h."cdm"."PERSON" AS P0 LEFT JOIN h."cdm"."DEATH" AS P0DEATH___YEARCOALESCEDEADPERSONDEATHDATECURRENTDATEPATIENTYEAROFBIRTH ON (P0."PERSON_ID" = P0DEATH___YEARCOALESCEDEADPERSONDEATHDATECURRENTDATEPATIENTYEAROFBIRTH."PERSON_ID") WHERE (YEAR(COALESCE(P0DEATH___YEARCOALESCEDEADPERSONDEATHDATECURRENTDATEPATIENTYEAROFBIRTH.DEATH_DATE, CURRENT_DATE)) - P0."YEAR_OF_BIRTH" >= 1) GROUP BY P0."PERSON_ID", P0."PERSON_ID"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."f9d2f86d")) AS "391ece0c", PatientRequest0."403bc3cc" AS "403bc3cc", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."403bc3cc"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."403bc3cc") AS "391ece0c" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 10) SELECT * FROM TotalPatientCount
 [duckdb_to_hana] DuckDB table unknown to HANA
@@ -4166,8 +4166,8 @@ collapsed binds=[]
 SELECT DISTINCT (R.concept_code) AS "value" FROM h."vocab".CONCEPT AS R WHERE (R.DOMAIN_ID = 'Measurement' OR R.DOMAIN_ID = 'Observation') AND R.VOCABULARY_ID = 'LOINC' AND (R.CONCEPT_ID = 43054907 OR R.CONCEPT_ID = 43054908 OR R.CONCEPT_ID = 42529244 OR R.CONCEPT_ID = 36210656 OR R.CONCEPT_ID = 36207528 OR R.CONCEPT_ID = 1003525 OR R.CONCEPT_ID = 37077496 OR R.CONCEPT_ID = 1002689 OR R.CONCEPT_ID = 37047272 OR R.CONCEPT_ID = 1003157 OR R.CONCEPT_ID = 36207527 OR R.CONCEPT_ID = 37046072 OR R.CONCEPT_ID = 37027218 OR R.CONCEPT_ID = 37070421 OR R.CONCEPT_ID = 37026914 OR R.CONCEPT_ID = 37025984 OR R.CONCEPT_ID = 37048373 OR R.CONCEPT_ID = 37074284 OR R.CONCEPT_ID = 37073683 OR R.CONCEPT_ID = 37035301 OR R.CONCEPT_ID = 36208195 OR R.CONCEPT_ID = 37024759 OR R.CONCEPT_ID = 37060596 OR R.CONCEPT_ID = 37043363 OR R.CONCEPT_ID = 37036219 OR R.CONCEPT_ID = 37072338 OR R.CONCEPT_ID = 36210656 OR R.CONCEPT_ID = 37050987 OR R.CONCEPT_ID = 1029947 OR R.CONCEPT_ID = 1029256 OR R.CONCEPT_ID = 1003942 OR R.CONCEPT_ID = 1002881 OR R.CONCEPT_ID = 1003901 OR R.CONCEPT_ID = 37074120 OR R.CONCEPT_ID = 37049432 OR R.CONCEPT_ID = 37023269 OR R.CONCEPT_ID = 37041553 OR R.CONCEPT_ID = 37050599 OR R.CONCEPT_ID = 37022317 OR R.CONCEPT_ID = 37062075 OR R.CONCEPT_ID = 40775815 OR R.CONCEPT_ID = 37044168 OR R.CONCEPT_ID = 37065053 OR R.CONCEPT_ID = 1003132 OR R.CONCEPT_ID = 1003960 OR R.CONCEPT_ID = 3012042 OR R.CONCEPT_ID = 3008905 OR R.CONCEPT_ID = 3015145 OR R.CONCEPT_ID = 3001951 OR R.CONCEPT_ID = 36031807 OR R.CONCEPT_ID = 3007194 OR R.CONCEPT_ID = 3020716 OR R.CONCEPT_ID = 43055141 OR R.CONCEPT_ID = 3035486 OR R.CONCEPT_ID = 3010798 OR R.CONCEPT_ID = 3010263 OR R.CONCEPT_ID = 1616852) AND (REGEXP_MATCHES(CAST((R.CONCEPT_NAME) AS TEXT), 'diab', 'i')) ORDER BY "value" ASC NULLS FIRST
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
-collapsed binds=-
+collapsed: SELECT DISTINCT ("r"."CONCEPT_CODE") AS "c1" FROM "VOCAB"."CONCEPT" AS "r" WHERE ("r"."DOMAIN_ID" = 'Measurement' OR "r"."DOMAIN_ID" = 'Observation') AND "r"."VOCABULARY_ID" = 'LOINC' AND ("r"."CONCEPT_ID" = 43054907 OR "r"."CONCEPT_ID" = 43054908 OR "r"."CONCEPT_ID" = 42529244 OR "r"."CONCEPT_ID" = 36210656 OR "r"."CONCEPT_ID" = 36207528 OR "r"."CONCEPT_ID" = 1003525 OR "r"."CONCEPT_ID" = 37077496 OR "r"."CONCEPT_ID" = 1002689 OR "r"."CONCEPT_ID" = 37047272 OR "r"."CONCEPT_ID" = 1003157 OR "r"."CONCEPT_ID" = 36207527 OR "r"."CONCEPT_ID" = 37046072 OR "r"."CONCEPT_ID" = 37027218 OR "r"."CONCEPT_ID" = 37070421 OR "r"."CONCEPT_ID" = 37026914 OR "r"."CONCEPT_ID" = 37025984 OR "r"."CONCEPT_ID" = 37048373 OR "r"."CONCEPT_ID" = 37074284 OR "r"."CONCEPT_ID" = 37073683 OR "r"."CONCEPT_ID" = 37035301 OR "r"."CONCEPT_ID" = 36208195 OR "r"."CONCEPT_ID" = 37024759 OR "r"."CONCEPT_ID" = 37060596 OR "r"."CONCEPT_ID" = 37043363 OR "r"."CONCEPT_ID" = 37036219 OR "r"."CONCEPT_ID" = 37072338 OR "r"."CONCEPT_ID" = 36210656 OR "r"."CONCEPT_ID" = 37050987 OR "r"."CONCEPT_ID" = 1029947 OR "r"."CONCEPT_ID" = 1029256 OR "r"."CONCEPT_ID" = 1003942 OR "r"."CONCEPT_ID" = 1002881 OR "r"."CONCEPT_ID" = 1003901 OR "r"."CONCEPT_ID" = 37074120 OR "r"."CONCEPT_ID" = 37049432 OR "r"."CONCEPT_ID" = 37023269 OR "r"."CONCEPT_ID" = 37041553 OR "r"."CONCEPT_ID" = 37050599 OR "r"."CONCEPT_ID" = 37022317 OR "r"."CONCEPT_ID" = 37062075 OR "r"."CONCEPT_ID" = 40775815 OR "r"."CONCEPT_ID" = 37044168 OR "r"."CONCEPT_ID" = 37065053 OR "r"."CONCEPT_ID" = 1003132 OR "r"."CONCEPT_ID" = 1003960 OR "r"."CONCEPT_ID" = 3012042 OR "r"."CONCEPT_ID" = 3008905 OR "r"."CONCEPT_ID" = 3015145 OR "r"."CONCEPT_ID" = 3001951 OR "r"."CONCEPT_ID" = 36031807 OR "r"."CONCEPT_ID" = 3007194 OR "r"."CONCEPT_ID" = 3020716 OR "r"."CONCEPT_ID" = 43055141 OR "r"."CONCEPT_ID" = 3035486 OR "r"."CONCEPT_ID" = 3010798 OR "r"."CONCEPT_ID" = 3010263 OR "r"."CONCEPT_ID" = 1616852) AND (("r"."CONCEPT_NAME") LIKE_REGEXPR 'diab' FLAG 'i') ORDER BY CASE WHEN ("r"."CONCEPT_CODE") LIKE_REGEXPR '^[ -~]*\z' THEN ("r"."CONCEPT_CODE") WHEN ("r"."CONCEPT_CODE") IS NOT NULL THEN CAST(CAST(CONCAT('x', ("r"."CONCEPT_CODE")) AS INTEGER) AS NVARCHAR(5000)) END NULLS FIRST
+collapsed binds=[]
 == hana-0757
 WITH PatientRequest0 AS (SELECT P0."PERSON_ID" AS "3a1a73e7", P0."PERSON_ID" AS "af4a592a" FROM h."cdm"."PERSON" AS P0 INNER JOIN h."cdm"."MEASUREMENT" AS "45930d6a" ON (P0."PERSON_ID" = "45930d6a"."PERSON_ID") WHERE ("45930d6a"."MEASUREMENT_DATE" >= CAST(CAST('2000-01-01 00:00:00' AS TIMESTAMP) AS DATE)) GROUP BY P0."PERSON_ID", P0."PERSON_ID"), MeasurePopulation AS (SELECT COUNT(DISTINCT (PatientRequest0."3a1a73e7")) AS "3aec5402", PatientRequest0."af4a592a" AS "af4a592a", COUNT(1) OVER (PARTITION BY CURRENT_USER) AS "gr_cnt" FROM PatientRequest0 GROUP BY PatientRequest0."af4a592a"), TotalPatientCount AS (SELECT COUNT(DISTINCT MeasurePopulation."af4a592a") AS "3aec5402" FROM MeasurePopulation WHERE MeasurePopulation."gr_cnt" >= 10) SELECT * FROM TotalPatientCount
 [duckdb_to_hana] DuckDB table unknown to HANA
@@ -4274,20 +4274,20 @@ collapsed binds=-
 SELECT 1 FROM h."vocab"."concept" AS R WHERE (STRPOS(LOWER(CAST(R.concept_name AS TEXT)), LOWER('cat')) > 0)
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB literal or NULL as a select-list item
+collapsed: [duckdb_to_hana] DuckDB str_position expression (no verified HANA mapping)
 collapsed binds=-
 == hana-0778
 SELECT 1 FROM h."cdm"."visit" AS V WHERE (DATE_SUB('day', CAST(V."start" AS TIMESTAMP), CAST(V."end" AS TIMESTAMP)) > 30)
-[duckdb_to_hana] DuckDB literal or NULL as a select-list item
+[duckdb_to_hana] DuckDB function date_sub (no verified HANA mapping)
 binds=-
-collapsed: [duckdb_to_hana] DuckDB literal or NULL as a select-list item
+collapsed: [duckdb_to_hana] DuckDB function date_sub (no verified HANA mapping)
 collapsed binds=-
 == hana-0779
 SELECT DISTINCT (R.CONCEPT_NAME) AS "value" FROM h."vocab".CONCEPT AS R WHERE (REGEXP_MATCHES(CAST((R.CONCEPT_NAME) AS TEXT), 'diab', 'i')) ORDER BY "value" ASC NULLS FIRST
 [duckdb_to_hana] DuckDB table unknown to HANA
 binds=-
-collapsed: [duckdb_to_hana] DuckDB ORDER BY Text
-collapsed binds=-
+collapsed: SELECT DISTINCT ("r"."CONCEPT_NAME") AS "c1" FROM "VOCAB"."CONCEPT" AS "r" WHERE (("r"."CONCEPT_NAME") LIKE_REGEXPR 'diab' FLAG 'i') ORDER BY CASE WHEN ("r"."CONCEPT_NAME") LIKE_REGEXPR '^[ -~]*\z' THEN ("r"."CONCEPT_NAME") WHEN ("r"."CONCEPT_NAME") IS NOT NULL THEN CAST(CAST(CONCAT('x', ("r"."CONCEPT_NAME")) AS INTEGER) AS NVARCHAR(5000)) END NULLS FIRST
+collapsed binds=[]
 == hana-0784
 WITH PatientRequest0 AS (SELECT P0."person_id" AS "patient.attributes.pcount.0", P0."person_id" AS "patient.attributes.pid", c1."CONDITION_START_DATE" AS "KM_START", d1."DEATH_DATE" AS "KM_END", km.km_max_date AS "KM_MAX_DATE" FROM h."cdm"."person" AS P0 INNER JOIN h."cdm"."condition_occurrence" AS c1 ON (P0."person_id" = c1."person_id") LEFT JOIN h."cdm"."death" AS d1 ON (P0."person_id" = d1."person_id") LEFT JOIN (SELECT "person_id" AS "pid", MAX("condition_end_date") AS km_max_date FROM h."cdm"."condition_occurrence" WHERE "condition_end_date" <= CURRENT_DATE GROUP BY "person_id") AS km ON km."pid" = P0."person_id" GROUP BY P0."person_id", c1."CONDITION_START_DATE", d1."DEATH_DATE", km.km_max_date), PatientCount AS (SELECT "patient.attributes.pcount.0", "patient.attributes.pid", "KM_START", "KM_END", "KM_MAX_DATE", "startEventNum", "endEventNum", "hasEndEvent", COUNT(1) OVER () AS "gr_cnt" FROM (SELECT "patient.attributes.pcount.0", "patient.attributes.pid", "KM_START", "KM_END", "KM_MAX_DATE", "startEventNum", "endEventNum", "hasEndEvent" FROM (SELECT "patient.attributes.pcount.0", "patient.attributes.pid", "KM_START", CASE WHEN "KM_END" > CURRENT_DATE THEN NULL ELSE "KM_END" END AS "KM_END", "KM_MAX_DATE", DENSE_RANK() OVER (PARTITION BY "patient.attributes.pid" ORDER BY "KM_START" NULLS FIRST) AS "startEventNum", CASE WHEN ("KM_END" IS NULL OR "KM_END" > CURRENT_DATE) THEN 0 ELSE DENSE_RANK() OVER (PARTITION BY "patient.attributes.pid", "KM_START" ORDER BY "KM_END" NULLS FIRST) END AS "endEventNum", CASE WHEN (SUM(CASE WHEN "KM_END" <= CURRENT_DATE THEN 1 ELSE 0 END) OVER (PARTITION BY "patient.attributes.pid")) > 0 THEN TRUE ELSE FALSE END AS "hasEndEvent" FROM PatientRequest0)) WHERE "startEventNum" = 1 AND (("endEventNum" = 1 AND "hasEndEvent" = TRUE) OR ("endEventNum" = 0 AND "hasEndEvent" = FALSE))) SELECT DISTINCT DATE_SUB('day', CAST("KM_START" AS TIMESTAMP), CAST(COALESCE("KM_END", "KM_MAX_DATE") AS TIMESTAMP)) AS "SurvivalDays", CASE WHEN "KM_END" IS NULL THEN 1 ELSE 0 END AS "Censored", CASE WHEN "KM_END" IS NULL THEN 0 ELSE 1 END AS "Event", "KM_START" AS "Start_Date", COALESCE("KM_END", "KM_MAX_DATE") AS "End_Date", "patient.attributes.pid" AS "Patient", $1 AS "Series" FROM PatientCount WHERE "gr_cnt" >= 10 GROUP BY "patient.attributes.pid", "KM_START", "KM_END", "KM_MAX_DATE" ORDER BY "SurvivalDays" NULLS FIRST
 [duckdb_to_hana] DuckDB table unknown to HANA
