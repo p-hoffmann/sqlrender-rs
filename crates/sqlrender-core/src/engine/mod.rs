@@ -1,9 +1,35 @@
-//! The database engines the translator knows, as one identifier type ([`Engine`]), and the
-//! modes a translation between two of them runs in ([`Mode`]).
+//! Translation between any two database engines.
+//!
+//! [`Engine`] names an engine; [`translate()`] translates SQL from one engine to another in a
+//! [`Mode`], with [`Options`], and [`capabilities()`] says which modes a pair has:
+//!
+//! - [`Mode::Compatible`]: SqlRender's output, byte for byte, for OHDSI SQL (T-SQL with
+//!   `@parameters`, [`Engine::SqlServer`]) to every SqlRender dialect (`crate::translate`);
+//! - [`Mode::Preserving`]: HANA's verified mappings to PostgreSQL and DuckDB
+//!   (`crate::translate_from`), and otherwise, for two engines with a polyglot dialect each
+//!   (never to HANA), polyglot's transpilation, raising on every construct it knows the target
+//!   lacks;
+//! - [`Mode::Exact`]: DuckDB over HANA, proven to return DuckDB's rows
+//!   (`crate::translate_duckdb_to_hana`); it needs the target's [`Catalog`].
+//!
+//! The crate root re-exports [`translate()`] as `translate_between`.
 
 mod id;
 
 pub use id::Engine;
+
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+mod api;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+mod types;
+
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub use api::{
+    capabilities, translate, Admission, Capabilities, Catalog, Column, Fallback, NameScope,
+    Options, OutputNames, Support, Table, Translated, ValueRule,
+};
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub use types::{views, NType, View};
 
 /// How a translation treats what the source engine's SQL means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -15,4 +41,41 @@ pub enum Mode {
     Preserving,
     /// Results proven identical on both engines; needs the target's catalog.
     Exact,
+}
+
+/// How a `?` parameter of HANA input is written for the target.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ParamStyle {
+    /// `?`, as written (JDBC, ODBC and most drivers; the usual choice for SQL Server). A
+    /// statement whose target translation reorders or repeats parameters (T-SQL prints
+    /// `LIMIT ? OFFSET ?` as `OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`) is
+    /// [`crate::TranslateError::Unsupported`], since positional values would bind wrongly.
+    #[default]
+    Question,
+    /// `$1`, `$2`, … numbered in order of appearance (PostgreSQL and DuckDB drivers). polyglot
+    /// spells a numbered parameter `@P1` for SQL Server.
+    Dollar,
+}
+
+/// A parameter's value, as the caller would bind it (see `Admission::admits` and
+/// `PushdownSql::admits`). Its `Debug` shows the kind and a text's length, never the value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ParamValue<'a> {
+    /// `NULL`.
+    Null,
+    /// A text (for a `VARCHAR` parameter).
+    Text(&'a str),
+    /// An integer (for an integer parameter).
+    Integer(i64),
+}
+
+impl std::fmt::Debug for ParamValue<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ParamValue::Null => f.write_str("Null"),
+            ParamValue::Text(s) => write!(f, "Text(<{} bytes>)", s.len()),
+            ParamValue::Integer(_) => f.write_str("Integer(<redacted>)"),
+        }
+    }
 }
