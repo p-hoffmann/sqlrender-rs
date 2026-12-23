@@ -72,7 +72,8 @@ use crate::engine::Engine;
 ///   most 5000 UTF-16 code units, an `NVARCHAR(5000)` (`mod.rs` "Parameters";
 ///   `param-text-5000-*`, `param-text-5001-*`).
 /// - `nulls`: first ascending, last descending (`mod.rs` "Order"; `order-nulls-asc`,
-///   `order-nulls-desc`).
+///   `order-nulls-desc`); `NULLS FIRST` and `NULLS LAST` read (pair duckdb>hana writes one on
+///   every order item: `order-nulls-asc`, `order-nulls-desc`).
 /// - `numeric`: `/` of integers unverified (never sent: both sides are cast to `DOUBLE`,
 ///   `int-division`); -0.0 normalised to 0.0 (`mod.rs` "Allow-list"; `signed-zero-negate`,
 ///   `signed-zero-multiply`, `signed-zero-divide`: observed in runs their notes name); integer
@@ -162,6 +163,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
     nulls: NullOrder {
         asc_first: true,
         desc_first: false,
+        nulls_clause: true,
     },
     numeric: Numeric {
         int_div: IntDivision::Unverified,

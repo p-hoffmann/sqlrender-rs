@@ -160,10 +160,15 @@ mod gaps {
 
     /// The Exact plan of HANA → DuckDB.
     fn plan() -> Plan {
+        plan_of(Engine::Hana, Engine::DuckDb)
+    }
+
+    /// The Exact plan of `from` → `to`.
+    fn plan_of(from: Engine, to: Engine) -> Plan {
         Plan {
-            from: engines::profile(Engine::Hana),
-            to: engines::profile(Engine::DuckDb),
-            engines: (Engine::Hana, Engine::DuckDb),
+            from: engines::profile(from),
+            to: engines::profile(to),
+            engines: (from, to),
             mode: Mode::Exact,
             stages: Stages::direct(),
         }
@@ -391,5 +396,40 @@ mod gaps {
         }
         let plain = r#"SELECT "TI" FROM "CDM"."SMALL" WHERE "TI" > 1"#;
         walked(plain, ParamStyle::Question).unwrap_or_else(|e| panic!("{plain}: {e:?}"));
+    }
+
+    /// The source's `NULL` order is written where the target would sort them otherwise: between
+    /// engines that sort `NULL`s alike by default (DuckDB → DuckDB) an order item says nothing
+    /// unless the source did; where the defaults differ (HANA → DuckDB) every item says it
+    /// (`Pair::nulls`).
+    #[test]
+    fn gap_nulls_clause() {
+        use crate::engine::rules::pair;
+        use crate::engine::types::views;
+        let same = plan_of(Engine::DuckDb, Engine::DuckDb);
+        let opts = options(ParamStyle::Dollar);
+        let walk = |sql: &str| {
+            super::super::translate(sql, &same, &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+                .statements
+                .remove(0)
+        };
+        let plain = walk("SELECT person_id FROM cdm.person ORDER BY person_id, year_of_birth DESC");
+        assert!(!plain.contains("NULLS"), "{plain}");
+        let written = walk("SELECT person_id FROM cdm.person ORDER BY person_id NULLS FIRST");
+        assert!(written.contains("NULLS FIRST"), "{written}");
+        let t = walked(BY_YEAR, ParamStyle::Dollar).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(
+            t.statements[0].contains("NULLS FIRST"),
+            "{:?}",
+            t.statements
+        );
+
+        let duckdb = pair(Engine::DuckDb, Engine::DuckDb, &views::NATIVE).expect("semantics");
+        assert_eq!(duckdb.nulls(true, None), Ok(None));
+        assert_eq!(duckdb.nulls(false, Some(true)), Ok(Some(true)));
+        let hana = pair(Engine::Hana, Engine::DuckDb, &views::NATIVE).expect("semantics");
+        assert_eq!(hana.nulls(false, None), Ok(Some(true)));
+        assert_eq!(hana.nulls(true, None), Ok(Some(false)));
     }
 }

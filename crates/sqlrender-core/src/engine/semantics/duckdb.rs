@@ -52,7 +52,8 @@ use crate::engine::Engine;
 ///   utf8proc's simple mapping one code point at a time (`mod.rs` "Case mapping",
 ///   `upper-sharp-s`); no limit on text parameters.
 /// - `nulls`: last in both directions (`mod.rs` "Order"; `order-nulls-asc`,
-///   `order-nulls-desc`).
+///   `order-nulls-desc`); `NULLS FIRST` and `NULLS LAST` read (pair hana>duckdb writes one on
+///   every order item: `order-nulls-asc`, `order-nulls-desc`).
 /// - `numeric`: `/` of integers is a `DOUBLE` (`int-division`; polyglot's
 ///   `normalization/duckdb_to_hana.rs`); -0.0 kept (`signed-zero-*`); integer overflow
 ///   unverified (`mod.rs` "Errors" says it fails; no probe runs one, `smallint-arithmetic`
@@ -143,6 +144,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
     nulls: NullOrder {
         asc_first: false,
         desc_first: false,
+        nulls_clause: true,
     },
     numeric: Numeric {
         int_div: IntDivision::ToDouble,

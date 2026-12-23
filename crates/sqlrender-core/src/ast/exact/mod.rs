@@ -335,7 +335,9 @@
 //!
 //! DuckDB sorts `NULL` last in both directions unless told otherwise; HANA sorts it first
 //! ascending. Every `ORDER BY` item, in a query or a window, says `NULLS FIRST` or
-//! `NULLS LAST`.
+//! `NULLS LAST`. Between engines that sort `NULL`s alike by default an item says only what the
+//! source wrote; a target without `NULLS FIRST` and `NULLS LAST` declines an order its default
+//! does not give (`Pair::nulls`).
 
 mod build;
 mod calls;

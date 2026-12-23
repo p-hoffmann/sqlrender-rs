@@ -199,6 +199,27 @@ pub struct NullOrder {
     pub asc_first: bool,
     /// Whether `NULL`s come first in a descending order.
     pub desc_first: bool,
+    /// Whether the engine reads `NULLS FIRST` and `NULLS LAST` on an order item: as a target,
+    /// where the engines' defaults differ, each item says where its `NULL`s go.
+    pub nulls_clause: bool,
+}
+
+impl NullOrder {
+    /// Whether `NULL`s come first, without `NULLS FIRST` or `NULLS LAST`, in a descending
+    /// (`desc`) or ascending order.
+    pub fn first(&self, desc: bool) -> bool {
+        if desc {
+            self.desc_first
+        } else {
+            self.asc_first
+        }
+    }
+
+    /// Whether `self` and `other` sort `NULL`s alike without `NULLS FIRST` or `NULLS LAST`, in
+    /// both directions.
+    pub fn same_defaults(&self, other: &NullOrder) -> bool {
+        self.asc_first == other.asc_first && self.desc_first == other.desc_first
+    }
 }
 
 /// How an engine's numbers compute.

@@ -373,7 +373,8 @@ impl Pair {
     }
 
     /// `ORDER BY` of `a` (and a window's): it [`groups`](Pair::groups) alike, and a text orders
-    /// alike; with an explicit `NULLS FIRST` or `NULLS LAST` where the engines' defaults differ.
+    /// alike; with an explicit `NULLS FIRST` or `NULLS LAST` where the engines' defaults differ
+    /// (in either direction), which the target must read (`NullOrder::nulls_clause`).
     pub fn orders(&self, a: &Operand) -> Verdict {
         let no = || declines(format!("{} ORDER BY {:?}", self.from.display, class(a)));
         if !self.groups(a).agrees() {
@@ -388,10 +389,42 @@ impl Pair {
                 return no();
             }
         }
-        if self.from.nulls != self.to.nulls {
+        if self.from.nulls.same_defaults(&self.to.nulls) {
+            Verdict::Agrees
+        } else if self.to.nulls.nulls_clause {
             Verdict::Rewrite(Rewrite::NullsExplicit)
         } else {
-            Verdict::Agrees
+            declines(format!(
+                "{} ORDER BY {:?} ({} sorts NULLs otherwise and has no NULLS FIRST or NULLS LAST)",
+                self.from.display,
+                class(a),
+                self.to.display
+            ))
+        }
+    }
+
+    /// Where the `NULL`s of an order item (`desc`, and `written`: the source's `NULLS FIRST`
+    /// (`Some(true)`) or `NULLS LAST`, if any) go on the target, as the target writes it: where
+    /// the engines' defaults differ (in either direction, [`Rewrite::NullsExplicit`]) or the
+    /// source wrote one, the source's order made explicit, `Some(first)`; else none (`None`, the
+    /// default both share). A target without `NULLS FIRST` and `NULLS LAST` takes none where
+    /// its default is the source's order; otherwise `Err` with the message declining it.
+    pub fn nulls(&self, desc: bool, written: Option<bool>) -> Result<Option<bool>, String> {
+        let first = written.unwrap_or(self.from.nulls.first(desc));
+        if written.is_none() && self.from.nulls.same_defaults(&self.to.nulls) {
+            return Ok(None);
+        }
+        if self.to.nulls.nulls_clause {
+            Ok(Some(first))
+        } else if first == self.to.nulls.first(desc) {
+            Ok(None)
+        } else {
+            Err(format!(
+                "{} ORDER BY with NULLs {} ({} has no NULLS FIRST or NULLS LAST)",
+                self.from.display,
+                if first { "first" } else { "last" },
+                self.to.display
+            ))
         }
     }
 

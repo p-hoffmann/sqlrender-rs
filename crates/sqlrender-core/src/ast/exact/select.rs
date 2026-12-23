@@ -522,7 +522,10 @@ impl Translator<'_> {
                 } else {
                     Ordered::asc(by)
                 };
-                item.nulls_first = Some(o.nulls_first);
+                item.nulls_first = match self.pair.nulls(o.desc, Some(o.nulls_first)) {
+                    Ok(nulls_first) => nulls_first,
+                    Err(message) => return self.declined(message),
+                };
                 order.push(item);
             }
         }
@@ -538,7 +541,8 @@ impl Translator<'_> {
                         e => *e == o.this,
                     }),
                     desc: o.desc,
-                    nulls_first: o.nulls_first == Some(true),
+                    // Unwritten: the default both engines share.
+                    nulls_first: o.nulls_first.unwrap_or(self.pair.from.nulls.first(o.desc)),
                 })
                 .collect()
         } else {

@@ -453,7 +453,8 @@ impl Scope<'_, '_> {
             .is_some_and(|keys| keys.iter().all(|k| by.contains(&k)))
     }
 
-    /// An `ORDER BY` item, with the source's `NULL` order written out.
+    /// An `ORDER BY` item, with the source's `NULL` order written out where the target would
+    /// sort them otherwise.
     pub(super) fn ordered(&self, ord: Ordered, clause: Clause) -> Result<Ordered> {
         if ord.with_fill.is_some() || ord.nulls_auto {
             return self.tr.decline("ORDER BY option");
@@ -471,20 +472,18 @@ impl Scope<'_, '_> {
         if !self.tr.pair.orders(&op).agrees() {
             return self.tr.decline(format_args!("ORDER BY {:?}", class(&op)));
         }
-        // The source's default `NULL` order, always written (`Rewrite::NullsExplicit` where the
-        // engines' defaults differ).
-        let nulls = &self.tr.pair.from.nulls;
-        let default = if ord.desc {
-            nulls.desc_first
-        } else {
-            nulls.asc_first
+        // The source's `NULL` order, written where the engines' defaults differ
+        // (`Rewrite::NullsExplicit`) or the source wrote it (`Pair::nulls`).
+        let nulls_first = match self.tr.pair.nulls(ord.desc, ord.nulls_first) {
+            Ok(nulls_first) => nulls_first,
+            Err(message) => return self.tr.declined(message),
         };
         let mut item = if ord.desc {
             Ordered::desc(this)
         } else {
             Ordered::asc(this)
         };
-        item.nulls_first = Some(ord.nulls_first.unwrap_or(default));
+        item.nulls_first = nulls_first;
         Ok(item)
     }
 
