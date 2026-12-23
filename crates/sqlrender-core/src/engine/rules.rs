@@ -840,12 +840,23 @@ impl Pair {
             {
                 no("the engines map case differently")
             }
-            FnId::Sum if numeric.0.sum_int != numeric.1.sum_int => {
+            FnId::Sum => {
+                // Each engine's sum of the argument's integers, by their width on it.
+                let sum = |n: &super::semantics::Numeric, t: &NType| match t {
+                    NType::Int { bits, .. } if *bits > 32 => n.sum_bigint.clone(),
+                    _ => n.sum_int.clone(),
+                };
+                let (s, t) = match args {
+                    [Operand::Typed(a)] => (sum(numeric.0, &a.src), sum(numeric.1, &a.dst)),
+                    _ => (numeric.0.sum_int.clone(), numeric.1.sum_int.clone()),
+                };
                 // Cast to the narrower of the two sums; neither within the other: declined.
-                if numeric.1.sum_int.range_within(&numeric.0.sum_int) {
-                    Verdict::Rewrite(Rewrite::CastResult(numeric.1.sum_int.clone()))
-                } else if numeric.0.sum_int.range_within(&numeric.1.sum_int) {
-                    Verdict::Rewrite(Rewrite::CastResult(numeric.0.sum_int.clone()))
+                if s == t {
+                    Verdict::Agrees
+                } else if t.range_within(&s) {
+                    Verdict::Rewrite(Rewrite::CastResult(t))
+                } else if s.range_within(&t) {
+                    Verdict::Rewrite(Rewrite::CastResult(s))
                 } else {
                     no("the engines sum integers in unrelated types")
                 }
@@ -1259,6 +1270,14 @@ mod tests {
         assert!(p.inequality(&text, true, &text, false).agrees());
         assert_eq!(
             p.function(FnId::Sum, std::slice::from_ref(&int), None),
+            Verdict::Rewrite(Rewrite::CastResult(NType::Int {
+                bits: 64,
+                signed: true
+            }))
+        );
+        // A BIGINT's sum: a HUGEINT on DuckDB, a BIGINT on HANA, as a narrower integer's.
+        assert_eq!(
+            p.function(FnId::Sum, std::slice::from_ref(&wide), None),
             Verdict::Rewrite(Rewrite::CastResult(NType::Int {
                 bits: 64,
                 signed: true

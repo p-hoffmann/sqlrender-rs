@@ -577,4 +577,36 @@ mod gaps {
         assert!(out.contains("CAST(? AS INTEGER)"), "{out}");
         assert!(!out.contains("TEXT"), "{out}");
     }
+
+    /// The unsupported construct `from` → `to` gives `sql`, which must contain `part`.
+    fn declined(from: Engine, to: Engine, sql: &str, part: &str) {
+        let opts = options(ParamStyle::Dollar);
+        match super::super::translate(sql, &plan_of(from, to), &opts) {
+            Err(TranslateError::Unsupported { construct, .. }) => {
+                assert!(construct.contains(part), "{sql}: {construct}")
+            }
+            other => panic!("{sql}: {other:?}"),
+        }
+    }
+
+    /// PostgreSQL sums a `BIGINT` into a `NUMERIC` (`Numeric::sum_bigint`) and narrower
+    /// integers into a `BIGINT`: against DuckDB's `HUGEINT`, `sum` of a `BIGINT` declines both
+    /// ways and `sum` of an `INTEGER` translates (cast to `BIGINT`); DuckDB → DuckDB sums a
+    /// `BIGINT` as written.
+    #[test]
+    fn gap_sum_bigint() {
+        let opts = options(ParamStyle::Dollar);
+        let wide = "SELECT sum(person_id) AS s FROM cdm.person";
+        let narrow = "SELECT sum(year_of_birth) AS s FROM cdm.person";
+        for (from, to) in [
+            (Engine::DuckDb, Engine::PostgreSql),
+            (Engine::PostgreSql, Engine::DuckDb),
+        ] {
+            declined(from, to, wide, "sum of Int(Wide)");
+            super::super::translate(narrow, &plan_of(from, to), &opts)
+                .unwrap_or_else(|e| panic!("{narrow}: {e:?}"));
+        }
+        super::super::translate(wide, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
+            .unwrap_or_else(|e| panic!("{wide}: {e:?}"));
+    }
 }

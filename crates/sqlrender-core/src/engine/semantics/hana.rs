@@ -80,8 +80,8 @@ use crate::engine::Engine;
 ///   overflow unverified (`mod.rs` "Errors": "may widen"; `smallint-arithmetic` stays in
 ///   range); no narrow integer arithmetic known to fail (`narrow_arith_fails_bits` 0: the
 ///   `tinyint-*` arithmetic probes return values on HANA); a float cast to an integer unverified (polyglot's normalization says it
-///   truncates; `cast-double-to-integer` declines); `sum` of integers a `BIGINT`, failing
-///   beyond it
+///   truncates; `cast-double-to-integer` declines); `sum` of integers a `BIGINT`, of a
+///   `BIGINT` too, failing beyond it
 ///   (`expr.rs` `E::Sum`); `avg` of integers unverified (written as a `DOUBLE` quotient,
 ///   `avg-int`); `CAST(DECIMAL AS DOUBLE)` not correctly rounded (`mod.rs` "Errors",
 ///   `decimal-as-double`, `decimal-min-max`).
@@ -174,6 +174,10 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         narrow_arith_fails_bits: 0,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
+            bits: 64,
+            signed: true,
+        },
+        sum_bigint: NType::Int {
             bits: 64,
             signed: true,
         },

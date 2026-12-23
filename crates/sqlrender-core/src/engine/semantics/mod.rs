@@ -242,8 +242,10 @@ pub struct Numeric {
     pub narrow_arith_fails_bits: u8,
     /// A float cast to an integer.
     pub float_to_int: FloatToInt,
-    /// The type of `sum` of integers.
+    /// The type of `sum` of integers of at most 32 bits.
     pub sum_int: NType,
+    /// The type of `sum` of wider integers (a `BIGINT`).
+    pub sum_bigint: NType,
     /// How `avg` of integers is computed.
     pub avg_int: AvgRule,
     /// A decimal converted to a float.

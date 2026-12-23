@@ -50,6 +50,7 @@
 "struct-value" = { declines = "HANA map_func expression (no verified PostgreSQL mapping)" }
 "other-catalog" = { declines = "HANA table outside the PostgreSQL catalog" }
 "insert" = { declines = "HANA insert statement (only SELECT)" }
+"sum-bigint" = { declines = "HANA sum of Int(Wide)" }
 "sum-decimal" = { declines = "HANA sum of Decimal" }
 "avg-int" = { declines = "HANA avg of Int(Narrow)" }
 "avg-decimal" = { declines = "HANA avg of Decimal" }
@@ -75,6 +76,7 @@
 "window-row-number" = { declines = "HANA row_number() whose order is not total (ties numbered in any order)" }
 "window-row-number-ties" = { declines = "HANA row_number() whose order is not total (ties numbered in any order)" }
 "limit-double-key" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"window-sum-running" = { declines = "HANA sum of Int(Wide)" }
 "window-avg" = { declines = "HANA avg of Int(Narrow)" }
 "window-min-max" = { declines = "HANA min of Text" }
 "window-max-decimal" = { declines = "HANA max of Decimal" }

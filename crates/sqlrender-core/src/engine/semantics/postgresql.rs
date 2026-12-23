@@ -147,6 +147,10 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
             bits: 64,
             signed: true,
         },
+        sum_bigint: NType::Decimal {
+            precision: None,
+            scale: None,
+        },
         avg_int: AvgRule::Decimal,
         decimal_to_float: Rounding::Correct,
     },
@@ -229,7 +233,7 @@ static FUNCTIONS: [FunctionFact; 18] = [
         result: BIGINT,
         edges: &[],
     },
-    // `sum-int-type`; of a `BIGINT` a `NUMERIC` (`sum-bigint`).
+    // `sum-int-type`; of a `BIGINT` a `NUMERIC` (`Numeric::sum_bigint`).
     FunctionFact {
         id: FnId::Sum,
         names: &["sum"],

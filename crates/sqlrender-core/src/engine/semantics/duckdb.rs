@@ -63,8 +63,8 @@ use crate::engine::Engine;
 ///   `tinyint-add-columns`, `tinyint-multiply` raise "Out of Range Error: Overflow … UINT8"
 ///   where HANA returns a value); a float cast to an integer unverified (polyglot's
 ///   normalization says it rounds; `cast-double-to-integer` declines); `sum` of integers a
-///   `HUGEINT`
-///   (`expr.rs` `E::Sum`, `sum-int-type`); `avg` of integers of at most 32 bits the `DOUBLE`
+///   `HUGEINT`, of a `BIGINT` too
+///   (`expr.rs` `E::Sum`, `sum-int-type`, `sum-bigint`); `avg` of integers of at most 32 bits the `DOUBLE`
 ///   sum over the `DOUBLE` count (`expr.rs` `E::Avg`, `avg-int`; wider ones are averaged in
 ///   `long double`); a `DECIMAL` read through trex's scan correctly rounded to `DOUBLE`
 ///   (`mod.rs` "Errors", `decimal-as-double`).
@@ -155,6 +155,10 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         narrow_arith_fails_bits: 8,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
+            bits: 128,
+            signed: true,
+        },
+        sum_bigint: NType::Int {
             bits: 128,
             signed: true,
         },

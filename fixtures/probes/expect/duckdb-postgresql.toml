@@ -43,6 +43,7 @@
 "struct-value" = { declines = "DuckDB map_func expression (no verified PostgreSQL mapping)" }
 "other-catalog" = { declines = "DuckDB table outside the PostgreSQL catalog" }
 "insert" = { declines = "DuckDB insert statement (only SELECT)" }
+"sum-bigint" = { declines = "DuckDB sum of Int(Wide)" }
 "sum-decimal" = { declines = "DuckDB sum of Decimal" }
 "avg-decimal" = { declines = "DuckDB avg of Decimal" }
 "min-max-text" = { declines = "DuckDB min of Text" }
@@ -66,6 +67,7 @@
 "window-row-number" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
 "window-row-number-ties" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
 "limit-double-key" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"window-sum-running" = { declines = "DuckDB sum of Int(Wide)" }
 "window-min-max" = { declines = "DuckDB min of Text" }
 "window-max-decimal" = { declines = "DuckDB max of Decimal" }
 "window-rows-frame" = { declines = "DuckDB window frame other than the default or the whole partition" }
