@@ -97,7 +97,7 @@
 {"id": "bigint-literal", "sql": "SELECT id FROM probe.nums WHERE b = 10000000000"}
 {"id": "boolean-column-as-condition", "sql": "SELECT id FROM probe.nums WHERE flag"}
 {"id": "literal-select-item", "sql": "SELECT 1 FROM probe.nums", "note": "an integer literal item is written CAST(1 AS INTEGER) (see \"Allow-list\")"}
-{"id": "order-by-position", "sql": "SELECT id FROM probe.nums ORDER BY 1"}
+{"id": "order-by-position", "sql": "SELECT id FROM probe.nums ORDER BY 1", "ordered": true}
 {"id": "group-by-all", "sql": "SELECT i FROM probe.nums GROUP BY ALL"}
 {"id": "table-function", "sql": "SELECT * FROM read_csv('x.csv')", "sql_by": {"duckdb": "SELECT * FROM read_csv('x.csv')"}}
 {"id": "regexp", "sql": "SELECT id FROM probe.texts WHERE regexp_matches(s, '^a')", "sql_by": {"hana": "SELECT id FROM probe.texts WHERE s LIKE_REGEXPR '^a'"}}
