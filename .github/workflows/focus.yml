@@ -17,6 +17,8 @@ on:
         options:
           - none
           - postgres
+          - mssql
+          - oracle
         default: none
 
 env:
@@ -43,6 +45,37 @@ jobs:
           done
           docker logs postgres | tail -20
           exit 1
+      - name: Start SQL Server
+        if: ${{ inputs.services == 'mssql' }}
+        run: |
+          # The password is a throwaway for the CI container (as db-exec.yml's).
+          docker run -d --name mssql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=Pg_test_1234 \
+            -p 1433:1433 \
+            --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Pg_test_1234 -Q 'SELECT 1' -b -o /dev/null" \
+            --health-interval 10s --health-timeout 5s --health-retries 20 \
+            mcr.microsoft.com/mssql/server:2022-latest
+          for i in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' mssql)" = healthy ] && exit 0
+            sleep 5
+          done
+          docker logs mssql | tail -20
+          exit 1
+      - name: Start Oracle
+        if: ${{ inputs.services == 'oracle' }}
+        run: |
+          # The passwords are throwaways for the CI container (as db-exec.yml's).
+          docker run -d --name oracle -e ORACLE_PASSWORD=Oracle_test_1234 \
+            -e APP_USER=probe -e APP_USER_PASSWORD=probe_test_1234 \
+            -p 1521:1521 \
+            --health-cmd healthcheck.sh \
+            --health-interval 10s --health-timeout 5s --health-retries 30 \
+            gvenzl/oracle-free:slim
+          for i in $(seq 1 90); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' oracle)" = healthy ] && exit 0
+            sleep 5
+          done
+          docker logs oracle | tail -20
+          exit 1
       - name: cargo test
         env:
           ARGS: ${{ inputs.args }}
@@ -51,6 +84,18 @@ jobs:
         run: |
           if [ "$SERVICES" = postgres ]; then
             export PG_URL=postgres://postgres:pg@localhost:5432/postgres
+            # The probe harness (tests/probes.rs) uses PostgreSQL only if PROBE_ENGINES names it.
+            export PROBE_ENGINES=duckdb,postgresql
+          fi
+          if [ "$SERVICES" = mssql ]; then
+            export MSSQL_URL='server=tcp:localhost,1433;user=sa;password=Pg_test_1234;TrustServerCertificate=true'
+            # The probe harness (tests/probes.rs) uses SQL Server only if PROBE_ENGINES names it.
+            export PROBE_ENGINES=duckdb,sqlserver
+          fi
+          if [ "$SERVICES" = oracle ]; then
+            export ORACLE_URL=oracle://probe:probe_test_1234@localhost:1521/FREEPDB1
+            # The probe harness (tests/probes.rs) uses Oracle only if PROBE_ENGINES names it.
+            export PROBE_ENGINES=duckdb,oracle
           fi
           if [ "$BLESS" = true ]; then
             export SNAPSHOT_BLESS=1

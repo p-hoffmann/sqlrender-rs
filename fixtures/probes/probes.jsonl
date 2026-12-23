@@ -87,8 +87,8 @@
 {"id": "group-by-order", "sql": "SELECT gender_concept_id FROM probe.persons GROUP BY gender_concept_id ORDER BY gender_concept_id DESC", "ordered": true}
 {"id": "with-query", "sql": "WITH x AS (SELECT id, i FROM probe.nums WHERE i IS NOT NULL) SELECT * FROM x WHERE i = 7"}
 {"id": "with-query-join", "sql": "WITH x AS (SELECT person_id FROM probe.persons WHERE year_of_birth < 1985) SELECT x.person_id, e.id FROM x INNER JOIN probe.events AS e ON x.person_id = e.person_id"}
-{"id": "identifier-case", "sql": "SELECT id, val FROM probe.mixed WHERE val = 'a'", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" WHERE \"Val\" = 'a'"}}
-{"id": "identifier-case-upper", "sql": "SELECT ID, VAL FROM PROBE.MIXED ORDER BY ID", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" ORDER BY \"Id\"", "duckdb": "SELECT ID, VAL FROM H.PROBE.MIXED ORDER BY ID"}, "ordered": true}
+{"id": "identifier-case", "sql": "SELECT id, val FROM probe.mixed WHERE val = 'a'", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" WHERE \"Val\" = 'a'", "postgresql": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" WHERE \"Val\" = 'a'"}}
+{"id": "identifier-case-upper", "sql": "SELECT ID, VAL FROM PROBE.MIXED ORDER BY ID", "sql_by": {"hana": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" ORDER BY \"Id\"", "duckdb": "SELECT ID, VAL FROM H.PROBE.MIXED ORDER BY ID", "postgresql": "SELECT \"Id\", \"Val\" FROM probe.\"Mixed\" ORDER BY \"Id\""}, "ordered": true}
 {"id": "str-vs-int-literal", "sql": "SELECT id FROM probe.texts WHERE s = 5"}
 {"id": "int-vs-str-literal", "sql": "SELECT id FROM probe.nums WHERE i = '7'"}
 {"id": "date-vs-str-literal", "sql": "SELECT id FROM probe.events WHERE d = '2020-01-15'"}
@@ -97,7 +97,7 @@
 {"id": "bigint-literal", "sql": "SELECT id FROM probe.nums WHERE b = 10000000000"}
 {"id": "boolean-column-as-condition", "sql": "SELECT id FROM probe.nums WHERE flag"}
 {"id": "literal-select-item", "sql": "SELECT 1 FROM probe.nums", "note": "an integer literal item is written CAST(1 AS INTEGER) (see \"Allow-list\")"}
-{"id": "order-by-position", "sql": "SELECT id FROM probe.nums ORDER BY 1"}
+{"id": "order-by-position", "sql": "SELECT id FROM probe.nums ORDER BY 1", "ordered": true}
 {"id": "group-by-all", "sql": "SELECT i FROM probe.nums GROUP BY ALL"}
 {"id": "table-function", "sql": "SELECT * FROM read_csv('x.csv')", "sql_by": {"duckdb": "SELECT * FROM read_csv('x.csv')"}}
 {"id": "regexp", "sql": "SELECT id FROM probe.texts WHERE regexp_matches(s, '^a')", "sql_by": {"hana": "SELECT id FROM probe.texts WHERE s LIKE_REGEXPR '^a'"}}

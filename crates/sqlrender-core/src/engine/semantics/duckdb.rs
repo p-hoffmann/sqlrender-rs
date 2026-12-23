@@ -15,10 +15,11 @@
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
-    Checks, CommaJoin, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold,
-    Frame, FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric,
-    Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero,
-    Temporal, TextEquality, TextOrder, TextSemantics, TextToInt, TextUnit, Wording, Zone,
+    Checks, CommaJoin, DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId,
+    FnResult, Fold, Frame, FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match,
+    NullOrder, Numeric, Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor,
+    Rounding, SignedZero, Temporal, TextCast, TextEquality, TextOrder, TextSemantics, TextToInt,
+    TextUnit, Wording, Zone,
 };
 use crate::engine::types::NType;
 use crate::engine::Engine;
@@ -51,10 +52,11 @@ use crate::engine::Engine;
 ///   default `LIKE` escape unverified (`like-backslash`, `expr.rs` `like`); `upper` and `lower`
 ///   utf8proc's simple mapping one code point at a time (`mod.rs` "Case mapping",
 ///   `upper-sharp-s`), printable ASCII `A`–`Z` to `a`–`z` and the rest as it is
-///   (`ascii_case`: `lower-ascii`, `lower-ascii-where`); no limit on text parameters; how long
-///   a `||` may grow is not probed (`concat_units`: DuckDB is no target).
+///   (`ascii_case`: `lower-ascii`, `lower-ascii-where`); no collation named; no limit on text
+///   parameters; how long a `||` may grow is not probed (`concat_units`: DuckDB is no target).
 /// - `nulls`: last in both directions (`mod.rs` "Order"; `order-nulls-asc`,
-///   `order-nulls-desc`).
+///   `order-nulls-desc`); `NULLS FIRST` and `NULLS LAST` read (pair hana>duckdb writes one on
+///   every order item: `order-nulls-asc`, `order-nulls-desc`).
 /// - `numeric`: `/` of integers is a `DOUBLE` (`int-division`; polyglot's
 ///   `normalization/duckdb_to_hana.rs`); -0.0 kept (`signed-zero-*`); integer overflow
 ///   unverified (`mod.rs` "Errors" says it fails; no probe runs one, `smallint-arithmetic`
@@ -64,11 +66,13 @@ use crate::engine::Engine;
 ///   `tinyint-add-columns`, `tinyint-multiply` raise "Out of Range Error: Overflow … UINT8"
 ///   where HANA returns a value); a float cast to an integer unverified (polyglot's
 ///   normalization says it rounds; `cast-double-to-integer` declines); `sum` of integers a
-///   `HUGEINT`
-///   (`expr.rs` `E::Sum`, `sum-int-type`); `avg` of integers of at most 32 bits the `DOUBLE`
+///   `HUGEINT`, of a `BIGINT` too
+///   (`expr.rs` `E::Sum`, `sum-int-type`, `sum-bigint`); `avg` of integers of at most 32 bits the `DOUBLE`
 ///   sum over the `DOUBLE` count (`expr.rs` `E::Avg`, `avg-int`; wider ones are averaged in
 ///   `long double`); a `DECIMAL` read through trex's scan correctly rounded to `DOUBLE`
-///   (`mod.rs` "Errors", `decimal-as-double`); `CAST` of text to an integer lenient (`mod.rs`
+///   (`mod.rs` "Errors", `decimal-as-double`); `/` by zero `NULL` (`int-division-by-zero`:
+///   pair duckdb>postgresql returned DuckDB's rows where PostgreSQL raised [22012] division by
+///   zero); `CAST` of text to an integer lenient (`mod.rs`
 ///   "Text to integer": `' 12'`, `'+12'`, `'012'`, `'1.5'`, `'-0'`, `'1e2'` read as integers;
 ///   `text-int-cast-space`, `text-int-cast-plus`, `text-int-cast-leading-zero`,
 ///   `text-int-cast-decimal`, `text-int-cast-minus-zero`, `text-int-cast-exponent`, and the
@@ -92,8 +96,9 @@ use crate::engine::Engine;
 ///   aliases"); a bare parameter key may be a position (`param-order-by`, `param-group-by`;
 ///   `expr.rs` `parameter_key`); the default frame `RANGE … CURRENT ROW` with peers
 ///   (`window-count-running-ties`, `window-count-default-frame-explicit`); `min`/`max` of a
-///   `BOOLEAN` (`boolean-min-max` runs on DuckDB); a comma binds looser than `JOIN`
-///   (`comma_join`; `mod.rs` "Joins": `comma-before-join`, `comma-before-left-join`,
+///   `BOOLEAN` (`boolean-min-max` runs on DuckDB); a `FULL JOIN` on any condition
+///   (`full-join-non-equi`, `full-join-subquery-in-on` run on DuckDB); a comma binds looser than
+///   `JOIN` (`comma_join`; `mod.rs` "Joins": `comma-before-join`, `comma-before-left-join`,
 ///   `comma-before-full-join`, `comma-on-reads-earlier-group`).
 /// - `params`: `$n`, `?` numbered by its place in the text (`param-question-mark`; `expr.rs`
 ///   `E::Placeholder`), named `$name` (`mod.rs` "Parameters"); text parameters `VARCHAR`.
@@ -155,26 +160,37 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
             default_escape: Escape::Unverified,
         },
         case_map: CaseMap::SimpleCodePoint,
+        collations: &[],
         max_param_units: None,
         ascii_case: true,
         concat_units: None,
+        // A length is ignored (DuckDB reads `VARCHAR(n)` as `VARCHAR`).
+        cast: TextCast::Whole,
+        empty_is_null: false,
     },
     nulls: NullOrder {
         asc_first: false,
         desc_first: false,
+        nulls_clause: true,
     },
     numeric: Numeric {
         int_div: IntDivision::ToDouble,
         signed_zero: SignedZero::Preserved,
         overflow: Overflow::Unverified,
         narrow_arith_fails_bits: 8,
+        fixed_width_ints: true,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
             bits: 128,
             signed: true,
         },
+        sum_bigint: NType::Int {
+            bits: 128,
+            signed: true,
+        },
         avg_int: AvgRule::DoubleOfSumOverCount { max_bits: 32 },
         decimal_to_float: Rounding::Correct,
+        div_by_zero: DivByZero::Null,
         text_to_int: TextToInt::Lenient,
         ieee_double: true,
     },
@@ -201,6 +217,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         bare_param_key_is_position: true,
         default_frame: Frame::RangeToCurrentRow,
         min_max_bool: true,
+        full_join_any_condition: true,
         comma_join: CommaJoin::LooserThanJoin,
     },
     params: ParamSyntax {

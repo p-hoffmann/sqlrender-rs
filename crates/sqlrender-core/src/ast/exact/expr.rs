@@ -1,5 +1,5 @@
 use super::build::{
-    agg, ascii_text, both, cast, column, count_of, double_type, int, is_date, is_number,
+    agg, ascii_text, both, cast, collated, column, count_of, double_type, int, is_date, is_number,
     numeric_literal, paren, positive_integer, predicate, source_is, text, unary, unparen, FLOAT64,
 };
 use super::params::{case_mapped, has_parameter, upper_constant, upper_parameter};
@@ -16,7 +16,8 @@ use crate::engine::types::{NType, Operand, Typed};
 use crate::engine::{Rewrite, Verdict};
 use polyglot_sql::expressions::{
     AggFunc, Between, BinaryOp, Case, Cast, Column, CountFunc, DataType, Exists, GroupBy, In,
-    IsNull, LikeOp, Literal, Ordered, TrimFunc, TrimPosition, UnaryOp, VarArgFunc, WindowFunction,
+    IsNull, LikeOp, Literal, Ordered, TrimFunc, TrimPosition, UnaryFunc, UnaryOp, VarArgFunc,
+    WindowFunction,
 };
 use polyglot_sql::traversal::ExpressionWalk;
 use polyglot_sql::Expression;
@@ -45,6 +46,12 @@ impl Scope<'_, '_> {
                 };
                 for s in sources {
                     for c in &s.columns {
+                        if let Err(m) = self.tr.pair.empty_text(&c.op) {
+                            return self.tr.declined(m);
+                        }
+                        if let Err(m) = self.tr.pair.star_column(&c.op) {
+                            return self.tr.declined(m);
+                        }
                         let col = Col {
                             name: self.tr.key(&c.name),
                             ..c.clone()
@@ -379,7 +386,11 @@ impl Scope<'_, '_> {
             }
         }
         match self.find(c.table.as_ref().map(|t| t.name.as_str()), &k)? {
-            Some((e, op, _)) => Ok((e, op)),
+            // A text column may be `''` on one engine and `NULL` on the other.
+            Some((e, op, _)) => match self.tr.pair.empty_text(&op) {
+                Ok(()) => Ok((e, op)),
+                Err(m) => self.tr.declined(m),
+            },
             None => self
                 .tr
                 .decline(format_args!("column unknown to {}", self.tr.to_name())),
@@ -528,7 +539,8 @@ impl Scope<'_, '_> {
             .is_some_and(|keys| keys.iter().all(|k| by.contains(&k)))
     }
 
-    /// An `ORDER BY` item, with the source's `NULL` order written out.
+    /// An `ORDER BY` item, with the source's `NULL` order written out where the target would
+    /// sort them otherwise.
     pub(super) fn ordered(&self, ord: Ordered, clause: Clause) -> Result<Ordered> {
         if ord.with_fill.is_some() || ord.nulls_auto {
             return self.tr.decline("ORDER BY option");
@@ -544,28 +556,28 @@ impl Scope<'_, '_> {
         }
         let (this, op) = self.expr(ord.this, clause)?;
         let pair = self.tr.pair;
-        let this = if pair.orders(&op).agrees() {
-            this
-        } else if let Some(check) = pair.checked_text_order(&op) {
-            // Text that orders alike where it is printable ASCII (see "Text order").
-            self.tr.ascii_order_key(&check, this)
-        } else {
-            return self.tr.decline(format_args!("ORDER BY {:?}", class(&op)));
+        let this = match pair.orders(&op) {
+            // Ordered in the target's collation that orders as the source does.
+            Verdict::Rewrite(Rewrite::Collate(name)) => collated(this, name),
+            v if v.agrees() => this,
+            _ => match pair.checked_text_order(&op) {
+                // Text that orders alike where it is printable ASCII (see "Text order").
+                Some(check) => self.tr.ascii_order_key(&check, this),
+                None => return self.tr.decline(format_args!("ORDER BY {:?}", class(&op))),
+            },
         };
-        // The source's default `NULL` order, always written (`Rewrite::NullsExplicit` where the
-        // engines' defaults differ).
-        let nulls = &self.tr.pair.from.nulls;
-        let default = if ord.desc {
-            nulls.desc_first
-        } else {
-            nulls.asc_first
+        // The source's `NULL` order, written where the engines' defaults differ
+        // (`Rewrite::NullsExplicit`) or the source wrote it (`Pair::nulls`).
+        let nulls_first = match pair.nulls(ord.desc, ord.nulls_first) {
+            Ok(nulls_first) => nulls_first,
+            Err(message) => return self.tr.declined(message),
         };
         let mut item = if ord.desc {
             Ordered::desc(this)
         } else {
             Ordered::asc(this)
         };
-        item.nulls_first = Some(ord.nulls_first.unwrap_or(default));
+        item.nulls_first = nulls_first;
         Ok(item)
     }
 
@@ -821,6 +833,12 @@ impl Scope<'_, '_> {
     /// A literal both engines read as written (`Pair::literal`), and its operand.
     pub(super) fn literal(&self, l: Literal) -> Result<(Expression, Operand)> {
         let pair = self.tr.pair;
+        if matches!(&l, Literal::String(s) if s.is_empty()) {
+            // `''` is `NULL` on an engine that reads it so (`Pair::empty_text`).
+            if let Err(m) = pair.empty_text(&both(text())) {
+                return self.tr.declined(m);
+            }
+        }
         let read = |kind: LiteralKind| pair.literal(&kind).agrees();
         let op = match &l {
             Literal::String(s) if read(LiteralKind::Text(s)) => Some(both(text())),
@@ -1026,24 +1044,33 @@ impl Scope<'_, '_> {
                 if literal {
                     let (left, l) = self.arg(op.left, clause, "/", numeric)?;
                     let (right, r) = self.arg(op.right, clause, "/", numeric)?;
-                    return match quotient(self.tr.pair, &l, &r, positive_integer(&right)) {
-                        Ok(result) => Ok((E::Div(Box::new(BinaryOp::new(left, right))), result)),
-                        Err(message) => self.tr.declined(message),
-                    };
+                    let positive = positive_integer(&right);
+                    return self.divided(left, &l, right, &r, positive);
                 }
                 // A divisor that is not a literal: as written where the pair's rule agrees,
                 // else checked (see "Division").
                 let plain = self
                     .arg(op.left.clone(), clause, "/", numeric)
                     .and_then(|l| Ok((l, self.arg(op.right.clone(), clause, "/", numeric)?)));
-                if let Ok(((left, l), (right, r))) = plain {
-                    if let Ok(result) = quotient(self.tr.pair, &l, &r, false) {
-                        return Ok((E::Div(Box::new(BinaryOp::new(left, right))), result));
-                    }
+                let plain = match plain {
+                    Ok(((left, l), (right, r))) => match quotient(self.tr.pair, &l, &r, false) {
+                        Ok(_) => return self.divided(left, &l, right, &r, false),
+                        Err(message) => Ok(message),
+                    },
+                    Err(e) => Err(e),
+                };
+                if let Some(quotient) = self.checked_division(op.left, op.right, clause)? {
+                    return Ok(quotient);
                 }
-                match self.checked_division(op.left, op.right, clause)? {
-                    Some(quotient) => Ok(quotient),
-                    None => self.tr.declined(self.tr.pair.divide_message()),
+                // Where a zero quotient's sign differs, that is why any such `/` declines;
+                // else the operand's or the rule's own reason.
+                let pair = self.tr.pair;
+                if pair.from.numeric.signed_zero != pair.to.numeric.signed_zero {
+                    return self.tr.declined(pair.divide_message());
+                }
+                match plain {
+                    Ok(message) => self.tr.declined(message),
+                    Err(e) => Err(e),
                 }
             }
             E::Neg(op) => {
@@ -1138,18 +1165,9 @@ impl Scope<'_, '_> {
                     both(text()),
                 ))
             }
-            E::Year(f) => Ok((
-                E::Year(unary(self.date(f.this, clause, "year")?)),
-                both(int(64)),
-            )),
-            E::Month(f) => Ok((
-                E::Month(unary(self.date(f.this, clause, "month")?)),
-                both(int(64)),
-            )),
-            E::Day(f) => Ok((
-                E::Day(unary(self.date(f.this, clause, "day")?)),
-                both(int(64)),
-            )),
+            E::Year(f) => self.date_part(f.this, clause, FnId::Year, "year", E::Year),
+            E::Month(f) => self.date_part(f.this, clause, FnId::Month, "month", E::Month),
+            E::Day(f) => self.date_part(f.this, clause, FnId::Day, "day", E::Day),
             E::Function(f) => self.function(*f, clause),
             E::Upper(_) => self.case_mapping(FnId::Upper),
             E::Lower(f) => {
@@ -1178,14 +1196,22 @@ impl Scope<'_, '_> {
             return self.tr.decline("LIKE with ESCAPE or a quantifier");
         }
         // `_` is one character: a code point on DuckDB, possibly a UTF-16 unit on HANA. Whether
-        // either engine reads `\` as an escape without `ESCAPE` is not verified (`Pair::like`).
-        let pattern_ok = matches!(&l.right, Expression::Literal(p)
-            if matches!(p.as_ref(), Literal::String(s)
-                if !s.contains(['_', '\\']) && self.tr.pair.like(s).agrees()));
-        if !pattern_ok {
+        // either engine reads `\` as an escape without `ESCAPE` is not verified; text that the
+        // engines compare differently declines with the pair's message (`Pair::like`).
+        let pattern = match &l.right {
+            Expression::Literal(p) => match p.as_ref() {
+                Literal::String(s) if !s.contains(['_', '\\']) => Some(s.as_str()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(pattern) = pattern else {
             return self
                 .tr
                 .decline("LIKE pattern other than a literal without _ or \\");
+        };
+        if let Verdict::Declines(m) = self.tr.pair.like(pattern) {
+            return self.tr.declined(m.into_owned());
         }
         Ok(Box::new(LikeOp {
             left: self.text(l.left, clause, "LIKE")?,
@@ -1255,8 +1281,11 @@ impl Scope<'_, '_> {
             return self.tr.decline("CAST with a format or default");
         }
         // A `'yyyy-mm-dd'` literal as a DATE reads alike on both (`Pair::cast` does not see
-        // literals).
+        // literals), where each engine's `DATE` is a date (`Pair::date_cast`).
         if c.to == DataType::Date {
+            if let Err(m) = self.tr.pair.date_cast() {
+                return self.tr.declined(m);
+            }
             if let Expression::Literal(l) = &c.this {
                 if matches!(l.as_ref(), Literal::String(s) if is_date(s)) {
                     return Ok((cast(c.this, DataType::Date), both(NType::Date)));
@@ -1264,6 +1293,18 @@ impl Scope<'_, '_> {
             }
         }
         let (this, from) = self.operand(c.this, clause)?;
+        // A common text type is the whole text only where the source's cast keeps it
+        // (`Pair::source_text_cast`): a length, or none, may cut it on the source.
+        let text_length = match &c.to {
+            DataType::VarChar { length, .. } | DataType::String { length } => Some(*length),
+            DataType::Text => Some(None),
+            _ => None,
+        };
+        if let Some(length) = text_length {
+            if let Err(m) = self.tr.pair.source_text_cast(length) {
+                return self.tr.declined(m);
+            }
+        }
         // A type in the source engine's own spelling is read by the source's facts and written
         // as the common type of what it is (`engine_cast_type`).
         let own = spelling::engine_type(&c.to)
@@ -1272,6 +1313,12 @@ impl Scope<'_, '_> {
             Some(t) => t.clone(),
             None => source_type(&c.to),
         };
+        // A common type the source spells as another of its own (`Pair::common_cast`).
+        if let (None, Some(t)) = (&own, &to) {
+            if let Err(m) = self.tr.pair.common_cast(t) {
+                return self.tr.declined(m);
+            }
+        }
         if own.is_none() && matches!(to, Some(NType::Text { .. })) && is_text_source(&from) {
             // Already text on the source (a target temporal as ISO text): no cast, and the
             // operand stays, as the target still holds the column's own type.
@@ -1295,12 +1342,18 @@ impl Scope<'_, '_> {
                 }
             }
         }
-        let written = to
-            .filter(|to| self.tr.pair.cast(&from, to).agrees())
-            .and_then(|to| match own {
-                Some(_) => written_type(&to).map(|t| (t, to)),
-                None => Some((c.to.clone(), to)),
-            });
+        // A length the source names, which its cast does not keep (`Pair::source_text_cast`),
+        // is not written: the target's own cast to text is (`Rewrite::CastDst`), which holds
+        // the whole text, where a length may cut it on the target.
+        let sized = matches!(text_length, Some(Some(_)));
+        let written = to.and_then(|to| match (self.tr.pair.cast(&from, &to), &own) {
+            (v, _) if !v.agrees() => None,
+            (_, Some(_)) => written_type(&to).map(|t| (t, to)),
+            (Verdict::Rewrite(Rewrite::CastDst(t)), None) if sized => {
+                written_type(&t).map(|w| (w, to))
+            }
+            (_, None) => Some((c.to.clone(), to)),
+        });
         let Some((written, to)) = written else {
             return self.tr.decline(format_args!(
                 "CAST of {:?} to {:?} (conversions differ)",
@@ -1366,6 +1419,16 @@ impl Scope<'_, '_> {
             }
             _ => return self.tr.decline("count form"),
         };
+        // Typed by the engines' facts where the target's is narrower (`Pair::narrower_result`).
+        let f = if c.distinct {
+            FnId::CountDistinct
+        } else {
+            FnId::Count
+        };
+        let result = match self.tr.pair.narrower_result(f) {
+            Some(t) => Operand::Typed(t),
+            None => both(int(64)),
+        };
         Ok((
             Expression::Count(Box::new(CountFunc {
                 this,
@@ -1376,8 +1439,35 @@ impl Scope<'_, '_> {
                 original_name: None,
                 inferred_type: None,
             })),
-            both(int(64)),
+            result,
         ))
+    }
+
+    /// A date part `f` (`year`, `month`, `day`, named `what`) of the date `this`, `node` its
+    /// node, as the pair's rule says (`Pair::function`): an integer, cast to the source's
+    /// where the target gives a decimal (`Rewrite::CastResult`), typed by the engines' facts
+    /// where the target's integer is narrower (`Pair::narrower_result`).
+    pub(super) fn date_part(
+        &self,
+        this: Expression,
+        clause: Clause,
+        f: FnId,
+        what: &str,
+        node: fn(Box<UnaryFunc>) -> Expression,
+    ) -> Result<(Expression, Operand)> {
+        let part = node(unary(self.date(this, clause, what)?));
+        match self.tr.pair.function(f, &[both(NType::Date)], None) {
+            Verdict::Rewrite(Rewrite::CastResult(to)) => match data_type(&to) {
+                Some(t) => Ok((cast(part, t), both(to))),
+                None => self.tr.decline(format_args!("{what} (no cast to {to:?})")),
+            },
+            Verdict::Agrees => match self.tr.pair.narrower_result(f) {
+                Some(t) => Ok((part, Operand::Typed(t))),
+                None => Ok((part, both(int(64)))),
+            },
+            Verdict::Declines(m) => self.tr.declined(m.into_owned()),
+            Verdict::Rewrite(_) => self.tr.decline(format_args!("{what}")),
+        }
     }
 
     /// The argument of `sum`, `avg`, `min` or `max` (`f`, named `what` in messages), which
@@ -1462,6 +1552,28 @@ impl Scope<'_, '_> {
         }
     }
 
+    /// `f` of a unit (`unit`, a string literal) and `dates` dates, as the pair's function facts
+    /// say (`Pair::function`): both engines have a verified fact for it and give the unit a
+    /// verified meaning. Each date is a date on the target and the same date on the source (a
+    /// date or its midnight: `date`), so it is passed as a date on both.
+    fn date_function(&self, f: FnId, dates: usize, unit: &Expression) -> Result<()> {
+        let unit = match unit {
+            Expression::Literal(l) => match l.as_ref() {
+                Literal::String(u) => u.to_ascii_lowercase(),
+                _ => return self.tr.decline("date part other than a string literal"),
+            },
+            _ => return self.tr.decline("date part other than a string literal"),
+        };
+        let args = vec![both(NType::Date); dates];
+        match self.tr.pair.function(f, &args, Some(&unit)) {
+            Verdict::Agrees => Ok(()),
+            Verdict::Declines(m) => self.tr.declined(m.into_owned()),
+            Verdict::Rewrite(_) => self.tr.decline(format_args!(
+                "function {f:?} (a rewrite the walker does not write)"
+            )),
+        }
+    }
+
     /// A call polyglot reads as a plain function, found by the source's names for it
     /// (`Translator::function_id`): `regexp_matches`, `date_trunc`, `date_diff`. One the
     /// walker reads as a typed node is that node already (`calls.rs`).
@@ -1489,6 +1601,7 @@ impl Scope<'_, '_> {
             (Some(FnId::DateTrunc), 2) => {
                 let unit = self.unit_literal(next())?;
                 let d = self.date(next(), clause, "date_trunc")?;
+                self.date_function(FnId::DateTrunc, 1, &unit)?;
                 // The source's timestamp at midnight, the target's date: the same value.
                 let midnight = Operand::Typed(Typed {
                     src: pair.from.temporal.date_trunc.clone(),
@@ -1501,6 +1614,7 @@ impl Scope<'_, '_> {
                 let unit = self.unit_literal(next())?;
                 let a = self.date(next(), clause, "date_diff")?;
                 let b = self.date(next(), clause, "date_diff")?;
+                self.date_function(FnId::DateDiff, 2, &unit)?;
                 (vec![unit, a, b], both(int(64)))
             }
             _ => {
@@ -1515,6 +1629,42 @@ impl Scope<'_, '_> {
                 name, args,
             ))),
             op,
+        ))
+    }
+}
+
+impl Scope<'_, '_> {
+    /// `left / right` of the operands `l` and `r` (`positive`: `right` is a positive integer
+    /// literal), as the pair's rule says ([`quotient`]): both operands cast where the target
+    /// divides them otherwise (`Rewrite::CastDst`: integers as the source divides them).
+    fn divided(
+        &self,
+        left: Expression,
+        l: &Operand,
+        right: Expression,
+        r: &Operand,
+        positive: bool,
+    ) -> Result<(Expression, Operand)> {
+        let result = match quotient(self.tr.pair, l, r, positive) {
+            Ok(result) => result,
+            Err(message) => return self.tr.declined(message),
+        };
+        let (left, right) = match self.tr.pair.arithmetic(ArithOp::Div, l, r, positive) {
+            Verdict::Rewrite(Rewrite::CastDst(t)) => match data_type(&t) {
+                Some(t) => (cast(left, t.clone()), cast(right, t)),
+                None => {
+                    return self.tr.decline(format_args!(
+                        "/ of {:?} and {:?} (no cast to {t:?})",
+                        class(l),
+                        class(r)
+                    ))
+                }
+            },
+            _ => (left, right),
+        };
+        Ok((
+            Expression::Div(Box::new(BinaryOp::new(left, right))),
+            result,
         ))
     }
 }
@@ -1581,10 +1731,10 @@ impl Scope<'_, '_> {
 }
 
 /// The operand `l / r` gives (`positive`: `r` is a positive integer literal), as the pair's
-/// rule says (`Pair::arithmetic`): a quotient the target computes once cast
-/// (`Rewrite::CastDst`, written by the pair's spelling), or as written, of the type the
+/// rule says (`Pair::arithmetic`): a quotient the target computes once both operands are cast
+/// (`Rewrite::CastDst`, written by the walker), or as written, of the type the
 /// source's integer division gives; else the message declining it (the legacy text where the
-/// zero's sign is what differs).
+/// zero's sign differs, the rule's where it does not: a zero divisor, say).
 pub(super) fn quotient(
     pair: &Pair,
     l: &Operand,
@@ -1602,7 +1752,12 @@ pub(super) fn quotient(
                 .ok_or_else(|| pair.divide_message()),
             _ => Err(pair.divide_message()),
         },
-        Verdict::Declines(m) if int(l) && positive => Err(m.into_owned()),
+        Verdict::Declines(m)
+            if (int(l) && positive)
+                || pair.from.numeric.signed_zero == pair.to.numeric.signed_zero =>
+        {
+            Err(m.into_owned())
+        }
         _ => Err(pair.divide_message()),
     }
 }

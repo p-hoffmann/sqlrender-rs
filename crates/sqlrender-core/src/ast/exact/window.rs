@@ -68,7 +68,7 @@ impl Scope<'_, '_> {
         }
         let over = |this: Expression| window_of(this, &partition, &order);
         let wide = both(int(64));
-        match w.this {
+        let windowed = match w.this {
             E::RowNumber(r) => {
                 let by: Vec<&Expression> = partition
                     .iter()
@@ -114,7 +114,15 @@ impl Scope<'_, '_> {
                 "window function other than count, sum, avg, min, max, row_number, rank and \
                  dense_rank",
             ),
+        }?;
+        // An aggregate is written without a frame clause: both engines' default frame (the
+        // whole partition without an `ORDER BY`) must be one, and verified.
+        if !ranking {
+            if let Err(m) = self.tr.pair.default_frame() {
+                return self.tr.declined(m);
+            }
         }
+        Ok(windowed)
     }
 }
 

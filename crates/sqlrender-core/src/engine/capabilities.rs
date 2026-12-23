@@ -62,8 +62,10 @@ impl Verdict {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Rewrite {
-    /// Every order item gets an explicit `NULLS FIRST` or `NULLS LAST` (the engines' defaults
-    /// differ).
+    /// Every order item gets the source's `NULL` order (the engines' defaults differ): an
+    /// explicit `NULLS FIRST` or `NULLS LAST` where the target reads one, else the target's
+    /// default where it is the source's in that item's direction (declined otherwise:
+    /// `Pair::nulls`).
     NullsExplicit,
     /// The target's operands are cast to this type (an integer `/` as the source divides).
     CastDst(NType),
@@ -71,8 +73,8 @@ pub enum Rewrite {
     CastResult(NType),
     /// `avg` is written as the sum over the count, each a `DOUBLE`, as the source computes it.
     SumOverCount,
-    /// The target's text is ordered in this collation. Reserved: no engine's semantics name a
-    /// collation that orders as another engine's text, so no rule gives it yet.
+    /// The target's text is ordered in this collation (`ORDER BY s COLLATE "C"`), which orders
+    /// as the source does; the `NULL`s of the item as `Pair::nulls` says.
     Collate(&'static str),
     /// A `WITH` query's or derived table's order is written again where the source keeps it.
     /// Reserved: the rules say when through a flag the walker reads, not through a verdict.
@@ -244,8 +246,9 @@ mod tests {
 
     #[test]
     fn constructs_of_a_pair_without_semantics_are_empty() {
-        assert!(constructs(Engine::PostgreSql, Engine::Hana).is_empty());
-        assert!(constructs(Engine::DuckDb, Engine::Oracle).is_empty());
+        assert!(constructs(Engine::Snowflake, Engine::Hana).is_empty());
+        assert!(!constructs(Engine::PostgreSql, Engine::Hana).is_empty());
+        assert!(constructs(Engine::DuckDb, Engine::Snowflake).is_empty());
         assert!(!constructs(Engine::DuckDb, Engine::Hana).is_empty());
     }
 

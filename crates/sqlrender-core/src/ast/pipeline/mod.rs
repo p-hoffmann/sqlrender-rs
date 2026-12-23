@@ -208,13 +208,11 @@ pub(crate) fn preserving_route(_from: Engine, _to: Engine) -> Option<PreservingR
 }
 
 /// The polyglot dialect that is `e`'s own: its profile's, but for the engines SqlRender writes
-/// through another engine's dialect (Impala, Netezza, IRIS).
+/// through another engine's dialect (a stand-in: Impala, Netezza, IRIS).
 #[cfg(feature = "sqlrender")]
 fn polyglot_dialect(e: Engine) -> Option<polyglot_sql::DialectType> {
-    match e {
-        Engine::Impala | Engine::Netezza | Engine::Iris => None,
-        _ => Some(engines::profile(e).base),
-    }
+    let profile = engines::profile(e);
+    (!profile.stand_in).then_some(profile.base)
 }
 
 /// The plan of `Preserving` mode through `route`.
@@ -776,12 +774,12 @@ mod tests {
         );
     }
 
-    /// A pair absent from its source's `exact_to` (HANA to PostgreSQL) has no Exact route: with
+    /// A pair absent from its source's `exact_to` (DuckDB to Snowflake) has no Exact route: with
     /// [`Fallback::Preserving`] it runs `Preserving`, else it is `Unsupported`.
     #[test]
     fn a_pair_without_exact_to_runs_preserving() {
-        let side = engines::source_side(Engine::Hana).expect("HANA reads");
-        assert!(side.exact(Engine::PostgreSql).is_none());
+        let side = engines::source_side(Engine::DuckDb).expect("DuckDB reads");
+        assert!(side.exact(Engine::Snowflake).is_none());
         let opts = Options {
             mode: Mode::Exact,
             catalog: Some(&Cdm),
@@ -789,9 +787,9 @@ mod tests {
             ..Options::default()
         };
         let t = crate::engine::translate(
-            "SELECT PERSON_ID FROM CDM.PERSON",
-            Engine::Hana,
-            Engine::PostgreSql,
+            "SELECT person_id FROM cdm.person",
+            Engine::DuckDb,
+            Engine::Snowflake,
             &opts,
         )
         .unwrap_or_else(|e| panic!("{e:?}"));
@@ -802,9 +800,9 @@ mod tests {
         };
         assert!(matches!(
             crate::engine::translate(
-                "SELECT PERSON_ID FROM CDM.PERSON",
-                Engine::Hana,
-                Engine::PostgreSql,
+                "SELECT person_id FROM cdm.person",
+                Engine::DuckDb,
+                Engine::Snowflake,
                 &declined
             ),
             Err(TranslateError::Unsupported { .. })
@@ -848,14 +846,14 @@ mod tests {
         };
         let plan = new_plan(
             Engine::DuckDb,
-            Engine::PostgreSql,
+            Engine::Snowflake,
             Mode::Exact,
             Stages::direct(),
         );
         assert_eq!(
             run("SELECT 1", &plan, &opts),
             Err(TranslateError::Engine(
-                "internal error: the Exact stages planned for DuckDB to PostgreSQL, which has no \
+                "internal error: the Exact stages planned for DuckDB to Snowflake, which has no \
                  proven translation"
                     .to_string()
             ))

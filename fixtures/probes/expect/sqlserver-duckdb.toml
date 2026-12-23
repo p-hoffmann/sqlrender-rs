@@ -1,0 +1,536 @@
+# What the SQL Server to DuckDB pair does with each probe of probes.jsonl, where it does not
+# agree. A probe not listed here agrees. [unsupported]: the translation declines it with a
+# construct containing `declines`. [target-error]: DuckDB raises an error containing `error`.
+# [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
+# cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
+# differ is never listed: its fact or the translation is fixed.
+
+[unsupported]
+"select-star" = { declines = "SQL Server select-list item of Unknown" }
+"select-boolean-column" = { declines = "SQL Server select-list item of Unknown" }
+"where-double-vs-decimal-literal-eq" = { declines = "SQL Server comparison of Double and Decimal (SQL Server and DuckDB convert differently)" }
+"where-double-vs-decimal-literal-lt" = { declines = "SQL Server comparison of Double and Decimal (SQL Server and DuckDB convert differently)" }
+"where-double-vs-negative-decimal" = { declines = "SQL Server comparison of Double and Decimal (SQL Server and DuckDB convert differently)" }
+"where-double-vs-decimal-col" = { declines = "SQL Server comparison of Double and Decimal (SQL Server and DuckDB convert differently)" }
+"str-eq-literal" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-eq-is-case-sensitive" = { declines = "SQL Server comparison of Text and Text" }
+"str-eq-unicode" = { declines = "SQL Server literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-eq-cjk" = { declines = "SQL Server literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-eq-trailing-space" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-eq-with-trailing-space" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-eq-empty" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-neq-literal" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-lt-literal" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-gt-literal-unicode" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-gte-uppercase" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-col-vs-col" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-col-lt-col" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"order-text" = { declines = "SQL Server ORDER BY Text" }
+"order-text-desc" = { declines = "SQL Server ORDER BY Text" }
+"full-join-on-constant" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"full-join-on-constant-empty-side" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"full-join-derived" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"full-join-in-with" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"full-join-aggregates" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"full-join-group-by-null-extended" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"full-join-non-equi" = { declines = "SQL Server FULL JOIN without an = of the joined table and the tables to its left in its ON (SQL Server runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-text-key" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"full-join-double-key" = { declines = "SQL Server comparison of Decimal and Double (SQL Server and DuckDB convert differently)" }
+"full-join-group-order-limit" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"full-join-subquery-in-on" = { declines = "SQL Server FULL JOIN without an = of the joined table and the tables to its left in its ON (SQL Server runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"identifier-case" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-vs-int-literal" = { declines = "SQL Server comparison of Text and Int(Narrow) (SQL Server and DuckDB convert differently)" }
+"int-vs-str-literal" = { declines = "SQL Server comparison of Int(Narrow) and Text (SQL Server and DuckDB convert differently)" }
+"date-vs-str-literal" = { declines = "SQL Server comparison of Date and Text (SQL Server and DuckDB convert differently)" }
+"timestamp-vs-str-literal" = { declines = "SQL Server comparison of Unknown and Text (SQL Server and DuckDB convert differently)" }
+"date-vs-int" = { declines = "SQL Server comparison of Date and Int(Narrow) (SQL Server and DuckDB convert differently)" }
+"bigint-literal" = { declines = "SQL Server literal outside INTEGER, 18 decimal digits or a DATE" }
+"boolean-column-as-condition" = { declines = "SQL Server comparison of Unknown and Int(Narrow) (SQL Server and DuckDB convert differently)" }
+"literal-select-item" = { declines = "SQL Server literal or NULL as a select-list item" }
+"group-by-all" = { declines = "SQL Server GROUP BY ALL" }
+"table-function" = { declines = "SQL Server function in FROM" }
+"strftime" = { declines = "SQL Server function format (no verified DuckDB mapping)" }
+"qualify" = { declines = "SQL Server row_number() whose order is not total (ties numbered in any order)" }
+"using-sample" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "SQL Server column unknown to DuckDB" }
+"struct-value" = { declines = "SQL Server map_func expression (no verified DuckDB mapping)" }
+"other-catalog" = { declines = "SQL Server table outside the DuckDB catalog" }
+"insert" = { declines = "SQL Server insert statement (only SELECT)" }
+"limit-offset" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"count-star" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"count-column" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"count-distinct" = { declines = "SQL Server function count_big" }
+"count-star-empty" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"sum-int-type" = { declines = "SQL Server sum of Int(Narrow)" }
+"sum-bigint" = { declines = "SQL Server sum of Int(Wide)" }
+"sum-decimal" = { declines = "SQL Server sum of Decimal" }
+"sum-empty" = { declines = "SQL Server sum of Int(Narrow)" }
+"avg-int" = { declines = "SQL Server avg of Int(Narrow)" }
+"avg-decimal" = { declines = "SQL Server avg of Decimal" }
+"min-max-text" = { declines = "SQL Server min of Text" }
+"group-by-count" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"cast-int-to-varchar" = { declines = "SQL Server CAST of Int(Narrow) to Custom { name: \"VARCHAR(MAX)\" } (conversions differ)" }
+"cast-decimal-to-integer" = { declines = "SQL Server CAST of Decimal to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-double-to-integer" = { declines = "SQL Server CAST of Double to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-decimal-to-varchar" = { declines = "SQL Server CAST of Decimal to Custom { name: \"VARCHAR(MAX)\" } (conversions differ)" }
+"cast-double-to-varchar" = { declines = "SQL Server CAST of Double to Custom { name: \"VARCHAR(MAX)\" } (conversions differ)" }
+"cast-date-to-varchar" = { declines = "SQL Server CAST of Date to Custom { name: \"VARCHAR(MAX)\" } (conversions differ)" }
+"cast-timestamp-to-varchar" = { declines = "SQL Server CAST of Unknown to Custom { name: \"VARCHAR(MAX)\" } (conversions differ)" }
+"concat" = { declines = "SQL Server arithmetic on Text and Text" }
+"like" = { declines = "SQL Server LIKE of text (SQL Server and DuckDB compare text differently)" }
+"ilike" = { declines = "SQL Server LIKE pattern other than a literal without _ or \\" }
+"ilike-unicode" = { declines = "SQL Server LIKE pattern other than a literal without _ or \\" }
+"ilike-unicode-accent" = { declines = "SQL Server LIKE pattern other than a literal without _ or \\" }
+"lower" = { declines = "SQL Server function Lower of [] (unverified)" }
+"upper" = { declines = "SQL Server function Upper of [] (unverified)" }
+"length" = { declines = "SQL Server length expression (no verified DuckDB mapping)" }
+"substring" = { declines = "SQL Server substring expression (no verified DuckDB mapping)" }
+"replace" = { declines = "SQL Server function replace (no verified DuckDB mapping)" }
+"date-trunc-year" = { declines = "SQL Server function datetrunc (no verified DuckDB mapping)" }
+"date-trunc-month-timestamp" = { declines = "SQL Server function datetrunc (no verified DuckDB mapping)" }
+"date-diff-day" = { declines = "SQL Server function datediff (no verified DuckDB mapping)" }
+"current-date" = { declines = "SQL Server function getdate (no verified DuckDB mapping)" }
+"coalesce" = { declines = "SQL Server function isnull (no verified DuckDB mapping)" }
+"window-row-number" = { declines = "SQL Server row_number() whose order is not total (ties numbered in any order)" }
+"window-row-number-ties" = { declines = "SQL Server row_number() whose order is not total (ties numbered in any order)" }
+"limit-double-key" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"window-count-partition-null" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"window-count-running-ties" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"window-count-default-frame-explicit" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"window-whole-frame" = { declines = "SQL Server sum of Int(Narrow)" }
+"window-sum-running" = { declines = "SQL Server PARTITION BY Unknown" }
+"window-avg" = { declines = "SQL Server PARTITION BY Unknown" }
+"window-min-max" = { declines = "SQL Server min of Text" }
+"window-min-max-temporal" = { declines = "SQL Server window aggregate with the default frame (unverified on SQL Server)" }
+"window-max-decimal" = { declines = "SQL Server window aggregate with the default frame (unverified on SQL Server)" }
+"window-rank" = { declines = "SQL Server PARTITION BY Unknown" }
+"window-current-user" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"window-over-grouped" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"window-in-with" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"window-empty" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"window-rows-frame" = { declines = "SQL Server window frame other than the default or the whole partition" }
+"window-rank-no-order" = { declines = "SQL Server rank() or dense_rank() without ORDER BY or with arguments" }
+"window-sum-decimal" = { declines = "SQL Server sum of Decimal" }
+"window-count-distinct" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"window-ntile" = { declines = "SQL Server window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"int-division" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"int-division-by-zero" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"decimal-times-integer" = { declines = "SQL Server arithmetic on Decimal and Int(Narrow)" }
+"decimal-division" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"concat-over-5000" = { declines = "SQL Server arithmetic on Text and Text" }
+"replace-over-5000" = { declines = "SQL Server function replace (no verified DuckDB mapping)" }
+"upper-lower-non-ascii" = { declines = "SQL Server function Upper of [] (unverified)" }
+"ilike-sharp-s" = { declines = "SQL Server LIKE pattern other than a literal without _ or \\" }
+"ilike-umlaut" = { declines = "SQL Server LIKE pattern other than a literal without _ or \\" }
+"length-substring-non-bmp" = { declines = "SQL Server length expression (no verified DuckDB mapping)" }
+"like-underscore-non-bmp" = { declines = "SQL Server LIKE pattern other than a literal without _ or \\" }
+"like-percent" = { declines = "SQL Server LIKE of text (SQL Server and DuckDB compare text differently)" }
+"nonascii-literal" = { declines = "SQL Server literal outside INTEGER, 18 decimal digits or a DATE" }
+"date-vs-string-literal-cast" = { declines = "SQL Server comparison of Date and Text (SQL Server and DuckDB convert differently)" }
+"date-trunc-output" = { declines = "SQL Server function datetrunc (no verified DuckDB mapping)" }
+"date-trunc-where" = { declines = "SQL Server function datetrunc (no verified DuckDB mapping)" }
+"cast-varchar-int-date" = { declines = "SQL Server CAST of Int(Narrow) to Custom { name: \"VARCHAR(MAX)\" } (conversions differ)" }
+"decimal-min-max" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"decimal-case-coalesce" = { declines = "SQL Server function isnull (no verified DuckDB mapping)" }
+"order-text-non-bmp" = { declines = "SQL Server ORDER BY Text" }
+"derived-grouped" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"derived-distinct-basequery" = { declines = "SQL Server function count_big" }
+"derived-join" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"derived-lateral" = { declines = "SQL Server column unknown to DuckDB" }
+"derived-no-alias" = { declines = "SQL Server subquery in FROM without an alias" }
+"limit-ties-identical-rows" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"limit-ties-cut" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"limit-no-order" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"limit-zero" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"limit-grouped" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"with-order-no-limit" = { declines = "SQL Server OFFSET without LIMIT" }
+"with-order-limit" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"derived-order-limit" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"with-limit-ties-cut" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"in-subquery-order" = { declines = "SQL Server ORDER BY or LIMIT in an IN or EXISTS subquery" }
+"timestamp-literal-cast" = { declines = "SQL Server CAST of Text to Custom { name: \"DATETIME2\" } (conversions differ)" }
+"timestamp-literal-typed" = { declines = "SQL Server CAST of Text to Custom { name: \"DATETIME2\" } (conversions differ)" }
+"timestamp-literal-as-date" = { declines = "SQL Server CAST of Text to Custom { name: \"DATETIME2\" } (conversions differ)" }
+"like-backslash" = { declines = "SQL Server LIKE pattern other than a literal without _ or \\" }
+"text-group-by-non-bmp" = { declines = "SQL Server GROUP BY Text" }
+"text-distinct-non-bmp" = { declines = "SQL Server DISTINCT on Text" }
+"text-partition-non-bmp" = { declines = "SQL Server PARTITION BY Text" }
+"str-between-literals-non-bmp" = { declines = "SQL Server BETWEEN of Text, Text and Text" }
+"str-gt-literal-non-bmp" = { declines = "SQL Server comparison of Text and Text (SQL Server and DuckDB convert differently)" }
+"str-between-column" = { declines = "SQL Server BETWEEN of Text, Text and Text" }
+"text-rank-order" = { declines = "SQL Server ORDER BY Text" }
+"text-max-window" = { declines = "SQL Server max of Text" }
+"timestamp-cast-date-diff" = { declines = "SQL Server function datediff (no verified DuckDB mapping)" }
+"boolean-order" = { declines = "SQL Server select-list item of Unknown" }
+"boolean-min-max" = { declines = "SQL Server operand of Unknown" }
+"boolean-count-distinct" = { declines = "SQL Server function count_big" }
+"boolean-distinct-group" = { declines = "SQL Server select-list item of Unknown" }
+"boolean-compare-columns" = { declines = "SQL Server comparison of Unknown and Unknown (SQL Server and DuckDB convert differently)" }
+"signed-zero-negate" = { declines = "SQL Server unary - of a FLOAT (SQL Server negates 0.0 to 0.0, DuckDB to -0.0)" }
+"signed-zero-group-by" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"signed-zero-multiply" = { declines = "SQL Server * of a FLOAT other than by a positive integer literal (a zero product may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"signed-zero-times-negative" = { declines = "SQL Server * of a FLOAT other than by a positive integer literal (a zero product may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"signed-zero-divide" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"signed-zero-integer-by-literal" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"signed-zero-integer-divide" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"alias-order-by-shadows-column" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-expression-shadow" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-expression-no-column" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-aggregate" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"alias-group-by-shadows-column" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"alias-group-by-alias" = { declines = "SQL Server GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"alias-group-by-aggregate" = { declines = "SQL Server GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"alias-having-shadows-column" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"alias-having-alias" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"alias-derived-limit" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"alias-derived-text-order" = { declines = "SQL Server GROUP BY Text" }
+"alias-twice" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-window-order-by" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-parenthesised" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-star" = { declines = "SQL Server select-list item of Unknown" }
+"inner-order-derived-where" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"inner-order-with" = { declines = "SQL Server OFFSET without LIMIT" }
+"inner-order-d2e-shape" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"inner-order-nested" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"inner-order-text" = { declines = "SQL Server ORDER BY Text" }
+"inner-order-aggregate-reader" = { declines = "SQL Server OFFSET without LIMIT" }
+"inner-order-join-reader" = { declines = "SQL Server OFFSET without LIMIT" }
+"inner-order-where-in" = { declines = "SQL Server OFFSET without LIMIT" }
+"inner-order-where-exists" = { declines = "SQL Server OFFSET without LIMIT" }
+"inner-order-not-output" = { declines = "SQL Server OFFSET without LIMIT" }
+"upper-map" = { declines = "SQL Server function Upper of [] (unverified)" }
+"lower-map" = { declines = "SQL Server function Lower of [] (unverified)" }
+"upper-dotless-i" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-dotless-i-word" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-long-s" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-sharp-s" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-ligatures" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-compatibility" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-dotted-i" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-kelvin" = { declines = "SQL Server function Upper of [] (unverified)" }
+"lower-dotted-i" = { declines = "SQL Server function Lower of [] (unverified)" }
+"lower-kelvin" = { declines = "SQL Server function Lower of [] (unverified)" }
+"lower-dotless-i-long-s" = { declines = "SQL Server function Lower of [] (unverified)" }
+"lower-sharp-s" = { declines = "SQL Server function Lower of [] (unverified)" }
+"lower-compatibility" = { declines = "SQL Server function Lower of [] (unverified)" }
+"upper-non-bmp" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-literal" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-literal-reversed" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-literal-parens" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-neq" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-not" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-in" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-not-in" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-empty" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-trailing-space" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-null-case" = { declines = "SQL Server function Upper of [] (unverified)" }
+"lower-literal" = { declines = "SQL Server function Lower of [] (unverified)" }
+"lower-non-ascii" = { declines = "SQL Server function Lower of [] (unverified)" }
+"upper-cast-integer" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-coalesce" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-case-subject" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-corpus-literal" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-in-join" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-constant" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-two-columns" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-column" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-non-ascii-literal" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-inequality" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-like" = { declines = "SQL Server LIKE of text (SQL Server and DuckDB compare text differently)" }
+"upper-in-subquery" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-in-column" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-group-by" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-order-by" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-date" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-timestamp" = { declines = "SQL Server function Upper of [] (unverified)" }
+"lower-literal-only" = { declines = "SQL Server function Lower of [] (unverified)" }
+"upper-cm-in" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-not-in" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-neq" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-not" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-reversed" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-upper-literal" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-join-on" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-left-join-on" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-having" = { declines = "SQL Server GROUP BY Text" }
+"upper-cm-case-order-by" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-case-group-by" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-aggregate" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-in-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-not-in-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-neq-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-not-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-reversed-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-upper-literal-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-join-on-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-left-join-on-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-having-row" = { declines = "SQL Server GROUP BY Text" }
+"upper-cm-case-order-by-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-case-group-by-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-aggregate-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-map-row" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-lower-case-literal" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-lower-case-in" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-lower-case-not-in" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-lower-of-literal" = { declines = "SQL Server function Upper of [] (unverified)" }
+"upper-cm-mixed-case" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-text-eq" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-eq-non-ascii" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-eq-non-bmp" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-null" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-is-null" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-is-null-value" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-coalesce" = { declines = "SQL Server function isnull (no verified DuckDB mapping)" }
+"param-text-coalesce-null" = { declines = "SQL Server function isnull (no verified DuckDB mapping)" }
+"param-text-repeated" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-numbering" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-in" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-not-in-null" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-select" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-select-null" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-trim" = { declines = "SQL Server column unknown to DuckDB" }
+"param-case" = { declines = "SQL Server column unknown to DuckDB" }
+"param-case-operand" = { declines = "SQL Server column unknown to DuckDB" }
+"param-join-on" = { declines = "SQL Server column unknown to DuckDB" }
+"param-left-join-on" = { declines = "SQL Server column unknown to DuckDB" }
+"param-having" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"param-having-integer" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"param-in-subquery" = { declines = "SQL Server column unknown to DuckDB" }
+"param-exists" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-eq" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-null" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-is-null" = { declines = "SQL Server column unknown to DuckDB" }
+"param-bigint-eq" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-edges" = { declines = "SQL Server column unknown to DuckDB" }
+"param-narrow-edges" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-arithmetic" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-near-overflow" = { declines = "SQL Server column unknown to DuckDB" }
+"param-bigint-near-overflow" = { declines = "SQL Server column unknown to DuckDB" }
+"param-tinyint-sum" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-negate" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-divide" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"param-int-double" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-in" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-not-in-null" = { declines = "SQL Server column unknown to DuckDB" }
+"param-int-between" = { declines = "SQL Server column unknown to DuckDB" }
+"param-avg" = { declines = "SQL Server column unknown to DuckDB" }
+"param-avg-null" = { declines = "SQL Server column unknown to DuckDB" }
+"param-order-by-alias" = { declines = "SQL Server column unknown to DuckDB" }
+"param-cast-varchar" = { declines = "SQL Server column unknown to DuckDB" }
+"param-window-partition" = { declines = "SQL Server column unknown to DuckDB" }
+"param-with" = { declines = "SQL Server column unknown to DuckDB" }
+"param-derived" = { declines = "SQL Server column unknown to DuckDB" }
+"param-upper-i" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-ss" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-kelvin" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-k" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-s" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-fi" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-ff" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-st" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-sugar" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-ss-capital" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-i-capital" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-istanbul" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-strasse" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-empty" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-null" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-row-table" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-reversed" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-neq" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-not" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-in" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-not-in" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-case" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-join-on" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-having" = { declines = "SQL Server GROUP BY Text" }
+"param-upper-corpus" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-both" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-of-value" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-of-value-sharp-s" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-of-value-kelvin" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-dotted-capital-i" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-dotless-i" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-sharp-s" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-kelvin-sign" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-long-s" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-ligature-fi" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-question-mark" = { declines = "SQL Server ? parameter (SQL Server numbers it by its place in the text; use $n)" }
+"param-limit" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"param-offset" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"param-order-by" = { declines = "SQL Server column unknown to DuckDB" }
+"param-group-by" = { declines = "SQL Server column unknown to DuckDB" }
+"param-upper-bare" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-text-order" = { declines = "SQL Server column unknown to DuckDB" }
+"param-like" = { declines = "SQL Server LIKE pattern other than a literal without _ or \\" }
+"param-text-vs-int" = { declines = "SQL Server column unknown to DuckDB" }
+"param-bigint-vs-double" = { declines = "SQL Server column unknown to DuckDB" }
+"param-other-type" = { declines = "SQL Server column unknown to DuckDB" }
+"param-hugeint" = { declines = "SQL Server column unknown to DuckDB" }
+"param-untyped" = { declines = "SQL Server column unknown to DuckDB" }
+"param-upper-of-value-ligature-fi" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-of-value-long-s" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-of-value-dotted-capital-i" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-of-value-capital-sharp-s" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-of-value-fullwidth-a" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-of-value-ascii" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-text-5000-ascii" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-5000-surrogates" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-5000-compare" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-5001-ascii" = { declines = "SQL Server column unknown to DuckDB" }
+"param-text-5001-surrogates" = { declines = "SQL Server column unknown to DuckDB" }
+"param-full-join-on" = { declines = "SQL Server column unknown to DuckDB" }
+"param-hoisted-inner-order" = { declines = "SQL Server column unknown to DuckDB" }
+"param-upper-derived-ascii" = { declines = "SQL Server column unknown to DuckDB" }
+"param-upper-derived-ligature" = { declines = "SQL Server column unknown to DuckDB" }
+"param-upper-with-long-s" = { declines = "SQL Server function isnull (no verified DuckDB mapping)" }
+"param-upper-vs-column" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-vs-lower-case-literal" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-upper-vs-bare-parameter" = { declines = "SQL Server function Upper of [] (unverified)" }
+"param-group-by-expression" = { declines = "SQL Server column unknown to DuckDB" }
+"param-group-by-alias" = { declines = "SQL Server GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"cast-bigint-to-integer-bounds" = { declines = "SQL Server literal outside INTEGER, 18 decimal digits or a DATE" }
+"cast-integer-to-tinyint-range" = { declines = "SQL Server CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)" }
+"text-int-cast-canonical" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-bigint-cast-canonical" = { declines = "SQL Server CAST of Text to BigInt { length: None } (conversions differ)" }
+"text-smallint-cast-canonical" = { declines = "SQL Server CAST of Text to SmallInt { length: None } (conversions differ)" }
+"text-int-cast-case" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-join" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-space" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-plus" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-leading-zero" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-decimal" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-minus-zero" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-exponent" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"concat-text-and-integers" = { declines = "SQL Server function concat (no verified DuckDB mapping)" }
+"concat-nested" = { declines = "SQL Server function concat (no verified DuckDB mapping)" }
+"concat-all-null-columns" = { declines = "SQL Server function concat (no verified DuckDB mapping)" }
+"comma-after-join" = { declines = "SQL Server FROM mixing a comma list and JOIN" }
+"comma-before-join" = { declines = "SQL Server FROM mixing a comma list and JOIN" }
+"comma-before-left-join" = { declines = "SQL Server FROM mixing a comma list and JOIN" }
+"comma-before-full-join" = { declines = "SQL Server FROM mixing a comma list and JOIN" }
+"comma-on-reads-earlier-group" = { declines = "SQL Server FROM mixing a comma list and JOIN" }
+"decimal-times-int-divide" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"int-divide-by-column" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"int-divide-by-negative-column" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
+"decimal-output-round" = { declines = "SQL Server function round (no verified DuckDB mapping)" }
+"decimal-output-round-fewer-digits" = { declines = "SQL Server function round (no verified DuckDB mapping)" }
+"text-order-ascii" = { declines = "SQL Server ORDER BY Text" }
+"string-literal-item" = { declines = "SQL Server literal or NULL as a select-list item" }
+
+[target-error]
+
+[not-admitted]
+
+[skipped]
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"full-join-using" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: JOIN USING clauses is not supported in tsql" }
+"regexp" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"tinyint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-window" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-subtract" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-add-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-multiply" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-sum" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-avg" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-cast-double" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-trim-like" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-cast-varchar" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-cast-date" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-date-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"regexp-literal" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-literal-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-option-c" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-empty" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-empty-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-quotes-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-letter-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-anchor-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-anchor-newline" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-anchor-non-bmp" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-alternation-groups" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-class-bounds" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-class-plus" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-class-non-bmp" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-group-quantifiers" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-optional" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-open-bound" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-escaped-dot" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-kelvin-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-long-s-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-class-kelvin-long-s-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-upper-class-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-ascii-ks-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-dotted-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-dotless-i-lower" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-dotless-i-upper" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-dotless-i-word" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-sharp-s-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-not" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-case" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-integer-text" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-in-join" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-value" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-dot" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-dollar" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-negated-class" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-perl-class" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-unicode-class" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-backreference" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-lookahead" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-inline-option" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-non-ascii-pattern" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-column-pattern" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-other-option" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-date" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"regexp-two-unbounded" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"param-regexp-subject-kelvin" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"param-regexp-subject-long-s" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"param-regexp-subject-null" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
+"lower-ascii" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"lower-ascii-where" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }

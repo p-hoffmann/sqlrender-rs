@@ -5,7 +5,7 @@ use super::TargetSide;
 use super::{EngineProfile, ExactTo, Protect, SourceSide, Split, Targets};
 #[cfg(feature = "sqlrender")]
 use crate::ast::profile as side;
-use crate::engine::semantics::{DUCKDB, HANA};
+use crate::engine::semantics::{DUCKDB, HANA, ORACLE, POSTGRESQL, SQLSERVER};
 use crate::engine::{views, Engine, Mode, OutputNames};
 use crate::error::TranslateError;
 use polyglot_sql::DialectType;
@@ -17,6 +17,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::DuckDb,
         display: "DuckDB",
         base: DialectType::DuckDB,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::DUCKDB),
         source: Some(SourceSide {
@@ -26,12 +27,37 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::Whole,
             protect: Protect::None,
             preserving_to: Targets::None,
-            // trex reads HANA through its scan, and its result by position.
-            exact_to: &[ExactTo {
-                to: Engine::Hana,
-                view: views::TREX_HANA_SCAN.name,
-                output: OutputNames::Positional,
-            }],
+            // trex reads HANA through its scan, and its result by position. PostgreSQL, SQL
+            // Server and Oracle are proven by the probes of pairs duckdb>postgresql,
+            // duckdb>sqlserver and duckdb>oracle (`fixtures/probes`): each engine reads its own
+            // tables of the same names, the result named as written. Their writers are
+            // polyglot's PostgreSQL, T-SQL and Oracle dialects, built with the `sqlrender`
+            // feature only.
+            exact_to: &[
+                ExactTo {
+                    to: Engine::Hana,
+                    view: views::TREX_HANA_SCAN.name,
+                    output: OutputNames::Positional,
+                },
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::PostgreSql,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::SqlServer,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::Oracle,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+            ],
             no_route: Some("DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"),
         }),
         semantics: Some(&DUCKDB),
@@ -40,18 +66,55 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::PostgreSql,
         display: "PostgreSQL",
         base: DialectType::PostgreSQL,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::POSTGRESQL),
-        source: None,
-        semantics: None,
+        // Exact only: `translate_from` does not know it by name (`SourceDialect`'s list is
+        // fixed), and polyglot's Preserving route takes it as any other source.
+        source: Some(SourceSide {
+            reader: "postgresql",
+            compatible_reader: None,
+            names: &["postgresql"],
+            split: Split::Whole,
+            protect: Protect::None,
+            preserving_to: Targets::None,
+            // Proven by the probes of pairs postgresql>duckdb and postgresql>hana
+            // (`fixtures/probes`): each engine reads its own tables of the same names, the
+            // result named as written. Its reader is polyglot's PostgreSQL dialect, built with
+            // the `sqlrender` feature only.
+            exact_to: &[
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::DuckDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::TrexDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::Hana,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+            ],
+            no_route: None,
+        }),
+        semantics: Some(&POSTGRESQL),
     },
     EngineProfile {
         engine: Engine::SqlServer,
         display: "SQL Server",
         base: DialectType::TSQL,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SQLSERVER),
-        // OHDSI SQL in Compatible mode; plain T-SQL in the other modes.
+        // OHDSI SQL in Compatible mode (the default: the first route found); plain T-SQL in
+        // the other modes.
         source: Some(SourceSide {
             reader: "tsql",
             compatible_reader: Some("ohdsi"),
@@ -59,15 +122,26 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::SqlRender,
             protect: Protect::OhdsiText,
             preserving_to: Targets::None,
-            exact_to: &[],
+            // Proven by the probes of pair sqlserver>duckdb (`fixtures/probes`): each engine
+            // reads its own tables of the same names, the result named as written. Its reader
+            // is polyglot's T-SQL dialect, built with the `sqlrender` feature only.
+            exact_to: &[
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::DuckDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+            ],
             no_route: None,
         }),
-        semantics: None,
+        semantics: Some(&SQLSERVER),
     },
     EngineProfile {
         engine: Engine::Sqlite,
         display: "SQLite",
         base: DialectType::SQLite,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SQLITE),
         source: None,
@@ -77,6 +151,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Redshift,
         display: "Redshift",
         base: DialectType::Redshift,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::REDSHIFT),
         source: None,
@@ -86,6 +161,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Snowflake,
         display: "Snowflake",
         base: DialectType::Snowflake,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SNOWFLAKE),
         source: None,
@@ -95,15 +171,38 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Oracle,
         display: "Oracle",
         base: DialectType::Oracle,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::ORACLE),
-        source: None,
-        semantics: None,
+        // Exact only: `translate_from` does not know it by name (`SourceDialect`'s list is
+        // fixed), and no OHDSI reader reads it (OHDSI SQL is SQL Server's).
+        source: Some(SourceSide {
+            reader: "oracle",
+            compatible_reader: None,
+            names: &["oracle"],
+            split: Split::Whole,
+            protect: Protect::None,
+            preserving_to: Targets::None,
+            // Proven by the probes of pair oracle>duckdb (`fixtures/probes`): each engine reads
+            // its own tables of the same names, the result named as written. Its reader is
+            // polyglot's Oracle dialect, built with the `sqlrender` feature only.
+            exact_to: &[
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::DuckDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+            ],
+            no_route: None,
+        }),
+        semantics: Some(&ORACLE),
     },
     EngineProfile {
         engine: Engine::Spark,
         display: "Spark",
         base: DialectType::Spark,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SPARK),
         source: None,
@@ -113,6 +212,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::BigQuery,
         display: "BigQuery",
         base: DialectType::BigQuery,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::BIGQUERY),
         source: None,
@@ -122,6 +222,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Hive,
         display: "Hive",
         base: DialectType::Hive,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::HIVE),
         source: None,
@@ -132,6 +233,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Impala,
         display: "Impala",
         base: DialectType::Hive,
+        stand_in: true,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::IMPALA),
         source: None,
@@ -142,6 +244,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Netezza,
         display: "Netezza",
         base: DialectType::PostgreSQL,
+        stand_in: true,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::NETEZZA),
         source: None,
@@ -152,6 +255,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Iris,
         display: "IRIS",
         base: DialectType::Generic,
+        stand_in: true,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::IRIS),
         source: None,
@@ -162,6 +266,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         engine: Engine::Hana,
         display: "HANA",
         base: DialectType::HANA,
+        stand_in: false,
         #[cfg(feature = "sqlrender")]
         target: None,
         // Read by `hana_dialect`: its mappings are verified against HANA for these targets only.
@@ -172,8 +277,10 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::SqlRender,
             protect: Protect::HanaTokens,
             preserving_to: Targets::Only(&[Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]),
-            // Proven by the probes of pair hana>duckdb (`fixtures/probes`): each engine reads
-            // its own tables of the same names, the result named as written.
+            // Proven by the probes of pairs hana>duckdb and hana>postgresql
+            // (`fixtures/probes`): each engine reads its own tables of the same names, the
+            // result named as written. PostgreSQL's writer is built with the `sqlrender`
+            // feature only.
             exact_to: &[
                 ExactTo {
                     to: Engine::DuckDb,
@@ -182,6 +289,12 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
                 },
                 ExactTo {
                     to: Engine::TrexDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::PostgreSql,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
                 },
@@ -264,7 +377,7 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
     };
     let compatible = side.compatible_reader.is_some() && Engine::all().contains(&to);
     let preserving = side.preserving_to.contains(to);
-    let exact = side.exact(to).is_some();
+    let exact = side.exact(to).is_some() && has_exact_pairs(from);
     let found = match mode {
         None => [
             (compatible, Route::Compatible),
@@ -278,6 +391,13 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
         Some(Mode::Exact) => exact.then_some(Route::Exact),
     };
     found.ok_or_else(|| no_route(from, to))
+}
+
+/// Whether `from` may have an `Exact` pair at all: PDW and Synapse share SQL Server's profile
+/// (its OHDSI reader, for Compatible mode), but no probe runs their SQL, so its `exact_to`
+/// is not theirs.
+fn has_exact_pairs(from: Engine) -> bool {
+    !matches!(from, Engine::Pdw | Engine::Synapse)
 }
 
 /// The targets of `from`'s `exact_to`, in order (none for an engine without a source side).
@@ -379,6 +499,16 @@ mod tests {
     }
 
     #[test]
+    fn stand_ins_are_the_engines_written_through_another_dialect() {
+        let stand_ins: Vec<Engine> = ENGINES
+            .iter()
+            .filter(|p| p.stand_in)
+            .map(|p| p.engine)
+            .collect();
+        assert_eq!(stand_ins, [Engine::Impala, Engine::Netezza, Engine::Iris]);
+    }
+
+    #[test]
     fn slugs_are_unique_and_plain() {
         let mut seen = std::collections::HashSet::new();
         for e in Engine::ALL {
@@ -444,7 +574,9 @@ mod tests {
             sources,
             [
                 (E::DuckDb, "duckdb"),
+                (E::PostgreSql, "postgresql"),
                 (E::SqlServer, "sql server"),
+                (E::Oracle, "oracle"),
                 (E::Hana, "hana")
             ]
         );
@@ -466,7 +598,27 @@ mod tests {
         for to in [E::DuckDb, E::TrexDb] {
             assert_eq!(route(E::Hana, to, Some(Mode::Exact)), Ok(Route::Exact));
         }
-        assert!(route(E::Hana, E::PostgreSql, Some(Mode::Exact)).is_err());
+        // The pairs among DuckDB, HANA and PostgreSQL are Exact (PostgreSQL has no other
+        // route: it is not a `translate_from` source), where polyglot's PostgreSQL dialect is
+        // built.
+        #[cfg(feature = "sqlrender")]
+        assert_eq!(
+            route(E::Hana, E::PostgreSql, Some(Mode::Exact)),
+            Ok(Route::Exact)
+        );
+        #[cfg(feature = "sqlrender")]
+        for (from, to) in [
+            (E::DuckDb, E::PostgreSql),
+            (E::PostgreSql, E::DuckDb),
+            (E::PostgreSql, E::TrexDb),
+            (E::PostgreSql, E::Hana),
+        ] {
+            assert_eq!(route(from, to, None), Ok(Route::Exact), "{}", to.name());
+        }
+        assert_eq!(
+            route(E::PostgreSql, E::Oracle, None),
+            unsupported("PostgreSQL to Oracle has no route", "oracle")
+        );
         assert_eq!(
             route(E::Hana, E::Oracle, None),
             unsupported(
@@ -474,6 +626,22 @@ mod tests {
                 "oracle"
             )
         );
+        // SQL Server to DuckDB and back is Exact where polyglot's T-SQL dialect is built; SQL
+        // Server's default stays Compatible (OHDSI SQL).
+        #[cfg(feature = "sqlrender")]
+        {
+            assert_eq!(route(E::DuckDb, E::SqlServer, None), Ok(Route::Exact));
+            assert_eq!(
+                route(E::SqlServer, E::DuckDb, Some(Mode::Exact)),
+                Ok(Route::Exact)
+            );
+            assert!(route(E::SqlServer, E::PostgreSql, Some(Mode::Exact)).is_err());
+        }
+        // PDW and Synapse share SQL Server's profile: Compatible as before, never Exact.
+        for from in [E::Pdw, E::Synapse] {
+            assert_eq!(route(from, E::DuckDb, None), Ok(Route::Compatible));
+            assert!(route(from, E::DuckDb, Some(Mode::Exact)).is_err());
+        }
         assert_eq!(route(E::DuckDb, E::Hana, None), Ok(Route::Exact));
         assert_eq!(
             route(E::DuckDb, E::Hana, Some(Mode::Exact)),
@@ -485,9 +653,21 @@ mod tests {
             route(E::DuckDb, E::Hana, Some(Mode::Preserving)),
             unsupported(no_catalog, "hana")
         );
+        // DuckDB to Oracle and back is Exact where polyglot's Oracle dialect is built.
+        #[cfg(feature = "sqlrender")]
+        {
+            assert_eq!(route(E::DuckDb, E::Oracle, None), Ok(Route::Exact));
+            assert_eq!(route(E::Oracle, E::DuckDb, None), Ok(Route::Exact));
+            assert!(route(E::Oracle, E::PostgreSql, Some(Mode::Exact)).is_err());
+        }
+        #[cfg(not(feature = "sqlrender"))]
         assert_eq!(
-            route(E::DuckDb, E::PostgreSql, None),
-            unsupported(no_catalog, "postgresql")
+            route(E::DuckDb, E::Oracle, None),
+            unsupported(no_catalog, "oracle")
+        );
+        assert_eq!(
+            route(E::DuckDb, E::Snowflake, None),
+            unsupported(no_catalog, "snowflake")
         );
         for from in [E::SqlServer, E::Hana] {
             assert!(route(from, E::Hana, None).is_err(), "{}", from.name());
@@ -499,9 +679,14 @@ mod tests {
                 "duckdb"
             )
         );
+        #[cfg(not(feature = "sqlrender"))]
         assert_eq!(
             route(E::Oracle, E::DuckDb, None),
             unsupported("Oracle to DuckDB has no route", "duckdb")
+        );
+        assert_eq!(
+            route(E::Oracle, E::Hana, None),
+            unsupported("Oracle to HANA has no route", "hana")
         );
 
         assert_eq!(

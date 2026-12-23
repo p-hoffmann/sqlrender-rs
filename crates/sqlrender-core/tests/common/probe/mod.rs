@@ -16,6 +16,9 @@
 pub mod cells;
 pub mod exec_duckdb;
 pub mod exec_hana;
+pub mod exec_mssql;
+pub mod exec_oracle;
+pub mod exec_postgres;
 pub mod format;
 pub mod runner;
 
@@ -37,14 +40,15 @@ pub struct Table {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Column {
     pub name: String,
-    /// The engine's name of the column's type (HANA: `DATA_TYPE_NAME`; DuckDB:
+    /// The engine's name of the column's type (HANA: `DATA_TYPE_NAME`; DuckDB and PostgreSQL:
     /// `information_schema.columns.data_type`).
     pub target_type: String,
 }
 
 /// A result: its columns (name, the type name the engine's driver reports for a result column:
 /// DuckDB `DESCRIBE`'s, HANA hdbconnect's `TypeId` name such as `DAYDATE` — not the catalog's
-/// `DATA_TYPE_NAME` of [`Column::target_type`]) and its rows, each value in its executor's
+/// `DATA_TYPE_NAME` of [`Column::target_type`], PostgreSQL the postgres crate's `Type` name such
+/// as `int4`) and its rows, each value in its executor's
 /// natural [`Cell`] form (see [`cells`]). Rows may hold values that echo a parameter: a report
 /// must withhold them for a probe with parameters.
 #[derive(Debug, Clone, PartialEq)]
@@ -116,7 +120,8 @@ pub trait Executor {
 
     /// The parts this executor names the seeded table `table` of the neutral `schema` (`probe`)
     /// by: DuckDB `["probe", t]` (`["h", "probe", t]` once [`Executor::source_view`] has set up
-    /// trex's topology), HANA `["PROBE", T]` (an unquoted, lower-case name in upper case).
+    /// trex's topology), HANA `["PROBE", T]` (an unquoted, lower-case name in upper case),
+    /// PostgreSQL and SQL Server `["probe", t]`.
     fn names(&self, schema: &str, table: &str) -> Vec<String>;
 
     /// The tables of the engine's `schema` (as [`Executor::names`] spells it), with the engine's
@@ -150,10 +155,10 @@ fn set(name: &str) -> bool {
 
 /// An executor for `engine`, not yet seeded: DuckDB always; another engine only if
 /// `PROBE_ENGINES` names it (else prints `skipped <slug>: not in PROBE_ENGINES` and returns
-/// `None`). An engine named there must have its connection variable set (HANA `HANA_TEST_URL`;
-/// PostgreSQL `PG_URL`, SQL Server `MSSQL_URL` and Oracle `ORACLE_URL` once their executors
-/// exist): a missing one, or an engine without an executor, panics, so a requested engine never
-/// passes by being skipped. Panics too if the connection fails (without the URL). A live
+/// `None`). An engine named there must have its connection variable set (HANA `HANA_TEST_URL`,
+/// PostgreSQL `PG_URL`, SQL Server `MSSQL_URL`; Oracle `ORACLE_URL` once its executor exists):
+/// a missing one, or an engine without an executor, panics, so a requested engine never passes
+/// by being skipped. Panics too if the connection fails (without the URL). A live
 /// engine's executor holds that engine for the test process while it lives, so tests running in
 /// parallel do not seed the same schema at once; connect once and reuse it (a second `connect`
 /// of the same engine on the same thread while the first lives blocks).
@@ -178,6 +183,9 @@ pub fn connect(engine: Engine) -> Option<Box<dyn Executor>> {
     assert!(set(var), "PROBE_ENGINES names {slug}, but {var} is not set");
     match engine {
         Engine::Hana => Some(Box::new(exec_hana::Hana::connect())),
+        Engine::PostgreSql => Some(Box::new(exec_postgres::Postgres::connect())),
+        Engine::SqlServer => Some(Box::new(exec_mssql::SqlServer::connect())),
+        Engine::Oracle => Some(Box::new(exec_oracle::Oracle::connect())),
         _ => panic!("PROBE_ENGINES names {slug}, which has no probe executor yet"),
     }
 }

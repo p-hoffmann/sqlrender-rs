@@ -6,6 +6,7 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
+"select-star" = { declines = "HANA select-list item of Decimal" }
 "strftime" = { declines = "HANA function TO_VARCHAR (no verified DuckDB mapping)" }
 "current-date" = { declines = "HANA function CURRENT_DATE" }
 "cast-integer-to-tinyint-range" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"TINYINT\", parameters: [] } } (conversions differ)" }
@@ -162,7 +163,7 @@
 "alias-twice" = { declines = "HANA select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "HANA GROUP BY or ORDER BY alias of an aggregate or window function" }
 "regexp-two-unbounded" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"alias-order-by-star" = { declines = "ORDER BY name of a select-list alias that a column of * also has" }
+"alias-order-by-star" = { declines = "HANA select-list item of Decimal" }
 "inner-order-text" = { declines = "HANA ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
 "inner-order-join-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }

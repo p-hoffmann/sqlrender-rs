@@ -627,6 +627,14 @@ fn translate_from_routes_by_profile_table() {
             TargetDialect::TrexDb
         ]
     );
-    assert_eq!(SourceDialect::DuckDb.targets(), [TargetDialect::Hana]);
+    assert_eq!(
+        SourceDialect::DuckDb.targets(),
+        [
+            TargetDialect::Hana,
+            TargetDialect::PostgreSql,
+            TargetDialect::SqlServer,
+            TargetDialect::Oracle
+        ]
+    );
     assert_eq!(SourceDialect::SqlServer.targets(), supported_dialects());
 }

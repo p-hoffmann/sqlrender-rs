@@ -348,7 +348,7 @@ fn exact_unknown_pair_falls_back_with_fallback_preserving() {
         fallback: Fallback::Preserving,
         ..Options::default()
     };
-    let got = translate_between("SELECT 1", Engine::DuckDb, Engine::PostgreSql, &opts).unwrap();
+    let got = translate_between("SELECT 1", Engine::DuckDb, Engine::Snowflake, &opts).unwrap();
     assert_eq!(got.mode, Mode::Preserving);
     assert_eq!(got.joined(), "SELECT 1");
 
@@ -357,10 +357,64 @@ fn exact_unknown_pair_falls_back_with_fallback_preserving() {
         ..opts
     };
     assert_eq!(
-        translate_between("SELECT 1", Engine::DuckDb, Engine::PostgreSql, &opts),
+        translate_between("SELECT 1", Engine::DuckDb, Engine::Snowflake, &opts),
         Err(unsupported(
-            "DuckDB to PostgreSQL has no proven semantics (Exact)",
-            "postgresql"
+            "DuckDB to Snowflake has no proven semantics (Exact)",
+            "snowflake"
+        ))
+    );
+}
+
+/// An engine without semantics is `Preserving` only, through polyglot; a stand-in dialect
+/// (Impala reads as Hive, Netezza as PostgreSQL, IRIS as generic SQL) is not even that, in
+/// either direction.
+#[test]
+fn engines_without_semantics_are_preserving_only() {
+    for e in [
+        Engine::Snowflake,
+        Engine::Redshift,
+        Engine::BigQuery,
+        Engine::Spark,
+        Engine::Hive,
+        Engine::Sqlite,
+    ] {
+        let c = capabilities(Engine::DuckDb, e);
+        assert!(!c.exact, "{}", e.name());
+        assert_eq!(c.preserving, Support::Polyglot, "{}", e.name());
+
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            fallback: Fallback::Preserving,
+            ..Options::default()
+        };
+        let got = translate_between("SELECT 1", Engine::DuckDb, e, &opts).unwrap();
+        assert_eq!(got.mode, Mode::Preserving, "{}", e.name());
+    }
+    for e in [Engine::Impala, Engine::Netezza, Engine::Iris] {
+        for (from, to) in [(Engine::DuckDb, e), (e, Engine::DuckDb)] {
+            let c = capabilities(from, to);
+            assert!(!c.exact, "{} to {}", from.name(), to.name());
+            assert_eq!(
+                c.preserving,
+                Support::No,
+                "{} to {}",
+                from.name(),
+                to.name()
+            );
+        }
+    }
+    let opts = Options {
+        mode: Mode::Exact,
+        catalog: Some(&Cdm),
+        fallback: Fallback::Decline,
+        ..Options::default()
+    };
+    assert_eq!(
+        translate_between("SELECT 1", Engine::DuckDb, Engine::Snowflake, &opts),
+        Err(unsupported(
+            "DuckDB to Snowflake has no proven semantics (Exact)",
+            "snowflake"
         ))
     );
 }
@@ -653,4 +707,304 @@ fn hana_to_duckdb_exact() {
     assert!(construct.starts_with("HANA ORDER BY Text"), "{construct}");
     // HANA's LOWER is not DuckDB's beyond ASCII (the case-mapping override).
     declined(r#"SELECT LOWER("CONCEPT_CODE") FROM "CDM"."CONCEPT""#);
+}
+
+/// Schema `probe` with `texts(s)`, `nums(a)` and `events(d)` as PostgreSQL's, SQL Server's or
+/// Oracle's catalog gives them (DuckDB's for a DuckDB target), each column of its own type on
+/// the source engine `from`.
+struct ProbeTables {
+    from: Engine,
+    to: Engine,
+}
+
+impl sqlrender_core::engine::Catalog for ProbeTables {
+    fn schema(&self, name: &str) -> Option<String> {
+        name.eq_ignore_ascii_case("probe")
+            .then(|| "probe".to_string())
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<sqlrender_core::engine::Table> {
+        if schema != "probe" {
+            return None;
+        }
+        // (column, PostgreSQL's type, SQL Server's type, Oracle's type, DuckDB's type). Oracle's
+        // `NUMBER(9,0)` holds only values of DuckDB's `INTEGER` (as the probes' seed).
+        let (table, column, postgresql, sqlserver, oracle, duckdb) =
+            match name.to_ascii_lowercase().as_str() {
+                "texts" => (
+                    "texts",
+                    "s",
+                    "character varying",
+                    "nvarchar(50)",
+                    "VARCHAR2(50)",
+                    "VARCHAR",
+                ),
+                "nums" => ("nums", "a", "integer", "int", "NUMBER(9,0)", "INTEGER"),
+                "events" => ("events", "d", "date", "date", "DATE", "DATE"),
+                _ => return None,
+            };
+        let spelled = |e: Engine| match e {
+            Engine::PostgreSql => postgresql,
+            Engine::SqlServer => sqlserver,
+            Engine::Oracle => oracle,
+            _ => duckdb,
+        };
+        Some(sqlrender_core::engine::Table {
+            name: table.to_string(),
+            columns: vec![sqlrender_core::engine::Column {
+                name: column.to_string(),
+                target_type: spelled(self.to).to_string(),
+                source_type: column_type(self.from, spelled(self.from)),
+            }],
+        })
+    }
+}
+
+/// Exact `from` → `to` over [`ProbeTables`], natively, the session schema `probe` (as the
+/// probes run: a table `probe.t` is read in it), parameters written `$n` (`?` for SQL Server
+/// and Oracle, which read no `$n`).
+fn between(sql: &str, from: Engine, to: Engine) -> Result<String, TranslateError> {
+    let catalog = ProbeTables { from, to };
+    let opts = Options {
+        mode: Mode::Exact,
+        catalog: Some(&catalog),
+        names: NameScope {
+            catalog_alias: None,
+            default_schema: Some("probe".to_string()),
+        },
+        param_style: if matches!(to, Engine::SqlServer | Engine::Oracle) {
+            ParamStyle::Question
+        } else {
+            ParamStyle::Dollar
+        },
+        ..Options::default()
+    };
+    translate_between(sql, from, to, &opts).map(|t| {
+        assert_eq!(t.mode, Mode::Exact, "{sql}");
+        t.joined()
+    })
+}
+
+/// DuckDB orders text by code point; PostgreSQL's default collation does not, but `COLLATE
+/// "C"` does (`Rewrite::Collate`). Ascending, both engines sort `NULL` last: no `NULLS`
+/// clause is written (PostgreSQL's writer leaves out the `NULLS LAST` it sorts by anyway, as
+/// the probe `order-text` shows).
+#[test]
+fn duckdb_to_postgres_orders_text_by_code_point() {
+    let sql = between(
+        "SELECT s FROM probe.texts ORDER BY s",
+        Engine::DuckDb,
+        Engine::PostgreSql,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(sql.contains(r#"COLLATE "C""#), "{sql}");
+    assert!(!sql.contains("NULLS"), "{sql}");
+}
+
+/// Descending, DuckDB sorts `NULL` last and PostgreSQL first: the source's order is written.
+#[test]
+fn duckdb_to_postgres_desc_nulls_explicit() {
+    let sql = between(
+        "SELECT s FROM probe.texts ORDER BY s DESC",
+        Engine::DuckDb,
+        Engine::PostgreSql,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(sql.contains("DESC NULLS LAST"), "{sql}");
+}
+
+/// DuckDB divides integers as `DOUBLE`s, PostgreSQL truncates: both operands are cast
+/// (`Rewrite::CastDst`).
+#[test]
+fn duckdb_to_postgres_divides_as_double() {
+    let sql = between(
+        "SELECT a / 2 AS q FROM probe.nums",
+        Engine::DuckDb,
+        Engine::PostgreSql,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(sql.contains("CAST("), "{sql}");
+    assert!(sql.contains("AS DOUBLE PRECISION)"), "{sql}");
+}
+
+/// PostgreSQL averages integers as a `NUMERIC`, DuckDB as a `DOUBLE` quotient: no rewrite
+/// gives PostgreSQL's average on DuckDB, so it is declined.
+#[test]
+fn postgres_to_duckdb_avg_is_exact() {
+    match between(
+        "SELECT avg(a) AS m FROM probe.nums",
+        Engine::PostgreSql,
+        Engine::DuckDb,
+    ) {
+        Err(TranslateError::Unsupported { construct, target }) => {
+            assert_eq!(target, "duckdb");
+            assert!(construct.to_lowercase().contains("avg"), "{construct}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The pairs among DuckDB, HANA and PostgreSQL are proven (`Exact`).
+#[test]
+fn capabilities_of_the_postgres_pairs() {
+    for (from, to) in [
+        (Engine::PostgreSql, Engine::Hana),
+        (Engine::Hana, Engine::PostgreSql),
+        (Engine::DuckDb, Engine::PostgreSql),
+        (Engine::PostgreSql, Engine::DuckDb),
+    ] {
+        let c = capabilities(from, to);
+        assert!(c.exact, "{} to {}", from.name(), to.name());
+        assert!(!c.constructs.is_empty(), "{} to {}", from.name(), to.name());
+    }
+    assert!(capabilities(Engine::PostgreSql, Engine::Hana).exact);
+}
+
+/// SQL Server compares text ignoring case and trailing spaces (`SQL_Latin1_General_CP1_CI_AS`),
+/// DuckDB by its bytes: a text equality declines both ways.
+#[test]
+fn sqlserver_text_equality_declines() {
+    for (from, to) in [
+        (Engine::DuckDb, Engine::SqlServer),
+        (Engine::SqlServer, Engine::DuckDb),
+    ] {
+        match between("SELECT s FROM probe.texts WHERE s = 'apple'", from, to) {
+            Err(TranslateError::Unsupported { target, .. }) => assert_eq!(target, to.name()),
+            other => panic!("{} to {}: {other:?}", from.name(), to.name()),
+        }
+    }
+}
+
+/// DuckDB divides integers as `DOUBLE`s, SQL Server truncates: both operands are cast to SQL
+/// Server's `FLOAT` (`Rewrite::CastDst`).
+#[test]
+fn duckdb_to_sqlserver_divides_as_double() {
+    let sql = between(
+        "SELECT a / 2 AS q FROM probe.nums",
+        Engine::DuckDb,
+        Engine::SqlServer,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(sql.contains("AS FLOAT)"), "{sql}");
+}
+
+/// Ascending, DuckDB sorts `NULL` last and SQL Server first, and SQL Server reads no `NULLS
+/// FIRST` or `NULLS LAST`: no `NULLS` clause is ever written, and the order declines, naming
+/// the `NULL` order (a `CASE WHEN a IS NULL` sort key is not proven). Descending, both sort
+/// `NULL` last: the order is written as it is.
+#[test]
+fn duckdb_to_sqlserver_nulls_explicit() {
+    match between(
+        "SELECT a FROM probe.nums ORDER BY a",
+        Engine::DuckDb,
+        Engine::SqlServer,
+    ) {
+        Err(TranslateError::Unsupported { construct, target }) => {
+            assert_eq!(target, Engine::SqlServer.name());
+            assert!(construct.contains("NULLs last"), "{construct}");
+            assert!(
+                construct.contains("NULLS FIRST or NULLS LAST"),
+                "{construct}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let desc = between(
+        "SELECT a FROM probe.nums ORDER BY a DESC",
+        Engine::DuckDb,
+        Engine::SqlServer,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(desc.contains("DESC"), "{desc}");
+    assert!(!desc.contains("NULLS"), "{desc}");
+}
+
+/// DuckDB and SQL Server translate both ways (`Exact`), where polyglot's T-SQL dialect is
+/// built; SQL Server's default route stays Compatible (OHDSI SQL).
+#[test]
+fn capabilities_of_the_sqlserver_pairs() {
+    for (from, to) in [
+        (Engine::DuckDb, Engine::SqlServer),
+        (Engine::SqlServer, Engine::DuckDb),
+    ] {
+        let c = capabilities(from, to);
+        assert!(c.exact, "{} to {}", from.name(), to.name());
+        assert!(!c.constructs.is_empty(), "{} to {}", from.name(), to.name());
+    }
+    assert!(capabilities(Engine::SqlServer, Engine::DuckDb).compatible);
+}
+
+/// Oracle's `DATE` holds a time of day: a timestamp of 0 fractional digits, which neither
+/// direction returns as DuckDB's `DATE` (a target `DATE` of Oracle's may hold a time; a source
+/// timestamp is no DuckDB `DATE`).
+#[test]
+fn oracle_date_is_a_timestamp() {
+    assert_eq!(
+        column_type(Engine::Oracle, "DATE"),
+        Some(NType::Timestamp { frac_digits: 0 })
+    );
+    assert_eq!(column_type(Engine::DuckDb, "DATE"), Some(NType::Date));
+    for (from, to) in [
+        (Engine::DuckDb, Engine::Oracle),
+        (Engine::Oracle, Engine::DuckDb),
+    ] {
+        // A `*` returns the column as a named item does (`Pair::star_column`).
+        for sql in ["SELECT d FROM probe.events", "SELECT * FROM probe.events"] {
+            match between(sql, from, to) {
+                Err(TranslateError::Unsupported { target, .. }) => assert_eq!(target, to.name()),
+                other => panic!("{} to {}: {sql}: {other:?}", from.name(), to.name()),
+            }
+        }
+    }
+}
+
+/// Descending, DuckDB sorts `NULL` last and Oracle first: the order says `NULLS LAST` on
+/// Oracle (`Rewrite::NullsExplicit`).
+#[test]
+fn duckdb_to_oracle_nulls_explicit() {
+    let sql = between(
+        "SELECT a FROM probe.nums ORDER BY a DESC",
+        Engine::DuckDb,
+        Engine::Oracle,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(sql.contains("DESC NULLS LAST"), "{sql}");
+}
+
+/// DuckDB and Oracle translate both ways (`Exact`), where polyglot's Oracle dialect is built;
+/// Oracle has no Compatible route (OHDSI SQL is SQL Server's).
+#[test]
+fn capabilities_of_the_oracle_pairs() {
+    for (from, to) in [
+        (Engine::DuckDb, Engine::Oracle),
+        (Engine::Oracle, Engine::DuckDb),
+    ] {
+        let c = capabilities(from, to);
+        assert!(c.exact, "{} to {}", from.name(), to.name());
+        assert!(!c.constructs.is_empty(), "{} to {}", from.name(), to.name());
+    }
+    assert!(!capabilities(Engine::Oracle, Engine::DuckDb).compatible);
+}
+
+/// Oracle reads the empty text `''` as `NULL`: a text column, and the literal `''`, decline both
+/// ways, naming why.
+#[test]
+fn oracle_empty_string_is_declined_in_exact() {
+    for (from, to) in [
+        (Engine::DuckDb, Engine::Oracle),
+        (Engine::Oracle, Engine::DuckDb),
+    ] {
+        for sql in [
+            "SELECT s FROM probe.texts",
+            "SELECT count(*) AS n FROM probe.nums WHERE '' IS NULL",
+        ] {
+            match between(sql, from, to) {
+                Err(TranslateError::Unsupported { construct, target }) => {
+                    assert_eq!(target, to.name());
+                    assert!(construct.contains("reads '' as NULL"), "{sql}: {construct}");
+                }
+                other => panic!("{} to {}, {sql}: {other:?}", from.name(), to.name()),
+            }
+        }
+    }
 }

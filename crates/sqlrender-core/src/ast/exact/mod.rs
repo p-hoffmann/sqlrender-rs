@@ -79,7 +79,9 @@
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
-//! - `count(*)`, `count(x)`, `count(DISTINCT x)` (a `BIGINT`); `min`, `max` of a comparable
+//! - `count(*)`, `count(x)`, `count(DISTINCT x)` (a `BIGINT`; the target's narrower integer
+//!   where it fails past it, SQL Server's `INT`, so no computation on it translates:
+//!   `Pair::narrower_result`); `min`, `max` of a comparable
 //!   class other than text or `BOOLEAN` (HANA has no `MIN` or `MAX` of a `BOOLEAN`); `sum` of
 //!   integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's `HUGEINT`; HANA fails beyond
 //!   `BIGINT` where DuckDB does not); `avg` of 32-bit integers,
@@ -276,7 +278,9 @@
 //! without a frame clause, as HANA's default is the same; or, for an aggregate, the whole
 //! partition (`ROWS` or `RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`), written
 //! without the `ORDER BY`, which then changes nothing. Any other frame is unsupported (a
-//! `ROWS` frame ending at the current row depends on the order of peers).
+//! `ROWS` frame ending at the current row depends on the order of peers). An aggregate,
+//! written without a frame clause, translates only where both engines' default frame is one
+//! and verified (`Pair::default_frame`: SQL Server's is not).
 //!
 //! A partition key of one value for the whole statement (`current_user`) is dropped: one
 //! partition either way.
@@ -448,6 +452,11 @@
 //! 1.5.3) where HANA fails. Those, and values past 2^53, are a HANA error. The pair's rule:
 //! `Pair::checked_division`, from the source's `int_div` and both engines' `ieee_double`.
 //!
+//! A divisor that is not a literal is otherwise written as it is where the pair's rule agrees
+//! (`Pair::arithmetic`, both operands cast on `Rewrite::CastDst`). Where it does not and the
+//! check does not apply, the decline is the zero quotient's sign where the engines' signed
+//! zeros differ (whatever the operands), else the operands' or the rule's own reason.
+//!
 //! ## Decimal output columns
 //!
 //! A top-level select item `CAST(x AS DECIMAL(p, s))` (`NUMERIC` alike; DuckDB's `DECIMAL`
@@ -473,7 +482,9 @@
 //!
 //! DuckDB sorts `NULL` last in both directions unless told otherwise; HANA sorts it first
 //! ascending. Every `ORDER BY` item, in a query or a window, says `NULLS FIRST` or
-//! `NULLS LAST`.
+//! `NULLS LAST`. Between engines that sort `NULL`s alike by default an item says only what the
+//! source wrote; a target without `NULLS FIRST` and `NULLS LAST` declines an order its default
+//! does not give (`Pair::nulls`).
 
 mod build;
 mod calls;
