@@ -335,7 +335,7 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
     };
     let compatible = side.compatible_reader.is_some() && Engine::all().contains(&to);
     let preserving = side.preserving_to.contains(to);
-    let exact = side.exact(to).is_some();
+    let exact = side.exact(to).is_some() && has_exact_pairs(from);
     let found = match mode {
         None => [
             (compatible, Route::Compatible),
@@ -349,6 +349,13 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
         Some(Mode::Exact) => exact.then_some(Route::Exact),
     };
     found.ok_or_else(|| no_route(from, to))
+}
+
+/// Whether `from` may have an `Exact` pair at all: PDW and Synapse share SQL Server's profile
+/// (its OHDSI reader, for Compatible mode), but no probe runs their SQL, so its `exact_to`
+/// is not theirs.
+fn has_exact_pairs(from: Engine) -> bool {
+    !matches!(from, Engine::Pdw | Engine::Synapse)
 }
 
 /// The targets of `from`'s `exact_to`, in order (none for an engine without a source side).
@@ -576,6 +583,11 @@ mod tests {
                 Ok(Route::Exact)
             );
             assert!(route(E::SqlServer, E::PostgreSql, Some(Mode::Exact)).is_err());
+        }
+        // PDW and Synapse share SQL Server's profile: Compatible as before, never Exact.
+        for from in [E::Pdw, E::Synapse] {
+            assert_eq!(route(from, E::DuckDb, None), Ok(Route::Compatible));
+            assert!(route(from, E::DuckDb, Some(Mode::Exact)).is_err());
         }
         assert_eq!(route(E::DuckDb, E::Hana, None), Ok(Route::Exact));
         assert_eq!(
