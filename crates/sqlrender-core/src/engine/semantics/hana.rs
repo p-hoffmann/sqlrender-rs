@@ -43,7 +43,8 @@ use crate::engine::Engine;
 /// `ast/exact/mod.rs`, whose sections are named in quotes):
 ///
 /// - `column_type`: `types::hana_column_type` (`CHAR`, `NCHAR` padded texts; `ALPHANUM`,
-///   `SHORTTEXT`, LOBs opaque; `label.rs`); `types`: the names it knows.
+///   `SHORTTEXT`, LOBs opaque; `label.rs`); `types`: the names it knows (`INT`, `INTEGER` as
+///   polyglot's HANA reader spells it in a `CAST`: `param-int-edges`).
 /// - `coerce`: integers to the wider (`TINYINT` with `TINYINT` stays `TINYINT`: the module
 ///   documentation, `tinyint-compare-literals`, `tinyint-compare-columns`); an integer of at most
 ///   32 bits and a `DOUBLE` to `DOUBLE` (`where-double-vs-int-literal`, `param-int-double`,
@@ -81,7 +82,8 @@ use crate::engine::Engine;
 ///   `int-division`); -0.0 normalised to 0.0 (`mod.rs` "Allow-list"; `signed-zero-negate`,
 ///   `signed-zero-multiply`, `signed-zero-divide`: observed in runs their notes name); integer
 ///   overflow unverified (`mod.rs` "Errors": "may widen"; `smallint-arithmetic` stays in
-///   range); a float cast to an integer unverified (polyglot's normalization says it
+///   range); no narrow integer arithmetic known to fail (`narrow_arith_fails_bits` 0: the
+///   `tinyint-*` arithmetic probes return values on HANA); a float cast to an integer unverified (polyglot's normalization says it
 ///   truncates; `cast-double-to-integer` declines); `sum` of integers a `BIGINT`, failing
 ///   beyond it
 ///   (`expr.rs` `E::Sum`); `avg` of integers unverified (written as a `DOUBLE` quotient,
@@ -104,10 +106,14 @@ use crate::engine::Engine;
 ///   canonical-text checks of `text-int-cast-canonical`, `text-order-ascii`, `lower-ascii`
 ///   hold).
 /// - `queries`: no order kept from a `WITH` query or derived table (`mod.rs` "Inner order");
-///   a bare `ORDER BY` name unverified (the translation writes the item's expression, so
-///   `alias-order-by-shadows-column` never shows HANA an alias); no alias in `GROUP BY` (`mod.rs`
-///   "Select-list aliases"); `HAVING` unverified (`alias-having-alias`,
-///   `alias-having-shadows-column` decline); a parameter is never a position; the default
+///   a bare `ORDER BY` name reads the alias first, also inside an expression, and is an error
+///   where two output columns have it (HANA as the source, probes run 51173941426:
+///   `alias-order-by-shadows-column`, `alias-order-by-parenthesised`, `alias-distinct-order-by`
+///   order by the alias `-i` as DuckDB does; `alias-order-by-expression-shadow` ordered by the
+///   alias inside `i + 0`, not the column; `alias-order-by-star` failed with [268] column
+///   ambiguously defined); no alias in `GROUP BY` (`mod.rs` "Select-list aliases";
+///   `alias-group-by-alias` failed with [260] invalid column name); `HAVING` unverified
+///   (`alias-having-alias`, `alias-having-shadows-column` decline); a parameter is never a position; the default
 ///   frame as DuckDB's (`mod.rs` "Windows"; `window-count-running-ties`,
 ///   `window-count-default-frame-explicit`); no `MIN` or `MAX` of a `BOOLEAN`
 ///   (`boolean-min-max`: `[266] inconsistent datatype`); how a comma list mixed with `JOIN`
@@ -120,7 +126,7 @@ use crate::engine::Engine;
 /// - `params`: `?` in order of appearance (`ast/params/place.rs` writes each as a typed
 ///   `?`); no `$n` or named parameters; a text parameter `CAST(? AS NVARCHAR(5000))`.
 /// - `functions`: the HANA spellings polyglot's `normalization/duckdb_to_hana.rs` writes
-///   (`TRIM`, `YEAR`, `MONTH`, `DAYOFMONTH`, `DAYS_BETWEEN`, `LIKE_REGEXPR`, the aggregates,
+///   (`TRIM`, `YEAR`, `MONTH`, `DAYOFMONTH`, `DAYS_BETWEEN`, `LIKE_REGEXPR` (a predicate: `Edge::Predicate`), the aggregates,
 ///   the ranking functions, `COALESCE`), `UPPER` and `LOWER` (unverified beyond ASCII).
 /// - `wording`: `DOUBLE`; `TINYINT`, unsigned, the integer a source sees wider (the decline
 ///   texts of `fixtures/duckdb_to_hana/snapshot.txt`).
@@ -132,6 +138,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         "TINYINT",
         "SMALLINT",
         "INTEGER",
+        "INT",
         "BIGINT",
         "DECIMAL",
         "SMALLDECIMAL",
@@ -180,6 +187,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         int_div: IntDivision::Unverified,
         signed_zero: SignedZero::Normalized,
         overflow: Overflow::Unverified,
+        narrow_arith_fails_bits: 0,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
             bits: 64,
@@ -205,7 +213,9 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
     },
     queries: QueryRules {
         keeps_inner_order: false,
-        order_by_alias: AliasRule::Unverified,
+        order_by_alias: AliasRule::AliasFirst,
+        order_by_alias_in_expression: AliasRule::AliasFirst,
+        order_by_ambiguous_fails: true,
         group_by_alias: AliasRule::NotAllowed,
         having_alias: AliasRule::Unverified,
         bare_param_key_is_position: false,
@@ -374,7 +384,7 @@ static FUNCTIONS: [FunctionFact; 19] = [
         names: &["LIKE_REGEXPR"],
         args: &[ArgKind::Text, ArgKind::Pattern, ArgKind::Options],
         result: FnResult::Type(NType::Bool),
-        edges: &[Edge::NullPropagates],
+        edges: &[Edge::NullPropagates, Edge::Predicate],
     },
     // `window-row-number*`.
     FunctionFact {

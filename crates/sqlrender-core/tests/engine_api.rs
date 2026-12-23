@@ -1,7 +1,7 @@
 //! The any-to-any entry point (`translate_between`) over the existing paths: Compatible mode is
 //! `translate`, Preserving HANA input is `translate_from`, Exact DuckDB → HANA is
-//! `translate_duckdb_to_hana_with_params`, and the mode rules decline or fall back as they
-//! say.
+//! `translate_duckdb_to_hana_with_params`, Exact HANA → DuckDB runs the same walker by the
+//! pair's rules, and the mode rules decline or fall back as they say.
 
 #[path = "common/hana_catalog.rs"]
 mod hana_catalog;
@@ -9,7 +9,7 @@ mod hana_catalog;
 use hana_catalog::Catalog as Cdm;
 use serde::Deserialize;
 use sqlrender_core::engine::{
-    views, Capabilities, Fallback, NType, NameScope, OutputNames, Support,
+    column_type, views, Capabilities, Fallback, NType, NameScope, OutputNames, Support,
 };
 use sqlrender_core::{
     capabilities, supported_dialects, translate, translate_between,
@@ -393,7 +393,7 @@ fn capabilities_follow_the_routes() {
     );
     assert_eq!(
         capabilities(Engine::Hana, Engine::DuckDb),
-        caps(false, Support::Verified, false)
+        caps(false, Support::Verified, true)
     );
     assert_eq!(
         capabilities(Engine::DuckDb, Engine::Hana),
@@ -585,4 +585,72 @@ fn exact_declines_sqlrender_options() {
         ..exact(&Cdm, &[])
     };
     assert!(translate_between(sql, Engine::DuckDb, Engine::Hana, &style_only).is_ok());
+}
+
+/// The test catalog as DuckDB's tables of the same names (the target): each column of DuckDB's
+/// name of its type, and of its HANA type on HANA (the source, which reads its own table).
+struct DuckDbCdm;
+
+/// DuckDB's name of the type of a column of the test catalog's HANA type `hana`.
+fn duckdb_type(hana: &str) -> &str {
+    match hana {
+        "NVARCHAR" | "VARCHAR" | "CHAR" => "VARCHAR",
+        "DECIMAL" => "DECIMAL(38,10)",
+        other => other,
+    }
+}
+
+impl sqlrender_core::engine::Catalog for DuckDbCdm {
+    fn schema(&self, name: &str) -> Option<String> {
+        sqlrender_core::engine::Catalog::schema(&Cdm, name)
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<sqlrender_core::engine::Table> {
+        let mut table = sqlrender_core::engine::Catalog::table(&Cdm, schema, name)?;
+        for c in &mut table.columns {
+            c.source_type = column_type(Engine::Hana, &c.target_type);
+            c.target_type = duckdb_type(&c.target_type).to_string();
+        }
+        Some(table)
+    }
+}
+
+/// Exact HANA → DuckDB, the pair's rules derived from both engines' semantics: a `?` written
+/// `$1` (bound to the first parameter), HANA's `NULL`s first made explicit, and what HANA's
+/// facts leave unverified (the order of text, `LOWER`) declined.
+#[test]
+fn hana_to_duckdb_exact() {
+    let opts = Options {
+        mode: Mode::Exact,
+        catalog: Some(&DuckDbCdm),
+        names: NameScope {
+            catalog_alias: None,
+            default_schema: Some("CDM".to_string()),
+        },
+        params: vec![NType::Int {
+            bits: 32,
+            signed: true,
+        }],
+        param_style: ParamStyle::Dollar,
+        ..Options::default()
+    };
+    let sql =
+        r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" > ? ORDER BY "PERSON_ID""#;
+    let t = translate_between(sql, Engine::Hana, Engine::DuckDb, &opts)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(t.mode, Mode::Exact);
+    assert_eq!(t.binds, [0]);
+    let out = t.joined();
+    assert!(out.contains("$1"), "{out}");
+    assert!(out.contains("NULLS FIRST"), "{out}");
+
+    let declined = |sql: &str| match translate_between(sql, Engine::Hana, Engine::DuckDb, &opts) {
+        Err(TranslateError::Unsupported { construct, .. }) => construct,
+        other => panic!("{sql}: {other:?}"),
+    };
+    let construct =
+        declined(r#"SELECT "CONCEPT_CODE" FROM "CDM"."CONCEPT" ORDER BY "CONCEPT_CODE""#);
+    assert!(construct.starts_with("HANA ORDER BY Text"), "{construct}");
+    // HANA's LOWER is not DuckDB's beyond ASCII (the case-mapping override).
+    declined(r#"SELECT LOWER("CONCEPT_CODE") FROM "CDM"."CONCEPT""#);
 }

@@ -512,43 +512,70 @@ fn run_plain(
     ))
 }
 
-/// [`EnginePath::Direct`] for the pair with a proven translation: DuckDB over HANA, through
-/// trex's HANA scan.
+/// [`EnginePath::Direct`] for a pair with a proven translation (the source side's `exact_to`),
+/// under the conditions it is proven under (its [`engines::ExactTo`]).
 #[cfg(feature = "duckdb-to-hana")]
 fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, TranslateError> {
-    use crate::engine::{views, NType, OutputNames};
+    use crate::engine::semantics::Question;
+    use crate::engine::{views, NType};
     use crate::pushdown::DuckDbParamType;
     let (from, to) = plan.engines;
     let Some(catalog) = opts.catalog else {
         return Err(engines::no_route(from, to));
     };
-    // The one proven translation: never run it for another pair, whatever the plan says.
-    if (plan.from.engine, plan.to.engine) != (Engine::DuckDb, Engine::Hana) {
+    // Only a proven translation: never run the Exact stages for another pair, whatever the
+    // plan says.
+    let proven = engines::source_side(from).and_then(|side| side.exact(to));
+    let (Ok(_), Some(&engines::ExactTo { view, output, .. })) =
+        (engines::route(from, to, Some(Mode::Exact)), proven)
+    else {
         return Err(TranslateError::Engine(format!(
-            "internal error: the Exact stages of DuckDB to HANA planned for {} to {}",
+            "internal error: the Exact stages planned for {} to {}, which has no proven \
+             translation",
             plan.from.display, plan.to.display
         )));
-    }
-    if opts.view.name != views::TREX_HANA_SCAN.name {
+    };
+    if opts.view.name != view {
         return Err(unsupported(
             format!(
-                "DuckDB reading HANA through the {} view (Exact is proven for {} only)",
-                opts.view.name,
-                views::TREX_HANA_SCAN.name
+                "{} reading {} through the {} view (Exact is proven for {} only)",
+                plan.from.display, plan.to.display, opts.view.name, view
             ),
             to,
         ));
     }
-    if opts.output != OutputNames::Positional {
+    if opts.output != output {
         return Err(unsupported(
-            "DuckDB to HANA with output names as written (Exact names them c1 … cN)",
+            match output {
+                crate::engine::OutputNames::Positional => format!(
+                    "{} to {} with output names as written (Exact names them c1 … cN)",
+                    plan.from.display, plan.to.display
+                ),
+                crate::engine::OutputNames::AsWritten => format!(
+                    "{} to {} with positional output names (Exact names them as written)",
+                    plan.from.display, plan.to.display
+                ),
+            },
             to,
         ));
     }
-    if opts.param_style != ParamStyle::Question {
+    // The styles the target reads: `$n` where it has them, `?` where it numbers them.
+    let target_params = plan.to.semantics.map(|s| &s.params);
+    let writable = match opts.param_style {
+        ParamStyle::Question => target_params.is_some_and(|p| p.question != Question::None),
+        ParamStyle::Dollar => target_params.is_some_and(|p| p.dollar),
+    };
+    if !writable {
         return Err(unsupported(
-            "Options::param_style other than Question in Exact mode (it writes each parameter \
-             as `?`, with Translated::binds)",
+            match opts.param_style {
+                ParamStyle::Dollar => "Options::param_style other than Question in Exact mode (it \
+                                       writes each parameter as `?`, with Translated::binds)"
+                    .to_string(),
+                ParamStyle::Question => format!(
+                    "Options::param_style Question in Exact mode ({} has no `?` parameters)",
+                    plan.to.display
+                ),
+            },
             to,
         ));
     }
@@ -559,7 +586,8 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
             to,
         ));
     }
-    // The input is one statement (the source side's `Split::Whole`), with nothing to protect.
+    // The input is one statement (`Split::Whole`, or `Split::SqlRender` with the walker taking
+    // one statement); the walker protects what its source's reader must not see.
     record(Stage::Split);
     record(Stage::Protect);
     // Each parameter type as the translation takes it: one it does not is `OTHER`.
@@ -569,8 +597,10 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
         .cloned()
         .map(|t| NType::from(DuckDbParamType::from(t)))
         .collect();
+    // A column's own source type replaces the view's only where the view converts nothing.
     let scan = ScanCatalog {
         catalog,
+        typed_ok: opts.view.name == views::NATIVE.name,
         typed: std::cell::Cell::new(false),
     };
     let direct = Options {
@@ -614,11 +644,14 @@ fn run_direct(_sql: &str, plan: &Plan, _opts: &Options<'_>) -> Result<Translated
 }
 
 /// The caller's [`crate::engine::Catalog`] as the Exact translation reads it: each column of
-/// the target type the catalog gives, seen through the view. A table with a column of its own
-/// source type is not found, and `typed` is set.
+/// the target type the catalog gives, seen through the view or, under the native view, of its
+/// own source type where the catalog gives one. Under another view a table with a column of
+/// its own source type is not found, and `typed` is set.
 #[cfg(feature = "duckdb-to-hana")]
 struct ScanCatalog<'a> {
     catalog: &'a dyn crate::engine::Catalog,
+    /// Whether a column may have its own source type (the native view).
+    typed_ok: bool,
     typed: std::cell::Cell<bool>,
 }
 
@@ -630,7 +663,7 @@ impl crate::engine::Catalog for ScanCatalog<'_> {
 
     fn table(&self, schema: &str, name: &str) -> Option<crate::engine::Table> {
         let table = self.catalog.table(schema, name)?;
-        if table.columns.iter().any(|c| c.source_type.is_some()) {
+        if !self.typed_ok && table.columns.iter().any(|c| c.source_type.is_some()) {
             self.typed.set(true);
             return None;
         }
@@ -743,21 +776,87 @@ mod tests {
         );
     }
 
-    /// The Exact stages of DuckDB to HANA never run for another pair, even in a release build.
+    /// A pair absent from its source's `exact_to` (HANA to PostgreSQL) has no Exact route: with
+    /// [`Fallback::Preserving`] it runs `Preserving`, else it is `Unsupported`.
+    #[test]
+    fn a_pair_without_exact_to_runs_preserving() {
+        let side = engines::source_side(Engine::Hana).expect("HANA reads");
+        assert!(side.exact(Engine::PostgreSql).is_none());
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            fallback: Fallback::Preserving,
+            ..Options::default()
+        };
+        let t = crate::engine::translate(
+            "SELECT PERSON_ID FROM CDM.PERSON",
+            Engine::Hana,
+            Engine::PostgreSql,
+            &opts,
+        )
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(t.mode, Mode::Preserving);
+        let declined = Options {
+            fallback: Fallback::Decline,
+            ..opts
+        };
+        assert!(matches!(
+            crate::engine::translate(
+                "SELECT PERSON_ID FROM CDM.PERSON",
+                Engine::Hana,
+                Engine::PostgreSql,
+                &declined
+            ),
+            Err(TranslateError::Unsupported { .. })
+        ));
+    }
+
+    /// HANA to DuckDB is proven with the output named as written: positional names decline.
+    #[test]
+    fn exact_to_pins_the_output_names() {
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(&Cdm),
+            view: &views::NATIVE,
+            output: OutputNames::Positional,
+            ..Options::default()
+        };
+        assert_eq!(
+            crate::engine::translate(
+                "SELECT PERSON_ID FROM CDM.PERSON",
+                Engine::Hana,
+                Engine::DuckDb,
+                &opts
+            ),
+            Err(TranslateError::Unsupported {
+                construct: "HANA to DuckDB with positional output names (Exact names them as \
+                            written)"
+                    .to_string(),
+                target: Engine::DuckDb.name().to_string(),
+            })
+        );
+    }
+
+    /// The Exact stages never run for a pair without a proven translation, even in a release
+    /// build.
     #[test]
     fn direct_stages_refuse_another_pair() {
         let opts = Options {
             mode: Mode::Exact,
             catalog: Some(&Cdm),
-            view: &views::TREX_HANA_SCAN,
-            output: OutputNames::Positional,
             ..Options::default()
         };
-        let plan = new_plan(Engine::Hana, Engine::DuckDb, Mode::Exact, Stages::direct());
+        let plan = new_plan(
+            Engine::DuckDb,
+            Engine::PostgreSql,
+            Mode::Exact,
+            Stages::direct(),
+        );
         assert_eq!(
-            run("SELECT 1 FROM DUMMY", &plan, &opts),
+            run("SELECT 1", &plan, &opts),
             Err(TranslateError::Engine(
-                "internal error: the Exact stages of DuckDB to HANA planned for HANA to DuckDB"
+                "internal error: the Exact stages planned for DuckDB to PostgreSQL, which has no \
+                 proven translation"
                     .to_string()
             ))
         );

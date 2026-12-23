@@ -55,7 +55,7 @@ pub fn translate_from(
         engines::source_named(source.name()).expect("every source dialect has a source side");
     // A SqlRender name, or one of the source's other targets (HANA, for DuckDB input).
     let to = TargetDialect::from_name(target).or_else(|e| match TargetDialect::lookup(target) {
-        Ok(to) if side.exact_to.contains(&to) => Ok(to),
+        Ok(to) if side.exact(to).is_some() => Ok(to),
         _ => Err(e),
     })?;
     let route = match engines::route(from, to, None) {

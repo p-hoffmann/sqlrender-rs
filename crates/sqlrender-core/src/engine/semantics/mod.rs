@@ -231,6 +231,10 @@ pub struct Numeric {
     pub signed_zero: SignedZero,
     /// An integer result past its type.
     pub overflow: Overflow,
+    /// The widest integers (in bits) whose `+`, `-`, `*` and unary `-` the engine computes in
+    /// the operands' own type, raising an error where the result leaves it, on values that are
+    /// ordinary for the type (`0 - 1` of an unsigned one); 0 where none is known to.
+    pub narrow_arith_fails_bits: u8,
     /// A float cast to an integer.
     pub float_to_int: FloatToInt,
     /// The type of `sum` of integers.
@@ -391,6 +395,12 @@ pub struct QueryRules {
     pub keeps_inner_order: bool,
     /// An unqualified name in `ORDER BY` that is a select-list alias.
     pub order_by_alias: AliasRule,
+    /// An unqualified name inside an `ORDER BY` expression (`i + 0`) that is a select-list
+    /// alias and a column.
+    pub order_by_alias_in_expression: AliasRule,
+    /// Whether a bare `ORDER BY` name that two output columns have (a column of a `*` and an
+    /// alias) is an error.
+    pub order_by_ambiguous_fails: bool,
     /// An unqualified name in `GROUP BY` that is a select-list alias.
     pub group_by_alias: AliasRule,
     /// An unqualified name in `HAVING` that is a select-list alias.
@@ -578,6 +588,9 @@ pub enum Edge {
     NullSkipped,
     /// What it does is not verified.
     Unverified,
+    /// Written as a predicate, `s NAME pattern [FLAG f]`, not as a call (the regular
+    /// expression match).
+    Predicate,
 }
 
 /// The integer type a comparison of integers `a` and `b` runs in: the wider one when both are

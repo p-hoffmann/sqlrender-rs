@@ -7,10 +7,11 @@ use super::scope::{Clause, Col, Found, Mode, Scope, Source};
 use super::select::{plain_agg, plain_star};
 use super::text_guard::text_type;
 use super::Result;
+use crate::ast::spelling;
 use crate::engine::label::{class, Class, Width};
 use crate::engine::overrides::{Condition, OverrideConstruct, OverrideRule};
-use crate::engine::rules::{decimal_literal, ArithOp, LiteralKind, Pair};
-use crate::engine::semantics::{EngineSemantics, FnId, FnResult, IntDivision};
+use crate::engine::rules::{decimal_literal, AliasClause, ArithOp, LiteralKind, Pair};
+use crate::engine::semantics::{AliasRule, EngineSemantics, FnId, FnResult, IntDivision};
 use crate::engine::types::{NType, Operand, Typed};
 use crate::engine::{Rewrite, Verdict};
 use polyglot_sql::expressions::{
@@ -62,8 +63,12 @@ impl Scope<'_, '_> {
             Expression::Column(c) => (Some(self.tr.key(&c.name.name)), Expression::Column(c)),
             e => (None, e),
         };
-        let typed = match unparen(&this) {
-            Expression::Literal(l) => match l.as_ref() {
+        // Only where the caller casts each output column to the source's type of it (trex's
+        // view): natively the target's type of the literal is the column's, which no fact
+        // verifies to be the source's (HANA → DuckDB declines it, `literal-select-item`).
+        let literal = Some(unparen(&this)).filter(|_| self.tr.pair.caller_casts_output());
+        let typed = match literal {
+            Some(Expression::Literal(l)) => match l.as_ref() {
                 Literal::String(_) => Some(text_type()),
                 Literal::Number(n) if n.bytes().all(|b| b.is_ascii_digit()) => {
                     Some(DataType::Int {
@@ -347,6 +352,26 @@ impl Scope<'_, '_> {
             if clause == Clause::Having {
                 return self.tr.decline("HAVING name of a select-list alias");
             }
+            // Written as the column: only where the source reads the column there.
+            if clause == Clause::OrderBy
+                && self.tr.pair.from.queries.order_by_alias_in_expression != AliasRule::ColumnFirst
+            {
+                return self.tr.decline(
+                    "ORDER BY expression with a select-list alias (the source reads it other \
+                     than as the column, or how is unverified)",
+                );
+            }
+            // Written as the column: only where the source reads the column there too.
+            if clause == Clause::GroupBy
+                && !matches!(
+                    self.tr.pair.alias(AliasClause::GroupBy),
+                    AliasRule::ColumnFirst | AliasRule::NotAllowed
+                )
+            {
+                return self.tr.decline(
+                    "GROUP BY name of a select-list alias (the source may read the alias first)",
+                );
+            }
             if !self.own_column(&k) {
                 return self
                     .tr
@@ -381,6 +406,25 @@ impl Scope<'_, '_> {
             .any(|s| s.columns.iter().any(|c| self.tr.key(&c.name) == name))
     }
 
+    /// Declines a bare select-list alias in `ORDER BY` where the source does not read it as
+    /// the select item (`Pair::alias`), or would fail on it: a `*` of the query has a column of
+    /// its name and the source fails on a name two output columns have.
+    fn order_by_alias_read(&self, k: &str) -> Result<()> {
+        if self.tr.pair.alias(AliasClause::OrderBy) != AliasRule::AliasFirst {
+            return self.tr.decline(
+                "ORDER BY name of a select-list alias (the source reads it other than as the \
+                 select item, or how is unverified)",
+            );
+        }
+        if self.tr.pair.from.queries.order_by_ambiguous_fails && self.has_star && self.own_column(k)
+        {
+            return self.tr.decline(
+                "ORDER BY name of a select-list alias that a column of * also has (ambiguous)",
+            );
+        }
+        Ok(())
+    }
+
     /// The select item `e` names, where DuckDB reads `e` as it (see "Select-list aliases"): `e`
     /// a bare unqualified name that is a select-list alias, in `ORDER BY`, or in `GROUP BY`
     /// where no table of the query has a column of that name (DuckDB reads the column first).
@@ -395,8 +439,19 @@ impl Scope<'_, '_> {
             return Ok(None);
         }
         match clause {
-            Clause::OrderBy => {}
-            Clause::GroupBy if !self.own_column(&k) => {}
+            Clause::OrderBy => self.order_by_alias_read(&k)?,
+            Clause::GroupBy if !self.own_column(&k) => {
+                // Read as the select item only where the source reads aliases there.
+                if !matches!(
+                    self.tr.pair.alias(AliasClause::GroupBy),
+                    AliasRule::AliasFirst | AliasRule::ColumnFirst
+                ) {
+                    return self.tr.decline(
+                        "GROUP BY name that is only a select-list alias (the source reads no \
+                         alias there, or how is unverified)",
+                    );
+                }
+            }
             _ => return Ok(None),
         }
         let mut named = self.items.iter().filter(|(name, _)| *name == k);
@@ -606,6 +661,7 @@ impl Scope<'_, '_> {
         match rule {
             Some(OverrideRule::AllowOnly(Condition::UpperAgainstAsciiUpperConstant {
                 params_ascii,
+                ..
             })) => Some(params_ascii),
             _ => None,
         }
@@ -669,6 +725,9 @@ impl Scope<'_, '_> {
         let (right, r) = self.operand(op.right, clause)?;
         if self.tr.holds_fewer(&l) || self.tr.holds_fewer(&r) {
             return self.tr.declined(self.tr.pair.narrow_int_message());
+        }
+        if self.tr.pair.arith_fails_on_target(&l) || self.tr.pair.arith_fails_on_target(&r) {
+            return self.tr.declined(self.tr.pair.narrow_arith_message());
         }
         let Some(result) = self.arithmetic_result(arith, &l, &r) else {
             return self.tr.decline(format_args!(
@@ -992,6 +1051,9 @@ impl Scope<'_, '_> {
                 if self.tr.holds_fewer(&op) {
                     return self.tr.declined(self.tr.pair.narrow_int_message());
                 }
+                if self.tr.pair.arith_fails_on_target(&op) {
+                    return self.tr.declined(self.tr.pair.narrow_arith_message());
+                }
                 // A numeric literal is an integer or a decimal on the source: never -0.0.
                 let literal = numeric_literal(&this);
                 let pair = self.tr.pair;
@@ -1202,32 +1264,81 @@ impl Scope<'_, '_> {
             }
         }
         let (this, from) = self.operand(c.this, clause)?;
-        let to = source_type(&c.to);
-        if matches!(to, Some(NType::Text { .. })) && is_text_source(&from) {
+        // A type in the source engine's own spelling is read by the source's facts and written
+        // as the common type of what it is (`engine_cast_type`).
+        let own = spelling::engine_type(&c.to)
+            .map(|(name, sizes)| self.engine_cast_type(name, sizes, &from));
+        let to = match &own {
+            Some(t) => t.clone(),
+            None => source_type(&c.to),
+        };
+        if own.is_none() && matches!(to, Some(NType::Text { .. })) && is_text_source(&from) {
             // Already text on the source (a target temporal as ISO text): no cast, and the
             // operand stays, as the target still holds the column's own type.
             return Ok((this, from));
         }
         if let Some(int) = to.as_ref().filter(|t| matches!(t, NType::Int { .. })) {
             // Exact for canonical integer text, the target's failure otherwise (see "Text to
-            // integer").
-            if let Some(check) = self.tr.pair.checked_text_to_int(&from, int) {
+            // integer"). A type in the source's own spelling is written as its common type.
+            let int_written = match own {
+                Some(_) => written_type(int),
+                None => Some(c.to.clone()),
+            };
+            if let (Some(check), Some(int_written)) =
+                (self.tr.pair.checked_text_to_int(&from, int), int_written)
+            {
                 if let Some(e) = self
                     .tr
-                    .text_to_integer(&check, this.clone(), int, c.to.clone())
+                    .text_to_integer(&check, this.clone(), int, int_written)
                 {
                     return Ok((e, both(int.clone())));
                 }
             }
         }
-        let Some(to) = to.filter(|to| self.tr.pair.cast(&from, to).agrees()) else {
+        let written = to
+            .filter(|to| self.tr.pair.cast(&from, to).agrees())
+            .and_then(|to| match own {
+                Some(_) => written_type(&to).map(|t| (t, to)),
+                None => Some((c.to.clone(), to)),
+            });
+        let Some((written, to)) = written else {
             return self.tr.decline(format_args!(
                 "CAST of {:?} to {:?} (conversions differ)",
                 class(&from),
                 c.to
             ));
         };
-        Ok((cast(this, c.to), both(to)))
+        Ok((cast(this, written), both(to)))
+    }
+
+    /// The neutral type of a `CAST` target the source names in its own spelling
+    /// (`spelling::engine_type`): one of the source's `types`, by its `column_type`, without a
+    /// size; a text only with a size that holds the text of `from` whole (an integer's at most
+    /// 20 characters, a date's 10), as an unsized or short text may cut it on the source.
+    /// `None` for any other.
+    pub(super) fn engine_cast_type(
+        &self,
+        name: &str,
+        sizes: &[u32],
+        from: &Operand,
+    ) -> Option<NType> {
+        let source = self.tr.pair.from;
+        let known = source.types.iter().find(|t| t.eq_ignore_ascii_case(name))?;
+        let ty = (source.column_type)(known);
+        if !matches!(ty, NType::Text { .. }) {
+            return sizes.is_empty().then_some(ty);
+        }
+        let ([size], NType::Text { fixed: false, .. }) = (sizes, &ty) else {
+            return None;
+        };
+        let longest = if source_is(from, |n| matches!(n, NType::Int { .. })) {
+            20
+        } else if source_is(from, |n| *n == NType::Date) {
+            10
+        } else {
+            return None;
+        };
+        (*size >= longest).then_some(ty)
     }
 
     pub(super) fn count(&self, c: CountFunc, clause: Clause) -> Result<(Expression, Operand)> {
@@ -1352,7 +1463,8 @@ impl Scope<'_, '_> {
     }
 
     /// A call polyglot reads as a plain function, found by the source's names for it
-    /// (`FunctionFact::names`): `regexp_matches`, `date_trunc`, `date_diff`.
+    /// (`Translator::function_id`): `regexp_matches`, `date_trunc`, `date_diff`. One the
+    /// walker reads as a typed node is that node already (`calls.rs`).
     pub(super) fn function(
         &self,
         f: polyglot_sql::expressions::Function,
@@ -1363,12 +1475,7 @@ impl Scope<'_, '_> {
             return self.tr.decline(format_args!("function {name}"));
         }
         let pair = self.tr.pair;
-        let id = pair
-            .from
-            .functions
-            .iter()
-            .find(|x| x.names.iter().any(|n| *n == name))
-            .map(|x| x.id);
+        let id = self.tr.function_id(&f.name);
         let count = f.args.len();
         if id == Some(FnId::RegexpMatch) && matches!(count, 2 | 3) {
             return self.regexp_matches(f.args, clause, &name);
@@ -1562,6 +1669,19 @@ pub(super) fn source_type(t: &DataType) -> Option<NType> {
         DataType::Date => NType::Date,
         _ => return None,
     })
+}
+
+/// The common type a `CAST` to `t` is written with where the source named it in its own
+/// spelling: those of [`data_type`], unbounded text and a date.
+pub(super) fn written_type(t: &NType) -> Option<DataType> {
+    match t {
+        NType::Text { fixed: false, .. } => Some(DataType::VarChar {
+            length: None,
+            parenthesized_length: false,
+        }),
+        NType::Date => Some(DataType::Date),
+        t => data_type(t),
+    }
 }
 
 /// The type a result is cast to (`Rewrite::CastResult`), as written: the signed integers of

@@ -1,8 +1,8 @@
-//! The HANA read path's input side: `$$NAME$$` placeholders and `?` parameters rewritten on
-//! the tokens of polyglot's HANA tokenizer before parsing (see
-//! [`hana_dialect`](crate::ast::hana_dialect)).
+//! HANA input's protect stage: `$$NAME$$` placeholders and `?` parameters rewritten on the
+//! tokens of polyglot's HANA tokenizer before parsing, for the HANA read path (see
+//! `hana_dialect`) and for `Exact` mode (`ast::exact`).
 
-use crate::dialect::TargetDialect;
+use crate::engine::Engine;
 use polyglot_sql::{Dialect, DialectType, TokenType};
 use std::collections::BTreeMap;
 
@@ -17,7 +17,7 @@ pub(crate) fn protect(
     stmt: &str,
     schemas: &BTreeMap<String, String>,
     params_before: usize,
-    target: TargetDialect,
+    target: Engine,
 ) -> polyglot_sql::Result<(String, usize)> {
     let tokens = Dialect::get(DialectType::HANA).tokenize(stmt)?;
     let offsets = char_offsets(stmt);
@@ -97,7 +97,7 @@ mod tests {
         let schemas = BTreeMap::from([("SCHEMA".to_string(), "c\"dm".to_string())]);
         let sql = "SELECT '?', '$$SCHEMA$$', \"$$SCHEMA$$\", \"a?\" FROM $$SCHEMA$$.t, $$X$$.u \
                    WHERE a = ? -- ? $$SCHEMA$$\n AND b = 'it''s?' AND c = ?";
-        let (out, n) = protect(sql, &schemas, 2, TargetDialect::DuckDb).unwrap();
+        let (out, n) = protect(sql, &schemas, 2, Engine::DuckDb).unwrap();
         assert_eq!(
             out,
             format!(

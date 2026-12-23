@@ -327,6 +327,7 @@ impl Translator<'_> {
                     aliases: &no_aliases,
                     items: &[],
                     keys: None,
+                    has_star: false,
                     outer,
                 };
                 let on = scope.condition(on)?;
@@ -364,6 +365,10 @@ impl Translator<'_> {
                 _ => None,
             })
             .collect();
+        let has_star = p
+            .expressions
+            .iter()
+            .any(|e| matches!(e, Expression::Star(_)));
         // GROUP BY first: its expressions tell which orders are total (see `Scope::total`).
         let (group_by, keys_exact) = match p.group_by {
             None => (None, false),
@@ -375,6 +380,7 @@ impl Translator<'_> {
                     aliases: &aliases,
                     items: &items,
                     keys: None,
+                    has_star,
                     outer,
                 };
                 let (exprs, exact) = pre.group_by(g)?;
@@ -389,6 +395,7 @@ impl Translator<'_> {
             items: &items,
             // Only keys equal in value exactly when equal in bits (see `Scope::total`).
             keys: group_by.as_deref().filter(|_| keys_exact),
+            has_star,
             outer,
         };
 
@@ -633,7 +640,8 @@ impl Translator<'_> {
     }
 
     /// A table of `FROM` or `JOIN`, written for the target, its [`Source`] added to `sources`:
-    /// each catalog column as the view shows the source its target type.
+    /// each catalog column of the source type the catalog gives, else as the view shows the
+    /// source its target type.
     pub(super) fn table(
         &self,
         e: Expression,
@@ -699,7 +707,17 @@ impl Translator<'_> {
                         .columns
                         .into_iter()
                         .map(|c| {
-                            let typed = Typed::column(self.view, column_type(&c.target_type));
+                            // The source's own type where the catalog gives it (the source
+                            // reads its own table of the same name), else the view's.
+                            let dst = column_type(&c.target_type);
+                            let typed = match c.source_type {
+                                Some(src) => Typed {
+                                    src,
+                                    dst,
+                                    cast_dst: None,
+                                },
+                                None => Typed::column(self.view, dst),
+                            };
                             Col {
                                 name: c.name,
                                 as_double: typed.cast_dst.is_some(),
