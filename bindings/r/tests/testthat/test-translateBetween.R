@@ -6,6 +6,8 @@ test_that("compatible mode equals translate()", {
   expect_equal(attr(got, "sqlDialect"), "oracle")
   expect_equal(attr(got, "binds"), integer(0))
   expect_true(is.na(attr(got, "columns")))
+  expect_equal(attr(got, "mode"), "compatible")
+  expect_equal(nrow(attr(got, "admits")), 0L)
 })
 
 test_that("exact mode translates PostgreSQL to HANA with a catalog", {
@@ -28,6 +30,21 @@ test_that("exact mode translates PostgreSQL to HANA with a catalog", {
   )
   expect_equal(attr(got, "binds"), 0L)
   expect_match(as.character(got), "?", fixed = TRUE)
+  expect_equal(attr(got, "mode"), "exact")
+
+  got <- translateBetween("select person_id from person where person_id = $1",
+    from = "postgresql", to = "hana", mode = "exact", catalog = catalog,
+    paramTypes = c("int64", "text")
+  )
+  admits <- attr(got, "admits")
+  expect_equal(admits$used, c(TRUE, FALSE))
+  expect_equal(admits$ascii, c(FALSE, FALSE))
+  expect_equal(admits$maxTextUnits, c(NA_integer_, 5000L))
+})
+
+test_that("exact mode without a catalog runs preserving, and says so", {
+  got <- translateBetween("SELECT a FROM t", from = "hana", to = "duckdb", mode = "exact")
+  expect_equal(attr(got, "mode"), "preserving")
 })
 
 test_that("exact mode writes the target's parameter style", {

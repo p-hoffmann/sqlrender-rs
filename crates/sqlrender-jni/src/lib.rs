@@ -39,9 +39,10 @@
 //!   array is empty) are the target's catalog, `"schema\ttable\tcolumn\ttype"` with an optional
 //!   fifth field, the source type; `paramTypes` are the neutral parameter types (`int32`, `text`,
 //!   `decimal(10,2)`, ...); `paramStyle` is `question` or `dollar` (`null`: `question`, and in
-//!   `exact` the style the target reads). The result is the statements followed by three
-//!   elements: `binds=<comma list>`, `columns=<n or empty>` and `terminated=<true|false>`
-//!   (`sqlrender_core::bindings::translate_between`). `exact` resolves one-part names in the
+//!   `exact` the style the target reads). The result is the statements followed by five
+//!   elements: `binds=<comma list>`, `columns=<n or empty>`, `terminated=<true|false>`,
+//!   `mode=<name>` (the mode that ran) and `admits=<used:ascii:max,…>` (one rule per parameter
+//!   type; `sqlrender_core::bindings::translate_between`). `exact` resolves one-part names in the
 //!   catalog's only schema and reads each engine's own tables natively, the result named as
 //!   written.
 //!

@@ -217,7 +217,13 @@ translate <- function(sql,
 #' @return
 #' The translated SQL as a character string, with the attributes \code{sqlDialect} (the target),
 #' \code{binds} (for each parameter marker of the output, the index, from 0, of the input parameter
-#' it binds; mode "exact" only) and \code{columns} (the number of result columns, or NA).
+#' it binds; mode "exact" only), \code{columns} (the number of result columns, or NA),
+#' \code{mode} (the mode that ran: "preserving" where mode "exact" had no catalog) and
+#' \code{admits}, what each parameter's value must be for an "exact" translation to hold: a data
+#' frame with one row per \code{paramTypes} entry, in order, and the columns \code{used} (the
+#' statement binds it), \code{ascii} (a text value must be ASCII) and \code{maxTextUnits} (the
+#' longest text value in UTF-16 code units, or NA). A used parameter's value must also be NA or of
+#' its type; where a value is not admitted, run the statement on the source engine.
 #'
 #' @examples
 #' translateBetween("USE my_schema;", from = "sql server", to = "oracle", mode = "compatible")
@@ -261,7 +267,7 @@ translateBetween <- function(sql,
   out <- .unwrap(rs_translate_between(
     .utf8(sql), .utf8(from), .utf8(to), mode, rows, paramTypes, paramStyle
   ))
-  n <- length(out) - 3
+  n <- length(out) - 5
   trailer <- function(element, prefix) {
     substring(element, nchar(prefix) + 1)
   }
@@ -271,9 +277,20 @@ translateBetween <- function(sql,
   if (trailer(out[n + 3], "terminated=") == "true") {
     result <- paste0(result, ";")
   }
+  rules <- trailer(out[n + 5], "admits=")
+  rules <- if (nzchar(rules)) strsplit(strsplit(rules, ",")[[1]], ":") else list()
+  field <- function(i) vapply(rules, function(r) if (length(r) >= i) r[[i]] else "", "")
+  maxUnits <- field(3)
   attr(result, "sqlDialect") <- to
   attr(result, "binds") <- if (nzchar(binds)) as.integer(strsplit(binds, ",")[[1]]) else integer(0)
   attr(result, "columns") <- if (nzchar(columns)) as.integer(columns) else NA_integer_
+  attr(result, "mode") <- trailer(out[n + 4], "mode=")
+  attr(result, "admits") <- data.frame(
+    used = field(1) == "true",
+    ascii = field(2) == "true",
+    maxTextUnits = ifelse(nzchar(maxUnits), suppressWarnings(as.integer(maxUnits)), NA_integer_),
+    stringsAsFactors = FALSE
+  )
   result
 }
 

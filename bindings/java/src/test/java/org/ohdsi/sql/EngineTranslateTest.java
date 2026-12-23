@@ -22,6 +22,8 @@ class EngineTranslateTest {
 		assertTrue(r.terminated);
 		assertEquals(0, r.binds.length);
 		assertEquals(-1, r.columns);
+		assertEquals("compatible", r.mode);
+		assertTrue(r.admits.isEmpty());
 	}
 
 	@Test
@@ -67,6 +69,24 @@ class EngineTranslateTest {
 		assertTrue(r.sql().contains("?") && !r.sql().contains("$1"), r.sql());
 		assertArrayEquals(new int[] { 0 }, r.binds);
 		assertEquals(1, r.columns);
+		assertEquals("exact", r.mode);
+		assertEquals(1, r.admits.size());
+		assertTrue(r.admits.get(0).used);
+		assertFalse(r.admits.get(0).ascii);
+		assertEquals(-1, r.admits.get(0).maxTextUnits);
+	}
+
+	@Test
+	void textParameterRulesAndModeAreParsed() {
+		EngineTranslate.Result r = EngineTranslate.translate("select person_id from person where person_id = $1",
+				"postgresql", "hana", "exact", CDM, new String[] { "int64", "text" }, null);
+		assertEquals(2, r.admits.size());
+		assertFalse(r.admits.get(1).used);
+		assertEquals(5000, r.admits.get(1).maxTextUnits);
+		EngineTranslate.Result p = EngineTranslate.translate("SELECT a FROM t", "hana", "duckdb", "exact", null,
+				null, null);
+		assertEquals("preserving", p.mode);
+		assertTrue(p.admits.isEmpty());
 	}
 
 	@Test

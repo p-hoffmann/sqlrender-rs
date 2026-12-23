@@ -38,7 +38,13 @@ the target reads}
 \value{
 The translated SQL as a character string, with the attributes \code{sqlDialect} (the target),
 \code{binds} (for each parameter marker of the output, the index, from 0, of the input parameter
-it binds; mode "exact" only) and \code{columns} (the number of result columns, or NA).
+it binds; mode "exact" only), \code{columns} (the number of result columns, or NA),
+\code{mode} (the mode that ran: "preserving" where mode "exact" had no catalog) and
+\code{admits}, what each parameter's value must be for an "exact" translation to hold: a data
+frame with one row per \code{paramTypes} entry, in order, and the columns \code{used} (the
+statement binds it), \code{ascii} (a text value must be ASCII) and \code{maxTextUnits} (the
+longest text value in UTF-16 code units, or NA). A used parameter's value must also be NA or of
+its type; where a value is not admitted, run the statement on the source engine.
 }
 \description{
 \code{translateBetween} translates SQL from one database engine to another in one of three

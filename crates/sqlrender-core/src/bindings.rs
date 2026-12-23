@@ -8,7 +8,8 @@
 
 use crate::engine::semantics::Question;
 use crate::engine::{
-    Catalog, CatalogRow, Engine, Mode, NType, NameScope, Options, ParamStyle, RowCatalog,
+    Admission, Catalog, CatalogRow, Engine, Mode, NType, NameScope, Options, ParamStyle,
+    RowCatalog, ValueRule,
 };
 use crate::{ParamType, TargetDialect, TranslateOptions};
 use std::panic::AssertUnwindSafe;
@@ -145,8 +146,10 @@ pub fn spark_handle_insert<S: AsRef<str>>(
 /// `question` where it has `?` parameters, else `dollar`). `catalog_rows` are the target's
 /// catalog, `schema\ttable\tcolumn\ttype[\tsource_type]` each ([`CatalogRow::split`]; none:
 /// no catalog), and `param_types` the neutral type of each positional parameter, both read by
-/// [`neutral_type`]. The result is the statements followed by `binds=<comma list>`,
-/// `columns=<n or empty>` and `terminated=<true|false>`.
+/// [`neutral_type`]. The result is the statements followed by five elements:
+/// `binds=<comma list>`, `columns=<n or empty>`, `terminated=<true|false>`, `mode=<name>` (the
+/// mode that ran: `preserving` where `exact` had no catalog rows) and `admits=<rules>`, what
+/// the parameters' values must be for an `exact` translation to hold ([`admits_element`]).
 ///
 /// `exact` takes the parameter types as [`Options::params`] and resolves a one-part table name
 /// in the catalog's schema when it has one. It reads the catalog through
@@ -209,8 +212,28 @@ pub fn translate_between<S: AsRef<str>>(
             out.columns.map(|c| c.to_string()).unwrap_or_default()
         ));
         result.push(format!("terminated={}", out.terminated));
+        result.push(format!("mode={}", out.mode.name()));
+        result.push(admits_element(&out.admits));
         Ok(result)
     })
+}
+
+/// `admits=<rules>`: one rule per parameter type the caller gave, in order, separated by `,`
+/// (none: empty), each `<used>:<ascii>:<max>` ([`ValueRule`]): `used` whether the statement
+/// binds the parameter, `ascii` whether a text value must be ASCII, `max` the longest text
+/// value in UTF-16 code units (empty: no limit). A used parameter's value must also be `NULL`
+/// or of its type (a text, or an integer within the integer type's range); one of any other
+/// type admits no value ([`Admission::admits`]). Types and limits only, never a value.
+fn admits_element(admits: &Admission) -> String {
+    let rules: Vec<String> = admits
+        .rules
+        .iter()
+        .map(|r| {
+            let max = r.max_text_units.map(|n| n.to_string()).unwrap_or_default();
+            format!("{}:{}:{max}", r.used, r.ascii)
+        })
+        .collect();
+    format!("admits={}", rules.join(","))
 }
 
 /// The parameter style an `Exact` translation into `to` writes where the caller names none:
@@ -530,13 +553,65 @@ mod tests {
             None,
         )
         .unwrap();
-        let (statements, trailer) = out.split_at(out.len() - 3);
+        let (statements, trailer) = out.split_at(out.len() - 5);
         let opts = TranslateOptions::new();
         assert_eq!(
             format!("{};", statements.join(";\n")),
             crate::translate(sql, TargetDialect::Oracle, &opts).unwrap()
         );
-        assert_eq!(trailer, ["binds=", "columns=", "terminated=true"]);
+        assert_eq!(
+            trailer,
+            [
+                "binds=",
+                "columns=",
+                "terminated=true",
+                "mode=compatible",
+                "admits="
+            ]
+        );
+    }
+
+    /// The mode that ran and the parameters' rules follow the statements: `exact` without
+    /// catalog rows runs `preserving`, with no rules; each rule is `used:ascii:max`.
+    #[test]
+    fn translate_between_reports_mode_and_admits() {
+        let none: [&str; 0] = [];
+        let out = translate_between(
+            "SELECT a FROM t",
+            "hana",
+            "duckdb",
+            "exact",
+            &none,
+            &none,
+            None,
+        )
+        .unwrap();
+        assert_eq!(out[out.len() - 2..], ["mode=preserving", "admits="]);
+        let rule = ValueRule {
+            ty: NType::Text {
+                max_units: None,
+                fixed: false,
+            },
+            used: true,
+            ascii: true,
+            max_text_units: Some(5000),
+        };
+        let unused = ValueRule {
+            ty: NType::Int {
+                bits: 32,
+                signed: true,
+            },
+            used: false,
+            ascii: false,
+            max_text_units: None,
+        };
+        let admits = Admission {
+            rules: vec![rule, unused],
+        };
+        assert_eq!(
+            admits_element(&admits),
+            "admits=true:true:5000,false:false:"
+        );
     }
 
     /// Exact reads the catalog natively, names the result as written and writes the
@@ -557,13 +632,22 @@ mod tests {
             None,
         )
         .unwrap();
-        let (statements, trailer) = out.split_at(out.len() - 3);
+        let (statements, trailer) = out.split_at(out.len() - 5);
         assert_eq!(statements.len(), 1, "{out:?}");
         let sql = &statements[0];
         assert!(sql.contains(r#""CDM"."PERSON""#), "{sql}");
         assert!(sql.contains('?') && !sql.contains("$1"), "{sql}");
         assert!(!sql.contains(r#""c1""#), "{sql}");
-        assert_eq!(trailer, ["binds=0", "columns=1", "terminated=false"]);
+        assert_eq!(
+            trailer,
+            [
+                "binds=0",
+                "columns=1",
+                "terminated=false",
+                "mode=exact",
+                "admits=true:false:"
+            ]
+        );
 
         let out = translate_between(
             "select person_id from person where person_id = $1",
@@ -576,7 +660,16 @@ mod tests {
         )
         .unwrap();
         assert!(out[0].contains("$1") && !out[0].contains('?'), "{out:?}");
-        assert_eq!(out[1..], ["binds=0", "columns=1", "terminated=false"]);
+        assert_eq!(
+            out[1..],
+            [
+                "binds=0",
+                "columns=1",
+                "terminated=false",
+                "mode=exact",
+                "admits=true:false:"
+            ]
+        );
 
         let out = translate_between(
             r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" ORDER BY "PERSON_ID""#,
@@ -589,7 +682,16 @@ mod tests {
         )
         .unwrap();
         assert!(out[0].contains("NULLS FIRST"), "{out:?}");
-        assert_eq!(out[1..], ["binds=", "columns=1", "terminated=false"]);
+        assert_eq!(
+            out[1..],
+            [
+                "binds=",
+                "columns=1",
+                "terminated=false",
+                "mode=exact",
+                "admits="
+            ]
+        );
 
         let err = translate_between(
             "select person_id from person",

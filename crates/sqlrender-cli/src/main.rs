@@ -193,12 +193,45 @@ fn run(cli: Cli) -> Result<Output, Failure> {
     }
 }
 
-/// `binds=[0, 1] columns=3`: the parameters' positions and the result's width. No values exist
-/// in the CLI, so none are printed.
+/// `binds=[0, 1] columns=3 mode=exact`: the parameters' positions, the result's width and the
+/// mode that ran (`preserving` where `--mode exact` had no catalog), then, where parameter types
+/// were given, a line `admits=[$1 int64 used, $2 text used ascii max 5000]`: per parameter, its
+/// type, whether the statement uses it, whether a text value must be ASCII and its longest text
+/// value in UTF-16 code units (`Translated::admits`; a used parameter's value must also be
+/// `NULL` or of its type). No values exist in the CLI, so none are printed.
 fn exact_summary(t: &Translated) -> String {
     let binds: Vec<String> = t.binds.iter().map(usize::to_string).collect();
     let columns = t.columns.map_or("unknown".to_string(), |n| n.to_string());
-    format!("binds=[{}] columns={columns}", binds.join(", "))
+    let mut out = format!(
+        "binds=[{}] columns={columns} mode={}",
+        binds.join(", "),
+        t.mode.name()
+    );
+    if !t.admits.rules.is_empty() {
+        let rules: Vec<String> = t
+            .admits
+            .rules
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let mut rule = format!(
+                    "${} {} {}",
+                    i + 1,
+                    r.ty,
+                    if r.used { "used" } else { "unused" }
+                );
+                if r.ascii {
+                    rule.push_str(" ascii");
+                }
+                if let Some(max) = r.max_text_units {
+                    rule.push_str(&format!(" max {max}"));
+                }
+                rule
+            })
+            .collect();
+        out.push_str(&format!("\nadmits=[{}]", rules.join(", ")));
+    }
+    out
 }
 
 fn main() -> ExitCode {
