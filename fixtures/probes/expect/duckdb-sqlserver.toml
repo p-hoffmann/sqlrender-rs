@@ -102,13 +102,13 @@
 "window-sum-running" = { declines = "DuckDB PARTITION BY Unknown" }
 "window-avg" = { declines = "DuckDB PARTITION BY Unknown" }
 "window-min-max" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
-"window-min-max-temporal" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
-"window-max-decimal" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-min-max-temporal" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"window-max-decimal" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
 "window-rank" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
 "window-current-user" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
 "window-over-grouped" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
 "window-in-with" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
-"window-empty" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-empty" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
 "window-rows-frame" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
 "window-rank-no-order" = { declines = "DuckDB rank() or dense_rank() without ORDER BY or with arguments" }
 "window-sum-decimal" = { declines = "DuckDB sum of Decimal" }
