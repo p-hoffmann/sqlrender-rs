@@ -6,13 +6,13 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
-"select-star" = { declines = "Oracle * column of Decimal" }
+"select-star" = { declines = "Oracle select-list item of Unknown" }
 "select-columns-alias" = { declines = "Oracle" }
-"select-table-star" = { declines = "Oracle" }
+"select-table-star" = { declines = "Oracle select-list item of Unknown" }
 "select-boolean-column" = { declines = "Oracle" }
 "select-timestamp-column" = { declines = "Oracle" }
 "select-date-column" = { declines = "Oracle" }
-"empty-result" = { declines = "Oracle" }
+"empty-result" = { declines = "Oracle select-list item of Unknown" }
 "empty-result-where" = { declines = "Oracle" }
 "where-int-eq" = { declines = "Oracle" }
 "where-int-neq-skips-null" = { declines = "Oracle" }
@@ -311,7 +311,7 @@
 "alias-window-order-by" = { declines = "Oracle" }
 "regexp-two-unbounded" = { declines = "Oracle" }
 "alias-order-by-parenthesised" = { declines = "Oracle" }
-"alias-order-by-star" = { declines = "Oracle" }
+"alias-order-by-star" = { declines = "Oracle select-list item of Unknown" }
 "inner-order-derived-where" = { declines = "Oracle" }
 "inner-order-with" = { declines = "Oracle" }
 "inner-order-d2e-shape" = { declines = "Oracle" }

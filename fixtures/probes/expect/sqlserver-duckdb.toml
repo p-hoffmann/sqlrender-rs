@@ -6,6 +6,7 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
+"select-star" = { declines = "SQL Server select-list item of Unknown" }
 "select-boolean-column" = { declines = "SQL Server select-list item of Unknown" }
 "where-double-vs-decimal-literal-eq" = { declines = "SQL Server comparison of Double and Decimal (SQL Server and DuckDB convert differently)" }
 "where-double-vs-decimal-literal-lt" = { declines = "SQL Server comparison of Double and Decimal (SQL Server and DuckDB convert differently)" }
@@ -186,7 +187,7 @@
 "alias-twice" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
 "alias-window-order-by" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
 "alias-order-by-parenthesised" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
-"alias-order-by-star" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-star" = { declines = "SQL Server select-list item of Unknown" }
 "inner-order-derived-where" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
 "inner-order-with" = { declines = "SQL Server OFFSET without LIMIT" }
 "inner-order-d2e-shape" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }

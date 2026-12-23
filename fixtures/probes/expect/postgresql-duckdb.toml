@@ -6,6 +6,7 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
+"select-star" = { declines = "PostgreSQL select-list item of Decimal" }
 "select-columns-alias" = { declines = "PostgreSQL select-list item of Decimal" }
 "where-not-null-operand" = { declines = "PostgreSQL comparison of Decimal and Int(Narrow) (PostgreSQL and DuckDB convert differently)" }
 "where-decimal-vs-decimal-literal" = { declines = "PostgreSQL comparison of Decimal and Decimal (PostgreSQL and DuckDB convert differently)" }
@@ -171,7 +172,7 @@
 "alias-twice" = { declines = "PostgreSQL select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "PostgreSQL GROUP BY or ORDER BY alias of an aggregate or window function" }
 "regexp-two-unbounded" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
-"alias-order-by-star" = { declines = "PostgreSQL ORDER BY name of a select-list alias that a column of * also has (ambiguous)" }
+"alias-order-by-star" = { declines = "PostgreSQL select-list item of Decimal" }
 "inner-order-text" = { declines = "PostgreSQL ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
 "inner-order-join-reader" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }

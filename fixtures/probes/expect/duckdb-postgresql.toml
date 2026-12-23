@@ -6,6 +6,7 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
+"select-star" = { declines = "DuckDB select-list item of Decimal" }
 "select-columns-alias" = { declines = "DuckDB select-list item of Decimal" }
 "where-not-null-operand" = { declines = "DuckDB comparison of Decimal and Int(Narrow) (DuckDB and PostgreSQL convert differently)" }
 "where-decimal-vs-decimal-literal" = { declines = "DuckDB comparison of Decimal and Decimal (DuckDB and PostgreSQL convert differently)" }
@@ -166,6 +167,7 @@
 "alias-twice" = { declines = "DuckDB select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "DuckDB GROUP BY or ORDER BY alias of an aggregate or window function" }
 "regexp-two-unbounded" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"alias-order-by-star" = { declines = "DuckDB select-list item of Decimal" }
 "inner-order-text" = { declines = "DuckDB ORDER BY of a WITH query or derived table on other than its output columns" }
 "inner-order-aggregate-reader" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
 "inner-order-join-reader" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }

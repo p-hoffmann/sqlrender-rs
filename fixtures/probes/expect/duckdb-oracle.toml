@@ -6,11 +6,11 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
-"select-star" = { declines = "DuckDB * column of Bool that is Decimal" }
-"select-table-star" = { declines = "DuckDB" }
+"select-star" = { declines = "DuckDB select-list item of Unknown" }
+"select-table-star" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
 "select-boolean-column" = { declines = "DuckDB" }
 "select-date-column" = { declines = "DuckDB" }
-"empty-result" = { declines = "DuckDB" }
+"empty-result" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
 "where-double-vs-decimal-literal-eq" = { declines = "DuckDB" }
 "where-double-vs-decimal-literal-lt" = { declines = "DuckDB" }
 "where-double-vs-int-literal" = { declines = "DuckDB" }
@@ -238,7 +238,7 @@
 "alias-window-order-by" = { declines = "DuckDB" }
 "regexp-two-unbounded" = { declines = "DuckDB" }
 "alias-order-by-parenthesised" = { declines = "DuckDB" }
-"alias-order-by-star" = { declines = "DuckDB" }
+"alias-order-by-star" = { declines = "DuckDB select-list item of Unknown" }
 "inner-order-derived-where" = { declines = "DuckDB" }
 "inner-order-nested" = { declines = "DuckDB" }
 "inner-order-text" = { declines = "DuckDB" }
