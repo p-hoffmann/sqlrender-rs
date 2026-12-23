@@ -887,6 +887,29 @@ mod gaps {
         .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
     }
 
+    /// DuckDB ignores a `VARCHAR(n)` length in a `CAST` (its text is whole), where SQL Server
+    /// and PostgreSQL cut to `n`: the target's own cast to text is written (the rule's
+    /// `Rewrite::CastDst`), unbounded, as for `VARCHAR` without a length, not the length.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_target_text_cast_length() {
+        let sized = "SELECT id, CAST(id AS VARCHAR(3)) AS v FROM cdm.events";
+        let unbounded = "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events";
+        for (to, style) in [
+            (Engine::SqlServer, ParamStyle::Question),
+            (Engine::PostgreSql, ParamStyle::Dollar),
+        ] {
+            let out = |sql: &str| {
+                super::super::translate(sql, &plan_of(Engine::DuckDb, to), &options(style))
+                    .unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+                    .statements
+            };
+            let written = out(sized);
+            assert!(!written[0].contains("(3)"), "{written:?}");
+            assert_eq!(written, out(unbounded));
+        }
+    }
+
     /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
     /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
     /// no fact verifies (to DuckDB as to HANA).

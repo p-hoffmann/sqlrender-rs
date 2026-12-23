@@ -1317,12 +1317,18 @@ impl Scope<'_, '_> {
                 }
             }
         }
-        let written = to
-            .filter(|to| self.tr.pair.cast(&from, to).agrees())
-            .and_then(|to| match own {
-                Some(_) => written_type(&to).map(|t| (t, to)),
-                None => Some((c.to.clone(), to)),
-            });
+        // A length the source names, which its cast does not keep (`Pair::source_text_cast`),
+        // is not written: the target's own cast to text is (`Rewrite::CastDst`), which holds
+        // the whole text, where a length may cut it on the target.
+        let sized = matches!(text_length, Some(Some(_)));
+        let written = to.and_then(|to| match (self.tr.pair.cast(&from, &to), &own) {
+            (v, _) if !v.agrees() => None,
+            (_, Some(_)) => written_type(&to).map(|t| (t, to)),
+            (Verdict::Rewrite(Rewrite::CastDst(t)), None) if sized => {
+                written_type(&t).map(|w| (w, to))
+            }
+            (_, None) => Some((c.to.clone(), to)),
+        });
         let Some((written, to)) = written else {
             return self.tr.decline(format_args!(
                 "CAST of {:?} to {:?} (conversions differ)",
