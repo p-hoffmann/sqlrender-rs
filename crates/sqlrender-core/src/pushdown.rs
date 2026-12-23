@@ -1,11 +1,10 @@
 //! DuckDB queries pushed down to SAP HANA: trex's entry points, [`translate_duckdb_to_hana`]
 //! and [`translate_duckdb_to_hana_with_params`], over [`crate::engine::translate()`] in
-//! [`Mode::Exact`] (the DuckDB types and rules of `ast::duckdb_to_hana` as the engine API's
-//! neutral ones).
+//! [`Mode::Exact`] (the generic walker, `ast::exact`, over DuckDB's and HANA's semantics), and
+//! the types of their signatures ([`HanaCatalog`], [`DuckDbParamType`], [`PushdownSql`], …),
+//! with their conversions to the engine API's neutral ones.
 
-use crate::ast::duckdb_to_hana::{
-    DuckDbParamType, HanaCatalog, HanaColumn, HanaTable, ParamRule, PushdownSql, MAX_TEXT_PARAM,
-};
+pub use crate::engine::ParamValue;
 use crate::engine::{
     self, views, Catalog, Column, Engine, Fallback, Mode, NType, NameScope, Options, OutputNames,
     Table, ValueRule,
@@ -50,7 +49,11 @@ use crate::error::TranslateError;
 /// - Each result column is cast to DuckDB's type of it, from that `DESCRIBE`. HANA's result
 ///   type may differ where every value converts exactly: HANA's `INTEGER` for DuckDB's `BIGINT`
 ///   or `HUGEINT`, and a HANA `DECIMAL` returned as it is, which must be converted to `DOUBLE`
-///   as trex's scan converts a `DECIMAL` column (hdbconnect's `BigDecimal` to `f64`).
+///   as trex's scan converts a `DECIMAL` column (hdbconnect's `BigDecimal` to `f64`). The cast
+///   must be DuckDB's own `CAST` (trex: `SELECT CAST("c1" AS <type>) …` over the scan): a
+///   top-level `CAST(x AS DECIMAL(p, s))` of a `DOUBLE` is returned as that `DOUBLE`, and the
+///   caller's cast is the conversion DuckDB would have made (see "Decimal output columns" in
+///   the module documentation).
 /// - A statement that fails on HANA (a division by zero, for one) is run on DuckDB instead.
 /// - The reverse is an accepted difference: where DuckDB fails at run time (an `INTEGER`
 ///   overflow, a `SUM` past `HUGEINT`), HANA may return a value.
@@ -214,5 +217,145 @@ impl From<&ValueRule> for ParamRule {
             used: rule.used,
             ascii: rule.ascii,
         }
+    }
+}
+
+/// The HANA side of the names in a DuckDB statement: how HANA spells a schema, a table and
+/// its columns, and the columns' types. DuckDB matches names ignoring case; HANA does not.
+///
+/// With a default schema, [`crate::translate_duckdb_to_hana()`] reads a one- or two-part
+/// table name as a table of this catalog. DuckDB may read it otherwise: a session's temporary
+/// table of that name comes first, and a two-part name may name a DuckDB catalog (`temp`,
+/// `system`, `memory`, another attached database). The caller must make sure that cannot
+/// happen, or pass no default schema.
+pub trait HanaCatalog {
+    /// The exact HANA spelling of the schema the DuckDB side binds `name` to, or None if it
+    /// binds none. Where HANA has names equal ignoring case, it is the one the DuckDB side
+    /// resolves (trex: the first match ignoring case in the catalog's listing order).
+    fn schema(&self, name: &str) -> Option<String>;
+    /// The exact HANA spelling of the table the DuckDB side binds `name` to (in the schema as
+    /// [`HanaCatalog::schema`] spells it), resolved as for a schema, and its columns in
+    /// declared order as the DuckDB side sees them; None if it binds none. A column name that
+    /// still matches more than one of them ignoring case is declined by the translation.
+    fn table(&self, schema: &str, name: &str) -> Option<HanaTable>;
+}
+
+/// A HANA table as [`HanaCatalog::table`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HanaTable {
+    /// The table's name as HANA spells it.
+    pub name: String,
+    /// Its columns, in declared order.
+    pub columns: Vec<HanaColumn>,
+}
+
+/// A column of a [`HanaTable`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HanaColumn {
+    /// The column's name as HANA spells it.
+    pub name: String,
+    /// HANA's `DATA_TYPE_NAME` of the column (`SYS.TABLE_COLUMNS`, `SYS.VIEW_COLUMNS`), such as
+    /// `INTEGER` or `NVARCHAR`.
+    pub data_type: String,
+}
+
+/// The DuckDB type of a parameter `$n` of the statement: the type DuckDB binds it to when it
+/// runs the statement with the caller's values (see "Parameters" in
+/// [`crate::translate_duckdb_to_hana_with_params()`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DuckDbParamType {
+    /// `VARCHAR`.
+    Varchar,
+    /// `TINYINT` (8 bits, signed).
+    TinyInt,
+    /// `SMALLINT`.
+    SmallInt,
+    /// `INTEGER`.
+    Integer,
+    /// `BIGINT`.
+    BigInt,
+    /// Any other type: a statement that uses the parameter is unsupported.
+    Other,
+}
+
+impl DuckDbParamType {
+    /// The parameter type DuckDB names `name` (its `LogicalType` name: `VARCHAR`, `TINYINT`,
+    /// `SMALLINT`, `INTEGER`, `BIGINT`, in any case); [`DuckDbParamType::Other`] for any other name.
+    pub fn from_duckdb(name: &str) -> Self {
+        match name.trim().to_ascii_uppercase().as_str() {
+            "VARCHAR" => DuckDbParamType::Varchar,
+            "TINYINT" => DuckDbParamType::TinyInt,
+            "SMALLINT" => DuckDbParamType::SmallInt,
+            "INTEGER" => DuckDbParamType::Integer,
+            "BIGINT" => DuckDbParamType::BigInt,
+            _ => DuckDbParamType::Other,
+        }
+    }
+}
+
+/// What the translation requires of the value of one parameter (see [`PushdownSql::admits`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParamRule {
+    /// The parameter's type, as the caller gave it.
+    pub param_type: DuckDbParamType,
+    /// Whether the statement uses the parameter (binds it at least once).
+    pub used: bool,
+    /// Whether a text value must be ASCII: a text parameter of a statement with `upper` (see
+    /// "Case mapping").
+    pub ascii: bool,
+}
+
+/// The longest text value a parameter takes, in UTF-16 code units: it is an `NVARCHAR(5000)`
+/// on HANA.
+pub const MAX_TEXT_PARAM: usize = 5000;
+
+/// A statement for HANA and the number of columns it returns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushdownSql {
+    /// The HANA statement. A parameter is written as a positional `?`.
+    pub sql: String,
+    /// The number of columns of its result.
+    pub columns: usize,
+    /// For each `?` of [`PushdownSql::sql`], in the order they appear, the index of the
+    /// parameter it binds among those the caller gave (`$1` is 0). A `$n` that appears twice in
+    /// the statement (or that the translation copies) appears twice. Empty without parameters.
+    pub binds: Vec<usize>,
+    /// For each parameter the caller gave, in order, what its value must be.
+    pub params: Vec<ParamRule>,
+}
+
+impl PushdownSql {
+    /// Whether HANA, with `values` bound (one per parameter the caller gave, in order: `$1`
+    /// first), returns DuckDB's result. Each value of a used parameter must be `NULL` or of the
+    /// parameter's type (a text for `VARCHAR`, an integer within the integer type's range), a
+    /// text of at most [`MAX_TEXT_PARAM`] UTF-16 code units, and ASCII where [`ParamRule::ascii`]
+    /// says so. Where it is false, the statement must run on DuckDB.
+    ///
+    /// The caller MUST call this with the values of every execution, before binding them: the
+    /// translation holds only for admitted values, and a prepared statement executed again
+    /// with other values must be checked again.
+    pub fn admits(&self, values: &[ParamValue<'_>]) -> bool {
+        values.len() == self.params.len()
+            && self
+                .params
+                .iter()
+                .zip(values)
+                .all(|(rule, value)| !rule.used || admitted(rule, *value))
+    }
+}
+
+/// Whether `value` meets `rule`.
+fn admitted(rule: &ParamRule, value: ParamValue<'_>) -> bool {
+    match (rule.param_type, value) {
+        (DuckDbParamType::Other, _) => false,
+        (_, ParamValue::Null) => true,
+        (DuckDbParamType::Varchar, ParamValue::Text(s)) => {
+            s.encode_utf16().count() <= MAX_TEXT_PARAM && (!rule.ascii || s.is_ascii())
+        }
+        (DuckDbParamType::TinyInt, ParamValue::Integer(n)) => i8::try_from(n).is_ok(),
+        (DuckDbParamType::SmallInt, ParamValue::Integer(n)) => i16::try_from(n).is_ok(),
+        (DuckDbParamType::Integer, ParamValue::Integer(n)) => i32::try_from(n).is_ok(),
+        (DuckDbParamType::BigInt, ParamValue::Integer(_)) => true,
+        _ => false,
     }
 }

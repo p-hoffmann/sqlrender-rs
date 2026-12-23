@@ -77,15 +77,16 @@ impl SourceDialect {
     /// for DuckDB. Read from the engine table: the source side's Compatible targets, else its
     /// Preserving ones, else its Exact ones.
     pub fn targets(&self) -> &'static [TargetDialect] {
-        use crate::ast::engines::{source_named, Targets};
-        let (_, side) = source_named(self.name()).expect("every source dialect has a source side");
+        use crate::ast::engines::{exact_targets, source_named, Targets};
+        let (from, side) =
+            source_named(self.name()).expect("every source dialect has a source side");
         if side.compatible_reader.is_some() {
             return supported_dialects();
         }
         match side.preserving_to {
             Targets::AllSqlRender => supported_dialects(),
             Targets::Only(targets) => targets,
-            Targets::None => side.exact_to,
+            Targets::None => exact_targets(from),
         }
     }
 }

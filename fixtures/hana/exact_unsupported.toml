@@ -1,0 +1,1154 @@
+# Exact HANA → DuckDB over the Eunomia corpus (tests/hana_eunomia.rs, corpus_exact_on_duckdb):
+# the ratchet over the statements HANA ran (expected_rows status "ok").
+#
+# [declined]: statements Exact does not run — it declines them (the construct), or the fixed
+# parameter values of expected_rows/_meta.json are not admitted (Admission::admits).
+# [differs]: statements Exact runs whose result is not HANA's bit for bit (values, column count,
+# column type families, order) or that fail on DuckDB, and statements whose translation fails
+# other than by declining.
+#
+# Each entry: <id> = { reason = "..." }. A [differs] entry may add
+#   significant_digits = N   the accepted tolerance: the statement must match with DOUBLE, REAL
+#                            and DECIMAL to N significant digits and integers by value
+#   error = "..."            text its difference must contain
+# No tolerance applies to a statement that is not listed with one. A listed statement that runs
+# (declined) or agrees (differs) fails the test until it is removed.
+
+[declined.hana-0002]
+reason = "HANA function CONTAINS (no verified DuckDB mapping)"
+
+[declined.hana-0004]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0005]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0009]
+reason = "HANA comparison of Text and Int(Narrow) (HANA and DuckDB convert differently)"
+
+[declined.hana-0017]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0018]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0019]
+reason = "HANA function FLOOR (no verified DuckDB mapping)"
+
+[declined.hana-0020]
+reason = "HANA insert statement (only SELECT)"
+
+[declined.hana-0021]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0022]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0023]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0025]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0026]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0028]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0029]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0030]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0031]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0032]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0035]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0036]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0037]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0038]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0039]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0041]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0042]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0044]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0045]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0046]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0048]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0049]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0051]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0052]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0053]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0054]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0055]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0058]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0059]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0060]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0061]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0062]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0064]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0065]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0066]
+reason = "HANA insert statement (only SELECT)"
+
+[declined.hana-0067]
+reason = "HANA insert statement (only SELECT)"
+
+[declined.hana-0068]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0069]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0070]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0072]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0073]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0075]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0076]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0077]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0078]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0079]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0082]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0083]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0084]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0085]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0086]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0088]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0089]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0090]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0091]
+reason = "HANA insert statement (only SELECT)"
+
+[declined.hana-0092]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0093]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0094]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0096]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0097]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0099]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0100]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0101]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0102]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0103]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0106]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0107]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0108]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0109]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0110]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0112]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0113]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0114]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0115]
+reason = "HANA comparison of Int(Narrow) and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0117]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0122]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0125]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0126]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0128]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0129]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0134]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0144]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0150]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0153]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0155]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0162]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0164]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0165]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0167]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0170]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0171]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0173]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0174]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0176]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0179]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0182]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0184]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0185]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0187]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0188]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0190]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0191]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0193]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0196]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0201]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0206]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0209]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0213]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0215]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0216]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0218]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0219]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0221]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0222]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0225]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0227]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0229]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0231]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0232]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0234]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0235]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0237]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0238]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0240]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0245]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0248]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0250]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0251]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0253]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0254]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0256]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0259]
+reason = "HANA LIKE_REGEXPR of Double"
+
+[declined.hana-0260]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0262]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0267]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0269]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0270]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0272]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0273]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0275]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0276]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0278]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0281]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0284]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0287]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0289]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0292]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0293]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0295]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0298]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0299]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0301]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0302]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0304]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0307]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0308]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0310]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0313]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0314]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0316]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0317]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0319]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0322]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0329]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0334]
+reason = "HANA LIKE_REGEXPR of Double"
+
+[declined.hana-0335]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0337]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0338]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0340]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0345]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0348]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0351]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0354]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0356]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0357]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0359]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0361]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0362]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0364]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0365]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0367]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0368]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0370]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0373]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0376]
+reason = "HANA LIKE_REGEXPR of Double"
+
+[declined.hana-0383]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0388]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0391]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0393]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0395]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0397]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0398]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0400]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0401]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0403]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0404]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0406]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0409]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0411]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0412]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0414]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0415]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0417]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0418]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0420]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0421]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0423]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0426]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0429]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0430]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0432]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0437]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0438]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0441]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0444]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0446]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0447]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0449]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0450]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0452]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0453]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0455]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0456]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0458]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0461]
+reason = "HANA LIKE_REGEXPR of Double"
+
+[declined.hana-0462]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0464]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0465]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0467]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0478]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0481]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0483]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0484]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0486]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0487]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0489]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0490]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0492]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0497]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0500]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0503]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0505]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0506]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0508]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0509]
+reason = "HANA comparison of Int(Narrow) and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0511]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0512]
+reason = "HANA comparison of Int(Wide) and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0514]
+reason = "HANA LIKE_REGEXPR of Int(Wide)"
+
+[declined.hana-0517]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0520]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0523]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0526]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0527]
+reason = "HANA upper of Int(Wide)"
+
+[declined.hana-0529]
+reason = "HANA LIKE_REGEXPR of Int(Wide)"
+
+[declined.hana-0530]
+reason = "HANA comparison of Int(Wide) and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0532]
+reason = "HANA LIKE_REGEXPR of Int(Wide)"
+
+[declined.hana-0535]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0538]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0541]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0544]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0547]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0548]
+reason = "HANA upper of Unknown"
+
+[declined.hana-0550]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0553]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0556]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0559]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0562]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0565]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0568]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0571]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0572]
+reason = "HANA comparison of Int(Narrow) and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0575]
+reason = "HANA comparison of Int(Narrow) and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0577]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0578]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0580]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0581]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0583]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0596]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0601]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0603]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0605]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0607]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0609]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0611]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0613]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0614]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0615]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0616]
+reason = "HANA function FLOOR (no verified DuckDB mapping)"
+
+[declined.hana-0617]
+reason = "HANA insert statement (only SELECT)"
+
+[declined.hana-0618]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0619]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0620]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0627]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0629]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0630]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0631]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0638]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0639]
+reason = "HANA insert statement (only SELECT)"
+
+[declined.hana-0640]
+reason = "HANA insert statement (only SELECT)"
+
+[declined.hana-0641]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0642]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0643]
+reason = "HANA WITH query with a column name used twice"
+
+[declined.hana-0650]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0651]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0656]
+reason = 'HANA CAST of Text to Hana { hana_type: HanaDataType { name: "VARCHAR", parameters: [] } } (conversions differ)'
+
+[declined.hana-0659]
+reason = 'HANA CAST of Text to Hana { hana_type: HanaDataType { name: "VARCHAR", parameters: [] } } (conversions differ)'
+
+[declined.hana-0662]
+reason = 'HANA CAST of Text to Hana { hana_type: HanaDataType { name: "VARCHAR", parameters: [] } } (conversions differ)'
+
+[declined.hana-0663]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0665]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0668]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0669]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0671]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0672]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0674]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0677]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0678]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0680]
+reason = "HANA regexp_replace expression (no verified DuckDB mapping)"
+
+[declined.hana-0681]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0683]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0684]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0686]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0687]
+reason = "HANA comparison of Int(Narrow) and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0689]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0691]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0692]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0694]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0695]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0697]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0698]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0700]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0701]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0703]
+reason = "HANA regexp_replace expression (no verified DuckDB mapping)"
+
+[declined.hana-0709]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0711]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0714]
+reason = "HANA comparison of Unknown and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0716]
+reason = "HANA LIKE_REGEXPR of Unknown"
+
+[declined.hana-0719]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0720]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0722]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0723]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0725]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0727]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0728]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0730]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0736]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0741]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0742]
+reason = "HANA upper of Int(Narrow)"
+
+[declined.hana-0744]
+reason = "HANA function CONTAINS (no verified DuckDB mapping)"
+
+[declined.hana-0747]
+reason = "HANA LIKE_REGEXPR of Int(Narrow)"
+
+[declined.hana-0748]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0750]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0751]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0753]
+reason = "HANA LIKE_REGEXPR of Date"
+
+[declined.hana-0754]
+reason = "HANA joined_table in FROM"
+
+[declined.hana-0756]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0757]
+reason = "HANA comparison of Date and Text (HANA and DuckDB convert differently)"
+
+[declined.hana-0762]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0764]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0766]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0768]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0770]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0772]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0773]
+reason = "HANA function IFNULL (no verified DuckDB mapping)"
+
+[declined.hana-0777]
+reason = "HANA literal or NULL as a select-list item"
+
+[declined.hana-0778]
+reason = "HANA literal or NULL as a select-list item"
+
+[declined.hana-0779]
+reason = "HANA ORDER BY Text"
+
+[declined.hana-0784]
+reason = "HANA function CURRENT_DATE"
+
+[declined.hana-0785]
+reason = "HANA function IFNULL (no verified DuckDB mapping)"
+
+[declined.hana-0786]
+reason = "HANA function TO_NVARCHAR (no verified DuckDB mapping)"
+
+[declined.hana-0787]
+reason = "HANA table unknown to DuckDB"
+
+[declined.hana-0790]
+reason = "HANA upsert statement (only SELECT)"
+
+[differs]

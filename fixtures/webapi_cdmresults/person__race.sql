@@ -1,0 +1,1 @@
+SELECT c1.concept_id AS conceptId, c1.concept_name AS conceptName, ar1.count_value AS countValue FROM h.RESULTSDEID.achilles_results AS ar1 INNER JOIN h.CDMDEID.concept AS c1 ON ar1.stratum_1 = CAST(c1.concept_id AS VARCHAR(255)) WHERE ar1.analysis_id = 4

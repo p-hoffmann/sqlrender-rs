@@ -401,7 +401,7 @@ impl HanaCatalog for Catalog<'_> {
 fn hana_connection() -> hdbconnect::Connection {
     let url = std::env::var("HANA_TEST_URL").expect("HANA_TEST_URL must be set");
     // ring and aws-lc-rs are both enabled in this test binary, so rustls cannot pick one itself
-    // (as in exec_duckdb_to_hana).
+    // (as in the probe runner, tests/common/probe).
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let conn = hdbconnect::Connection::new(url.as_str())
@@ -488,7 +488,7 @@ fn type_class(t: TypeId) -> String {
     }
 }
 
-/// A decimal number's digits in one form (as exec_duckdb_to_hana's `exact`): no sign for zero,
+/// A decimal number's digits in one form (as `common::probe::cells::exact`): no sign for zero,
 /// no leading zeros before the point, no trailing zeros after it, no point without a fraction.
 fn exact(s: &str) -> String {
     let (negative, digits) = match s.strip_prefix('-') {

@@ -2,10 +2,11 @@
 
 #[cfg(feature = "sqlrender")]
 use super::TargetSide;
-use super::{EngineProfile, Protect, SourceSide, Split, Targets};
+use super::{EngineProfile, ExactTo, Protect, SourceSide, Split, Targets};
 #[cfg(feature = "sqlrender")]
 use crate::ast::profile as side;
-use crate::engine::{Engine, Mode};
+use crate::engine::semantics::{DUCKDB, HANA};
+use crate::engine::{views, Engine, Mode, OutputNames};
 use crate::error::TranslateError;
 use polyglot_sql::DialectType;
 
@@ -25,9 +26,15 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::Whole,
             protect: Protect::None,
             preserving_to: Targets::None,
-            exact_to: &[Engine::Hana],
+            // trex reads HANA through its scan, and its result by position.
+            exact_to: &[ExactTo {
+                to: Engine::Hana,
+                view: views::TREX_HANA_SCAN.name,
+                output: OutputNames::Positional,
+            }],
             no_route: Some("DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"),
         }),
+        semantics: Some(&DUCKDB),
     },
     EngineProfile {
         engine: Engine::PostgreSql,
@@ -36,6 +43,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::POSTGRESQL),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::SqlServer,
@@ -54,6 +62,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             exact_to: &[],
             no_route: None,
         }),
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Sqlite,
@@ -62,6 +71,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SQLITE),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Redshift,
@@ -70,6 +80,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::REDSHIFT),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Snowflake,
@@ -78,6 +89,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SNOWFLAKE),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Oracle,
@@ -86,6 +98,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::ORACLE),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Spark,
@@ -94,6 +107,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SPARK),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::BigQuery,
@@ -102,6 +116,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::BIGQUERY),
         source: None,
+        semantics: None,
     },
     EngineProfile {
         engine: Engine::Hive,
@@ -110,6 +125,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::HIVE),
         source: None,
+        semantics: None,
     },
     // Written through polyglot's Hive, with the Impala writer's settings.
     EngineProfile {
@@ -119,6 +135,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::IMPALA),
         source: None,
+        semantics: None,
     },
     // Written through polyglot's PostgreSQL, with the Netezza writer's settings.
     EngineProfile {
@@ -128,6 +145,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::NETEZZA),
         source: None,
+        semantics: None,
     },
     // Written through polyglot's generic SQL, with the IRIS writer's settings.
     EngineProfile {
@@ -137,6 +155,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         #[cfg(feature = "sqlrender")]
         target: Some(&side::IRIS),
         source: None,
+        semantics: None,
     },
     // Not a SqlRender dialect: no Compatible or Preserving writer.
     EngineProfile {
@@ -153,9 +172,23 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::SqlRender,
             protect: Protect::HanaTokens,
             preserving_to: Targets::Only(&[Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]),
-            exact_to: &[],
+            // Proven by the probes of pair hana>duckdb (`fixtures/probes`): each engine reads
+            // its own tables of the same names, the result named as written.
+            exact_to: &[
+                ExactTo {
+                    to: Engine::DuckDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+                ExactTo {
+                    to: Engine::TrexDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+            ],
             no_route: Some("HANA input (no verified mappings for this target)"),
         }),
+        semantics: Some(&HANA),
     },
 ];
 
@@ -231,7 +264,7 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
     };
     let compatible = side.compatible_reader.is_some() && Engine::all().contains(&to);
     let preserving = side.preserving_to.contains(to);
-    let exact = side.exact_to.contains(&to);
+    let exact = side.exact(to).is_some();
     let found = match mode {
         None => [
             (compatible, Route::Compatible),
@@ -245,6 +278,26 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
         Some(Mode::Exact) => exact.then_some(Route::Exact),
     };
     found.ok_or_else(|| no_route(from, to))
+}
+
+/// The targets of `from`'s `exact_to`, in order (none for an engine without a source side).
+#[cfg(feature = "sqlrender")]
+pub(crate) fn exact_targets(from: Engine) -> &'static [Engine] {
+    static TARGETS: std::sync::OnceLock<Vec<(Engine, Vec<Engine>)>> = std::sync::OnceLock::new();
+    TARGETS
+        .get_or_init(|| {
+            ENGINES
+                .iter()
+                .filter_map(|p| {
+                    let side = p.source.as_ref()?;
+                    Some((p.engine, side.exact_to.iter().map(|e| e.to).collect()))
+                })
+                .collect()
+        })
+        .iter()
+        .find(|(e, _)| *e == from)
+        .map(|(_, targets)| targets.as_slice())
+        .unwrap_or(&[])
 }
 
 /// The error for a pair without a route: [`TranslateError::Unsupported`] with the source
@@ -410,6 +463,10 @@ mod tests {
             );
         }
         assert_eq!(route(E::Hana, E::DuckDb, None), Ok(Route::Preserving));
+        for to in [E::DuckDb, E::TrexDb] {
+            assert_eq!(route(E::Hana, to, Some(Mode::Exact)), Ok(Route::Exact));
+        }
+        assert!(route(E::Hana, E::PostgreSql, Some(Mode::Exact)).is_err());
         assert_eq!(
             route(E::Hana, E::Oracle, None),
             unsupported(

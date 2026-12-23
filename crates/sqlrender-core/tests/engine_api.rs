@@ -1,7 +1,7 @@
 //! The any-to-any entry point (`translate_between`) over the existing paths: Compatible mode is
 //! `translate`, Preserving HANA input is `translate_from`, Exact DuckDB → HANA is
-//! `translate_duckdb_to_hana_with_params`, and the mode rules decline or fall back as they
-//! say.
+//! `translate_duckdb_to_hana_with_params`, Exact HANA → DuckDB runs the same walker by the
+//! pair's rules, and the mode rules decline or fall back as they say.
 
 #[path = "common/hana_catalog.rs"]
 mod hana_catalog;
@@ -9,7 +9,7 @@ mod hana_catalog;
 use hana_catalog::Catalog as Cdm;
 use serde::Deserialize;
 use sqlrender_core::engine::{
-    views, Capabilities, Fallback, NType, NameScope, OutputNames, Support,
+    column_type, views, Capabilities, Fallback, NType, NameScope, OutputNames, Support,
 };
 use sqlrender_core::{
     capabilities, supported_dialects, translate, translate_between,
@@ -378,10 +378,10 @@ fn options_have_one_param_style() {
 
 #[test]
 fn capabilities_follow_the_routes() {
-    let caps = |compatible, preserving, exact| Capabilities {
-        compatible,
-        preserving,
-        exact,
+    let caps = |compatible, preserving, exact| (compatible, preserving, exact);
+    let capabilities = |from, to| {
+        let c: Capabilities = capabilities(from, to);
+        (c.compatible, c.preserving, c.exact)
     };
     assert_eq!(
         capabilities(Engine::SqlServer, Engine::PostgreSql),
@@ -393,7 +393,7 @@ fn capabilities_follow_the_routes() {
     );
     assert_eq!(
         capabilities(Engine::Hana, Engine::DuckDb),
-        caps(false, Support::Verified, false)
+        caps(false, Support::Verified, true)
     );
     assert_eq!(
         capabilities(Engine::DuckDb, Engine::Hana),
@@ -440,4 +440,217 @@ fn hana_preserving_never_goes_to_polyglot() {
         .map(|t| t.joined()),
         translate_from("", "hana", "oracle", &opts)
     );
+}
+
+/// polyglot's Preserving route honours no parameter option: a parameter in the input (it would
+/// come out as polyglot spells it, whatever `param_style` says), parameter types and
+/// SqlRender's options are declined, naming the option.
+#[test]
+fn polyglot_route_declines_what_it_cannot_honour() {
+    let plain = |sql: &str, opts: &Options<'_>| {
+        translate_between(sql, Engine::DuckDb, Engine::Snowflake, opts).map(|t| t.joined())
+    };
+    let parameter = Err(unsupported(
+        "a parameter on polyglot's Preserving route (it cannot write Options::param_style)",
+        "snowflake",
+    ));
+    for sql in [
+        "SELECT a FROM t WHERE b = $1",
+        "SELECT a FROM t WHERE b = ?",
+    ] {
+        assert_eq!(plain(sql, &Options::default()), parameter, "{sql}");
+        let dollar = Options {
+            param_style: ParamStyle::Dollar,
+            ..Options::default()
+        };
+        assert_eq!(plain(sql, &dollar), parameter, "{sql}");
+    }
+    let typed = Options {
+        params: vec![NType::from(DuckDbParamType::Integer)],
+        ..Options::default()
+    };
+    assert_eq!(
+        plain("SELECT a FROM t", &typed),
+        Err(unsupported(
+            "Options::params on polyglot's Preserving route (it takes no parameter types)",
+            "snowflake",
+        ))
+    );
+    let sqlrender = Options::preserving(TranslateOptions::new().with_session_id("abcdefgh"));
+    assert_eq!(
+        plain("SELECT a FROM t", &sqlrender),
+        Err(unsupported(
+            "Options::sqlrender on polyglot's Preserving route (SqlRender's options apply to \
+             OHDSI SQL and HANA input only)",
+            "snowflake",
+        ))
+    );
+    // Without a parameter, the style is honoured trivially; SqlRender's copy of it is not an
+    // option of its own.
+    let want = plain("SELECT a FROM t", &Options::default());
+    assert!(want.is_ok(), "{want:?}");
+    let style = Options::preserving(TranslateOptions::new().with_param_style(ParamStyle::Dollar));
+    assert_eq!(plain("SELECT a FROM t", &style), want);
+}
+
+/// Exact writes each parameter as `?` (with `binds`): another style is declined, not ignored.
+#[test]
+fn exact_declines_a_param_style_it_cannot_write() {
+    let sql = "select person_id from h.cdm.person where person_id = $1";
+    let want = Err(unsupported(
+        "Options::param_style other than Question in Exact mode (it writes each parameter as \
+         `?`, with Translated::binds)",
+        "hana",
+    ));
+    for fallback in [Fallback::Decline, Fallback::Preserving] {
+        let opts = Options {
+            param_style: ParamStyle::Dollar,
+            fallback,
+            ..exact(&Cdm, &[DuckDbParamType::BigInt])
+        };
+        assert_eq!(
+            translate_between(sql, Engine::DuckDb, Engine::Hana, &opts),
+            want
+        );
+    }
+    // Question is what it writes.
+    assert!(translate_between(
+        sql,
+        Engine::DuckDb,
+        Engine::Hana,
+        &exact(&Cdm, &[DuckDbParamType::BigInt])
+    )
+    .is_ok());
+}
+
+/// `Options::params` is read by Exact only: OHDSI SQL has no positional parameters, and HANA
+/// input takes the types of its `?` from SqlRender's `param_types`.
+#[test]
+fn params_outside_exact_are_declined() {
+    let params = vec![NType::from(DuckDbParamType::Integer)];
+    let compatible = Options {
+        params: params.clone(),
+        ..Options::compatible(TranslateOptions::new())
+    };
+    assert_eq!(
+        translate_between(
+            "SELECT 1",
+            Engine::SqlServer,
+            Engine::PostgreSql,
+            &compatible
+        ),
+        Err(unsupported(
+            "Options::params with OHDSI SQL (it has no positional parameters)",
+            "postgresql",
+        ))
+    );
+    let preserving = Options {
+        params,
+        ..Options::preserving(TranslateOptions::new())
+    };
+    assert_eq!(
+        translate_between(
+            "SELECT 1 FROM DUMMY WHERE 1 = ?",
+            Engine::Hana,
+            Engine::PostgreSql,
+            &preserving
+        ),
+        Err(unsupported(
+            "Options::params with HANA input (the types of its `?` parameters are \
+             Options::sqlrender's param_types)",
+            "postgresql",
+        ))
+    );
+}
+
+/// Exact reads none of SqlRender's options: setting one is declined, not ignored (its
+/// `param_style` copy aside, which no mode reads).
+#[test]
+fn exact_declines_sqlrender_options() {
+    let sql = "select person_id from h.cdm.person";
+    let set = Options {
+        sqlrender: TranslateOptions::new().with_session_id("abcdefgh"),
+        ..exact(&Cdm, &[])
+    };
+    assert_eq!(
+        translate_between(sql, Engine::DuckDb, Engine::Hana, &set),
+        Err(unsupported(
+            "Options::sqlrender in Exact mode (SqlRender's options apply to OHDSI SQL and HANA \
+             input only)",
+            "hana",
+        ))
+    );
+    let style_only = Options {
+        sqlrender: TranslateOptions::new().with_param_style(ParamStyle::Dollar),
+        ..exact(&Cdm, &[])
+    };
+    assert!(translate_between(sql, Engine::DuckDb, Engine::Hana, &style_only).is_ok());
+}
+
+/// The test catalog as DuckDB's tables of the same names (the target): each column of DuckDB's
+/// name of its type, and of its HANA type on HANA (the source, which reads its own table).
+struct DuckDbCdm;
+
+/// DuckDB's name of the type of a column of the test catalog's HANA type `hana`.
+fn duckdb_type(hana: &str) -> &str {
+    match hana {
+        "NVARCHAR" | "VARCHAR" | "CHAR" => "VARCHAR",
+        "DECIMAL" => "DECIMAL(38,10)",
+        other => other,
+    }
+}
+
+impl sqlrender_core::engine::Catalog for DuckDbCdm {
+    fn schema(&self, name: &str) -> Option<String> {
+        sqlrender_core::engine::Catalog::schema(&Cdm, name)
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<sqlrender_core::engine::Table> {
+        let mut table = sqlrender_core::engine::Catalog::table(&Cdm, schema, name)?;
+        for c in &mut table.columns {
+            c.source_type = column_type(Engine::Hana, &c.target_type);
+            c.target_type = duckdb_type(&c.target_type).to_string();
+        }
+        Some(table)
+    }
+}
+
+/// Exact HANA → DuckDB, the pair's rules derived from both engines' semantics: a `?` written
+/// `$1` (bound to the first parameter), HANA's `NULL`s first made explicit, and what HANA's
+/// facts leave unverified (the order of text, `LOWER`) declined.
+#[test]
+fn hana_to_duckdb_exact() {
+    let opts = Options {
+        mode: Mode::Exact,
+        catalog: Some(&DuckDbCdm),
+        names: NameScope {
+            catalog_alias: None,
+            default_schema: Some("CDM".to_string()),
+        },
+        params: vec![NType::Int {
+            bits: 32,
+            signed: true,
+        }],
+        param_style: ParamStyle::Dollar,
+        ..Options::default()
+    };
+    let sql =
+        r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" > ? ORDER BY "PERSON_ID""#;
+    let t = translate_between(sql, Engine::Hana, Engine::DuckDb, &opts)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(t.mode, Mode::Exact);
+    assert_eq!(t.binds, [0]);
+    let out = t.joined();
+    assert!(out.contains("$1"), "{out}");
+    assert!(out.contains("NULLS FIRST"), "{out}");
+
+    let declined = |sql: &str| match translate_between(sql, Engine::Hana, Engine::DuckDb, &opts) {
+        Err(TranslateError::Unsupported { construct, .. }) => construct,
+        other => panic!("{sql}: {other:?}"),
+    };
+    let construct =
+        declined(r#"SELECT "CONCEPT_CODE" FROM "CDM"."CONCEPT" ORDER BY "CONCEPT_CODE""#);
+    assert!(construct.starts_with("HANA ORDER BY Text"), "{construct}");
+    // HANA's LOWER is not DuckDB's beyond ASCII (the case-mapping override).
+    declined(r#"SELECT LOWER("CONCEPT_CODE") FROM "CDM"."CONCEPT""#);
 }

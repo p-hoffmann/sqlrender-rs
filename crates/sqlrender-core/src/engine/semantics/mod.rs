@@ -1,0 +1,825 @@
+//! What each engine's SQL means, as data: one [`EngineSemantics`] per engine whose facts the
+//! probes pin ([`DUCKDB`], [`HANA`]). A pair's `Exact` rules are derived from the two entries;
+//! a fact no probe confirms is `Unverified`, and a construct that depends on it declines.
+//!
+//! Each entry's documentation names, for every fact, the probes (in
+//! `fixtures/duckdb_to_hana/probes.jsonl`) that justify it.
+
+#![allow(dead_code)] // read by the derived pair rules
+
+mod duckdb;
+mod hana;
+
+pub(crate) use duckdb::DUCKDB;
+pub(crate) use hana::HANA;
+
+use super::types::NType;
+use super::Engine;
+
+/// Everything the translator knows about what one engine's SQL means.
+#[derive(Debug)]
+pub struct EngineSemantics {
+    /// The engine.
+    pub engine: Engine,
+    /// Its name as people write it: `"DuckDB"`, `"HANA"`.
+    pub display: &'static str,
+    /// The [`NType`] of a column of the engine's catalog type `name`.
+    pub column_type: fn(&str) -> NType,
+    /// The engine's own type names, each a type [`EngineSemantics::column_type`] knows: the
+    /// types a `CAST` on the engine can name.
+    pub types: &'static [&'static str],
+    /// The type a comparison (or a `CASE`, `coalesce` or `IN`) of an `a` and a `b` runs in on
+    /// this engine: both are converted to it. `None` where the engine does not convert them
+    /// implicitly, or where how it does is unverified.
+    pub coerce: fn(&NType, &NType) -> Option<NType>,
+    /// The literals the engine reads as the source engine means them.
+    pub literals: Literals,
+    /// How names are matched.
+    pub identifiers: Identifiers,
+    /// How text compares, orders and counts.
+    pub text: TextSemantics,
+    /// Where `NULL`s sort without `NULLS FIRST` or `NULLS LAST`.
+    pub nulls: NullOrder,
+    /// How numbers compute.
+    pub numeric: Numeric,
+    /// Dates and times.
+    pub temporal: Temporal,
+    /// The engine's regular expressions.
+    pub regex: RegexFlavor,
+    /// How queries read names, keep order and frame windows.
+    pub queries: QueryRules,
+    /// The parameters the engine's SQL has.
+    pub params: ParamSyntax,
+    /// The functions whose meaning is known, each [`FnId`] at most once.
+    pub functions: &'static [FunctionFact],
+    /// How a translation to the engine checks a value at run time.
+    pub checks: Checks,
+    /// How decline messages name the engine's types.
+    pub wording: Wording,
+}
+
+/// How a translation to an engine checks a value at run time: where the engines agree on some
+/// values only, the target computes the source's value where a check holds and fails
+/// elsewhere, and a statement that fails on the target runs on the source (the `Exact` error
+/// policy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Checks {
+    /// Whether `CAST` of a text that is no number (`'x…'`) to `INTEGER` fails at run time, for
+    /// that row: the failure a check writes where it does not hold. The text is built from a
+    /// value of the row, so that the engine cannot fold it to a constant and fail every
+    /// statement.
+    pub invalid_number_fails: bool,
+}
+
+/// How decline messages name an engine's types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wording {
+    /// The engine's 64-bit float type: `"DOUBLE"`.
+    pub float64: &'static str,
+    /// The engine's integer type that holds fewer values than a source sees in it, and what to
+    /// do about it (HANA: its unsigned `TINYINT`, a signed `SMALLINT` to DuckDB); `None`: none.
+    pub narrow_int: Option<&'static str>,
+}
+
+/// The literals an engine reads as their text says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Literals {
+    /// Whether only ASCII string literals are read as written.
+    pub string_ascii_only: bool,
+    /// The widest integer literal, in bits (signed).
+    pub max_int_bits: u8,
+    /// The most digits of a decimal literal.
+    pub max_decimal_digits: u8,
+    /// Whether `DATE 'yyyy-mm-dd'` is read as that date.
+    pub date: bool,
+    /// Whether `TIMESTAMP '…'` is read as that timestamp.
+    pub timestamp: bool,
+}
+
+/// How an engine matches names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Identifiers {
+    /// An unquoted name.
+    pub unquoted: Fold,
+    /// A quoted name.
+    pub quoted: Match,
+}
+
+/// How an unquoted name is matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fold {
+    /// Folded to lower case, then matched exactly.
+    Lower,
+    /// Folded to upper case, then matched exactly.
+    Upper,
+    /// Matched ignoring case.
+    Insensitive,
+}
+
+/// How a quoted name is matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Match {
+    /// Exactly as written.
+    Exact,
+    /// Ignoring case.
+    Insensitive,
+}
+
+/// How an engine's text compares, orders and counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextSemantics {
+    /// How texts order (`ORDER BY`, `<`, `min`, `max`).
+    pub order: TextOrder,
+    /// When two texts are equal (`=`, `GROUP BY`, `DISTINCT`).
+    pub equality: TextEquality,
+    /// What one character is (`length`, `substring`, `.`).
+    pub unit: TextUnit,
+    /// `LIKE`.
+    pub like: LikeRules,
+    /// How `upper` and `lower` map.
+    pub case_map: CaseMap,
+    /// The longest text parameter the engine takes as written, in [`TextSemantics::unit`]s
+    /// (`None`: no limit).
+    pub max_param_units: Option<u32>,
+    /// Whether `lower` and `upper` of printable ASCII (`' '` to `'~'`) map `A`–`Z` to `a`–`z`
+    /// and back and leave every other character as it is.
+    pub ascii_case: bool,
+    /// The longest result of `||` whose value is verified, in [`TextSemantics::unit`]s
+    /// (`None`: not verified).
+    pub concat_units: Option<u32>,
+}
+
+/// How texts order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextOrder {
+    /// By Unicode code point (UTF-8 bytes).
+    CodePoint,
+    /// By UTF-16 code unit (CESU-8 bytes): U+E000 to U+FFFF after the characters past U+FFFF.
+    Utf16CodeUnit,
+    /// By a named collation.
+    Collation(&'static str),
+    /// Not verified.
+    Unverified,
+}
+
+/// When two texts are equal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextEquality {
+    /// The same characters, case and trailing spaces included.
+    Binary,
+    /// Equal but for trailing spaces.
+    PadSpace,
+    /// Equal ignoring case.
+    CaseInsensitive,
+    /// Not verified.
+    Unverified,
+}
+
+/// What one character of a text is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextUnit {
+    /// A Unicode code point.
+    CodePoint,
+    /// A UTF-16 code unit (a character past U+FFFF is two).
+    Utf16CodeUnit,
+}
+
+/// How `LIKE` reads its pattern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LikeRules {
+    /// What `_` matches.
+    pub underscore: TextUnit,
+    /// The escape character without `ESCAPE`.
+    pub default_escape: Escape,
+}
+
+/// The escape character of a `LIKE` pattern without `ESCAPE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Escape {
+    /// None: `\` is a literal character.
+    None,
+    /// `\`.
+    Backslash,
+    /// Not verified.
+    Unverified,
+}
+
+/// How `upper` and `lower` map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaseMap {
+    /// One code point at a time, Unicode's simple mapping (`upper('ß')` is `'ẞ'`).
+    SimpleCodePoint,
+    /// Not verified.
+    Unverified,
+}
+
+/// Where `NULL`s sort without `NULLS FIRST` or `NULLS LAST`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NullOrder {
+    /// Whether `NULL`s come first in an ascending order.
+    pub asc_first: bool,
+    /// Whether `NULL`s come first in a descending order.
+    pub desc_first: bool,
+}
+
+/// How an engine's numbers compute.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Numeric {
+    /// `/` of two integers.
+    pub int_div: IntDivision,
+    /// Whether a computation keeps -0.0.
+    pub signed_zero: SignedZero,
+    /// An integer result past its type.
+    pub overflow: Overflow,
+    /// The widest integers (in bits) whose `+`, `-`, `*` and unary `-` the engine computes in
+    /// the operands' own type, raising an error where the result leaves it, on values that are
+    /// ordinary for the type (`0 - 1` of an unsigned one); 0 where none is known to.
+    pub narrow_arith_fails_bits: u8,
+    /// A float cast to an integer.
+    pub float_to_int: FloatToInt,
+    /// The type of `sum` of integers.
+    pub sum_int: NType,
+    /// How `avg` of integers is computed.
+    pub avg_int: AvgRule,
+    /// A decimal converted to a float.
+    pub decimal_to_float: Rounding,
+    /// `CAST` of text to an integer.
+    pub text_to_int: TextToInt,
+    /// Whether `DOUBLE` is IEEE 754 binary64: every integer within ±2^53 converts to it
+    /// exactly, and `/` of two `DOUBLE`s is correctly rounded.
+    pub ieee_double: bool,
+}
+
+/// How `CAST` of text to an integer reads the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextToInt {
+    /// The canonical text of an integer within the type (an optional `-`, digits without a
+    /// leading zero, or `0`) as that integer; what other text gives is not verified.
+    Canonical,
+    /// Canonical text as that integer, and other text too (spaces, `+`, leading zeros,
+    /// decimals rounded, exponents, …).
+    Lenient,
+    /// Not verified.
+    Unverified,
+}
+
+/// `/` of two integers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntDivision {
+    /// A `DOUBLE` quotient.
+    ToDouble,
+    /// An integer quotient, truncated.
+    Truncating,
+    /// A decimal quotient.
+    ToDecimal,
+    /// Not verified: a translation casts both sides as the source divides.
+    Unverified,
+}
+
+/// Whether a computation keeps -0.0.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignedZero {
+    /// `-0.0` is a value (`-x` of 0.0 is -0.0).
+    Preserved,
+    /// Every zero is 0.0.
+    Normalized,
+}
+
+/// An integer result past its type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overflow {
+    /// An error.
+    Error,
+    /// A value of a wider type.
+    Widens,
+    /// Not verified.
+    Unverified,
+}
+
+/// A float cast to an integer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloatToInt {
+    /// Rounded to the nearest integer.
+    Rounds,
+    /// Truncated toward zero.
+    Truncates,
+    /// Not verified.
+    Unverified,
+}
+
+/// How `avg` of integers is computed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AvgRule {
+    /// The sum as a `DOUBLE` over the count as a `DOUBLE`, for integers of at most `max_bits`
+    /// bits (wider ones are averaged otherwise).
+    DoubleOfSumOverCount {
+        /// The widest integer averaged so, in bits.
+        max_bits: u8,
+    },
+    /// A decimal quotient.
+    Decimal,
+    /// Not verified.
+    Unverified,
+}
+
+/// Whether a conversion is correctly rounded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rounding {
+    /// Correctly rounded (the nearest value).
+    Correct,
+    /// Not always the nearest value.
+    NotCorrect,
+}
+
+/// Dates and times.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Temporal {
+    /// The time zone of `current_date`.
+    pub current_zone: Zone,
+    /// The type of `date_trunc` of a date (`DateTrunc`'s result).
+    pub date_trunc: NType,
+}
+
+/// A time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Zone {
+    /// The session's.
+    Session,
+    /// The server's.
+    Server,
+}
+
+/// An engine's regular expressions (its `RegexpMatch`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegexFlavor {
+    /// The library: `"RE2"`, `"PCRE"`.
+    pub name: &'static str,
+    /// What `.` and a bracket expression match one of.
+    pub unit: TextUnit,
+    /// Where `$` matches.
+    pub dollar: Dollar,
+    /// Whether matching backtracks (nested or adjacent unbounded repeats may take exponential
+    /// time or hit a match limit).
+    pub backtracks: bool,
+    /// With case-insensitivity, the folds beyond ASCII of ASCII letters: (letter, character).
+    pub ci_extra_folds: &'static [(char, char)],
+    /// Whether case-insensitive matching is verified.
+    pub ci: RegexCi,
+    /// The escape that matches at the end of the text only (`\z`); `None`: none verified.
+    pub end_of_text: Option<&'static str>,
+}
+
+/// Where `$` matches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dollar {
+    /// At the end only.
+    EndOnly,
+    /// At the end and before a final newline.
+    BeforeFinalNewline,
+}
+
+/// Whether case-insensitive matching is verified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegexCi {
+    /// Verified, folds included.
+    Verified,
+    /// Not verified.
+    Unverified,
+}
+
+/// How queries read names, keep order and frame windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueryRules {
+    /// Whether a `WITH` query's or derived table's `ORDER BY` orders the rows of the query
+    /// reading it (through projection and `WHERE`).
+    pub keeps_inner_order: bool,
+    /// An unqualified name in `ORDER BY` that is a select-list alias.
+    pub order_by_alias: AliasRule,
+    /// An unqualified name inside an `ORDER BY` expression (`i + 0`) that is a select-list
+    /// alias and a column.
+    pub order_by_alias_in_expression: AliasRule,
+    /// Whether a bare `ORDER BY` name that two output columns have (a column of a `*` and an
+    /// alias) is an error.
+    pub order_by_ambiguous_fails: bool,
+    /// An unqualified name in `GROUP BY` that is a select-list alias.
+    pub group_by_alias: AliasRule,
+    /// An unqualified name in `HAVING` that is a select-list alias.
+    pub having_alias: AliasRule,
+    /// Whether a bare parameter as a `GROUP BY` or `ORDER BY` item may be read as a position.
+    pub bare_param_key_is_position: bool,
+    /// A window's frame without a frame clause.
+    pub default_frame: Frame,
+    /// Whether `min` and `max` take a boolean.
+    pub min_max_bool: bool,
+    /// How `FROM a, b JOIN c ON …` groups its tables.
+    pub comma_join: CommaJoin,
+}
+
+/// How a `FROM` mixing a comma list and `JOIN` groups its tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommaJoin {
+    /// A comma binds looser than `JOIN`: each comma item and the joins after it are one group,
+    /// the groups crossed (`a, b JOIN c` is `a` crossed with `b JOIN c`).
+    LooserThanJoin,
+    /// Not verified.
+    Unverified,
+}
+
+/// How a clause reads a name that is both a select-list alias and a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AliasRule {
+    /// The select item first.
+    AliasFirst,
+    /// The column first.
+    ColumnFirst,
+    /// No alias: the column only.
+    NotAllowed,
+    /// Not verified.
+    Unverified,
+}
+
+/// A window's frame without a frame clause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Frame {
+    /// With an `ORDER BY`, `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` (the current
+    /// row's peers included); without, the whole partition.
+    RangeToCurrentRow,
+    /// Not verified.
+    Unverified,
+}
+
+/// The parameters an engine's SQL has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParamSyntax {
+    /// `$1`, `$2`, …
+    pub dollar: bool,
+    /// `?`.
+    pub question: Question,
+    /// Named parameters.
+    pub named: bool,
+    /// The type a text parameter is cast to when the engine is the target.
+    pub text_cast: NType,
+}
+
+/// How `?` parameters are numbered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Question {
+    /// In the order they appear in the statement.
+    Positional,
+    /// By their place in the text, which a parsed statement does not keep.
+    ByTextPosition,
+    /// No `?` parameters.
+    None,
+}
+
+/// A function whose meaning on an engine is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionFact {
+    /// Which function.
+    pub id: FnId,
+    /// The engine's names for it (empty: written otherwise, as the fact's documentation says).
+    pub names: &'static [&'static str],
+    /// Its arguments.
+    pub args: &'static [ArgKind],
+    /// Its result.
+    pub result: FnResult,
+    /// What it does at its edges.
+    pub edges: &'static [Edge],
+}
+
+/// A function, independent of any engine's name for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum FnId {
+    /// `count(*)`, `count(x)`.
+    Count,
+    /// `count(DISTINCT x)`.
+    CountDistinct,
+    /// `sum(x)`.
+    Sum,
+    /// `avg(x)`.
+    Avg,
+    /// `min(x)`.
+    Min,
+    /// `max(x)`.
+    Max,
+    /// `trim(s)`.
+    Trim,
+    /// `upper(s)`.
+    Upper,
+    /// `lower(s)`.
+    Lower,
+    /// The year of a date.
+    Year,
+    /// The month of a date.
+    Month,
+    /// The day of the month of a date.
+    Day,
+    /// A date truncated to a unit.
+    DateTrunc,
+    /// The difference of two dates in a unit.
+    DateDiff,
+    /// Whether a regular expression matches anywhere in a text.
+    RegexpMatch,
+    /// `row_number()`.
+    RowNumber,
+    /// `rank()`.
+    Rank,
+    /// `dense_rank()`.
+    DenseRank,
+    /// `coalesce(…)`.
+    Coalesce,
+    /// `current_date`.
+    CurrentDate,
+    /// The length of a text.
+    Length,
+    /// Part of a text.
+    Substring,
+    /// A text with every occurrence of one text replaced by another.
+    Replace,
+    /// Texts joined.
+    Concat,
+    /// A number rounded to a number of decimal digits.
+    Round,
+}
+
+/// What a function takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgKind {
+    /// A value of any type the function's rules allow.
+    Any,
+    /// An integer.
+    Integer,
+    /// A text.
+    Text,
+    /// A date.
+    Date,
+    /// A unit, a string literal (`'day'`).
+    Unit,
+    /// A regular expression, a string literal.
+    Pattern,
+    /// Matching options, a string literal (`'i'`); may be left out.
+    Options,
+}
+
+/// The result of a function.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FnResult {
+    /// Of this type.
+    Type(NType),
+    /// Of the type of its arguments (`min`, `max`, `coalesce`).
+    Argument,
+}
+
+/// What a function does at its edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    /// A `NULL` argument gives `NULL`.
+    NullPropagates,
+    /// Removes spaces only (not tabs or newlines).
+    SpacesOnly,
+    /// The units whose meaning is known (lower case).
+    Units(&'static [&'static str]),
+    /// Counts unit boundaries crossed (`date_diff('month', '2020-01-31', '2020-02-01')` is 1).
+    CountsBoundaries,
+    /// Takes no boolean.
+    NoBoolean,
+    /// Skips a `NULL` argument (`NULL` only where every argument is).
+    NullSkipped,
+    /// What it does is not verified.
+    Unverified,
+    /// Written as a predicate, `s NAME pattern [FLAG f]`, not as a call (the regular
+    /// expression match).
+    Predicate,
+}
+
+/// The integer type a comparison of integers `a` and `b` runs in: the wider one when both are
+/// signed or both unsigned; a signed and an unsigned integer in the signed one when it is
+/// wider, else in a signed integer twice as wide as the unsigned one (at most 128 bits).
+fn join_ints(a: (u8, bool), b: (u8, bool)) -> NType {
+    let ((bits, signed), (other, other_signed)) = (a, b);
+    if signed == other_signed {
+        return NType::Int {
+            bits: bits.max(other),
+            signed,
+        };
+    }
+    let (signed_bits, unsigned_bits) = if signed { (bits, other) } else { (other, bits) };
+    let bits = if signed_bits > unsigned_bits {
+        signed_bits
+    } else {
+        unsigned_bits.saturating_mul(2).min(128)
+    };
+    NType::Int { bits, signed: true }
+}
+
+/// The decimal digits of every value of an integer type (`INTEGER`: 10, `UBIGINT`: 20), as
+/// both engines size the decimal an integer converts to.
+fn int_digits(bits: u8, signed: bool) -> u8 {
+    match (bits, signed) {
+        (0..=8, _) => 3,
+        (9..=16, _) => 5,
+        (17..=32, _) => 10,
+        (33..=64, true) => 19,
+        (33..=64, false) => 20,
+        _ => 39,
+    }
+}
+
+/// The decimal a decimal of `precision`, `scale` and one of `other_precision`,
+/// `other_scale` both convert to: as many digits before and after the point as either has
+/// (`None` where either is unknown). `None` past 38 digits.
+fn join_decimals(
+    (p, s): (Option<u8>, Option<u8>),
+    (q, t): (Option<u8>, Option<u8>),
+) -> Option<NType> {
+    let scale = match (s, t) {
+        (Some(s), Some(t)) => Some(s.max(t)),
+        _ => None,
+    };
+    let precision = match (p, s, q, t, scale) {
+        (Some(p), Some(s), Some(q), Some(t), Some(scale)) => {
+            let whole = p.saturating_sub(s).max(q.saturating_sub(t));
+            let digits = whole.saturating_add(scale);
+            if digits > 38 {
+                return None;
+            }
+            Some(digits)
+        }
+        _ => None,
+    };
+    Some(NType::Decimal { precision, scale })
+}
+
+/// The decimal an integer of `bits` and a decimal of `precision`, `scale` both convert to.
+fn int_with_decimal(
+    bits: u8,
+    signed: bool,
+    precision: Option<u8>,
+    scale: Option<u8>,
+) -> Option<NType> {
+    join_decimals(
+        (Some(int_digits(bits, signed)), Some(0)),
+        (precision, scale),
+    )
+}
+
+/// The longer of two text bounds (`None`: unbounded).
+fn longer(a: Option<u32>, b: Option<u32>) -> Option<u32> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::types::hana_column_type;
+    use std::collections::HashSet;
+
+    #[test]
+    fn entries_are_consistent() {
+        for s in [&DUCKDB, &HANA] {
+            let mut ids = HashSet::new();
+            let mut names = HashSet::new();
+            for f in s.functions {
+                assert!(ids.insert(f.id), "{}: {:?} twice", s.display, f.id);
+                for n in f.names {
+                    assert!(
+                        names.insert(n.to_ascii_lowercase()),
+                        "{}: name {n} twice",
+                        s.display
+                    );
+                }
+            }
+        }
+        assert!(std::ptr::fn_addr_eq(
+            HANA.column_type,
+            hana_column_type as fn(&str) -> NType
+        ));
+        assert_eq!(
+            (DUCKDB.column_type)("UTINYINT"),
+            NType::Int {
+                bits: 8,
+                signed: false
+            }
+        );
+        assert_eq!(DUCKDB.engine, Engine::DuckDb);
+        for s in [&DUCKDB, &HANA] {
+            assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
+            assert_eq!(
+                s.numeric.float_to_int,
+                FloatToInt::Unverified,
+                "{}",
+                s.display
+            );
+        }
+        assert_eq!(HANA.engine, Engine::Hana);
+        for s in [&DUCKDB, &HANA] {
+            for name in s.types {
+                assert!(
+                    !matches!((s.column_type)(name), NType::Opaque(_)),
+                    "{}: {name}",
+                    s.display
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn coercions() {
+        let int = |bits, signed| NType::Int { bits, signed };
+        let real = NType::Float { bits: 32 };
+        let double = NType::Float { bits: 64 };
+        let duck = DUCKDB.coerce;
+        let hana = HANA.coerce;
+        assert_eq!(duck(&int(8, false), &int(16, true)), Some(int(16, true)));
+        assert_eq!(duck(&int(32, false), &int(32, true)), Some(int(64, true)));
+        assert_eq!(hana(&int(8, false), &int(8, false)), Some(int(8, false)));
+        assert_eq!(duck(&int(32, true), &double), Some(double.clone()));
+        assert_eq!(duck(&real, &int(32, true)), None);
+        assert_eq!(duck(&real, &real), Some(real.clone()));
+        assert_eq!(duck(&real, &double), None);
+        assert_eq!(hana(&int(8, false), &double), Some(double.clone()));
+        assert_eq!(hana(&int(64, true), &double), None);
+        let decimal = NType::Decimal {
+            precision: Some(18),
+            scale: Some(18),
+        };
+        assert_eq!(duck(&decimal, &double), None);
+        assert_eq!(hana(&double, &decimal), None);
+        for coerce in [duck, hana] {
+            assert_eq!(
+                coerce(&int(64, true), &decimal),
+                Some(NType::Decimal {
+                    precision: Some(37),
+                    scale: Some(18)
+                })
+            );
+        }
+        assert_eq!(hana(&int(32, true), &double), Some(double));
+        assert_eq!(hana(&real, &int(32, true)), None);
+        let ts = NType::Timestamp { frac_digits: 6 };
+        assert_eq!(duck(&NType::Date, &ts), Some(ts));
+        assert_eq!(hana(&NType::Date, &NType::Date), Some(NType::Date));
+        let text = NType::Text {
+            max_units: None,
+            fixed: false,
+        };
+        assert_eq!(duck(&text, &NType::Date), None);
+        assert_eq!(hana(&text, &NType::Date), None);
+        let opaque = NType::Opaque("CLOB".into());
+        assert_eq!(duck(&opaque, &opaque), None);
+        assert_eq!(hana(&opaque, &opaque), None);
+        assert_eq!(
+            duck(
+                &int(32, true),
+                &NType::Decimal {
+                    precision: Some(4),
+                    scale: Some(2)
+                }
+            ),
+            Some(NType::Decimal {
+                precision: Some(12),
+                scale: Some(2)
+            })
+        );
+    }
+
+    #[test]
+    fn duckdb_column_types() {
+        let t = DUCKDB.column_type;
+        assert_eq!(
+            t("decimal(10, 2)"),
+            NType::Decimal {
+                precision: Some(10),
+                scale: Some(2)
+            }
+        );
+        assert_eq!(
+            t("DECIMAL"),
+            NType::Decimal {
+                precision: Some(18),
+                scale: Some(3)
+            }
+        );
+        assert_eq!(
+            t("hugeint"),
+            NType::Int {
+                bits: 128,
+                signed: true
+            }
+        );
+        assert_eq!(t("FLOAT"), NType::Float { bits: 32 });
+        assert_eq!(
+            t("VARCHAR(10)"),
+            NType::Text {
+                max_units: None,
+                fixed: false
+            }
+        );
+        assert_eq!(t("TIMESTAMP"), NType::Timestamp { frac_digits: 6 });
+        assert_eq!(t("TIMESTAMPTZ"), NType::Opaque("TIMESTAMPTZ".into()));
+    }
+}

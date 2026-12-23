@@ -12,7 +12,7 @@
 ]
 
 [duckdb_to_hana]
-"DuckDB ORDER BY Text" = [
+"DuckDB ORDER BY of a WITH query or derived table on other than its output columns" = [
   "hana-0004", "hana-0005",
 ]
 "DuckDB SELECT without FROM" = [
@@ -24,7 +24,7 @@
 "DuckDB column name ambiguous by case on HANA" = [
   "hana-0001", "hana-0002", "hana-0744", "hana-0786",
 ]
-"DuckDB literal or NULL as a select-list item" = [
+"DuckDB function date_sub (no verified HANA mapping)" = [
   "hana-0778",
 ]
 "DuckDB table outside the HANA catalog" = [
@@ -172,13 +172,13 @@
   "hana-0584", "hana-0585", "hana-0586", "hana-0587", "hana-0588", "hana-0589", "hana-0590", "hana-0591",
   "hana-0592", "hana-0593", "hana-0594", "hana-0595", "hana-0597", "hana-0598", "hana-0599", "hana-0600",
   "hana-0601", "hana-0602", "hana-0604", "hana-0606", "hana-0608", "hana-0610", "hana-0612", "hana-0652",
-  "hana-0653", "hana-0654", "hana-0655", "hana-0657", "hana-0658", "hana-0660", "hana-0661", "hana-0664",
-  "hana-0666", "hana-0667", "hana-0668", "hana-0670", "hana-0673", "hana-0675", "hana-0676", "hana-0677",
-  "hana-0679", "hana-0682", "hana-0685", "hana-0688", "hana-0690", "hana-0693", "hana-0696", "hana-0699",
-  "hana-0702", "hana-0704", "hana-0705", "hana-0707", "hana-0708", "hana-0710", "hana-0712", "hana-0713",
-  "hana-0715", "hana-0717", "hana-0718", "hana-0719", "hana-0721", "hana-0724", "hana-0726", "hana-0729",
-  "hana-0731", "hana-0732", "hana-0733", "hana-0734", "hana-0735", "hana-0737", "hana-0739", "hana-0740",
-  "hana-0741", "hana-0742", "hana-0743", "hana-0745", "hana-0746", "hana-0747", "hana-0749", "hana-0752",
-  "hana-0755", "hana-0758", "hana-0759", "hana-0760", "hana-0761", "hana-0763", "hana-0765", "hana-0767",
-  "hana-0769", "hana-0771", "hana-0788",
+  "hana-0653", "hana-0654", "hana-0655", "hana-0656", "hana-0657", "hana-0658", "hana-0659", "hana-0660",
+  "hana-0661", "hana-0662", "hana-0664", "hana-0666", "hana-0667", "hana-0668", "hana-0670", "hana-0673",
+  "hana-0675", "hana-0676", "hana-0677", "hana-0679", "hana-0682", "hana-0685", "hana-0688", "hana-0690",
+  "hana-0693", "hana-0696", "hana-0699", "hana-0702", "hana-0704", "hana-0705", "hana-0707", "hana-0708",
+  "hana-0710", "hana-0712", "hana-0713", "hana-0715", "hana-0717", "hana-0718", "hana-0719", "hana-0721",
+  "hana-0724", "hana-0726", "hana-0729", "hana-0731", "hana-0732", "hana-0733", "hana-0734", "hana-0735",
+  "hana-0737", "hana-0739", "hana-0740", "hana-0741", "hana-0742", "hana-0743", "hana-0745", "hana-0746",
+  "hana-0747", "hana-0749", "hana-0752", "hana-0755", "hana-0756", "hana-0758", "hana-0759", "hana-0760",
+  "hana-0761", "hana-0763", "hana-0765", "hana-0767", "hana-0769", "hana-0771", "hana-0779", "hana-0788",
 ]

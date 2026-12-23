@@ -70,11 +70,6 @@ mod translate;
 #[cfg(feature = "sqlrender")]
 mod transpile;
 
-#[cfg(feature = "duckdb-to-hana")]
-pub use ast::duckdb_to_hana::{
-    DuckDbParamType, HanaCatalog, HanaColumn, HanaTable, ParamRule, ParamValue, PushdownSql,
-    MAX_TEXT_PARAM,
-};
 #[cfg(feature = "sqlrender")]
 pub use check::translate_check;
 #[cfg(feature = "sqlrender")]
@@ -88,6 +83,11 @@ pub use options::{
 };
 #[cfg(feature = "duckdb-to-hana")]
 pub use pushdown::{translate_duckdb_to_hana, translate_duckdb_to_hana_with_params};
+#[cfg(feature = "duckdb-to-hana")]
+pub use pushdown::{
+    DuckDbParamType, HanaCatalog, HanaColumn, HanaTable, ParamRule, ParamValue, PushdownSql,
+    MAX_TEXT_PARAM,
+};
 #[cfg(feature = "sqlrender")]
 pub use render::{render, render_check};
 #[cfg(feature = "sqlrender")]

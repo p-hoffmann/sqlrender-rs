@@ -9,8 +9,8 @@
 //!   (`crate::translate_from`), and otherwise, for two engines with a polyglot dialect each
 //!   (never to HANA), polyglot's transpilation, raising on every construct it knows the target
 //!   lacks;
-//! - [`Mode::Exact`]: DuckDB over HANA, proven to return DuckDB's rows
-//!   (`crate::translate_duckdb_to_hana`); it needs the target's [`Catalog`].
+//! - [`Mode::Exact`]: DuckDB over HANA (`crate::translate_duckdb_to_hana`) and HANA to DuckDB,
+//!   proven to return the source's rows; it needs the target's [`Catalog`].
 //!
 //! The crate root re-exports [`translate()`] as `translate_between`.
 
@@ -21,15 +21,34 @@ pub use id::Engine;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 mod api;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
-mod types;
+mod capabilities;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub(crate) mod label;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub(crate) mod overrides;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+mod regex;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub(crate) mod rules;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub(crate) mod semantics;
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub(crate) mod types;
 
-#[cfg(feature = "sqlrender")]
-pub(crate) use api::join_statements;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 pub use api::{
-    capabilities, translate, Admission, Capabilities, Catalog, Column, Fallback, NameScope,
-    Options, OutputNames, Support, Table, Translated, ValueRule,
+    capabilities, column_type, translate, Admission, Catalog, Column, Fallback, NameScope, Options,
+    OutputNames, Table, Translated, ValueRule,
 };
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub use capabilities::{Capabilities, Construct, Rewrite, Support, TypeClass, Verdict};
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[doc(hidden)]
+pub use overrides::{
+    OverrideKind, OverrideProbes, __override_kinds, __override_pairs, __overrides,
+};
+#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub use semantics::FnId;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 pub use types::{views, NType, View};
 

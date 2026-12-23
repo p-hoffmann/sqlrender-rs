@@ -2,6 +2,7 @@
 //! [`place`] finds them by generating the statement again with one parameter numbered.
 
 use crate::ast::engine_error;
+use crate::engine::ParamStyle;
 use crate::error::TranslateError;
 use polyglot_sql::expressions::Placeholder;
 use polyglot_sql::traversal::transform_all;
@@ -12,17 +13,18 @@ use std::cell::RefCell;
 /// (see [`place`]).
 const MAX_BINDS: usize = 256;
 
-/// The `dialect` text of `e`, each parameter written `?`, and the parameter (0-based) each `?`
-/// binds, in the order of the text.
+/// The `dialect` text of `e`, each parameter written `?` (with [`ParamStyle::Dollar`]: the
+/// `k`-th written `$k`), and the parameter (0-based) each binds, in the order of the text.
 ///
 /// The translation writes parameter `$n` as a `?` numbered `n` (a `Placeholder` with index
 /// `n`). Each such node is numbered again by occurrence, and the statement generated once with
 /// every `?` bare and once per occurrence with only that one numbered (`?k`): the two texts
 /// are the same up to that `?`, so where they first differ places it in the text. The text is
-/// never parsed or edited.
+/// never parsed; with [`ParamStyle::Dollar`] each `?` so placed is replaced by `$k`.
 pub(crate) fn place(
     e: Expression,
     dialect: DialectType,
+    style: ParamStyle,
 ) -> Result<(String, Vec<usize>), TranslateError> {
     let target = dialect.to_string();
     let dialect = Dialect::get(dialect);
@@ -81,5 +83,23 @@ pub(crate) fn place(
         placed.push((at, param));
     }
     placed.sort_unstable();
+    let sql = match style {
+        ParamStyle::Dollar => dollar_numbered(&sql, &placed),
+        _ => sql,
+    };
     Ok((sql, placed.into_iter().map(|(_, param)| param).collect()))
+}
+
+/// `sql` with the `?` before each byte offset of `placed` (in order) written `$k`, `k` its
+/// place in that order (from 1).
+fn dollar_numbered(sql: &str, placed: &[(usize, usize)]) -> String {
+    let mut out = String::with_capacity(sql.len() + 2 * placed.len());
+    let mut copied = 0;
+    for (k, &(at, _)) in placed.iter().enumerate() {
+        out.push_str(&sql[copied..at - 1]);
+        out.push_str(&format!("${}", k + 1));
+        copied = at;
+    }
+    out.push_str(&sql[copied..]);
+    out
 }

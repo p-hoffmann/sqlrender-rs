@@ -13,7 +13,7 @@ pub enum NType {
         /// Whether negative values exist.
         signed: bool,
     },
-    /// An exact decimal; `None` parts are unknown (a literal).
+    /// An exact decimal; `None` parts are unknown.
     Decimal {
         /// The number of digits, if known.
         precision: Option<u8>,
@@ -46,6 +46,250 @@ pub enum NType {
     Opaque(String),
 }
 
+impl NType {
+    /// Whether every value of `self` is a value of `other`, unchanged: an integer that fits,
+    /// a float into a float at least as wide, an integer into a float whose mantissa holds it
+    /// (16 bits into 32, 32 bits into 64), a decimal into one with as many digits before and
+    /// after the point, a text into one at least as long with the same padding, a date into a
+    /// timestamp (its midnight), a timestamp into one with as many fractional digits. A type
+    /// with an unknown bound (a `None` precision or length) is exactly into one only where no
+    /// bound is needed. Never for [`NType::Opaque`]. The value only: a date as a timestamp is
+    /// the same instant, but its output (type and text) differs. Text lengths are compared as
+    /// given, whatever unit each engine counts in.
+    pub fn exactly_into(&self, other: &NType) -> bool {
+        use NType::*;
+        match (self, other) {
+            (Opaque(_), _) | (_, Opaque(_)) => false,
+            (Bool, Bool) | (Date, Date) | (Time, Time) => true,
+            (Int { .. }, Int { .. }) => self.range_within(other),
+            (Int { bits, signed }, Float { bits: f }) => {
+                magnitude_bits(*bits, *signed) <= mantissa_bits(*f)
+            }
+            (Int { bits, signed }, Decimal { precision, scale }) => {
+                match (precision, scale.unwrap_or(0)) {
+                    (Some(p), s) if s <= *p => int_digits(*bits, *signed) <= p - s,
+                    _ => false,
+                }
+            }
+            (
+                Decimal {
+                    precision: Some(p),
+                    scale: Some(0),
+                },
+                Int { bits, signed: true },
+            ) => *p <= full_digits(*bits),
+            (
+                Decimal {
+                    precision: Some(p),
+                    scale: Some(s),
+                },
+                Decimal {
+                    precision: Some(q),
+                    scale: Some(t),
+                },
+            ) => s <= t && p.saturating_sub(*s) <= q.saturating_sub(*t),
+            (Float { bits: a }, Float { bits: b }) => a <= b,
+            (
+                Text {
+                    max_units: a,
+                    fixed: f,
+                },
+                Text {
+                    max_units: b,
+                    fixed: g,
+                },
+            ) => f == g && fits(*a, *b),
+            (Date, Timestamp { .. }) => true,
+            (Timestamp { frac_digits: a }, Timestamp { frac_digits: b }) => a <= b,
+            _ => false,
+        }
+    }
+
+    /// Whether every value of `self` lies within the range of `other` (between its least and
+    /// its greatest value), though perhaps not exactly one of its values: an integer that
+    /// fits, any integer of at most 127 magnitude bits into a 32-bit float and any into a
+    /// 64-bit float, a decimal of known precision and scale whose digits before the point fit
+    /// (a decimal without a scale floats: its exponent has no bound here), a text no longer
+    /// than the other's longest, a date into a timestamp, a timestamp into a timestamp. A type
+    /// with an unknown bound is within one only where no bound is needed. Never for
+    /// [`NType::Opaque`].
+    ///
+    /// Type-level only: the value ranges of an engine's dates and timestamps (HANA's 0001 to
+    /// 9999, DuckDB's wider) belong to its semantics, and text lengths are compared as given,
+    /// whatever unit each engine counts in.
+    pub fn range_within(&self, other: &NType) -> bool {
+        use NType::*;
+        match (self, other) {
+            (Opaque(_), _) | (_, Opaque(_)) => false,
+            (Bool, Bool) | (Date, Date) | (Time, Time) => true,
+            (Int { bits: a, signed: s }, Int { bits: b, signed: t }) => match (*s, *t) {
+                (true, false) => false,
+                (false, true) => a < b,
+                _ => a <= b,
+            },
+            (Int { bits, signed }, Float { bits: f }) => {
+                *f >= 64 || (*f >= 32 && magnitude_bits(*bits, *signed) <= 127)
+            }
+            (Int { bits, signed }, Decimal { precision, scale }) => {
+                match (precision, scale.unwrap_or(0)) {
+                    (Some(p), s) if s <= *p => int_digits(*bits, *signed) <= p - s,
+                    _ => false,
+                }
+            }
+            (
+                Decimal {
+                    precision: Some(p),
+                    scale: Some(s),
+                },
+                Int { bits, signed: true },
+            ) => p.saturating_sub(*s) <= full_digits(*bits),
+            (
+                Decimal {
+                    precision: Some(p),
+                    scale: Some(s),
+                },
+                Decimal {
+                    precision: Some(q),
+                    scale: t,
+                },
+            ) => p.saturating_sub(*s) <= q.saturating_sub(t.unwrap_or(0)),
+            (
+                Decimal {
+                    precision: Some(p),
+                    scale: Some(s),
+                },
+                Float { bits },
+            ) => *bits >= 32 && p.saturating_sub(*s) <= 38,
+            (Float { bits: a }, Float { bits: b }) => a <= b,
+            (Text { max_units: a, .. }, Text { max_units: b, .. }) => fits(*a, *b),
+            (Date, Timestamp { .. }) | (Timestamp { .. }, Timestamp { .. }) => true,
+            _ => false,
+        }
+    }
+}
+
+/// The bits of an integer's greatest magnitude: `bits - 1` when signed.
+fn magnitude_bits(bits: u8, signed: bool) -> u16 {
+    u16::from(bits).saturating_sub(u16::from(signed))
+}
+
+/// The bits of a float's mantissa, counting the implicit one.
+fn mantissa_bits(float_bits: u8) -> u16 {
+    match float_bits {
+        0..=32 => 24,
+        _ => 53,
+    }
+}
+
+/// The decimal digits of an integer type's widest value (`TINYINT`, 255: 3). No power of two
+/// is a power of ten, so `2^m - 1` has the digits of `2^m`.
+fn int_digits(bits: u8, signed: bool) -> u8 {
+    (f64::from(magnitude_bits(bits, signed)) * std::f64::consts::LOG10_2).floor() as u8 + 1
+}
+
+/// The most decimal digits a signed integer of `bits` bits holds in every value (`SMALLINT`:
+/// 4, as 99999 does not fit).
+fn full_digits(bits: u8) -> u8 {
+    (f64::from(magnitude_bits(bits, true)) * std::f64::consts::LOG10_2).floor() as u8
+}
+
+/// Whether a length bound `a` fits in `b` (`None`: unbounded).
+fn fits(a: Option<u32>, b: Option<u32>) -> bool {
+    match (a, b) {
+        (_, None) => true,
+        (Some(a), Some(b)) => a <= b,
+        (None, Some(_)) => false,
+    }
+}
+
+/// A value as two engines type it: `src`, the source engine's type (through the [`View`] for
+/// a target column), and `dst`, the target engine's.
+#[allow(dead_code)] // read by the derived pair rules
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Typed {
+    /// The source engine's type.
+    pub src: NType,
+    /// The target engine's type.
+    pub dst: NType,
+    /// The type the target must cast the value to before computing or returning it, when the
+    /// view converted it: a HANA `DECIMAL` that trex's scan reads as a `DOUBLE` is
+    /// `Some(Float { bits: 64 })`.
+    pub cast_dst: Option<NType>,
+}
+
+#[allow(dead_code)] // read by the derived pair rules
+impl Typed {
+    /// A target column of type `dst` as `view` gives it to the source engine. A decimal the
+    /// view reads as a float is cast to that float on the target.
+    pub(crate) fn column(view: &View, dst: NType) -> Typed {
+        let src = (view.source_type)(&dst);
+        let cast_dst = match (&src, &dst) {
+            (NType::Float { .. }, NType::Decimal { .. }) => Some(src.clone()),
+            _ => None,
+        };
+        Typed { src, dst, cast_dst }
+    }
+}
+
+/// What a rule is asked about: a typed value, a predicate (a comparison, `IS NULL`, `AND`, …:
+/// a condition, never a value), or `NULL` (no type of its own).
+#[allow(dead_code)] // read by the derived pair rules
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Operand {
+    /// A value of a type on each engine.
+    Typed(Typed),
+    /// A condition.
+    Predicate,
+    /// `NULL`.
+    Null,
+}
+
+/// The [`NType`] of a HANA column of `DATA_TYPE_NAME` `name` (case and surrounding spaces
+/// ignored): `CHAR` and `NCHAR` are fixed (padded) texts; `ALPHANUM`, `SHORTTEXT`, the LOBs,
+/// `VARBINARY` and every other unlisted type are [`NType::Opaque`].
+pub(crate) fn hana_column_type(name: &str) -> NType {
+    let name = name.trim().to_ascii_uppercase();
+    let text = |fixed| NType::Text {
+        max_units: None,
+        fixed,
+    };
+    match name.as_str() {
+        "TINYINT" => NType::Int {
+            bits: 8,
+            signed: false,
+        },
+        "SMALLINT" => NType::Int {
+            bits: 16,
+            signed: true,
+        },
+        // `INT` as HANA's reader names `INTEGER` in a `CAST`.
+        "INTEGER" | "INT" => NType::Int {
+            bits: 32,
+            signed: true,
+        },
+        "BIGINT" => NType::Int {
+            bits: 64,
+            signed: true,
+        },
+        // Both float (no fixed scale) without a declared precision: SMALLDECIMAL's exponent
+        // reaches 368, DECIMAL's 6144.
+        "DECIMAL" | "SMALLDECIMAL" => NType::Decimal {
+            precision: None,
+            scale: None,
+        },
+        "DOUBLE" => NType::Float { bits: 64 },
+        "REAL" => NType::Float { bits: 32 },
+        "VARCHAR" | "NVARCHAR" => text(false),
+        "CHAR" | "NCHAR" => text(true),
+        "DATE" => NType::Date,
+        "TIME" => NType::Time,
+        "SECONDDATE" => NType::Timestamp { frac_digits: 0 },
+        "TIMESTAMP" => NType::Timestamp { frac_digits: 7 },
+        "BOOLEAN" => NType::Bool,
+        _ => NType::Opaque(name),
+    }
+}
+
 /// How a source engine sees the columns of a target engine's catalog: the source type of a
 /// column of each target type. A remote scan may convert types (trex's HANA scan reads a HANA
 /// `DECIMAL` as a DuckDB `DOUBLE`), and the source's query computes on what it sees.
@@ -58,6 +302,9 @@ pub struct View {
     /// Whether a text the view gives for a non-text target value (a temporal as ISO text)
     /// orders as the value does.
     pub text_orders_as_value: bool,
+    /// Whether the caller casts each output column to the source's type of it with the source
+    /// engine's own `CAST` (trex: `SELECT CAST("c1" AS <type>) …` over the scan).
+    pub source_casts_output: bool,
 }
 
 /// The views the translator knows.
@@ -70,15 +317,19 @@ pub mod views {
         name: "native",
         source_type: native,
         text_orders_as_value: false,
+        source_casts_output: false,
     };
 
     /// HANA columns as trex's HANA scan gives them to DuckDB: `TINYINT` and `SMALLINT` as
     /// `SMALLINT`, `REAL` as `FLOAT`, `DECIMAL` as `DOUBLE`, `DATE`, `TIME`, `SECONDDATE` and
     /// `TIMESTAMP` as ISO text (which orders as the values do); every other type as it is.
+    /// trex casts each output column to DuckDB's type of it with DuckDB's `CAST`
+    /// ([`crate::translate_duckdb_to_hana()`]).
     pub const TREX_HANA_SCAN: View = View {
         name: "trex-hana-scan",
         source_type: trex_hana_scan,
         text_orders_as_value: true,
+        source_casts_output: true,
     };
 
     fn native(target: &NType) -> NType {
@@ -144,5 +395,80 @@ pub mod views {
             assert_eq!(scan(&int), int);
             assert_eq!((NATIVE.source_type)(&NType::Date), NType::Date);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn int(bits: u8, signed: bool) -> NType {
+        NType::Int { bits, signed }
+    }
+
+    fn decimal(p: u8, s: u8) -> NType {
+        NType::Decimal {
+            precision: Some(p),
+            scale: Some(s),
+        }
+    }
+
+    #[test]
+    fn integers_fit_as_their_ranges_do() {
+        assert!(int(8, false).range_within(&int(16, true)));
+        assert!(!int(16, true).range_within(&int(8, false)));
+        assert!(!int(8, true).range_within(&int(64, false)));
+        assert!(!int(32, false).range_within(&int(32, true)));
+        assert!(int(32, true).exactly_into(&int(64, true)));
+        assert!(int(16, true).exactly_into(&NType::Float { bits: 32 }));
+        assert!(!int(32, true).exactly_into(&NType::Float { bits: 32 }));
+        assert!(int(32, true).exactly_into(&NType::Float { bits: 64 }));
+        assert!(!int(64, true).exactly_into(&NType::Float { bits: 64 }));
+        assert!(int(64, true).range_within(&NType::Float { bits: 64 }));
+        assert!(int(128, true).range_within(&NType::Float { bits: 32 }));
+        assert!(!int(128, false).range_within(&NType::Float { bits: 32 }));
+        assert!(int(32, true).exactly_into(&decimal(10, 0)));
+        assert!(!int(32, true).exactly_into(&decimal(10, 1)));
+        assert!(int(64, false).exactly_into(&decimal(20, 0)));
+        assert!(!int(64, false).exactly_into(&decimal(19, 0)));
+        assert!(decimal(9, 0).exactly_into(&int(32, true)));
+        assert!(!decimal(10, 0).exactly_into(&int(32, true)));
+        assert!(!decimal(4, 1).exactly_into(&int(32, true)));
+        assert!(decimal(4, 1).range_within(&int(16, true)));
+        assert!(decimal(18, 2).exactly_into(&decimal(20, 4)));
+        let floating = |precision| NType::Decimal {
+            precision,
+            scale: None,
+        };
+        assert_eq!(hana_column_type("SMALLDECIMAL"), floating(None));
+        assert!(!hana_column_type("SMALLDECIMAL").range_within(&int(64, true)));
+        assert!(!floating(Some(16)).range_within(&int(64, true)));
+        assert!(!floating(Some(16)).range_within(&decimal(38, 0)));
+        assert!(!floating(None).range_within(&NType::Float { bits: 64 }));
+        assert!(!floating(Some(16)).range_within(&NType::Float { bits: 64 }));
+        assert!(decimal(38, 0).range_within(&NType::Float { bits: 64 }));
+        assert!(!decimal(39, 0).range_within(&NType::Float { bits: 64 }));
+        assert!(!decimal(18, 2).exactly_into(&decimal(18, 4)));
+    }
+
+    #[test]
+    fn other_types() {
+        let opaque = NType::Opaque("CLOB".into());
+        assert!(!opaque.exactly_into(&opaque));
+        assert!(!opaque.range_within(&opaque));
+        let text = |max_units, fixed| NType::Text { max_units, fixed };
+        assert!(text(Some(5), false).exactly_into(&text(None, false)));
+        assert!(!text(None, false).exactly_into(&text(Some(5000), false)));
+        assert!(!text(Some(5), true).exactly_into(&text(Some(5), false)));
+        assert!(text(Some(5), true).range_within(&text(Some(5), false)));
+        assert!(NType::Date.exactly_into(&NType::Timestamp { frac_digits: 0 }));
+        assert!(!NType::Timestamp { frac_digits: 0 }.exactly_into(&NType::Date));
+        let ts = |frac_digits| NType::Timestamp { frac_digits };
+        assert!(ts(6).exactly_into(&ts(7)));
+        assert!(!ts(7).exactly_into(&ts(6)));
+        assert!(ts(7).range_within(&ts(6)));
+        assert!(NType::Float { bits: 32 }.exactly_into(&NType::Float { bits: 64 }));
+        assert!(!NType::Float { bits: 64 }.exactly_into(&NType::Float { bits: 32 }));
+        assert!(!NType::Bool.exactly_into(&int(8, false)));
     }
 }

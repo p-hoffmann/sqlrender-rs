@@ -217,7 +217,7 @@ jobs:
           HANA_EUNOMIA_OUT: ${{ runner.temp }}/hana-eunomia
         run: |
           export HANA_EUNOMIA_SUMMARY="$GITHUB_STEP_SUMMARY"
-          cargo test -p sqlrender-core --test hana_eunomia -- --include-ignored
+          cargo test -p sqlrender-core --test hana_eunomia -- --include-ignored --nocapture
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -226,43 +226,31 @@ jobs:
           if-no-files-found: ignore
 
   # DuckDB → HANA on HANA Express:
-  # - the probes (fixtures/duckdb_to_hana): each probe on DuckDB and, translated, on HANA,
-  #   compared by value;
+  # - the probes (fixtures/probes, tests/probes.rs): each probe on DuckDB and, translated, on
+  #   HANA, compared by value, gated by fixtures/probes/expect/duckdb-hana.toml; and the HANA
+  #   behaviour the translation's rulings rest on (tests/hana_findings.rs);
   # - the HANA corpus round trip (fixtures/hana/corpus.jsonl, HANA → DuckDB → HANA): the original
   #   and the round trip on HANA over Eunomia GiBleed (synthetic data, downloaded, never
   #   committed), loaded as D2E's HANA ground-truth workflow loaded it (tools/hana/hana_seed.py).
-  # HANA Express takes several minutes to start, so the tests build and Eunomia downloads
-  # meanwhile; the wait for "Startup finished!" is the one trex's integration tests use.
-  # The image is newer than trex's 2.00.082.00.20250528.1, which Docker Hub no longer has.
+  # HANA Express (the composite action ./.github/actions/hana-express, which sets HANA_TEST_URL)
+  # takes several minutes to start, so the tests build and Eunomia downloads meanwhile; the wait
+  # for "Startup finished!" is the one trex's integration tests use.
   hana:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # The master password of trex's CI HANA Express (integration-tests/docker-compose.hana.yml),
-      # for a throwaway container; not a secret.
-      HANA_TEST_URL: hdbsqls://SYSTEM:Toor1234@localhost:39041/HDB?insecure_omit_server_certificate_check
       EUNOMIA_SHA: 3d349dcdd79cc346b8e36eb837e49feffe7f7497 # OHDSI/EunomiaDatasets, GiBleed 5.3
       CDM_SHA: b90ae94430e9a266891890a549ac188137fd7f00 # OHDSI/CommonDataModel
     steps:
       - uses: actions/checkout@v4
-      # The container command, in a file so the wait step can start it again.
-      - name: Start HANA Express
-        run: |
-          cat > "$RUNNER_TEMP/start-hana.sh" <<'EOF'
-          docker rm -f hana >/dev/null 2>&1 || true
-          docker volume rm hana-data >/dev/null 2>&1 || true
-          docker run -d --name hana --hostname hana -p 39041:39041 -v hana-data:/hana/mounts \
-            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-            saplabs/hanaexpress:2.00.089.06.20261109.1 \
-            --agree-to-sap-license --dont-check-system --dont-check-mount-points \
-            --master-password Toor1234
-          EOF
-          bash "$RUNNER_TEMP/start-hana.sh"
+      - uses: ./.github/actions/hana-express
+        with:
+          phase: start
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.93.0
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p sqlrender-core --test exec_duckdb_to_hana --test duckdb_to_hana_corpus --no-run
+      - run: cargo test -p sqlrender-core --test probes --test hana_findings --test duckdb_to_hana_corpus --no-run
       - uses: actions/cache@v4
         id: eunomia
         with:
@@ -283,45 +271,24 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install hdbcli==2.30.32
-      # Up to 10 minutes for "Startup finished!"; a container that has not started by then (or
-      # has stopped) is started once more, with another 10 minutes.
-      - name: Wait for HANA Express
-        run: |
-          wait_hana() {
-            for i in $(seq 1 120); do
-              if docker logs hana 2>&1 | grep -q "Startup finished!"; then
-                echo "HANA startup finished after ~$((i * 5))s of this wait"
-                sleep 5
-                return 0
-              fi
-              if [ "$(docker inspect -f '{{.State.Running}}' hana 2>/dev/null)" != true ]; then
-                echo "HANA container is not running"
-                return 1
-              fi
-              sleep 5
-            done
-            echo "Timeout waiting for HANA (10 min)"
-            return 1
-          }
-          wait_hana && exit 0
-          docker logs hana 2>&1 | tail -20
-          echo "Starting HANA Express again"
-          bash "$RUNNER_TEMP/start-hana.sh"
-          wait_hana && exit 0
-          docker logs hana 2>&1 | tail -20
-          exit 1
+      - uses: ./.github/actions/hana-express
+        with:
+          phase: wait
       - name: Load Eunomia into HANA
         id: seed
         run: |
           in="$RUNNER_TEMP/eunomia-in"
           python -I tools/hana/hana_seed.py --eunomia "$in/csv" --ddl53 "$in/cdm5.3.sql" --ddl54 "$in/cdm5.4.sql"
-      # `--include-ignored` runs the probes on HANA; `--nocapture` prints every probe's outcome.
+      # `--include-ignored` runs the probes on HANA (probe_matrix, for every pair whose engines
+      # PROBE_ENGINES names) and hana_findings::hana_behaviour; `--nocapture` prints every
+      # probe's outcome (`pair duckdb>hana: …`, then a line per probe).
       - env:
           BLESS: ${{ inputs.bless }}
         run: |
           export DUCKDB_TO_HANA_SUMMARY="$GITHUB_STEP_SUMMARY"
+          export PROBE_SUMMARY="$GITHUB_STEP_SUMMARY"
           if [ "$BLESS" = true ]; then export SNAPSHOT_BLESS=1; fi
-          cargo test -p sqlrender-core --test exec_duckdb_to_hana -- --include-ignored --nocapture
+          PROBE_ENGINES=duckdb,hana cargo test -p sqlrender-core --test probes --test hana_findings -- --include-ignored --nocapture
       # The corpus round trip, gated by fixtures/duckdb_to_hana/known_unsupported.toml; its
       # coverage goes to the job summary. A failing gate uploads the file it would accept.
       - name: Round-trip the HANA corpus
