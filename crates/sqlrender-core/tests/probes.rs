@@ -711,7 +711,8 @@ mod cells {
     #[test]
     fn oracle_forms() {
         use super::common::probe::exec_oracle::{
-            catalog_type, created_table, exact_floats, markers, oracle_cell, oracle_config, spelled,
+            catalog_type, created_table, exact_floats, markers, ora_message, oracle_cell,
+            oracle_config, spelled,
         };
         use oracle_rs::types::{OracleDate, OracleNumber};
         use oracle_rs::{OracleType, Value};
@@ -802,6 +803,11 @@ mod cells {
             exact_floats("SELECT id FROM t", &[OracleType::Number]),
             None
         );
+        assert_eq!(
+            ora_message("ORA-00904: \"B\".\"V\": invalid identifier\n").as_deref(),
+            Some("[ORA-00904] \"B\".\"V\": invalid identifier")
+        );
+        assert_eq!(ora_message("no error"), None);
         assert_eq!(
             catalog_type("NUMBER", Some(10), Some(0), None),
             "NUMBER(10,0)"

@@ -21,7 +21,7 @@
 use super::cells::{float, withheld, Cell};
 use super::format::{ParamType, Topology};
 use super::{Bound, Column, Executor, Rows, Table};
-use oracle_rs::{ColumnInfo, Config, Connection, OracleType, Row, Value};
+use oracle_rs::{BindParam, ColumnInfo, Config, Connection, OracleType, Row, Value};
 use sqlrender_core::engine::Engine;
 use std::sync::{Mutex, MutexGuard};
 use tokio::runtime::Runtime;
@@ -44,6 +44,15 @@ pub fn oracle_error(e: &oracle_rs::Error) -> String {
         }
         other => other.to_string(),
     }
+}
+
+/// `SQLERRM`'s text (`ORA-00904: "X": invalid identifier`) as `[ORA-00904] "X": invalid
+/// identifier`, the form [`oracle_error`] gives; `None` for another text.
+pub fn ora_message(m: &str) -> Option<String> {
+    let rest = m.trim_end().strip_prefix("ORA-")?;
+    let (code, text) = rest.split_once(':')?;
+    (code.len() == 5 && code.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| format!("[ORA-{code}] {}", text.trim_start()))
 }
 
 /// `ORACLE_URL`'s parts as oracle-rs's [`Config`]; `None` where it is not
@@ -345,6 +354,16 @@ impl Oracle {
             .enable_all()
             .build()
             .expect("a tokio runtime");
+        let conn = Self::open(&rt);
+        Oracle {
+            conn,
+            rt,
+            _held: held,
+        }
+    }
+
+    /// A new connection to `ORACLE_URL`, checked to be user `probe`'s.
+    fn open(rt: &Runtime) -> Connection {
         let url = std::env::var("ORACLE_URL").expect("ORACLE_URL must be set");
         let config = oracle_config(&url).unwrap_or_else(|| {
             panic!("Oracle: ORACLE_URL is not oracle://<user>:<password>@<host>:<port>/<service>")
@@ -363,10 +382,53 @@ impl Oracle {
             matches!(&user, Some(Value::String(u)) if u == SCHEMA),
             "Oracle: ORACLE_URL must connect as user probe (its own schema holds the seed)"
         );
-        Oracle {
-            conn,
-            rt,
-            _held: held,
+        conn
+    }
+
+    /// Replaces the connection by a new one. Oracle Free ends the session when a statement
+    /// fails (oracle-rs then reads no error), so every later statement would fail too.
+    fn reconnect(&mut self) {
+        let _ = self.rt.block_on(self.conn.close());
+        self.conn = Self::open(&self.rt);
+    }
+
+    /// Why the query `sql` failed where its error came without details (the connection
+    /// closed): the error `DBMS_SQL.PARSE` gives it, on a new connection, as
+    /// `[ORA-nnnnn] message`; else `error` as it is. Parsing binds no value, so the message
+    /// holds none.
+    fn diagnosed(&mut self, sql: &str, error: String) -> String {
+        let query = {
+            let head = sql.trim_start().get(..6).unwrap_or("");
+            head.eq_ignore_ascii_case("SELECT")
+                || head
+                    .get(..4)
+                    .is_some_and(|h| h.eq_ignore_ascii_case("WITH"))
+        };
+        if !query || !error.contains("closed") {
+            return error;
+        }
+        let block = "DECLARE c INTEGER := DBMS_SQL.OPEN_CURSOR; BEGIN \
+                     DBMS_SQL.PARSE(c, :1, DBMS_SQL.NATIVE); DBMS_SQL.CLOSE_CURSOR(c); \
+                     :2 := NULL; EXCEPTION WHEN OTHERS THEN DBMS_SQL.CLOSE_CURSOR(c); \
+                     :2 := SQLERRM; END;";
+        let params = [
+            BindParam::input(Value::String(sql.to_string())),
+            BindParam::output(OracleType::Varchar, 4000),
+        ];
+        let found = self.rt.block_on(self.conn.execute_plsql(block, &params));
+        let message = match found {
+            Ok(r) => r.out_values.iter().find_map(|v| match v {
+                Value::String(m) if m.starts_with("ORA-") => Some(m.clone()),
+                _ => None,
+            }),
+            Err(_) => {
+                self.reconnect();
+                None
+            }
+        };
+        match message.as_deref().and_then(ora_message) {
+            Some(m) => m,
+            None => format!("{error} (it parses: a run-time error)"),
         }
     }
 
@@ -435,6 +497,8 @@ impl Executor for Oracle {
     }
 
     fn seed(&mut self, statements: &[String]) -> Result<(), String> {
+        // A new session for each seed: an earlier pair's failed statement may have ended this one.
+        self.reconnect();
         // The seed's tables that exist are dropped first (the user's other tables are kept), in
         // one block on the server: no client-side list of tables to go stale.
         let tables: Vec<String> = statements.iter().filter_map(|s| created_table(s)).collect();
@@ -505,7 +569,15 @@ impl Executor for Oracle {
             .iter()
             .map(|&i| oracle_value(&binds[i]))
             .collect::<Result<_, _>>()?;
-        self.run(&sql, &values).map_err(|e| withheld(e, binds))
+        match self.run(&sql, &values) {
+            Ok(rows) => Ok(rows),
+            Err(e) => {
+                // A failed statement ends the session: the next probe gets a new one.
+                self.reconnect();
+                let e = self.diagnosed(&sql, e);
+                Err(withheld(e, binds))
+            }
+        }
     }
 
     fn source_view(&mut self, topology: Topology, _target: &dyn Executor) -> Result<(), String> {
