@@ -44,7 +44,9 @@ pub use api::{
 pub use capabilities::{Capabilities, Construct, Rewrite, Support, TypeClass, Verdict};
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 #[doc(hidden)]
-pub use overrides::{OverrideKind, OverrideProbes, __override_kinds, __overrides};
+pub use overrides::{
+    OverrideKind, OverrideProbes, __override_kinds, __override_pairs, __overrides,
+};
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
 pub use semantics::FnId;
 #[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]

@@ -147,6 +147,17 @@ mod format {
         }
     }
 
+    /// The pair `from`>`to` in `Exact` mode, each engine reading its own tables.
+    fn native(from: Engine, to: Engine) -> PairConfig {
+        PairConfig {
+            from,
+            to,
+            mode: Mode::Exact,
+            topology: Topology::Native,
+            catalog_alias: None,
+        }
+    }
+
     #[test]
     fn pairs_hold_the_old_duckdb_to_hana_setup() {
         assert_eq!(
@@ -166,10 +177,16 @@ mod format {
                     topology: Topology::Native,
                     catalog_alias: None,
                 },
+                native(Engine::DuckDb, Engine::PostgreSql),
+                native(Engine::PostgreSql, Engine::DuckDb),
+                native(Engine::Hana, Engine::PostgreSql),
+                native(Engine::PostgreSql, Engine::Hana),
             ]
         );
         assert_eq!(pairs()[0].name(), "duckdb>hana");
         assert_eq!(pairs()[1].name(), "hana>duckdb");
+        assert_eq!(pairs()[2].name(), "duckdb>postgresql");
+        assert_eq!(pairs()[5].name(), "postgresql>hana");
     }
 
     #[test]
@@ -844,15 +861,17 @@ mod matrix {
         expectations, pairs, parse_expectations, parse_probe, probes, Probe, Topology,
     };
     use super::common::probe::runner::{
-        gate, gate_as, report, report_as, report_text, run_pair, selected_pairs, Outcome,
+        gate, gate_as, offline_catalog, report, report_as, report_text, run_pair, selected_pairs,
+        Outcome,
     };
     use super::common::probe::{connect, seed_for, Bound, Executor, Rows, Table};
     use serde_json::json;
     use sqlrender_core::engine::Engine;
 
-    /// Every pair whose source is DuckDB, translation only: each probe is translated against
-    /// the catalog derived from DuckDB's seed, and DuckDB runs every translated one (it returns
-    /// its rows, as many columns as the translation). No target engine.
+    /// Every pair whose source is DuckDB and whose target's catalog derives from DuckDB's seed
+    /// ([`offline_catalog`]), translation only: each probe is translated against that catalog,
+    /// and DuckDB runs every translated one (it returns its rows, as many columns as the
+    /// translation). No target engine.
     #[test]
     fn probe_matrix_offline() {
         let probes = probes();
@@ -863,6 +882,10 @@ mod matrix {
                     "skipped pair {} (translation only): its source is not DuckDB",
                     pair.name()
                 );
+                continue;
+            }
+            if let Err(e) = offline_catalog(&pair, Vec::new()) {
+                println!("skipped pair {} (translation only): {e}", pair.name());
                 continue;
             }
             let mut duck = connect(Engine::DuckDb).expect("DuckDB always connects");

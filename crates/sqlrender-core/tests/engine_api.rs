@@ -348,7 +348,7 @@ fn exact_unknown_pair_falls_back_with_fallback_preserving() {
         fallback: Fallback::Preserving,
         ..Options::default()
     };
-    let got = translate_between("SELECT 1", Engine::DuckDb, Engine::PostgreSql, &opts).unwrap();
+    let got = translate_between("SELECT 1", Engine::DuckDb, Engine::Snowflake, &opts).unwrap();
     assert_eq!(got.mode, Mode::Preserving);
     assert_eq!(got.joined(), "SELECT 1");
 
@@ -357,10 +357,10 @@ fn exact_unknown_pair_falls_back_with_fallback_preserving() {
         ..opts
     };
     assert_eq!(
-        translate_between("SELECT 1", Engine::DuckDb, Engine::PostgreSql, &opts),
+        translate_between("SELECT 1", Engine::DuckDb, Engine::Snowflake, &opts),
         Err(unsupported(
-            "DuckDB to PostgreSQL has no proven semantics (Exact)",
-            "postgresql"
+            "DuckDB to Snowflake has no proven semantics (Exact)",
+            "snowflake"
         ))
     );
 }
@@ -653,4 +653,135 @@ fn hana_to_duckdb_exact() {
     assert!(construct.starts_with("HANA ORDER BY Text"), "{construct}");
     // HANA's LOWER is not DuckDB's beyond ASCII (the case-mapping override).
     declined(r#"SELECT LOWER("CONCEPT_CODE") FROM "CDM"."CONCEPT""#);
+}
+
+/// Schema `probe` with `texts(s)` and `nums(a)` as PostgreSQL's catalog gives them (DuckDB's
+/// for a DuckDB target), each column of its own type on the source engine `from`.
+struct ProbeTables {
+    from: Engine,
+    to: Engine,
+}
+
+impl sqlrender_core::engine::Catalog for ProbeTables {
+    fn schema(&self, name: &str) -> Option<String> {
+        name.eq_ignore_ascii_case("probe")
+            .then(|| "probe".to_string())
+    }
+
+    fn table(&self, schema: &str, name: &str) -> Option<sqlrender_core::engine::Table> {
+        if schema != "probe" {
+            return None;
+        }
+        // (column, PostgreSQL's type, DuckDB's type).
+        let (table, column, postgresql, duckdb) = match name.to_ascii_lowercase().as_str() {
+            "texts" => ("texts", "s", "character varying", "VARCHAR"),
+            "nums" => ("nums", "a", "integer", "INTEGER"),
+            _ => return None,
+        };
+        let spelled = |e: Engine| {
+            if e == Engine::PostgreSql {
+                postgresql
+            } else {
+                duckdb
+            }
+        };
+        Some(sqlrender_core::engine::Table {
+            name: table.to_string(),
+            columns: vec![sqlrender_core::engine::Column {
+                name: column.to_string(),
+                target_type: spelled(self.to).to_string(),
+                source_type: column_type(self.from, spelled(self.from)),
+            }],
+        })
+    }
+}
+
+/// Exact `from` → `to` over [`ProbeTables`], natively, parameters written `$n`.
+fn between(sql: &str, from: Engine, to: Engine) -> Result<String, TranslateError> {
+    let catalog = ProbeTables { from, to };
+    let opts = Options {
+        mode: Mode::Exact,
+        catalog: Some(&catalog),
+        param_style: ParamStyle::Dollar,
+        ..Options::default()
+    };
+    translate_between(sql, from, to, &opts).map(|t| {
+        assert_eq!(t.mode, Mode::Exact, "{sql}");
+        t.joined()
+    })
+}
+
+/// DuckDB orders text by code point; PostgreSQL's default collation does not, but `COLLATE
+/// "C"` does (`Rewrite::Collate`). The engines' `NULL` orders differ descending, so every
+/// order item says where its `NULL`s go (`Rewrite::NullsExplicit`, as for DuckDB → HANA,
+/// whose descending defaults agree).
+#[test]
+fn duckdb_to_postgres_orders_text_by_code_point() {
+    let sql = between(
+        "SELECT s FROM probe.texts ORDER BY s",
+        Engine::DuckDb,
+        Engine::PostgreSql,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(sql.contains(r#"COLLATE "C""#), "{sql}");
+    assert!(sql.contains("NULLS LAST"), "{sql}");
+}
+
+/// Descending, DuckDB sorts `NULL` last and PostgreSQL first: the source's order is written.
+#[test]
+fn duckdb_to_postgres_desc_nulls_explicit() {
+    let sql = between(
+        "SELECT s FROM probe.texts ORDER BY s DESC",
+        Engine::DuckDb,
+        Engine::PostgreSql,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(sql.contains("DESC NULLS LAST"), "{sql}");
+}
+
+/// DuckDB divides integers as `DOUBLE`s, PostgreSQL truncates: both operands are cast
+/// (`Rewrite::CastDst`).
+#[test]
+fn duckdb_to_postgres_divides_as_double() {
+    let sql = between(
+        "SELECT a / 2 AS q FROM probe.nums",
+        Engine::DuckDb,
+        Engine::PostgreSql,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(sql.contains("CAST("), "{sql}");
+    assert!(sql.contains("AS DOUBLE PRECISION)"), "{sql}");
+}
+
+/// PostgreSQL averages integers as a `NUMERIC`, DuckDB as a `DOUBLE` quotient: no rewrite
+/// gives PostgreSQL's average on DuckDB, so it is declined.
+#[test]
+fn postgres_to_duckdb_avg_is_exact() {
+    match between(
+        "SELECT avg(a) AS m FROM probe.nums",
+        Engine::PostgreSql,
+        Engine::DuckDb,
+    ) {
+        Err(TranslateError::Unsupported { construct, target }) => {
+            assert_eq!(target, "duckdb");
+            assert!(construct.to_lowercase().contains("avg"), "{construct}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The pairs among DuckDB, HANA and PostgreSQL are proven (`Exact`).
+#[test]
+fn capabilities_of_the_postgres_pairs() {
+    for (from, to) in [
+        (Engine::PostgreSql, Engine::Hana),
+        (Engine::Hana, Engine::PostgreSql),
+        (Engine::DuckDb, Engine::PostgreSql),
+        (Engine::PostgreSql, Engine::DuckDb),
+    ] {
+        let c = capabilities(from, to);
+        assert!(c.exact, "{} to {}", from.name(), to.name());
+        assert!(!c.constructs.is_empty(), "{} to {}", from.name(), to.name());
+    }
+    assert!(capabilities(Engine::PostgreSql, Engine::Hana).exact);
 }

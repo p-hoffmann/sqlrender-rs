@@ -244,7 +244,8 @@ mod tests {
 
     #[test]
     fn constructs_of_a_pair_without_semantics_are_empty() {
-        assert!(constructs(Engine::PostgreSql, Engine::Hana).is_empty());
+        assert!(constructs(Engine::SqlServer, Engine::Hana).is_empty());
+        assert!(!constructs(Engine::PostgreSql, Engine::Hana).is_empty());
         assert!(constructs(Engine::DuckDb, Engine::Oracle).is_empty());
         assert!(!constructs(Engine::DuckDb, Engine::Hana).is_empty());
     }

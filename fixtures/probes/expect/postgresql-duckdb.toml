@@ -1,0 +1,6 @@
+# What the PostgreSQL to DuckDB pair does with each probe of probes.jsonl, where it does not
+# agree. A probe not listed here agrees. [unsupported]: the translation declines it with a
+# construct containing `declines`. [target-error]: DuckDB raises an error containing `error`.
+# [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
+# cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
+# differ is never listed: its fact or the translation is fixed.

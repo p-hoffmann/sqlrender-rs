@@ -17,5 +17,29 @@ to = "duckdb"
 mode = "exact"
 topology = "native"
 
+[[pair]]
+from = "duckdb"
+to = "postgresql"
+mode = "exact"
+topology = "native"
+
+[[pair]]
+from = "postgresql"
+to = "duckdb"
+mode = "exact"
+topology = "native"
+
+[[pair]]
+from = "hana"
+to = "postgresql"
+mode = "exact"
+topology = "native"
+
+[[pair]]
+from = "postgresql"
+to = "hana"
+mode = "exact"
+topology = "native"
+
 [skip_tables]
 postgresql = ["types"]

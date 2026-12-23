@@ -1,5 +1,5 @@
 //! What each engine's SQL means, as data: one [`EngineSemantics`] per engine whose facts the
-//! probes pin ([`DUCKDB`], [`HANA`]). A pair's `Exact` rules are derived from the two entries;
+//! probes pin ([`DUCKDB`], [`HANA`], [`POSTGRESQL`]). A pair's `Exact` rules are derived from the two entries;
 //! a fact no probe confirms is `Unverified`, and a construct that depends on it declines.
 //!
 //! Each entry's documentation names, for every fact, the probes (in
@@ -9,9 +9,11 @@
 
 mod duckdb;
 mod hana;
+mod postgresql;
 
 pub(crate) use duckdb::DUCKDB;
 pub(crate) use hana::HANA;
+pub(crate) use postgresql::POSTGRESQL;
 
 use super::types::NType;
 use super::Engine;
@@ -644,7 +646,7 @@ mod tests {
 
     #[test]
     fn entries_are_consistent() {
-        for s in [&DUCKDB, &HANA] {
+        for s in [&DUCKDB, &HANA, &POSTGRESQL] {
             let mut ids = HashSet::new();
             let mut names = HashSet::new();
             for f in s.functions {
@@ -680,7 +682,15 @@ mod tests {
             );
         }
         assert_eq!(HANA.engine, Engine::Hana);
-        for s in [&DUCKDB, &HANA] {
+        assert_eq!(POSTGRESQL.engine, Engine::PostgreSql);
+        assert_eq!(POSTGRESQL.numeric.overflow, Overflow::Error);
+        assert_eq!(
+            POSTGRESQL.numeric.float_to_int,
+            FloatToInt::Unverified,
+            "{}",
+            POSTGRESQL.display
+        );
+        for s in [&DUCKDB, &HANA, &POSTGRESQL] {
             for name in s.types {
                 assert!(
                     !matches!((s.column_type)(name), NType::Opaque(_)),
@@ -785,5 +795,65 @@ mod tests {
         );
         assert_eq!(t("TIMESTAMP"), NType::Timestamp { frac_digits: 6 });
         assert_eq!(t("TIMESTAMPTZ"), NType::Opaque("TIMESTAMPTZ".into()));
+    }
+
+    #[test]
+    fn postgresql_column_types() {
+        let t = POSTGRESQL.column_type;
+        let int = |bits| NType::Int { bits, signed: true };
+        assert_eq!(t("integer"), int(32));
+        assert_eq!(t("smallint"), int(16));
+        assert_eq!(t("bigint"), int(64));
+        assert_eq!(t("double precision"), NType::Float { bits: 64 });
+        assert_eq!(t("real"), NType::Float { bits: 32 });
+        assert_eq!(
+            t("numeric"),
+            NType::Decimal {
+                precision: None,
+                scale: None
+            }
+        );
+        assert_eq!(
+            t("NUMERIC(10, 2)"),
+            NType::Decimal {
+                precision: Some(10),
+                scale: Some(2)
+            }
+        );
+        let text = NType::Text {
+            max_units: None,
+            fixed: false,
+        };
+        assert_eq!(t("character varying"), text);
+        assert_eq!(t("VARCHAR(20)"), text);
+        assert_eq!(t("text"), text);
+        assert_eq!(
+            t("character"),
+            NType::Text {
+                max_units: Some(1),
+                fixed: true
+            }
+        );
+        assert_eq!(t("boolean"), NType::Bool);
+        assert_eq!(t("date"), NType::Date);
+        assert_eq!(t("time without time zone"), NType::Time);
+        assert_eq!(
+            t("timestamp without time zone"),
+            NType::Timestamp { frac_digits: 6 }
+        );
+        assert_eq!(t("TIMESTAMP(3)"), NType::Timestamp { frac_digits: 3 });
+        assert_eq!(
+            t("timestamp with time zone"),
+            NType::Opaque("TIMESTAMP WITH TIME ZONE".into())
+        );
+        let pg = POSTGRESQL.coerce;
+        let ts = NType::Timestamp { frac_digits: 6 };
+        assert_eq!(pg(&NType::Date, &ts), Some(ts));
+        assert_eq!(
+            pg(&int(32), &NType::Float { bits: 64 }),
+            Some(NType::Float { bits: 64 })
+        );
+        assert_eq!(pg(&NType::Float { bits: 32 }, &int(32)), None);
+        assert_eq!(pg(&text, &NType::Date), None);
     }
 }
