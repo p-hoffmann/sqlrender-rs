@@ -24,7 +24,7 @@ use super::format::{ParamType, Topology};
 use super::{Bound, Column, Executor, Rows, Table};
 use oracle_rs::{BindParam, ColumnInfo, Config, Connection, OracleType, Row, Value};
 use sqlrender_core::engine::Engine;
-use std::cell::Cell;
+use std::cell::Cell as CountCell;
 use std::sync::{Mutex, MutexGuard};
 use tokio::runtime::Runtime;
 
@@ -350,7 +350,7 @@ pub struct Oracle {
     // Dropped in this order: the connection before its runtime, both before the guard.
     conn: Connection,
     /// The statements run on `conn` (each holds a cursor; see [`CURSORS`]).
-    opened: Cell<u32>,
+    opened: CountCell<u32>,
     rt: Runtime,
     _held: MutexGuard<'static, ()>,
 }
@@ -367,7 +367,7 @@ impl Oracle {
         let conn = Self::open(&rt);
         Oracle {
             conn,
-            opened: Cell::new(0),
+            opened: CountCell::new(0),
             rt,
             _held: held,
         }
