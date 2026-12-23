@@ -609,4 +609,28 @@ mod gaps {
         super::super::translate(wide, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
             .unwrap_or_else(|e| panic!("{wide}: {e:?}"));
     }
+
+    /// `date_trunc` and `date_diff` follow both engines' function facts (`Pair::function`):
+    /// PostgreSQL has no `date_diff` fact (no such function), so DuckDB → PostgreSQL declines
+    /// it; a unit no fact gives a meaning (`'hour'`) declines between DuckDB and DuckDB too; a
+    /// verified unit translates.
+    #[test]
+    fn gap_date_function_facts() {
+        let opts = options(ParamStyle::Dollar);
+        let diff = "SELECT date_diff('day', d, d) AS n FROM cdm.events";
+        declined(Engine::DuckDb, Engine::PostgreSql, diff, "DateDiff");
+        for sql in [
+            "SELECT date_diff('hour', d, d) AS n FROM cdm.events",
+            "SELECT date_trunc('hour', d) AS t FROM cdm.events",
+        ] {
+            declined(
+                Engine::DuckDb,
+                Engine::DuckDb,
+                sql,
+                "unit without a verified meaning",
+            );
+        }
+        super::super::translate(diff, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
+            .unwrap_or_else(|e| panic!("{diff}: {e:?}"));
+    }
 }

@@ -63,6 +63,7 @@
 "replace" = { declines = "DuckDB function replace (no verified PostgreSQL mapping)" }
 "date-trunc-year" = { declines = "DuckDB select-list item of Unknown" }
 "date-trunc-month-timestamp" = { declines = "DuckDB CAST of Unknown to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"date-diff-day" = { declines = "DuckDB function DateDiff of [Date, Date] (no verified mapping)" }
 "current-date" = { declines = "DuckDB function current_date" }
 "window-row-number" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
 "window-row-number-ties" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
@@ -106,6 +107,7 @@
 "str-gt-literal-non-bmp" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
 "str-between-column" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
 "text-max-window" = { declines = "DuckDB max of Text" }
+"timestamp-cast-date-diff" = { declines = "DuckDB function DateDiff of [Date, Date] (no verified mapping)" }
 "boolean-min-max" = { declines = "DuckDB min of Boolean" }
 "signed-zero-negate" = { declines = "DuckDB unary - of Double" }
 "regexp-literal" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
@@ -312,9 +314,7 @@
 "cast-integer-to-tinyint-range" = { declines = "DuckDB CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)" }
 
 [target-error]
-"date-diff-day" = { error = "[42883] function date_diff(unknown, date, date) does not exist" }
 "int-division-by-zero" = { error = "[22012] division by zero" }
-"timestamp-cast-date-diff" = { error = "[42883] function date_diff(unknown, date, date) does not exist" }
 
 [not-admitted]
 ids = [

@@ -1372,6 +1372,28 @@ impl Scope<'_, '_> {
         }
     }
 
+    /// `f` of a unit (`unit`, a string literal) and `dates` dates, as the pair's function facts
+    /// say (`Pair::function`): both engines have a verified fact for it and give the unit a
+    /// verified meaning. Each date is a date on the target and the same date on the source (a
+    /// date or its midnight: `date`), so it is passed as a date on both.
+    fn date_function(&self, f: FnId, dates: usize, unit: &Expression) -> Result<()> {
+        let unit = match unit {
+            Expression::Literal(l) => match l.as_ref() {
+                Literal::String(u) => u.to_ascii_lowercase(),
+                _ => return self.tr.decline("date part other than a string literal"),
+            },
+            _ => return self.tr.decline("date part other than a string literal"),
+        };
+        let args = vec![both(NType::Date); dates];
+        match self.tr.pair.function(f, &args, Some(&unit)) {
+            Verdict::Agrees => Ok(()),
+            Verdict::Declines(m) => self.tr.declined(m.into_owned()),
+            Verdict::Rewrite(_) => self.tr.decline(format_args!(
+                "function {f:?} (a rewrite the walker does not write)"
+            )),
+        }
+    }
+
     /// A call polyglot reads as a plain function, found by the source's names for it
     /// (`Translator::function_id`): `regexp_matches`, `date_trunc`, `date_diff`. One the
     /// walker reads as a typed node is that node already (`calls.rs`).
@@ -1396,6 +1418,7 @@ impl Scope<'_, '_> {
             (Some(FnId::DateTrunc), 2) => {
                 let unit = self.unit_literal(next())?;
                 let d = self.date(next(), clause, "date_trunc")?;
+                self.date_function(FnId::DateTrunc, 1, &unit)?;
                 // The source's timestamp at midnight, the target's date: the same value.
                 let midnight = Operand::Typed(Typed {
                     src: pair.from.temporal.date_trunc.clone(),
@@ -1408,6 +1431,7 @@ impl Scope<'_, '_> {
                 let unit = self.unit_literal(next())?;
                 let a = self.date(next(), clause, "date_diff")?;
                 let b = self.date(next(), clause, "date_diff")?;
+                self.date_function(FnId::DateDiff, 2, &unit)?;
                 (vec![unit, a, b], both(int(64)))
             }
             _ => {
