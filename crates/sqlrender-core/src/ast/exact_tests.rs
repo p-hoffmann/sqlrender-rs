@@ -490,4 +490,32 @@ mod gaps {
         let plain = walk(Engine::DuckDb, Engine::DuckDb);
         assert!(!plain.contains("CAST("), "{plain}");
     }
+
+    /// `year`, `month` and `day` follow both engines' facts (`Pair::function`): PostgreSQL has
+    /// none of them and gives `EXTRACT` a `NUMERIC`, so DuckDB → PostgreSQL writes
+    /// `CAST(EXTRACT(YEAR FROM d) AS BIGINT)` (`Rewrite::CastResult`, DuckDB's `BIGINT`); a
+    /// source's `EXTRACT` is read as the part, and PostgreSQL → DuckDB, whose results differ
+    /// in type the other way, declines. HANA → DuckDB, integers on both, is as before.
+    #[test]
+    fn gap_date_parts() {
+        let opts = options(ParamStyle::Dollar);
+        let walk = |from, to, sql: &str| super::super::translate(sql, &plan_of(from, to), &opts);
+        let sql = "SELECT year(d) AS y, month(d) AS m, day(d) AS dd FROM cdm.events";
+        let t = walk(Engine::DuckDb, Engine::PostgreSql, sql)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        let out = &t.statements[0];
+        for part in ["YEAR", "MONTH", "DAY"] {
+            assert!(out.contains(&format!("CAST(EXTRACT({part} FROM ")), "{out}");
+        }
+        assert!(out.contains("AS BIGINT)"), "{out}");
+        let extract = "SELECT EXTRACT(YEAR FROM d) AS y FROM cdm.events";
+        match walk(Engine::PostgreSql, Engine::DuckDb, extract) {
+            Err(TranslateError::Unsupported { construct, .. }) => {
+                assert!(construct.contains("Year"), "{construct}")
+            }
+            other => panic!("{extract}: {other:?}"),
+        }
+        let hana = r#"SELECT "ID", YEAR("D") AS "Y" FROM "CDM"."EVENTS""#;
+        walked(hana, ParamStyle::Question).unwrap_or_else(|e| panic!("{hana}: {e:?}"));
+    }
 }

@@ -18,8 +18,8 @@ use super::label::class;
 use super::overrides::{for_pair, OverrideConstruct, OverrideRule, PairOverride};
 use super::regex;
 use super::semantics::{
-    AliasRule, AvgRule, CaseMap, Edge, EngineSemantics, Escape, FnId, FunctionFact, IntDivision,
-    RegexCi, Rounding, TextEquality, TextOrder,
+    AliasRule, AvgRule, CaseMap, Edge, EngineSemantics, Escape, FnId, FnResult, FunctionFact,
+    IntDivision, RegexCi, Rounding, TextEquality, TextOrder,
 };
 use super::types::{NType, Operand, Typed, View};
 use super::Engine;
@@ -776,7 +776,9 @@ impl Pair {
     /// A call of `f` on `args` (`units`: its unit argument, lower case): an override decides
     /// first; then both engines have a fact for `f`, neither leaves it unverified, their edges
     /// agree, `units` are among both engines' units, the arguments are of the kinds the facts
-    /// take, and what the engines' numeric and temporal facts say about `f` holds.
+    /// take, and what the engines' numeric and temporal facts say about `f` holds; a date part
+    /// (`year`, `month`, `day`) an integer on both, or one the source gives as an integer and
+    /// the target as a decimal, cast to the source's ([`Rewrite::CastResult`]).
     pub fn function(&self, f: FnId, args: &[Operand], units: Option<&str>) -> Verdict {
         match self.override_rule(OverrideConstruct::Function(f)) {
             Some(OverrideRule::Decline(m)) => return declines(m),
@@ -871,6 +873,17 @@ impl Pair {
             {
                 no("the engines take the date in different time zones")
             }
+            FnId::Year | FnId::Month | FnId::Day => match (&sf.result, &tf.result) {
+                (FnResult::Type(NType::Int { .. }), FnResult::Type(NType::Int { .. })) => {
+                    Verdict::Agrees
+                }
+                // The same integral value as a decimal on the target: cast to the source's
+                // integer.
+                (FnResult::Type(s @ NType::Int { .. }), FnResult::Type(NType::Decimal { .. })) => {
+                    Verdict::Rewrite(Rewrite::CastResult(s.clone()))
+                }
+                _ => no("results of different types"),
+            },
             _ => Verdict::Agrees,
         }
     }

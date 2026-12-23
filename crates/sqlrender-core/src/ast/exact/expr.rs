@@ -15,7 +15,8 @@ use crate::engine::types::{NType, Operand, Typed};
 use crate::engine::{Rewrite, Verdict};
 use polyglot_sql::expressions::{
     AggFunc, Between, BinaryOp, Case, Cast, Column, CountFunc, DataType, Exists, GroupBy, In,
-    IsNull, LikeOp, Literal, Ordered, TrimFunc, TrimPosition, UnaryOp, VarArgFunc, WindowFunction,
+    IsNull, LikeOp, Literal, Ordered, TrimFunc, TrimPosition, UnaryFunc, UnaryOp, VarArgFunc,
+    WindowFunction,
 };
 use polyglot_sql::traversal::ExpressionWalk;
 use polyglot_sql::Expression;
@@ -1058,18 +1059,9 @@ impl Scope<'_, '_> {
                     both(text()),
                 ))
             }
-            E::Year(f) => Ok((
-                E::Year(unary(self.date(f.this, clause, "year")?)),
-                both(int(64)),
-            )),
-            E::Month(f) => Ok((
-                E::Month(unary(self.date(f.this, clause, "month")?)),
-                both(int(64)),
-            )),
-            E::Day(f) => Ok((
-                E::Day(unary(self.date(f.this, clause, "day")?)),
-                both(int(64)),
-            )),
+            E::Year(f) => self.date_part(f.this, clause, FnId::Year, "year", E::Year),
+            E::Month(f) => self.date_part(f.this, clause, FnId::Month, "month", E::Month),
+            E::Day(f) => self.date_part(f.this, clause, FnId::Day, "day", E::Day),
             E::Function(f) => self.function(*f, clause),
             E::Upper(_) => self.case_mapping(FnId::Upper),
             E::Lower(_) => self.case_mapping(FnId::Lower),
@@ -1273,6 +1265,29 @@ impl Scope<'_, '_> {
             })),
             both(int(64)),
         ))
+    }
+
+    /// A date part `f` (`year`, `month`, `day`, named `what`) of the date `this`, `node` its
+    /// node, as the pair's rule says (`Pair::function`): an integer, cast to the source's
+    /// where the target gives a decimal (`Rewrite::CastResult`).
+    pub(super) fn date_part(
+        &self,
+        this: Expression,
+        clause: Clause,
+        f: FnId,
+        what: &str,
+        node: fn(Box<UnaryFunc>) -> Expression,
+    ) -> Result<(Expression, Operand)> {
+        let part = node(unary(self.date(this, clause, what)?));
+        match self.tr.pair.function(f, &[both(NType::Date)], None) {
+            Verdict::Rewrite(Rewrite::CastResult(to)) => match data_type(&to) {
+                Some(t) => Ok((cast(part, t), both(to))),
+                None => self.tr.decline(format_args!("{what} (no cast to {to:?})")),
+            },
+            Verdict::Agrees => Ok((part, both(int(64)))),
+            Verdict::Declines(m) => self.tr.declined(m.into_owned()),
+            Verdict::Rewrite(_) => self.tr.decline(format_args!("{what}")),
+        }
     }
 
     /// The argument of `sum`, `avg`, `min` or `max` (`f`, named `what` in messages), which

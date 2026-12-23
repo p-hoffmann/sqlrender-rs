@@ -4,12 +4,14 @@
 
 use crate::ast::engines;
 use crate::engine::Engine;
-use polyglot_sql::expressions::DataType;
+use polyglot_sql::expressions::{DataType, DateTimeField, ExtractFunc};
+use polyglot_sql::traversal::transform_all;
 use polyglot_sql::{Dialect, Expression};
 
 /// `e`, `from`'s tree, in `to`'s spelling: DuckDB to HANA through polyglot's
 /// `duckdb_to_hana` rewrites (which own the HANA spelling of each call and operator), any
-/// other pair through the target dialect's transform.
+/// other pair through the target dialect's transform; to PostgreSQL, which has no `year`,
+/// `month` or `day`, each written `EXTRACT(… FROM d)` first ([`date_parts_extracted`]).
 pub(crate) fn normalise_pair(
     e: Expression,
     from: Engine,
@@ -17,8 +19,27 @@ pub(crate) fn normalise_pair(
 ) -> polyglot_sql::Result<Expression> {
     match (engines::profile(from).engine, engines::profile(to).engine) {
         (Engine::DuckDb, Engine::Hana) => polyglot_sql::dialects::duckdb_to_hana(e),
+        (_, Engine::PostgreSql) => {
+            Dialect::get(engines::profile(to).base).transform(date_parts_extracted(e)?)
+        }
         _ => Dialect::get(engines::profile(to).base).transform(e),
     }
+}
+
+/// `e` with every `year(d)`, `month(d)` and `day(d)` written `EXTRACT(YEAR | MONTH | DAY FROM
+/// d)` (PostgreSQL's spelling; its result type is the pair's rule's, `Rewrite::CastResult`).
+fn date_parts_extracted(e: Expression) -> polyglot_sql::Result<Expression> {
+    let extract = |this: Expression, field: DateTimeField| {
+        Expression::Extract(Box::new(ExtractFunc { this, field }))
+    };
+    transform_all(e, &|node| {
+        Ok(match node {
+            Expression::Year(f) => extract(f.this, DateTimeField::Year),
+            Expression::Month(f) => extract(f.this, DateTimeField::Month),
+            Expression::Day(f) => extract(f.this, DateTimeField::Day),
+            other => other,
+        })
+    })
 }
 
 /// A type polyglot keeps in an engine's own spelling, having no common type for it (a HANA

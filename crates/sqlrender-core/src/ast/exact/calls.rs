@@ -11,7 +11,9 @@
 use super::build::unary;
 use super::scope::Translator;
 use crate::engine::semantics::FnId;
-use polyglot_sql::expressions::{Function, RegexpFunc, UnaryOp, VarArgFunc};
+use polyglot_sql::expressions::{
+    DateTimeField, ExtractFunc, Function, RegexpFunc, UnaryOp, VarArgFunc,
+};
 use polyglot_sql::traversal::transform_all;
 use polyglot_sql::Expression;
 
@@ -29,13 +31,15 @@ impl Translator<'_> {
 
     /// `e` with every plain call of a function the walker reads as a typed node rewritten into
     /// that node: `upper`, `lower`, `year`, `month`, `day` of one argument, `coalesce` of at
-    /// least one; and every named regular expression match as its plain call
-    /// ([`Self::named_match`]). Any other call stays as it is.
+    /// least one; every named regular expression match as its plain call
+    /// ([`Self::named_match`]); and `EXTRACT` of a date part as that part's node
+    /// ([`Self::typed_extract`]). Any other call stays as it is.
     pub(super) fn typed_calls(&self, e: Expression) -> polyglot_sql::Result<Expression> {
         transform_all(e, &|node| {
             Ok(match node {
                 Expression::Function(f) => self.typed_call(*f),
                 Expression::RegexpLike(r) => self.named_match(*r),
+                Expression::Extract(x) => self.typed_extract(*x),
                 other => other,
             })
         })
@@ -67,6 +71,25 @@ impl Translator<'_> {
             Expression::Not(Box::new(UnaryOp::new(call)))
         } else {
             call
+        }
+    }
+
+    /// `EXTRACT(YEAR | MONTH | DAY FROM d)` as the date part's node (`year(d)`, …), where the
+    /// source's facts know that part (a source that writes it so: its fact has no name). Any
+    /// other stays as it is.
+    fn typed_extract(&self, x: ExtractFunc) -> Expression {
+        let id = match x.field {
+            DateTimeField::Year => FnId::Year,
+            DateTimeField::Month => FnId::Month,
+            DateTimeField::Day => FnId::Day,
+            _ => return Expression::Extract(Box::new(x)),
+        };
+        let known = self.pair.from.functions.iter().any(|f| f.id == id);
+        match id {
+            FnId::Year if known => Expression::Year(unary(x.this)),
+            FnId::Month if known => Expression::Month(unary(x.this)),
+            FnId::Day if known => Expression::Day(unary(x.this)),
+            _ => Expression::Extract(Box::new(x)),
         }
     }
 
