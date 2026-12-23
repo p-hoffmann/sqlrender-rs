@@ -550,64 +550,64 @@
 [not-admitted]
 
 [skipped]
-"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-compare-literals" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-cast" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-divide" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-divide-by-column" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-window" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-negate" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-subtract" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-add-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-multiply" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-sum" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-avg" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"tinyint-coalesce-int" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smallint-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smallint-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smallint-order-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smallint-compare" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"real-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"real-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"real-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"real-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"real-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"real-cast-double" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"real-vs-literal" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"real-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smalldecimal-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smalldecimal-compare" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smalldecimal-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smalldecimal-divide" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smalldecimal-negate" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smalldecimal-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"smalldecimal-min-max" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"varchar-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"varchar-compare" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"varchar-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"varchar-trim-like" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"varchar-cast" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"varchar-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"time-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"time-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"time-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"time-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"time-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"time-cast-varchar" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"time-vs-literal" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"seconddate-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"seconddate-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"seconddate-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"seconddate-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"seconddate-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"seconddate-cast-date" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"seconddate-date-compare" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"seconddate-vs-timestamp" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"lower-ascii" = { reason = "table types is not seeded on oracle ([skip_tables])" }
-"lower-ascii-where" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-select" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-order" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-group-by" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-cast" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-divide" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-window" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-negate" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-subtract" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-add-columns" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-multiply" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-sum" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-avg" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smallint-select" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smallint-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smallint-compare" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"real-select" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"real-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"real-order" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"real-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"real-group-by" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"real-cast-double" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"real-vs-literal" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"real-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smalldecimal-select" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smalldecimal-compare" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smalldecimal-divide" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smalldecimal-negate" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smalldecimal-order" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"varchar-select" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"varchar-compare" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"varchar-group-by" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"varchar-trim-like" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"varchar-cast" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"varchar-order" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"time-select" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"time-order" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"time-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"time-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"time-group-by" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"time-cast-varchar" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"time-vs-literal" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"seconddate-select" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"seconddate-order" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"seconddate-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"seconddate-group-by" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"seconddate-cast-date" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"seconddate-date-compare" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"lower-ascii" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
+"lower-ascii-where" = { reason = "table types is not seeded on oracle ([skip_tables]): no probe evidence there" }
 "param-limit" = { reason = "qualify: not oracle SQL: Parse error at line 1, column 55: Invalid expression / Unexpected token" }

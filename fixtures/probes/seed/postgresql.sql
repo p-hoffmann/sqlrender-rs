@@ -1,8 +1,10 @@
 -- The probe tables in PostgreSQL's types (schema probe), the rows of hana.sql: each HANA type as
 -- PostgreSQL's (NVARCHAR as VARCHAR, DECIMAL(p,s) as NUMERIC(p,s), DOUBLE as DOUBLE PRECISION,
--- TIMESTAMP as TIMESTAMP(6), CREATE COLUMN TABLE as CREATE TABLE). The table of HANA-only types
--- (types: unsigned TINYINT, SMALLDECIMAL, SECONDDATE) is left out and listed under
--- [skip_tables] postgresql in pairs.toml. One statement per line group, each ending in `;`.
+-- TIMESTAMP as TIMESTAMP(6), CREATE COLUMN TABLE as CREATE TABLE).
+-- The table types (HANA's unsigned TINYINT, SMALLDECIMAL and SECONDDATE beside SMALLINT, REAL,
+-- TIME and VARCHAR(n) columns) is left out and listed under [skip_tables] postgresql in pairs.toml:
+-- the facts leave its column types unverified on PostgreSQL (they decline).
+-- One statement per line group, each ending in `;`.
 -- Synthetic values only.
 
 CREATE TABLE nums (id INTEGER, i INTEGER, b BIGINT, d NUMERIC(10,2), f DOUBLE PRECISION, flag BOOLEAN);

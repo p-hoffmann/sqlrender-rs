@@ -15,8 +15,9 @@
 //! (Oracle Free ends it) and after [`CURSORS`] statements (oracle-rs closes no cursor).
 //!
 //! The seed (`seed/oracle.sql`) holds hana.sql's rows in Oracle's types; Oracle stores the empty
-//! text `''` as `NULL`, so its rows holding `''` hold `NULL`. The table of HANA-only types is
-//! left out (`pairs.toml` `[skip_tables] oracle`). Only the tables the seed creates are dropped
+//! text `''` as `NULL`, so its rows holding `''` hold `NULL`. The table `types` is
+//! left out (`pairs.toml` `[skip_tables] oracle`): its SMALLINT, REAL, TIME and VARCHAR(n)
+//! columns sit beside HANA's own types, and the facts leave them unverified here. Only the tables the seed creates are dropped
 //! before it runs.
 
 use super::cells::{float, withheld, Cell};

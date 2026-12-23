@@ -579,7 +579,7 @@ fn prepare(
                 .is_some_and(|tables| tables.contains(table))
             {
                 return Err(Outcome::Skipped(format!(
-                    "table {table} is not seeded on {} ([skip_tables])",
+                    "table {table} is not seeded on {} ([skip_tables]): no probe evidence there",
                     engine.slug()
                 )));
             }

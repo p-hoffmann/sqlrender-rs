@@ -11,8 +11,9 @@
 //! form, a time of day as text.
 //!
 //! The seed (`seed/sqlserver.sql`) holds hana.sql's rows in SQL Server's types (`NVARCHAR`
-//! text, `N'…'` literals); the table of HANA-only types is left out (`pairs.toml`
-//! `[skip_tables] sqlserver`).
+//! text, `N'…'` literals); the table `types` is left out (`pairs.toml`
+//! `[skip_tables] sqlserver`): its SMALLINT, REAL, TIME and VARCHAR(n) columns sit beside
+//! HANA's own types, and the facts leave them unverified here.
 
 use super::cells::{date, float, time_of_day, timestamp, withheld, Cell};
 use super::format::{ParamType, Topology};
