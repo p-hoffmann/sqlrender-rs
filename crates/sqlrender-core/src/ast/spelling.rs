@@ -23,6 +23,8 @@ use polyglot_sql::{Dialect, Expression};
 /// own spelling written so first ([`hana_casts`]); to SQL Server, each `CAST` to unbounded text
 /// written `NVARCHAR(MAX)` first ([`sqlserver_casts`]). Each arm is built with its engines'
 /// features.
+// With no engine that has a rewrite of its own built, only the `_` arm is left.
+#[allow(clippy::match_single_binding)]
 pub(crate) fn normalise_pair(
     e: Expression,
     from: Engine,
