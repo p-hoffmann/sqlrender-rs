@@ -1076,6 +1076,21 @@ impl Pair {
         Ok(())
     }
 
+    /// A grouped query with a `count(DISTINCT …)`: where both engines run one
+    /// (`QueryRules::grouped_count_distinct`); else why not.
+    pub(crate) fn grouped_count_distinct(&self) -> Result<(), String> {
+        match [self.from, self.to]
+            .into_iter()
+            .find(|s| !s.queries.grouped_count_distinct)
+        {
+            None => Ok(()),
+            Some(s) => Err(format!(
+                "{} count(DISTINCT …) in a grouped query (it fails on {})",
+                self.from.display, s.display
+            )),
+        }
+    }
+
     /// A column a `*` or `t.*` returns: of one kind of type on both engines (a boolean, a
     /// number, a text or a date and time; a text the view shows for a target date or time
     /// too), else why not. A named output column is checked by

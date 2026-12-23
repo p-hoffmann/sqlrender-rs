@@ -218,6 +218,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         min_max_bool: true,
         full_join_any_condition: true,
         comma_join: CommaJoin::LooserThanJoin,
+        grouped_count_distinct: true,
     },
     params: ParamSyntax {
         dollar: true,

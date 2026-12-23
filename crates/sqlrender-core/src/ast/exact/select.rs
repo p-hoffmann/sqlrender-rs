@@ -452,6 +452,17 @@ impl Translator<'_> {
             .expressions
             .iter()
             .any(|e| matches!(e, Expression::Star(_)));
+        // A grouped `count(DISTINCT …)` where an engine does not run one.
+        let distinct_count =
+            |e: &Expression| e.contains(|x| matches!(x, Expression::Count(c) if c.distinct));
+        if p.group_by.is_some()
+            && (p.expressions.iter().any(distinct_count)
+                || p.having.as_ref().is_some_and(|h| distinct_count(&h.this)))
+        {
+            if let Err(m) = self.pair.grouped_count_distinct() {
+                return self.declined(m);
+            }
+        }
         // GROUP BY first: its expressions tell which orders are total (see `Scope::total`).
         let (group_by, keys_exact) = match p.group_by {
             None => (None, false),

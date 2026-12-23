@@ -906,6 +906,34 @@ mod gaps {
             .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
     }
 
+    /// Oracle Free fails a grouped query with a `count(DISTINCT …)` at run time (probe
+    /// `derived-distinct-basequery`; `QueryRules::grouped_count_distinct`): DuckDB → Oracle
+    /// declines one, naming why, in the select list or in `HAVING`; DuckDB → PostgreSQL
+    /// translates it as before, and DuckDB → Oracle an ungrouped `count(DISTINCT …)`.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_grouped_count_distinct() {
+        for sql in [
+            "SELECT count(DISTINCT person_id) AS n FROM cdm.person GROUP BY year_of_birth",
+            "SELECT count(*) AS n FROM cdm.person GROUP BY year_of_birth \
+             HAVING count(DISTINCT person_id) > 1",
+        ] {
+            declined(
+                Engine::DuckDb,
+                Engine::Oracle,
+                sql,
+                "DuckDB count(DISTINCT …) in a grouped query (it fails on Oracle)",
+            );
+            let opts = options(ParamStyle::Dollar);
+            super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::PostgreSql), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+        let sql = "SELECT count(DISTINCT id) AS n FROM cdm.events";
+        let opts = options(ParamStyle::Question);
+        super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::Oracle), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
     /// SQL Server's `COUNT` and `YEAR` are `INT`, DuckDB's `BIGINT`, and SQL Server computes an
     /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
     /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them

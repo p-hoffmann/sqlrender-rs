@@ -168,6 +168,7 @@ pub(crate) static ORACLE: EngineSemantics = EngineSemantics {
         min_max_bool: false,
         full_join_any_condition: false,
         comma_join: CommaJoin::Unverified,
+        grouped_count_distinct: false,
     },
     params: ParamSyntax {
         dollar: false,
