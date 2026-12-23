@@ -46,6 +46,9 @@ impl Scope<'_, '_> {
                 };
                 for s in sources {
                     for c in &s.columns {
+                        if let Err(m) = self.tr.pair.empty_text(&c.op) {
+                            return self.tr.declined(m);
+                        }
                         let col = Col {
                             name: self.tr.key(&c.name),
                             ..c.clone()
@@ -380,7 +383,11 @@ impl Scope<'_, '_> {
             }
         }
         match self.find(c.table.as_ref().map(|t| t.name.as_str()), &k)? {
-            Some((e, op, _)) => Ok((e, op)),
+            // A text column may be `''` on one engine and `NULL` on the other.
+            Some((e, op, _)) => match self.tr.pair.empty_text(&op) {
+                Ok(()) => Ok((e, op)),
+                Err(m) => self.tr.declined(m),
+            },
             None => self
                 .tr
                 .decline(format_args!("column unknown to {}", self.tr.to_name())),
@@ -823,6 +830,12 @@ impl Scope<'_, '_> {
     /// A literal both engines read as written (`Pair::literal`), and its operand.
     pub(super) fn literal(&self, l: Literal) -> Result<(Expression, Operand)> {
         let pair = self.tr.pair;
+        if matches!(&l, Literal::String(s) if s.is_empty()) {
+            // `''` is `NULL` on an engine that reads it so (`Pair::empty_text`).
+            if let Err(m) = pair.empty_text(&both(text())) {
+                return self.tr.declined(m);
+            }
+        }
         let read = |kind: LiteralKind| pair.literal(&kind).agrees();
         let op = match &l {
             Literal::String(s) if read(LiteralKind::Text(s)) => Some(both(text())),

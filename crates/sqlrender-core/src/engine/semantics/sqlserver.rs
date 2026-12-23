@@ -139,6 +139,7 @@ pub(crate) static SQLSERVER: EngineSemantics = EngineSemantics {
         // `VARCHAR` without a length is `VARCHAR(30)` in a `CAST`, and holds the code page's
         // characters only.
         cast: TextCast::Bounded,
+        empty_is_null: false,
     },
     nulls: NullOrder {
         asc_first: true,

@@ -152,6 +152,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         concat_units: None,
         // `VARCHAR` and `TEXT` are unbounded; an explicit cast to `VARCHAR(n)` cuts to `n`.
         cast: TextCast::WholeWithoutLength,
+        empty_is_null: false,
     },
     nulls: NullOrder {
         asc_first: false,

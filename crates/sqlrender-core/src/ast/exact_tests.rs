@@ -805,6 +805,45 @@ mod gaps {
         }
     }
 
+    /// Oracle reads the empty text `''` as `NULL` (`TextSemantics::empty_is_null`): a text that
+    /// is `''` on DuckDB is `NULL` there, so Oracle → DuckDB declines a text column, and DuckDB
+    /// → Oracle a text parameter and the literal `''`, naming why; DuckDB → PostgreSQL, whose
+    /// engines both keep `''`, translates them as before.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_empty_is_null() {
+        declined(
+            Engine::Oracle,
+            Engine::DuckDb,
+            "SELECT s FROM cdm.events",
+            "Oracle reads '' as NULL, DuckDB keeps it",
+        );
+        let text = |style| {
+            let mut opts = options(style);
+            opts.params = vec![NType::Text {
+                max_units: None,
+                fixed: false,
+            }];
+            opts
+        };
+        for sql in [
+            "SELECT count(*) AS n FROM cdm.events WHERE $1 IS NOT NULL",
+            "SELECT count(*) AS n FROM cdm.events WHERE '' IS NULL",
+        ] {
+            let plan = plan_of(Engine::DuckDb, Engine::Oracle);
+            match super::super::translate(sql, &plan, &text(ParamStyle::Question)) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                    construct.contains("Oracle reads '' as NULL, DuckDB keeps it"),
+                    "{sql}: {construct}"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+            let plan = plan_of(Engine::DuckDb, Engine::PostgreSql);
+            super::super::translate(sql, &plan, &text(ParamStyle::Dollar))
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+    }
+
     /// SQL Server's `COUNT` and `YEAR` are `INT`, DuckDB's `BIGINT`, and SQL Server computes an
     /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
     /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them

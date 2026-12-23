@@ -63,7 +63,8 @@ use crate::engine::Engine;
 ///   `lower` of ASCII and `||` unverified; a text parameter at most 1000 characters (a
 ///   `VARCHAR2` bind of 4000 bytes, at most 4 bytes a character); a `CAST` to text as the
 ///   source unverified (`VARCHAR2(n)` counts bytes or characters, as `NLS_LENGTH_SEMANTICS`
-///   says, and holds at most 4000 bytes).
+///   says, and holds at most 4000 bytes); `''` read as `NULL` (`empty_is_null`: every text
+///   value against an engine that keeps `''` declines).
 /// - `nulls`: last ascending, first descending, with `NULLS FIRST` and `NULLS LAST`
 ///   (`order-nulls-asc`, `order-nulls-desc`): against DuckDB each order item says where its
 ///   `NULL`s go.
@@ -121,6 +122,7 @@ pub(crate) static ORACLE: EngineSemantics = EngineSemantics {
         ascii_case: false,
         concat_units: None,
         cast: TextCast::Unverified,
+        empty_is_null: true,
     },
     nulls: NullOrder {
         asc_first: false,

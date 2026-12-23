@@ -166,6 +166,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         concat_units: None,
         // A length is ignored (DuckDB reads `VARCHAR(n)` as `VARCHAR`).
         cast: TextCast::Whole,
+        empty_is_null: false,
     },
     nulls: NullOrder {
         asc_first: false,

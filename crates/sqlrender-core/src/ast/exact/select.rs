@@ -947,6 +947,10 @@ impl Translator<'_> {
                 )
             }
         };
+        // A text parameter may be `''`, `NULL` on an engine that reads it so.
+        if let Err(m) = self.pair.empty_text(&op) {
+            return self.declined(m);
+        }
         self.used[i].set(true);
         let placeholder = Expression::Placeholder(Placeholder { index: Some(n) });
         Ok((cast(placeholder, to), op))

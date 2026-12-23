@@ -1042,6 +1042,27 @@ impl Pair {
         }
     }
 
+    /// A text value (a column, a parameter, `''`): where one engine reads the empty text as
+    /// `NULL` and the other keeps it (`TextSemantics::empty_is_null`), a text that is `''` on
+    /// one engine is `NULL` on the other, so no text value translates; else `Ok`.
+    pub(crate) fn empty_text(&self, op: &Operand) -> Result<(), String> {
+        let text = matches!(op, Operand::Typed(t)
+            if is_text(&t.src) || is_text(&t.dst) || t.cast_dst.as_ref().is_some_and(is_text));
+        let (f, t) = (self.from.text.empty_is_null, self.to.text.empty_is_null);
+        if !text || f == t {
+            return Ok(());
+        }
+        let (null, kept) = if f {
+            (self.from.display, self.to.display)
+        } else {
+            (self.to.display, self.from.display)
+        };
+        Err(format!(
+            "{} text value ({null} reads '' as NULL, {kept} keeps it)",
+            self.from.display
+        ))
+    }
+
     /// A source's `CAST` to a common text type, of `length` (`VARCHAR(n)`) or none (`VARCHAR`,
     /// `TEXT`): read as unbounded text only where the source's cast gives the whole text
     /// (`TextSemantics::cast`); else why not (SQL Server's `VARCHAR` is `VARCHAR(30)`).

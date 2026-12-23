@@ -160,6 +160,10 @@ pub struct TextSemantics {
     /// What a `CAST` to the common text types (`VARCHAR`, `VARCHAR(n)`, `TEXT`) gives on the
     /// engine as the source.
     pub cast: TextCast,
+    /// Whether the empty text `''` is `NULL` (Oracle: a text that would be empty, a column
+    /// value, a parameter or `''` itself, is `NULL`). Against an engine that keeps `''`, a
+    /// text that is `''` on one engine is `NULL` on the other.
+    pub empty_is_null: bool,
 }
 
 /// What a `CAST` to the common text types gives on an engine as the source: where it may cut

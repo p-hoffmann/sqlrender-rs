@@ -928,3 +928,26 @@ fn capabilities_of_the_oracle_pairs() {
     }
     assert!(!capabilities(Engine::Oracle, Engine::DuckDb).compatible);
 }
+
+/// Oracle reads the empty text `''` as `NULL`: a text column, and the literal `''`, decline both
+/// ways, naming why.
+#[test]
+fn oracle_empty_string_is_declined_in_exact() {
+    for (from, to) in [
+        (Engine::DuckDb, Engine::Oracle),
+        (Engine::Oracle, Engine::DuckDb),
+    ] {
+        for sql in [
+            "SELECT s FROM probe.texts",
+            "SELECT count(*) AS n FROM probe.nums WHERE '' IS NULL",
+        ] {
+            match between(sql, from, to) {
+                Err(TranslateError::Unsupported { construct, target }) => {
+                    assert_eq!(target, to.name());
+                    assert!(construct.contains("reads '' as NULL"), "{sql}: {construct}");
+                }
+                other => panic!("{} to {}, {sql}: {other:?}", from.name(), to.name()),
+            }
+        }
+    }
+}

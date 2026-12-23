@@ -187,6 +187,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         // HANA writes its own `NVARCHAR(n)`, read by `engine_cast_type`; a common `VARCHAR`
         // is not probed.
         cast: TextCast::Unverified,
+        empty_is_null: false,
     },
     nulls: NullOrder {
         asc_first: true,
