@@ -671,6 +671,7 @@ fn translate_from_routes_by_profile_table() {
             == Support::Verified),
         [Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]
     );
+    #[cfg(feature = "exact")]
     assert_eq!(
         targets(Engine::DuckDb, |from, to| capabilities(from, to).exact),
         [
