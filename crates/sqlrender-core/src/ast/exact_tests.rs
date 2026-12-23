@@ -805,6 +805,52 @@ mod gaps {
         }
     }
 
+    /// SQL Server's `COUNT` and `YEAR` are `INT`, DuckDB's `BIGINT`, and SQL Server computes an
+    /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
+    /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them
+    /// alone; DuckDB → PostgreSQL (`BIGINT` counts) is unchanged.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_function_result_types() {
+        let to_sqlserver = |sql: &str| {
+            super::super::translate(
+                sql,
+                &plan_of(Engine::DuckDb, Engine::SqlServer),
+                &options(ParamStyle::Question),
+            )
+        };
+        for sql in [
+            "SELECT count(*) * 1000 AS m FROM cdm.person",
+            "SELECT count(DISTINCT person_id) + 1 AS m FROM cdm.person",
+            "SELECT year(d) * 1000 AS y FROM cdm.events",
+        ] {
+            match to_sqlserver(sql) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(
+                        construct.contains("holds fewer values"),
+                        "{sql}: {construct}"
+                    )
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        for sql in [
+            "SELECT count(*) AS n FROM cdm.person",
+            "SELECT year(d) AS y FROM cdm.events",
+            "SELECT year_of_birth, count(*) AS n FROM cdm.person GROUP BY year_of_birth \
+             HAVING count(*) >= 1",
+        ] {
+            to_sqlserver(sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+        let sql = "SELECT count(*) * 1000 AS m FROM cdm.person";
+        super::super::translate(
+            sql,
+            &plan_of(Engine::DuckDb, Engine::PostgreSql),
+            &options(ParamStyle::Dollar),
+        )
+        .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
     /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
     /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
     /// no fact verifies (to DuckDB as to HANA).

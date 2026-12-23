@@ -906,6 +906,31 @@ impl Pair {
         }
     }
 
+    /// The result of `f` (`count`, a date part) on each engine, by their facts, where the
+    /// target's integer holds fewer values than the source's and the target computes integers
+    /// in their own type, failing past it (`narrow_arith_fails_bits` above 0: SQL Server's
+    /// `COUNT` and `YEAR` are `INT` where DuckDB's are `BIGINT`, and `count(*) * 1000` fails
+    /// there): a computation on it then declines ([`computes`](Pair::computes)). `None`
+    /// otherwise: the caller keeps its own type (HANA's `INTEGER` date parts are not known to
+    /// fail, `narrow_arith_fails_bits` 0).
+    pub fn narrower_result(&self, f: FnId) -> Option<Typed> {
+        let (Some(sf), Some(tf)) = (fact(self.from, f), fact(self.to, f)) else {
+            return None;
+        };
+        match (&sf.result, &tf.result) {
+            (FnResult::Type(s @ NType::Int { .. }), FnResult::Type(t @ NType::Int { .. }))
+                if !s.range_within(t) && self.to.numeric.narrow_arith_fails_bits > 0 =>
+            {
+                Some(Typed {
+                    src: s.clone(),
+                    dst: t.clone(),
+                    cast_dst: None,
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// `avg` of `args` where the engines average integers differently and the source divides
     /// the sum by the count, each a `DOUBLE` ([`AvgRule::DoubleOfSumOverCount`]): written so
     /// on the target, from its `sum` and `count` (verified), for one integer of at most the

@@ -79,7 +79,9 @@
 //! - Subqueries see the tables of the queries around them (correlation); a name that would
 //!   resolve, on HANA, to a table of the subquery instead is unsupported.
 //! - `CASE` (searched or simple) and `coalesce` whose results are of one class.
-//! - `count(*)`, `count(x)`, `count(DISTINCT x)` (a `BIGINT`); `min`, `max` of a comparable
+//! - `count(*)`, `count(x)`, `count(DISTINCT x)` (a `BIGINT`; the target's narrower integer
+//!   where it fails past it, SQL Server's `INT`, so no computation on it translates:
+//!   `Pair::narrower_result`); `min`, `max` of a comparable
 //!   class other than text or `BOOLEAN` (HANA has no `MIN` or `MAX` of a `BOOLEAN`); `sum` of
 //!   integers, written `CAST(SUM(x) AS BIGINT)` (DuckDB's `HUGEINT`; HANA fails beyond
 //!   `BIGINT` where DuckDB does not); `avg` of 32-bit integers,

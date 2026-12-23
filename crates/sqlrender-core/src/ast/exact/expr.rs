@@ -1388,6 +1388,16 @@ impl Scope<'_, '_> {
             }
             _ => return self.tr.decline("count form"),
         };
+        // Typed by the engines' facts where the target's is narrower (`Pair::narrower_result`).
+        let f = if c.distinct {
+            FnId::CountDistinct
+        } else {
+            FnId::Count
+        };
+        let result = match self.tr.pair.narrower_result(f) {
+            Some(t) => Operand::Typed(t),
+            None => both(int(64)),
+        };
         Ok((
             Expression::Count(Box::new(CountFunc {
                 this,
@@ -1398,13 +1408,14 @@ impl Scope<'_, '_> {
                 original_name: None,
                 inferred_type: None,
             })),
-            both(int(64)),
+            result,
         ))
     }
 
     /// A date part `f` (`year`, `month`, `day`, named `what`) of the date `this`, `node` its
     /// node, as the pair's rule says (`Pair::function`): an integer, cast to the source's
-    /// where the target gives a decimal (`Rewrite::CastResult`).
+    /// where the target gives a decimal (`Rewrite::CastResult`), typed by the engines' facts
+    /// where the target's integer is narrower (`Pair::narrower_result`).
     pub(super) fn date_part(
         &self,
         this: Expression,
@@ -1419,7 +1430,10 @@ impl Scope<'_, '_> {
                 Some(t) => Ok((cast(part, t), both(to))),
                 None => self.tr.decline(format_args!("{what} (no cast to {to:?})")),
             },
-            Verdict::Agrees => Ok((part, both(int(64)))),
+            Verdict::Agrees => match self.tr.pair.narrower_result(f) {
+                Some(t) => Ok((part, Operand::Typed(t))),
+                None => Ok((part, both(int(64)))),
+            },
             Verdict::Declines(m) => self.tr.declined(m.into_owned()),
             Verdict::Rewrite(_) => self.tr.decline(format_args!("{what}")),
         }
