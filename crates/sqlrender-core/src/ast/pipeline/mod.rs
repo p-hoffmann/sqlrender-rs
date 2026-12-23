@@ -208,13 +208,11 @@ pub(crate) fn preserving_route(_from: Engine, _to: Engine) -> Option<PreservingR
 }
 
 /// The polyglot dialect that is `e`'s own: its profile's, but for the engines SqlRender writes
-/// through another engine's dialect (Impala, Netezza, IRIS).
+/// through another engine's dialect (a stand-in: Impala, Netezza, IRIS).
 #[cfg(feature = "sqlrender")]
 fn polyglot_dialect(e: Engine) -> Option<polyglot_sql::DialectType> {
-    match e {
-        Engine::Impala | Engine::Netezza | Engine::Iris => None,
-        _ => Some(engines::profile(e).base),
-    }
+    let profile = engines::profile(e);
+    (!profile.stand_in).then_some(profile.base)
 }
 
 /// The plan of `Preserving` mode through `route`.
