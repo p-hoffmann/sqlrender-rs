@@ -96,7 +96,7 @@ impl Translator<'_> {
                 position_after: None,
             }),
             this: s.clone(),
-            pattern: Expression::string(&format!("{pattern}{}", check.end)),
+            pattern: Expression::string(format!("{pattern}{}", check.end)),
             flags: None,
         }))
     }
