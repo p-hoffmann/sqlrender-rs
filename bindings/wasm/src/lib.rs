@@ -7,7 +7,7 @@
 //! are unit tested natively; only the exports need a JS host.
 
 use sqlrender_core::engine::{
-    views, Catalog, Column, Fallback, NType, NameScope, OutputNames, Table,
+    views, Catalog, CatalogRow, Fallback, NType, NameScope, OutputNames, RowCatalog,
 };
 use sqlrender_core::{
     Engine, Mode, Options as CoreOptions, ParamStyle, ParamType, TranslateError, TranslateOptions,
@@ -178,13 +178,19 @@ fn placeholders_field(obj: &JsValue) -> Result<BTreeMap<String, String>, Failure
     Ok(map)
 }
 
+/// The `FromStr` value `s` names, spelled exactly as its `Display` writes it.
+fn canonical<T: std::str::FromStr + std::fmt::Display>(s: &str) -> Option<T> {
+    s.parse::<T>().ok().filter(|v| v.to_string() == s)
+}
+
 fn param_style_field(obj: &JsValue) -> Result<ParamStyle, Failure> {
     match string_field(obj, "paramStyle")?.as_deref() {
-        None | Some("question") => Ok(ParamStyle::Question),
-        Some("dollar") => Ok(ParamStyle::Dollar),
-        Some(other) => Err(invalid(format!(
-            "option paramStyle must be \"question\" or \"dollar\", not \"{other}\""
-        ))),
+        None => Ok(ParamStyle::Question),
+        Some(s) => canonical(s).ok_or_else(|| {
+            invalid(format!(
+                "option paramStyle must be \"question\" or \"dollar\", not \"{s}\""
+            ))
+        }),
     }
 }
 
@@ -392,161 +398,14 @@ const BETWEEN_OPTION_NAMES: [&str; 7] = [
     "defaultSchema",
 ];
 
-/// The neutral type named `s`: `bool`, `int8` .. `int128`, `uint8` .. `uint128`, `decimal`,
-/// `decimal(p)`, `decimal(p,s)`, `float32`, `float64`, `text`, `text(n)`, `char(n)`, `date`,
-/// `time`, `timestamp`, `timestamp(n)`, `opaque(NAME)`.
-pub fn parse_ntype(s: &str) -> Option<NType> {
-    let t = s.trim();
-    let (name, args) = match t.split_once('(') {
-        Some((n, rest)) => (n.trim(), Some(rest.strip_suffix(')')?)),
-        None => (t, None),
-    };
-    let lower = name.to_ascii_lowercase();
-    let nums: Vec<u32> = match args {
-        Some(a) if lower != "opaque" => a
-            .split(',')
-            .map(|n| n.trim().parse::<u32>().ok())
-            .collect::<Option<_>>()?,
-        _ => Vec::new(),
-    };
-    let byte = |n: u32| u8::try_from(n).ok();
-    Some(match (lower.as_str(), args) {
-        ("bool", None) => NType::Bool,
-        ("date", None) => NType::Date,
-        ("time", None) => NType::Time,
-        ("float32", None) => NType::Float { bits: 32 },
-        ("float64", None) => NType::Float { bits: 64 },
-        ("opaque", Some(a)) if !a.trim().is_empty() => NType::Opaque(a.trim().to_string()),
-        ("timestamp", _) => match nums[..] {
-            [] => NType::Timestamp { frac_digits: 6 },
-            [n] => NType::Timestamp {
-                frac_digits: byte(n)?,
-            },
-            _ => return None,
-        },
-        ("decimal", _) => match nums[..] {
-            [] => NType::Decimal {
-                precision: None,
-                scale: None,
-            },
-            [p] => NType::Decimal {
-                precision: Some(byte(p)?),
-                scale: Some(0),
-            },
-            [p, sc] => NType::Decimal {
-                precision: Some(byte(p)?),
-                scale: Some(byte(sc)?),
-            },
-            _ => return None,
-        },
-        ("text", _) => match nums[..] {
-            [] => NType::Text {
-                max_units: None,
-                fixed: false,
-            },
-            [n] => NType::Text {
-                max_units: Some(n),
-                fixed: false,
-            },
-            _ => return None,
-        },
-        ("char", Some(_)) => match nums[..] {
-            [n] => NType::Text {
-                max_units: Some(n),
-                fixed: true,
-            },
-            _ => return None,
-        },
-        (n, None) => {
-            let (signed, bits) = match n.strip_prefix("uint") {
-                Some(b) => (false, b),
-                None => (true, n.strip_prefix("int")?),
-            };
-            match bits.parse::<u8>().ok()? {
-                bits @ (8 | 16 | 32 | 64 | 128) => NType::Int { bits, signed },
-                _ => return None,
-            }
-        }
-        _ => return None,
-    })
-}
-
-/// The name of `t`, as [`parse_ntype`] reads it.
-pub fn ntype_name(t: &NType) -> String {
-    match t {
-        NType::Bool => "bool".into(),
-        NType::Int { bits, signed } => format!("{}int{bits}", if *signed { "" } else { "u" }),
-        NType::Decimal {
-            precision: Some(p),
-            scale: Some(s),
-        } => format!("decimal({p},{s})"),
-        NType::Decimal { .. } => "decimal".into(),
-        NType::Float { bits } => format!("float{bits}"),
-        NType::Text {
-            max_units: Some(n),
-            fixed: true,
-        } => format!("char({n})"),
-        NType::Text {
-            max_units: Some(n), ..
-        } => format!("text({n})"),
-        NType::Text { .. } => "text".into(),
-        NType::Date => "date".into(),
-        NType::Time => "time".into(),
-        NType::Timestamp { frac_digits } => format!("timestamp({frac_digits})"),
-        NType::Opaque(name) => format!("opaque({name})"),
-    }
-}
-
 fn ntype_value(v: &JsValue, what: &str) -> Result<NType, Failure> {
     v.as_string()
-        .and_then(|s| parse_ntype(&s))
+        .and_then(|s| s.parse::<NType>().ok())
         .ok_or_else(|| invalid(format!("{what} must be a neutral type name such as \"int32\", \"decimal(10,2)\" or \"text(30)\"")))
 }
 
-/// The target's catalog an `Exact` translation reads: the `catalog` option's rows. A name
-/// matches exactly first, then ignoring case when that finds one spelling.
-pub struct RowsCatalog {
-    /// `(schema, table, column, target type, source type)`, in order.
-    pub rows: Vec<(String, String, String, String, Option<NType>)>,
-}
-
-impl RowsCatalog {
-    fn pick<'a>(names: impl Iterator<Item = &'a str>, wanted: &str) -> Option<&'a str> {
-        let names: Vec<&str> = names.collect();
-        names.iter().copied().find(|n| *n == wanted).or_else(|| {
-            let mut hits = names
-                .iter()
-                .copied()
-                .filter(|n| n.eq_ignore_ascii_case(wanted));
-            let first = hits.next()?;
-            hits.all(|h| h == first).then_some(first)
-        })
-    }
-}
-
-impl Catalog for RowsCatalog {
-    fn schema(&self, name: &str) -> Option<String> {
-        Self::pick(self.rows.iter().map(|r| r.0.as_str()), name).map(str::to_string)
-    }
-
-    fn table(&self, schema: &str, name: &str) -> Option<Table> {
-        let in_schema = || self.rows.iter().filter(|r| r.0 == schema);
-        let table = Self::pick(in_schema().map(|r| r.1.as_str()), name)?;
-        Some(Table {
-            name: table.to_string(),
-            columns: in_schema()
-                .filter(|r| r.1 == table)
-                .map(|r| Column {
-                    name: r.2.clone(),
-                    target_type: r.3.clone(),
-                    source_type: r.4.clone(),
-                })
-                .collect(),
-        })
-    }
-}
-
-fn catalog_field(obj: &JsValue) -> Result<Option<RowsCatalog>, Failure> {
+/// The target's catalog an `Exact` translation reads: the `catalog` option's rows.
+fn catalog_field(obj: &JsValue) -> Result<Option<RowCatalog>, Failure> {
     let Some(v) = field(obj, "catalog")? else {
         return Ok(None);
     };
@@ -570,25 +429,25 @@ fn catalog_field(obj: &JsValue) -> Result<Option<RowsCatalog>, Failure> {
             None => None,
             Some(t) => Some(ntype_value(&t, &format!("catalog[{i}].sourceType"))?),
         };
-        rows.push((
-            text("schema")?,
-            text("table")?,
-            text("column")?,
-            text("type")?,
-            source,
-        ));
+        rows.push(CatalogRow {
+            schema: text("schema")?,
+            table: text("table")?,
+            column: text("column")?,
+            target_type: text("type")?,
+            source_type: source,
+        });
     }
-    Ok(Some(RowsCatalog { rows }))
+    Ok(Some(RowCatalog::new(rows)))
 }
 
 fn mode_field(obj: &JsValue) -> Result<Mode, Failure> {
     match string_field(obj, "mode")?.as_deref() {
-        None | Some("compatible") => Ok(Mode::Compatible),
-        Some("preserving") => Ok(Mode::Preserving),
-        Some("exact") => Ok(Mode::Exact),
-        Some(other) => Err(invalid(format!(
-            "option mode must be \"compatible\", \"preserving\" or \"exact\", not \"{other}\""
-        ))),
+        None => Ok(Mode::Compatible),
+        Some(s) => canonical(s).ok_or_else(|| {
+            invalid(format!(
+                "option mode must be \"compatible\", \"preserving\" or \"exact\", not \"{s}\""
+            ))
+        }),
     }
 }
 
@@ -638,7 +497,12 @@ fn between_impl(
     let from = Engine::lookup(from)?;
     let to = Engine::lookup(to)?;
     check_depth(sql)?;
-    let mut opts = CoreOptions::compatible(base.to_core(session_id));
+    let mut core = base.to_core(session_id);
+    if mode == Mode::Exact && base.session_id.is_none() {
+        // Exact reads no SqlRender option and declines one that is set: no generated session id.
+        core.session_id = None;
+    }
+    let mut opts = CoreOptions::compatible(core);
     opts.mode = mode;
     opts.params = params;
     opts.fallback = fallback;
@@ -659,14 +523,6 @@ fn between_impl(
     Ok(sqlrender_core::translate_between(sql, from, to, &opts)?)
 }
 
-fn mode_name(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Compatible => "compatible",
-        Mode::Preserving => "preserving",
-        Mode::Exact => "exact",
-    }
-}
-
 /// The result object: `{ statements, terminated, binds, columns, mode, admits }`.
 fn translated_to_js(t: &Translated) -> JsValue {
     let obj = js_sys::Object::new();
@@ -684,7 +540,7 @@ fn translated_to_js(t: &Translated) -> JsValue {
     let admits = js_sys::Array::new();
     for rule in &t.admits.rules {
         let r = js_sys::Object::new();
-        set(&r, "type", JsValue::from_str(&ntype_name(&rule.ty)));
+        set(&r, "type", JsValue::from_str(&rule.ty.to_string()));
         set(&r, "used", JsValue::from_bool(rule.used));
         set(&r, "ascii", JsValue::from_bool(rule.ascii));
         set(
@@ -704,7 +560,7 @@ fn translated_to_js(t: &Translated) -> JsValue {
         t.columns
             .map_or(JsValue::NULL, |n| JsValue::from_f64(n as f64)),
     );
-    set(&obj, "mode", JsValue::from_str(mode_name(t.mode)));
+    set(&obj, "mode", JsValue::from_str(t.mode.name()));
     set(&obj, "admits", admits.into());
     obj.into()
 }
@@ -873,55 +729,6 @@ mod tests {
             ")".repeat(MAX_NESTING)
         ))
         .is_ok());
-    }
-
-    #[test]
-    fn neutral_type_names_round_trip() {
-        for name in [
-            "bool",
-            "int8",
-            "int32",
-            "uint16",
-            "int128",
-            "decimal",
-            "decimal(10,2)",
-            "float32",
-            "float64",
-            "text",
-            "text(30)",
-            "char(8)",
-            "date",
-            "time",
-            "timestamp(6)",
-            "opaque(OTHER)",
-        ] {
-            let t = parse_ntype(name).unwrap_or_else(|| panic!("{name}"));
-            assert_eq!(ntype_name(&t), name);
-        }
-        assert_eq!(parse_ntype("INT32"), parse_ntype("int32"));
-        for bad in [
-            "",
-            "int7",
-            "integer",
-            "decimal(1,2,3)",
-            "char",
-            "text(x)",
-            "opaque()",
-        ] {
-            assert_eq!(parse_ntype(bad), None, "{bad}");
-        }
-    }
-
-    #[test]
-    fn catalog_matches_names_exactly_then_ignoring_case() {
-        let row =
-            |s: &str, t: &str, c: &str| (s.into(), t.into(), c.into(), "INTEGER".into(), None);
-        let cat = RowsCatalog {
-            rows: vec![row("CDM", "PERSON", "A"), row("CDM", "PERSON", "B")],
-        };
-        assert_eq!(cat.schema("cdm").as_deref(), Some("CDM"));
-        assert_eq!(cat.table("CDM", "person").unwrap().columns.len(), 2);
-        assert!(cat.table("CDM", "visit").is_none());
     }
 
     #[test]

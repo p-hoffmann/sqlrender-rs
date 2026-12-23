@@ -1,14 +1,16 @@
 //! `sqlrender`: command-line front end for sqlrender-core.
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::builder::{PossibleValuesParser, TypedValueParser};
+use clap::{Parser, Subcommand};
 use sqlrender_core::engine::{
-    views, Catalog, Column, NType, NameScope, OutputNames, ParamStyle, Table, Translated,
+    views, Catalog, NType, NameScope, OutputNames, ParamStyle, RowCatalog, Translated,
 };
 use sqlrender_core::{
     render::render, translate_between, Engine, Mode, Options, TargetDialect, TranslateOptions,
 };
 use std::io::Read;
 use std::process::ExitCode;
+use std::str::FromStr;
 
 #[derive(Parser)]
 #[command(name = "sqlrender", version, about = "Render and translate OHDSI SQL")]
@@ -30,15 +32,20 @@ enum Command {
         /// How the source's meaning is kept: `compatible` is SqlRender's output byte for byte
         /// (OHDSI SQL input only), `preserving` maps verified constructs, `exact` also needs
         /// `--catalog` and runs only where the results are proven identical.
-        #[arg(long, value_enum, default_value = "compatible")]
-        mode: ModeArg,
+        #[arg(
+            long,
+            default_value = "compatible",
+            value_parser = PossibleValuesParser::new(["compatible", "preserving", "exact"])
+                .try_map(|s| s.parse::<Mode>())
+        )]
+        mode: Mode,
         /// The target's catalog (`--mode exact`): a TSV file, one column per line, no header:
         /// `schema<TAB>table<TAB>column<TAB>type[<TAB>source_type]`, where `source_type` is a
         /// neutral type such as `int32`, `decimal(10,2)`, `text(30)`, `timestamp(6)`.
         #[arg(long, value_name = "FILE.tsv")]
         catalog: Option<String>,
         /// Neutral type of the next positional parameter (`$1`, `?`); repeatable, in order.
-        #[arg(long = "param-type", value_name = "NTYPE", value_parser = parse_ntype)]
+        #[arg(long = "param-type", value_name = "NTYPE", value_parser = NType::from_str)]
         param_types: Vec<NType>,
         /// The name the source gives the target's catalog in three-part names
         /// (`alias.schema.table`), for `--mode exact`.
@@ -48,8 +55,13 @@ enum Command {
         #[arg(long)]
         default_schema: Option<String>,
         /// How parameters are written in the output.
-        #[arg(long, value_enum, default_value = "question")]
-        param_style: StyleArg,
+        #[arg(
+            long,
+            default_value = "question",
+            value_parser = PossibleValuesParser::new(["question", "dollar"])
+                .try_map(|s| s.parse::<ParamStyle>())
+        )]
+        param_style: ParamStyle,
         /// Schema for emulated temp tables.
         #[arg(long)]
         temp_emulation_schema: Option<String>,
@@ -67,19 +79,6 @@ enum Command {
         /// Input file; `-` or absent reads stdin.
         file: Option<String>,
     },
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum ModeArg {
-    Compatible,
-    Preserving,
-    Exact,
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-enum StyleArg {
-    Question,
-    Dollar,
 }
 
 /// A failure and the exit code it gets: 2 for a wrong invocation or input file, 1 for SQL that
@@ -111,169 +110,6 @@ impl From<String> for Output {
             stdout,
             stderr: None,
         }
-    }
-}
-
-/// A neutral type name: `bool`, `int8` .. `int128`, `uint8` .. `uint128`, `decimal`,
-/// `decimal(p)`, `decimal(p,s)`, `float32`, `float64`, `text`, `text(n)`, `char(n)`, `date`,
-/// `time`, `timestamp`, `timestamp(n)`, `opaque(NAME)`.
-fn parse_ntype(s: &str) -> Result<NType, String> {
-    let t = s.trim();
-    let bad = || {
-        format!(
-            "unknown type `{s}` (expected bool, int8..int128, uint8..uint128, decimal[(p[,s])], \
-             float32, float64, text[(n)], char(n), date, time, timestamp[(n)] or opaque(NAME))"
-        )
-    };
-    let (name, args) = match t.split_once('(') {
-        Some((n, rest)) => {
-            let rest = rest.strip_suffix(')').ok_or_else(bad)?;
-            (n.trim(), Some(rest))
-        }
-        None => (t, None),
-    };
-    let lower = name.to_ascii_lowercase();
-    let nums = |a: Option<&str>| -> Result<Vec<u32>, String> {
-        match a {
-            None => Ok(Vec::new()),
-            Some(a) => a
-                .split(',')
-                .map(|n| n.trim().parse::<u32>().map_err(|_| bad()))
-                .collect(),
-        }
-    };
-    let byte = |n: u32| u8::try_from(n).map_err(|_| bad());
-    Ok(match (lower.as_str(), args) {
-        ("bool", None) => NType::Bool,
-        ("date", None) => NType::Date,
-        ("time", None) => NType::Time,
-        ("float32", None) => NType::Float { bits: 32 },
-        ("float64", None) => NType::Float { bits: 64 },
-        ("opaque", Some(a)) if !a.trim().is_empty() => NType::Opaque(a.trim().to_string()),
-        ("timestamp", a) => match nums(a)?[..] {
-            [] => NType::Timestamp { frac_digits: 6 },
-            [n] => NType::Timestamp {
-                frac_digits: byte(n)?,
-            },
-            _ => return Err(bad()),
-        },
-        ("decimal", a) => match nums(a)?[..] {
-            [] => NType::Decimal {
-                precision: None,
-                scale: None,
-            },
-            [p] => NType::Decimal {
-                precision: Some(byte(p)?),
-                scale: Some(0),
-            },
-            [p, sc] => NType::Decimal {
-                precision: Some(byte(p)?),
-                scale: Some(byte(sc)?),
-            },
-            _ => return Err(bad()),
-        },
-        ("text", a) => match nums(a)?[..] {
-            [] => NType::Text {
-                max_units: None,
-                fixed: false,
-            },
-            [n] => NType::Text {
-                max_units: Some(n),
-                fixed: false,
-            },
-            _ => return Err(bad()),
-        },
-        ("char", Some(a)) => match nums(Some(a))?[..] {
-            [n] => NType::Text {
-                max_units: Some(n),
-                fixed: true,
-            },
-            _ => return Err(bad()),
-        },
-        (n, None) => {
-            let (signed, bits) = match n.strip_prefix("uint") {
-                Some(b) => (false, b),
-                None => (true, n.strip_prefix("int").ok_or_else(bad)?),
-            };
-            match bits.parse::<u8>() {
-                Ok(bits @ (8 | 16 | 32 | 64 | 128)) => NType::Int { bits, signed },
-                _ => return Err(bad()),
-            }
-        }
-        _ => return Err(bad()),
-    })
-}
-
-/// The rows of a catalog file; names match exactly first, then ignoring case when that finds
-/// one.
-struct TsvCatalog {
-    /// `(schema, table, column, target type, source type)`, in file order.
-    rows: Vec<(String, String, String, String, Option<NType>)>,
-}
-
-impl TsvCatalog {
-    fn parse(text: &str) -> Result<Self, String> {
-        let mut rows = Vec::new();
-        for (i, line) in text.lines().enumerate() {
-            if line.trim().is_empty() {
-                continue;
-            }
-            let f: Vec<&str> = line.split('\t').collect();
-            let n = i + 1;
-            if !(4..=5).contains(&f.len()) || f[..4].iter().any(|x| x.is_empty()) {
-                return Err(format!(
-                    "catalog line {n}: expected schema<TAB>table<TAB>column<TAB>type[<TAB>source_type], got {} field(s)",
-                    f.len()
-                ));
-            }
-            let source = match f.get(4).map(|x| x.trim()).filter(|x| !x.is_empty()) {
-                Some(t) => Some(parse_ntype(t).map_err(|e| format!("catalog line {n}: {e}"))?),
-                None => None,
-            };
-            rows.push((
-                f[0].to_string(),
-                f[1].to_string(),
-                f[2].to_string(),
-                f[3].trim().to_string(),
-                source,
-            ));
-        }
-        Ok(Self { rows })
-    }
-
-    /// The distinct values of `names`, as spelled first; the one `wanted` names.
-    fn pick<'a>(names: impl Iterator<Item = &'a str>, wanted: &str) -> Option<&'a str> {
-        let names: Vec<&str> = names.collect();
-        names.iter().copied().find(|n| *n == wanted).or_else(|| {
-            let mut hits = names
-                .iter()
-                .copied()
-                .filter(|n| n.eq_ignore_ascii_case(wanted));
-            let first = hits.next()?;
-            hits.all(|h| h == first).then_some(first)
-        })
-    }
-}
-
-impl Catalog for TsvCatalog {
-    fn schema(&self, name: &str) -> Option<String> {
-        Self::pick(self.rows.iter().map(|r| r.0.as_str()), name).map(str::to_string)
-    }
-
-    fn table(&self, schema: &str, name: &str) -> Option<Table> {
-        let in_schema = || self.rows.iter().filter(|r| r.0 == schema);
-        let table = Self::pick(in_schema().map(|r| r.1.as_str()), name)?;
-        Some(Table {
-            name: table.to_string(),
-            columns: in_schema()
-                .filter(|r| r.1 == table)
-                .map(|r| Column {
-                    name: r.2.clone(),
-                    target_type: r.3.clone(),
-                    source_type: r.4.clone(),
-                })
-                .collect(),
-        })
     }
 }
 
@@ -314,7 +150,7 @@ fn run(cli: Cli) -> Result<Output, Failure> {
             let from = Engine::lookup(&from).map_err(|e| usage(e.to_string()))?;
             // `--target` has always listed only SqlRender's dialects (HANA is not one).
             let to = match mode {
-                ModeArg::Compatible => TargetDialect::from_name(&to),
+                Mode::Compatible => TargetDialect::from_name(&to),
                 _ => Engine::lookup(&to),
             }
             .map_err(|e| e.to_string())?;
@@ -323,23 +159,16 @@ fn run(cli: Cli) -> Result<Output, Failure> {
                 Some(path) => {
                     let text = std::fs::read_to_string(path)
                         .map_err(|e| usage(format!("reading {path}: {e}")))?;
-                    Some(TsvCatalog::parse(&text).map_err(usage)?)
+                    Some(RowCatalog::from_tsv(&text).map_err(|e| usage(e.to_string()))?)
                 }
             };
             let sql = read_input(file.as_deref())?;
             let mut core = TranslateOptions::new();
             core.temp_emulation_schema = temp_emulation_schema;
             core.session_id = session_id;
-            core.param_style = match param_style {
-                StyleArg::Question => ParamStyle::Question,
-                StyleArg::Dollar => ParamStyle::Dollar,
-            };
+            core.param_style = param_style;
             let mut opts = Options::compatible(core);
-            opts.mode = match mode {
-                ModeArg::Compatible => Mode::Compatible,
-                ModeArg::Preserving => Mode::Preserving,
-                ModeArg::Exact => Mode::Exact,
-            };
+            opts.mode = mode;
             opts.params = param_types;
             opts.names = NameScope {
                 catalog_alias,
