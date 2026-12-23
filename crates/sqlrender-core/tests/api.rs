@@ -629,7 +629,11 @@ fn translate_from_routes_by_profile_table() {
     );
     assert_eq!(
         SourceDialect::DuckDb.targets(),
-        [TargetDialect::Hana, TargetDialect::PostgreSql]
+        [
+            TargetDialect::Hana,
+            TargetDialect::PostgreSql,
+            TargetDialect::SqlServer
+        ]
     );
     assert_eq!(SourceDialect::SqlServer.targets(), supported_dialects());
 }

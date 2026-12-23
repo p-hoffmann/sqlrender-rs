@@ -181,12 +181,16 @@ mod format {
                 native(Engine::PostgreSql, Engine::DuckDb),
                 native(Engine::Hana, Engine::PostgreSql),
                 native(Engine::PostgreSql, Engine::Hana),
+                native(Engine::DuckDb, Engine::SqlServer),
+                native(Engine::SqlServer, Engine::DuckDb),
             ]
         );
         assert_eq!(pairs()[0].name(), "duckdb>hana");
         assert_eq!(pairs()[1].name(), "hana>duckdb");
         assert_eq!(pairs()[2].name(), "duckdb>postgresql");
         assert_eq!(pairs()[5].name(), "postgresql>hana");
+        assert_eq!(pairs()[6].name(), "duckdb>sqlserver");
+        assert_eq!(pairs()[7].name(), "sqlserver>duckdb");
     }
 
     #[test]

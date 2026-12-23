@@ -1,5 +1,6 @@
 //! What each engine's SQL means, as data: one [`EngineSemantics`] per engine whose facts the
-//! probes pin ([`DUCKDB`], [`HANA`], [`POSTGRESQL`]). A pair's `Exact` rules are derived from the two entries;
+//! probes pin ([`DUCKDB`], [`HANA`], [`POSTGRESQL`], [`SQLSERVER`]). A pair's `Exact` rules are
+//! derived from the two entries;
 //! a fact no probe confirms is `Unverified`, and a construct that depends on it declines.
 //!
 //! Each entry's documentation names, for every fact, the probes (in
@@ -10,10 +11,12 @@
 mod duckdb;
 mod hana;
 mod postgresql;
+mod sqlserver;
 
 pub(crate) use duckdb::DUCKDB;
 pub(crate) use hana::HANA;
 pub(crate) use postgresql::POSTGRESQL;
+pub(crate) use sqlserver::SQLSERVER;
 
 use super::types::NType;
 use super::Engine;
@@ -727,7 +730,7 @@ mod tests {
 
     #[test]
     fn entries_are_consistent() {
-        for s in [&DUCKDB, &HANA, &POSTGRESQL] {
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER] {
             let mut ids = HashSet::new();
             let mut names = HashSet::new();
             for f in s.functions {
@@ -753,7 +756,7 @@ mod tests {
             }
         );
         assert_eq!(DUCKDB.engine, Engine::DuckDb);
-        for s in [&DUCKDB, &HANA, &POSTGRESQL] {
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER] {
             assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
             assert_eq!(
                 s.numeric.float_to_int,
@@ -764,7 +767,8 @@ mod tests {
         }
         assert_eq!(HANA.engine, Engine::Hana);
         assert_eq!(POSTGRESQL.engine, Engine::PostgreSql);
-        for s in [&DUCKDB, &HANA, &POSTGRESQL] {
+        assert_eq!(SQLSERVER.engine, Engine::SqlServer);
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER] {
             for name in s.types {
                 assert!(
                     !matches!((s.column_type)(name), NType::Opaque(_)),
@@ -936,5 +940,72 @@ mod tests {
             Some(NType::Float { bits: 64 })
         );
         assert_eq!(pg(&text, &NType::Date), None);
+    }
+
+    #[test]
+    fn sqlserver_column_types() {
+        let t = SQLSERVER.column_type;
+        let int = |bits| NType::Int { bits, signed: true };
+        assert_eq!(t("int"), int(32));
+        assert_eq!(t("smallint"), int(16));
+        assert_eq!(t("bigint"), int(64));
+        assert_eq!(
+            t("tinyint"),
+            NType::Int {
+                bits: 8,
+                signed: false
+            }
+        );
+        assert_eq!(t("float"), NType::Float { bits: 64 });
+        assert_eq!(t("FLOAT(24)"), NType::Float { bits: 32 });
+        assert_eq!(t("real"), NType::Float { bits: 32 });
+        assert_eq!(
+            t("decimal(10,2)"),
+            NType::Decimal {
+                precision: Some(10),
+                scale: Some(2)
+            }
+        );
+        assert_eq!(
+            t("DECIMAL"),
+            NType::Decimal {
+                precision: Some(18),
+                scale: Some(0)
+            }
+        );
+        let text = NType::Text {
+            max_units: None,
+            fixed: false,
+        };
+        assert_eq!(t("nvarchar(50)"), text);
+        assert_eq!(t("nvarchar(max)"), text);
+        assert_eq!(
+            t("nchar(3)"),
+            NType::Text {
+                max_units: Some(3),
+                fixed: true
+            }
+        );
+        // No BOOLEAN: a BIT is a number from 0 to 1, never compared or computed.
+        assert_eq!(t("BIT"), NType::Opaque("BIT".into()));
+        assert_eq!(t("date"), NType::Date);
+        assert_eq!(t("datetime2(6)"), NType::Timestamp { frac_digits: 6 });
+        assert_eq!(t("datetime2"), NType::Timestamp { frac_digits: 7 });
+        assert_eq!(t("datetime"), NType::Opaque("DATETIME".into()));
+        let ms = SQLSERVER.coerce;
+        let ts = NType::Timestamp { frac_digits: 6 };
+        assert_eq!(ms(&NType::Date, &ts), Some(ts));
+        assert_eq!(
+            ms(&int(32), &NType::Float { bits: 64 }),
+            Some(NType::Float { bits: 64 })
+        );
+        assert_eq!(ms(&int(64), &NType::Float { bits: 64 }), None);
+        let real = NType::Float { bits: 32 };
+        assert_eq!(ms(&real, &real), None);
+        assert_eq!(ms(&text, &NType::Date), None);
+        assert_eq!(SQLSERVER.text.equality, TextEquality::CaseInsensitive);
+        assert_eq!(SQLSERVER.numeric.int_div, IntDivision::Truncating);
+        assert!(SQLSERVER.nulls.asc_first && !SQLSERVER.nulls.desc_first);
+        assert!(!SQLSERVER.nulls.nulls_clause);
     }
 }

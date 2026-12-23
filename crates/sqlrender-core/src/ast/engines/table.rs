@@ -5,7 +5,7 @@ use super::TargetSide;
 use super::{EngineProfile, ExactTo, Protect, SourceSide, Split, Targets};
 #[cfg(feature = "sqlrender")]
 use crate::ast::profile as side;
-use crate::engine::semantics::{DUCKDB, HANA, POSTGRESQL};
+use crate::engine::semantics::{DUCKDB, HANA, POSTGRESQL, SQLSERVER};
 use crate::engine::{views, Engine, Mode, OutputNames};
 use crate::error::TranslateError;
 use polyglot_sql::DialectType;
@@ -26,10 +26,11 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::Whole,
             protect: Protect::None,
             preserving_to: Targets::None,
-            // trex reads HANA through its scan, and its result by position. PostgreSQL is
-            // proven by the probes of pair duckdb>postgresql (`fixtures/probes`): each engine
-            // reads its own tables of the same names, the result named as written. Its writer
-            // is polyglot's PostgreSQL dialect, built with the `sqlrender` feature only.
+            // trex reads HANA through its scan, and its result by position. PostgreSQL and SQL
+            // Server are proven by the probes of pairs duckdb>postgresql and duckdb>sqlserver
+            // (`fixtures/probes`): each engine reads its own tables of the same names, the
+            // result named as written. Their writers are polyglot's PostgreSQL and T-SQL
+            // dialects, built with the `sqlrender` feature only.
             exact_to: &[
                 ExactTo {
                     to: Engine::Hana,
@@ -39,6 +40,12 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
                 #[cfg(feature = "sqlrender")]
                 ExactTo {
                     to: Engine::PostgreSql,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::SqlServer,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
                 },
@@ -96,7 +103,8 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         base: DialectType::TSQL,
         #[cfg(feature = "sqlrender")]
         target: Some(&side::SQLSERVER),
-        // OHDSI SQL in Compatible mode; plain T-SQL in the other modes.
+        // OHDSI SQL in Compatible mode (the default: the first route found); plain T-SQL in
+        // the other modes.
         source: Some(SourceSide {
             reader: "tsql",
             compatible_reader: Some("ohdsi"),
@@ -104,10 +112,20 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::SqlRender,
             protect: Protect::OhdsiText,
             preserving_to: Targets::None,
-            exact_to: &[],
+            // Proven by the probes of pair sqlserver>duckdb (`fixtures/probes`): each engine
+            // reads its own tables of the same names, the result named as written. Its reader
+            // is polyglot's T-SQL dialect, built with the `sqlrender` feature only.
+            exact_to: &[
+                #[cfg(feature = "sqlrender")]
+                ExactTo {
+                    to: Engine::DuckDb,
+                    view: views::NATIVE.name,
+                    output: OutputNames::AsWritten,
+                },
+            ],
             no_route: None,
         }),
-        semantics: None,
+        semantics: Some(&SQLSERVER),
     },
     EngineProfile {
         engine: Engine::Sqlite,
@@ -548,6 +566,17 @@ mod tests {
                 "oracle"
             )
         );
+        // SQL Server to DuckDB and back is Exact where polyglot's T-SQL dialect is built; SQL
+        // Server's default stays Compatible (OHDSI SQL).
+        #[cfg(feature = "sqlrender")]
+        {
+            assert_eq!(route(E::DuckDb, E::SqlServer, None), Ok(Route::Exact));
+            assert_eq!(
+                route(E::SqlServer, E::DuckDb, Some(Mode::Exact)),
+                Ok(Route::Exact)
+            );
+            assert!(route(E::SqlServer, E::PostgreSql, Some(Mode::Exact)).is_err());
+        }
         assert_eq!(route(E::DuckDb, E::Hana, None), Ok(Route::Exact));
         assert_eq!(
             route(E::DuckDb, E::Hana, Some(Mode::Exact)),

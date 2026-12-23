@@ -41,5 +41,18 @@ to = "hana"
 mode = "exact"
 topology = "native"
 
+[[pair]]
+from = "duckdb"
+to = "sqlserver"
+mode = "exact"
+topology = "native"
+
+[[pair]]
+from = "sqlserver"
+to = "duckdb"
+mode = "exact"
+topology = "native"
+
 [skip_tables]
 postgresql = ["types"]
+sqlserver = ["types"]
