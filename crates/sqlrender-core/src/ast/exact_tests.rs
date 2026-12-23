@@ -743,6 +743,27 @@ mod gaps {
         }
     }
 
+    /// T-SQL's `VARCHAR` without a length is `VARCHAR(30)` in a `CAST`, in the code page: to SQL
+    /// Server the pair's spelling writes unbounded text, a text parameter's and an integer's
+    /// cast to text, as `NVARCHAR(MAX)`.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_sqlserver_text_casts() {
+        let mut opts = options(ParamStyle::Question);
+        opts.params = vec![NType::Text {
+            max_units: None,
+            fixed: false,
+        }];
+        let sql = "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events WHERE $1 IS NOT NULL";
+        let t = super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::SqlServer), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        assert_eq!(t.binds, [0]);
+        let out = &t.statements[0];
+        assert!(out.contains("CAST(? AS NVARCHAR(MAX))"), "{out}");
+        assert!(out.contains("AS NVARCHAR(MAX)) AS"), "{out}");
+        assert!(!out.contains("AS VARCHAR)"), "{out}");
+    }
+
     /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
     /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
     /// no fact verifies (to DuckDB as to HANA).

@@ -13,7 +13,8 @@ use polyglot_sql::{Dialect, Expression};
 /// other pair through the target dialect's transform; to PostgreSQL, which has no `year`,
 /// `month` or `day`, each written `EXTRACT(… FROM d)` first ([`date_parts_extracted`]); to
 /// HANA from another source, each `CAST` to a common type HANA's writer takes only in HANA's
-/// own spelling written so first ([`hana_casts`]).
+/// own spelling written so first ([`hana_casts`]); to SQL Server, each `CAST` to unbounded text
+/// written `NVARCHAR(MAX)` first ([`sqlserver_casts`]).
 pub(crate) fn normalise_pair(
     e: Expression,
     from: Engine,
@@ -25,6 +26,9 @@ pub(crate) fn normalise_pair(
             Dialect::get(engines::profile(to).base).transform(date_parts_extracted(e)?)
         }
         (_, Engine::Hana) => Dialect::get(engines::profile(to).base).transform(hana_casts(e)?),
+        (_, Engine::SqlServer) => {
+            Dialect::get(engines::profile(to).base).transform(sqlserver_casts(e)?)
+        }
         _ => Dialect::get(engines::profile(to).base).transform(e),
     }
 }
@@ -56,6 +60,33 @@ fn hana_casts(e: Expression) -> polyglot_sql::Result<Expression> {
                 };
                 if let Some(to) = to {
                     c.to = to;
+                }
+                c.double_colon_syntax = false;
+                Expression::Cast(c)
+            }
+            other => other,
+        })
+    })
+}
+
+/// `e` with each `CAST` to unbounded text written `NVARCHAR(MAX)`: T-SQL's `VARCHAR` without a
+/// length is `VARCHAR(30)` in a `CAST` (longer text cut short) and holds the code page's
+/// characters only, where the source's text is any text of any length (a text parameter, an
+/// integer as text; `ParamSyntax::text_cast`). The walker has judged each cast by the pair's
+/// rules; this only spells the type.
+fn sqlserver_casts(e: Expression) -> polyglot_sql::Result<Expression> {
+    transform_all(e, &|node| {
+        Ok(match node {
+            Expression::Cast(mut c) => {
+                if matches!(
+                    c.to,
+                    DataType::VarChar { length: None, .. }
+                        | DataType::String { length: None }
+                        | DataType::Text
+                ) {
+                    c.to = DataType::Custom {
+                        name: "NVARCHAR(MAX)".to_string(),
+                    };
                 }
                 c.double_colon_syntax = false;
                 Expression::Cast(c)
