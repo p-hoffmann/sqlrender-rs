@@ -26,15 +26,17 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             split: Split::Whole,
             protect: Protect::None,
             preserving_to: Targets::None,
-            // trex reads HANA through its scan, and its result by position. Proven by the
-            // probes of pair duckdb>postgresql (`fixtures/probes`): each engine reads its own
-            // tables of the same names, the result named as written.
+            // trex reads HANA through its scan, and its result by position. PostgreSQL is
+            // proven by the probes of pair duckdb>postgresql (`fixtures/probes`): each engine
+            // reads its own tables of the same names, the result named as written. Its writer
+            // is polyglot's PostgreSQL dialect, built with the `sqlrender` feature only.
             exact_to: &[
                 ExactTo {
                     to: Engine::Hana,
                     view: views::TREX_HANA_SCAN.name,
                     output: OutputNames::Positional,
                 },
+                #[cfg(feature = "sqlrender")]
                 ExactTo {
                     to: Engine::PostgreSql,
                     view: views::NATIVE.name,
@@ -62,18 +64,22 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             preserving_to: Targets::None,
             // Proven by the probes of pairs postgresql>duckdb and postgresql>hana
             // (`fixtures/probes`): each engine reads its own tables of the same names, the
-            // result named as written.
+            // result named as written. Its reader is polyglot's PostgreSQL dialect, built with
+            // the `sqlrender` feature only.
             exact_to: &[
+                #[cfg(feature = "sqlrender")]
                 ExactTo {
                     to: Engine::DuckDb,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
                 },
+                #[cfg(feature = "sqlrender")]
                 ExactTo {
                     to: Engine::TrexDb,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
                 },
+                #[cfg(feature = "sqlrender")]
                 ExactTo {
                     to: Engine::Hana,
                     view: views::NATIVE.name,
@@ -213,7 +219,8 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
             preserving_to: Targets::Only(&[Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]),
             // Proven by the probes of pairs hana>duckdb and hana>postgresql
             // (`fixtures/probes`): each engine reads its own tables of the same names, the
-            // result named as written.
+            // result named as written. PostgreSQL's writer is built with the `sqlrender`
+            // feature only.
             exact_to: &[
                 ExactTo {
                     to: Engine::DuckDb,
@@ -225,6 +232,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
                 },
+                #[cfg(feature = "sqlrender")]
                 ExactTo {
                     to: Engine::PostgreSql,
                     view: views::NATIVE.name,
@@ -512,12 +520,15 @@ mod tests {
         for to in [E::DuckDb, E::TrexDb] {
             assert_eq!(route(E::Hana, to, Some(Mode::Exact)), Ok(Route::Exact));
         }
+        // The pairs among DuckDB, HANA and PostgreSQL are Exact (PostgreSQL has no other
+        // route: it is not a `translate_from` source), where polyglot's PostgreSQL dialect is
+        // built.
+        #[cfg(feature = "sqlrender")]
         assert_eq!(
             route(E::Hana, E::PostgreSql, Some(Mode::Exact)),
             Ok(Route::Exact)
         );
-        // The pairs among DuckDB, HANA and PostgreSQL are Exact (PostgreSQL has no other
-        // route: it is not a `translate_from` source).
+        #[cfg(feature = "sqlrender")]
         for (from, to) in [
             (E::DuckDb, E::PostgreSql),
             (E::PostgreSql, E::DuckDb),

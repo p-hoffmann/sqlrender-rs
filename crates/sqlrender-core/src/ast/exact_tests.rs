@@ -471,7 +471,9 @@ mod gaps {
     /// Integers the source divides as `DOUBLE`s and the target truncates (DuckDB →
     /// PostgreSQL, `Rewrite::CastDst`) are divided as `DOUBLE`s on the target: the walker casts
     /// both operands (DuckDB → HANA had them cast by the pair's spelling). Between engines that
-    /// divide alike (DuckDB → DuckDB) nothing is cast.
+    /// divide alike (DuckDB → DuckDB) nothing is cast. PostgreSQL's spelling of the type
+    /// (`DOUBLE PRECISION`) is its polyglot dialect's, built with the `sqlrender` feature only
+    /// (without it there is no PostgreSQL pair: `exact_to`).
     #[test]
     fn gap_division_casts() {
         let opts = options(ParamStyle::Dollar);
@@ -482,12 +484,15 @@ mod gaps {
                 .statements
                 .remove(0)
         };
-        let cast = walk(Engine::DuckDb, Engine::PostgreSql);
-        assert!(
-            cast.contains("CAST(")
-                && cast.contains("AS DOUBLE PRECISION) / CAST(2 AS DOUBLE PRECISION)"),
-            "{cast}"
-        );
+        #[cfg(feature = "sqlrender")]
+        {
+            let cast = walk(Engine::DuckDb, Engine::PostgreSql);
+            assert!(
+                cast.contains("CAST(")
+                    && cast.contains("AS DOUBLE PRECISION) / CAST(2 AS DOUBLE PRECISION)"),
+                "{cast}"
+            );
+        }
         let plain = walk(Engine::DuckDb, Engine::DuckDb);
         assert!(!plain.contains("CAST("), "{plain}");
     }
