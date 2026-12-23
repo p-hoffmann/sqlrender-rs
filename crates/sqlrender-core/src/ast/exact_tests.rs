@@ -76,6 +76,57 @@ mod pair_rules {
         assert_eq!(average(&of(Engine::DuckDb, Engine::Hana), &tinyint()), None);
     }
 
+    /// The walker keeps a regular expression match as the source writes it, which only a pair
+    /// polyglot spells (`ExactTo::regex`) may: every proven pair whose rules agree on a
+    /// portable pattern has the flag (so a pair given a flavour that agrees cannot reach a
+    /// target that reads the call otherwise), and the pairs that have it are the ones
+    /// polyglot's `normalize_pair` rewrites.
+    #[test]
+    fn regex_pairs_follow_the_table() {
+        use crate::ast::engines;
+        let mut spelled = Vec::new();
+        for from in [
+            Engine::DuckDb,
+            Engine::PostgreSql,
+            Engine::SqlServer,
+            Engine::Oracle,
+            Engine::Hana,
+        ] {
+            let Some(side) = engines::source_side(from) else {
+                continue;
+            };
+            for exact in side.exact_to {
+                let view = if exact.view == views::NATIVE.name {
+                    &views::NATIVE
+                } else {
+                    &views::TREX_HANA_SCAN
+                };
+                let Some(rules) = pair(from, exact.to, view) else {
+                    continue;
+                };
+                let agrees = [false, true]
+                    .into_iter()
+                    .any(|ci| rules.regex("diab", ci).agrees());
+                assert!(
+                    !agrees || exact.regex,
+                    "{from:?} to {:?}: the rules agree on a pattern, but the pair has no spelling",
+                    exact.to
+                );
+                if exact.regex {
+                    spelled.push((from, exact.to));
+                }
+            }
+        }
+        assert_eq!(
+            spelled,
+            [
+                (Engine::DuckDb, Engine::Hana),
+                (Engine::Hana, Engine::DuckDb),
+                (Engine::Hana, Engine::TrexDb),
+            ]
+        );
+    }
+
     /// The checked constructs follow the facts: DuckDB → HANA checks on HANA (`\z`,
     /// `LIKE_REGEXPR`, a cast of `'x…'` that fails); HANA → DuckDB has no such failure on
     /// record for DuckDB, so none is checked there.

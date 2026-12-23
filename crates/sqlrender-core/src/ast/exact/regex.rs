@@ -8,6 +8,7 @@
 use super::build::predicate;
 use super::scope::{Clause, Scope};
 use super::Result;
+use crate::ast::engines;
 use crate::engine::semantics::FnId;
 use crate::engine::types::Operand;
 use polyglot_sql::expressions::{Function, Literal, RegexpFunc};
@@ -108,6 +109,21 @@ impl Scope<'_, '_> {
         if !portable || target.is_none() {
             return self.tr.decline(format_args!(
                 "{name} pattern other than a literal of the portable subset"
+            ));
+        }
+        // The node is kept as the source writes it, so the pair must have a spelling of it
+        // (`ExactTo::regex`): a pair that reads the same pattern alike but has none declines,
+        // where the source's call or predicate would reach a target that reads it otherwise.
+        // The same dialect writes its own.
+        let plan = self.tr.plan;
+        let spelled = plan.from.base == plan.to.base
+            || engines::source_side(plan.engines.0)
+                .and_then(|side| side.exact(plan.engines.1))
+                .is_some_and(|exact| exact.regex);
+        if !spelled {
+            return self.tr.decline(format_args!(
+                "{name} (no verified {} spelling of a regular expression match)",
+                self.tr.to_name()
             ));
         }
         Ok(())

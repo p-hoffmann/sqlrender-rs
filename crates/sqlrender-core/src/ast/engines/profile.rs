@@ -69,6 +69,10 @@ pub(crate) struct ExactTo {
     pub view: &'static str,
     /// How the result's columns are named.
     pub output: OutputNames,
+    /// Whether polyglot's `normalize_pair` spells the pair's regular expression match (the
+    /// source's call or predicate as the target's, `regexp_matches` and `LIKE_REGEXPR`): a
+    /// match the walker keeps as the source writes it is only translated where it does.
+    pub regex: bool,
 }
 
 impl SourceSide {
