@@ -15,10 +15,10 @@
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
-    Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame, FunctionFact,
-    Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric, Overflow,
-    ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero, Temporal,
-    TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
+    DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame,
+    FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric,
+    Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero,
+    Temporal, TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
 };
 use crate::engine::types::NType;
 use crate::engine::Engine;
@@ -67,7 +67,9 @@ use crate::engine::Engine;
 ///   (`expr.rs` `E::Sum`, `sum-int-type`, `sum-bigint`); `avg` of integers of at most 32 bits the `DOUBLE`
 ///   sum over the `DOUBLE` count (`expr.rs` `E::Avg`, `avg-int`; wider ones are averaged in
 ///   `long double`); a `DECIMAL` read through trex's scan correctly rounded to `DOUBLE`
-///   (`mod.rs` "Errors", `decimal-as-double`).
+///   (`mod.rs` "Errors", `decimal-as-double`); `/` by zero `NULL` (`int-division-by-zero`:
+///   pair duckdb>postgresql returned DuckDB's rows where PostgreSQL raised [22012] division by
+///   zero).
 /// - `temporal`: `current_date` in the session's time zone (`current-date`); `date_trunc` of a
 ///   `DATE` a `TIMESTAMP` (`date-trunc-year`, `date-trunc-output`).
 /// - `regex`: RE2: a code point per `.` (`regexp-dot`), `$` at the end only
@@ -164,6 +166,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
         },
         avg_int: AvgRule::DoubleOfSumOverCount { max_bits: 32 },
         decimal_to_float: Rounding::Correct,
+        div_by_zero: DivByZero::Null,
     },
     temporal: Temporal {
         current_zone: Zone::Session,

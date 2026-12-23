@@ -633,4 +633,22 @@ mod gaps {
         super::super::translate(diff, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
             .unwrap_or_else(|e| panic!("{diff}: {e:?}"));
     }
+
+    /// `/` by zero is `NULL` on DuckDB and an error on PostgreSQL (`Numeric::div_by_zero`):
+    /// DuckDB → PostgreSQL declines `/` by other than a positive integer literal (the target
+    /// would fail where the source returns a value); DuckDB → DuckDB translates it.
+    #[test]
+    fn gap_division_by_zero() {
+        let opts = options(ParamStyle::Dollar);
+        let sql = "SELECT year_of_birth / year_of_birth AS q FROM cdm.person";
+        declined(Engine::DuckDb, Engine::PostgreSql, sql, "zero divisor");
+        declined(
+            Engine::DuckDb,
+            Engine::PostgreSql,
+            "SELECT year_of_birth / 0 AS q FROM cdm.person",
+            "zero divisor",
+        );
+        super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
 }

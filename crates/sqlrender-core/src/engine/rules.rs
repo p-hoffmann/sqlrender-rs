@@ -18,8 +18,8 @@ use super::label::class;
 use super::overrides::{for_pair, OverrideConstruct, OverrideRule, PairOverride};
 use super::regex;
 use super::semantics::{
-    AliasRule, AvgRule, CaseMap, Edge, EngineSemantics, Escape, FnId, FnResult, FunctionFact,
-    IntDivision, RegexCi, Rounding, TextEquality, TextOrder,
+    AliasRule, AvgRule, CaseMap, DivByZero, Edge, EngineSemantics, Escape, FnId, FnResult,
+    FunctionFact, IntDivision, RegexCi, Rounding, TextEquality, TextOrder,
 };
 use super::types::{NType, Operand, Typed, View};
 use super::Engine;
@@ -637,6 +637,9 @@ impl Pair {
                         self.from.display
                     ));
                 }
+                if !b_positive_int_literal && !self.zero_divisor_alike() {
+                    return declines(self.zero_divisor_message());
+                }
                 if !is_int(&s) {
                     return Verdict::Agrees;
                 }
@@ -1123,6 +1126,30 @@ impl Pair {
              be {} on {f}, {} on {t})",
             zero_name(self.from.numeric.signed_zero),
             zero_name(self.to.numeric.signed_zero)
+        )
+    }
+
+    /// Whether `/` by zero gives what the source gives, or the source raises an error (the
+    /// error policy: then any target result is admitted): a target that raises where the
+    /// source returns a value (`NULL`) is not an equal result.
+    fn zero_divisor_alike(&self) -> bool {
+        let (f, t) = (self.from.numeric.div_by_zero, self.to.numeric.div_by_zero);
+        f == DivByZero::Error || (f == t && f != DivByZero::Unverified)
+    }
+
+    /// The message of `/` whose zero divisor the engines treat differently.
+    fn zero_divisor_message(&self) -> String {
+        let name = |d: DivByZero| match d {
+            DivByZero::Null => "NULL",
+            DivByZero::Error => "an error",
+            DivByZero::Unverified => "an unverified result",
+        };
+        let (f, t) = (self.from.display, self.to.display);
+        format!(
+            "{f} / by other than a positive integer literal (a zero divisor gives {} on {f}, {} \
+             on {t})",
+            name(self.from.numeric.div_by_zero),
+            name(self.to.numeric.div_by_zero)
         )
     }
 

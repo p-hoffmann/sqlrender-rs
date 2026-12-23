@@ -1454,7 +1454,7 @@ impl Scope<'_, '_> {
 /// rule says (`Pair::arithmetic`): a quotient the target computes once both operands are cast
 /// (`Rewrite::CastDst`, written by the walker), or as written, of the type the
 /// source's integer division gives; else the message declining it (the legacy text where the
-/// zero's sign is what differs).
+/// zero's sign differs, the rule's where it does not: a zero divisor, say).
 pub(super) fn quotient(
     pair: &Pair,
     l: &Operand,
@@ -1472,7 +1472,12 @@ pub(super) fn quotient(
                 .ok_or_else(|| pair.divide_message()),
             _ => Err(pair.divide_message()),
         },
-        Verdict::Declines(m) if int(l) && positive => Err(m.into_owned()),
+        Verdict::Declines(m)
+            if (int(l) && positive)
+                || pair.from.numeric.signed_zero == pair.to.numeric.signed_zero =>
+        {
+            Err(m.into_owned())
+        }
         _ => Err(pair.divide_message()),
     }
 }

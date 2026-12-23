@@ -76,6 +76,7 @@
 "window-sum-decimal" = { declines = "DuckDB sum of Decimal" }
 "window-count-distinct" = { declines = "DuckDB count(DISTINCT …) OVER (…)" }
 "window-ntile" = { declines = "DuckDB window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"int-division-by-zero" = { declines = "DuckDB / by other than a positive integer literal (a zero divisor gives NULL on DuckDB, an error on PostgreSQL)" }
 "decimal-times-integer" = { declines = "DuckDB arithmetic on Decimal and Int(Narrow)" }
 "decimal-division" = { declines = "DuckDB / of Decimal" }
 "concat-over-5000" = { declines = "DuckDB concat expression (no verified PostgreSQL mapping)" }
@@ -110,6 +111,8 @@
 "timestamp-cast-date-diff" = { declines = "DuckDB function DateDiff of [Date, Date] (no verified mapping)" }
 "boolean-min-max" = { declines = "DuckDB min of Boolean" }
 "signed-zero-negate" = { declines = "DuckDB unary - of Double" }
+"signed-zero-divide" = { declines = "DuckDB / by other than a positive integer literal (a zero divisor gives NULL on DuckDB, an error on PostgreSQL)" }
+"signed-zero-integer-divide" = { declines = "DuckDB / by other than a positive integer literal (a zero divisor gives NULL on DuckDB, an error on PostgreSQL)" }
 "regexp-literal" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
 "regexp-literal-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
 "regexp-option-c" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
@@ -314,7 +317,6 @@
 "cast-integer-to-tinyint-range" = { declines = "DuckDB CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)" }
 
 [target-error]
-"int-division-by-zero" = { error = "[22012] division by zero" }
 
 [not-admitted]
 ids = [

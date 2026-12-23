@@ -6,17 +6,18 @@
 //!   is not a code point order; `COLLATE "C"` orders by bytes, which in UTF-8 is by code point
 //!   (DuckDB's order). Equality is binary under the default (deterministic) collation.
 //! - `NULL`s sort last ascending, first descending (as the largest value).
-//! - `/` of two integers truncates; `sum` of `SMALLINT` or `INTEGER` is a `BIGINT` (of a
-//!   `BIGINT` a `NUMERIC`); `avg` of integers is a `NUMERIC`; `EXTRACT` gives a `NUMERIC`.
+//! - `/` of two integers truncates, `/` by zero is an error; `sum` of `SMALLINT` or `INTEGER`
+//!   is a `BIGINT` (of a `BIGINT` a `NUMERIC`); `avg` of integers is a `NUMERIC`; `EXTRACT`
+//!   gives a `NUMERIC`.
 //! - Parameters are `$n` only; an unquoted name is folded to lower case.
 //! - `min` and `max` take no `BOOLEAN` (`bool_and`, `bool_or` are not mapped).
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
-    Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame, FunctionFact,
-    Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric, Overflow,
-    ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero, Temporal,
-    TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
+    DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame,
+    FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric,
+    Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero,
+    Temporal, TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
 };
 use crate::engine::types::NType;
 use crate::engine::Engine;
@@ -153,6 +154,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         },
         avg_int: AvgRule::Decimal,
         decimal_to_float: Rounding::Correct,
+        div_by_zero: DivByZero::Error,
     },
     temporal: Temporal {
         current_zone: Zone::Session,

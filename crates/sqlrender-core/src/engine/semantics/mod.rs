@@ -250,6 +250,8 @@ pub struct Numeric {
     pub avg_int: AvgRule,
     /// A decimal converted to a float.
     pub decimal_to_float: Rounding,
+    /// `/` by zero.
+    pub div_by_zero: DivByZero,
 }
 
 /// `/` of two integers.
@@ -272,6 +274,17 @@ pub enum SignedZero {
     Preserved,
     /// Every zero is 0.0.
     Normalized,
+}
+
+/// `/` by zero (of integers or floats).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DivByZero {
+    /// `NULL`.
+    Null,
+    /// An error.
+    Error,
+    /// Not verified.
+    Unverified,
 }
 
 /// An integer result past its type.

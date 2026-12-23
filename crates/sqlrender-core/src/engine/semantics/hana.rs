@@ -29,10 +29,10 @@
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
-    Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame, FunctionFact,
-    Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric, Overflow,
-    ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero, Temporal,
-    TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
+    DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame,
+    FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric,
+    Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero,
+    Temporal, TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
 };
 use crate::engine::types::{hana_column_type, NType};
 use crate::engine::Engine;
@@ -84,7 +84,8 @@ use crate::engine::Engine;
 ///   `BIGINT` too, failing beyond it
 ///   (`expr.rs` `E::Sum`); `avg` of integers unverified (written as a `DOUBLE` quotient,
 ///   `avg-int`); `CAST(DECIMAL AS DOUBLE)` not correctly rounded (`mod.rs` "Errors",
-///   `decimal-as-double`, `decimal-min-max`).
+///   `decimal-as-double`, `decimal-min-max`); `/` by zero unverified
+///   (`int-division-by-zero` declines on every pair with HANA, for the zero's sign).
 /// - `temporal`: `current_date` in the server's time zone (`current-date`; polyglot's
 ///   `normalization/duckdb_to_hana.rs`); `date_trunc` of a `DATE` written as a `DATE`
 ///   (`ADD_DAYS(d, 1 - DAYOFYEAR(d))`; `date-trunc-where`).
@@ -183,6 +184,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         },
         avg_int: AvgRule::Unverified,
         decimal_to_float: Rounding::NotCorrect,
+        div_by_zero: DivByZero::Unverified,
     },
     temporal: Temporal {
         current_zone: Zone::Server,
