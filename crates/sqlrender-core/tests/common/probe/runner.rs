@@ -848,7 +848,8 @@ fn compare(
 /// and is DuckDB's own conversion of the same `DOUBLE` (the translator's "Decimal output
 /// columns"). The result is kept as the `DOUBLE` of its decimal text, which [`conform`]
 /// compares as an exact number (the probes' decimals have fewer than 16 significant digits,
-/// which a `DOUBLE`'s shortest text keeps).
+/// which a `DOUBLE`'s shortest text keeps). An error names the column and the type, never a
+/// value of a row.
 ///
 /// [`conform`]: super::cells::conform
 fn outer_decimal_cast(
@@ -862,19 +863,26 @@ fn outer_decimal_cast(
             continue;
         }
         let sql = format!("SELECT CAST(CAST($1 AS DOUBLE) AS {ty})::VARCHAR");
+        let failed = |why: &str| format!("outer CAST of column {} to {ty}: {why}", i + 1);
         for row in &mut target.rows {
             let Some(Cell::Approx(x)) = row.get(i) else {
                 continue;
             };
-            let x: f64 = x.parse().map_err(|e| format!("{x}: {e}"))?;
+            let x: f64 = x
+                .parse()
+                .map_err(|_| failed("a value that is not a float"))?;
+            let binds = [Bound::Float(x)];
             let cast = from
-                .query(&sql, &[Bound::Float(x)])
-                .map_err(|e| format!("outer CAST to {ty}: {e}"))?;
+                .query(&sql, &binds)
+                .map_err(|e| failed(&withheld(e, &binds)))?;
             let text = match cast.rows.first().and_then(|r| r.first()) {
                 Some(Cell::Text(text)) => text.clone(),
-                other => return Err(format!("outer CAST to {ty}: {other:?}")),
+                Some(_) => return Err(failed("a value that is not text")),
+                None => return Err(failed("no row")),
             };
-            let value: f64 = text.parse().map_err(|e| format!("{text}: {e}"))?;
+            let value: f64 = text
+                .parse()
+                .map_err(|_| failed("a text that is not a float"))?;
             row[i] = Cell::Approx(float(value, false));
         }
     }
@@ -1031,6 +1039,10 @@ pub fn gate(
 /// [`gate`]; with `translation_only` (outcomes of [`run_pair`] without a target), a probe listed
 /// under `[target-error]` that agrees is accepted: its target error shows only on the target,
 /// which did not run (as the old offline check accepted `hana-error` probes).
+///
+/// `[target-error]` is accepted under trex's topology only, where the target's error is the
+/// value check Exact writes for trex's fallback; on a native pair an error of the target where
+/// the source returns rows is a wrong translation, so it fails and no entry may list one.
 pub fn gate_as(
     pair: &PairConfig,
     outcomes: &[(String, Outcome)],
@@ -1040,7 +1052,23 @@ pub fn gate_as(
     let file = expect_file(pair);
     let mut problems: Vec<String> = Vec::new();
     let listed: BTreeMap<&str, &str> = exp.listed().into_iter().collect();
+    let native = pair.topology == Topology::Native;
+    if native {
+        for id in exp.target_error.keys() {
+            problems.push(format!(
+                "{id}: {file} lists it under [target-error], which a native pair never accepts"
+            ));
+        }
+    }
     for (id, outcome) in outcomes {
+        if let (true, Outcome::TargetError(e)) = (native, outcome) {
+            problems.push(format!(
+                "FAILED {id}: {} raises an error the source does not: {}",
+                display(pair.to),
+                e.lines().next().unwrap_or_default()
+            ));
+            continue;
+        }
         if let Outcome::Fails(why) = outcome {
             problems.push(format!(
                 "FAILED {id}: {}",

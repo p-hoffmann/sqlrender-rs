@@ -1151,6 +1151,32 @@ mod matrix {
         assert_eq!(gate(&pair, &agrees, &unlisted), Ok(()));
     }
 
+    /// `[target-error]` is trex's only: on a native pair a target error fails, and an entry
+    /// under `[target-error]` is a problem even where nothing errs.
+    #[test]
+    fn native_gate_rejects_target_errors() {
+        let pair = pairs()
+            .into_iter()
+            .find(|p| p.name() == "duckdb>postgresql")
+            .expect("pair duckdb>postgresql in pairs.toml");
+        let listed = parse_expectations("[target-error]\n\"a\" = { error = \"[42\" }\n").unwrap();
+        let errs = vec![(
+            "a".to_string(),
+            Outcome::TargetError("[42883] no such function".to_string()),
+        )];
+        let err = gate(&pair, &errs, &listed).expect_err("a native target error");
+        assert!(err.contains("FAILED a"), "{err}");
+        assert!(err.contains("never accepts"), "{err}");
+        let unlisted = parse_expectations("").unwrap();
+        let err = gate(&pair, &errs, &unlisted).expect_err("an unlisted native target error");
+        assert!(err.contains("FAILED a"), "{err}");
+        let agrees = vec![("a".to_string(), Outcome::Agrees)];
+        let err =
+            gate_as(&pair, &agrees, &listed, true).expect_err("a native [target-error] entry");
+        assert!(err.contains("never accepts"), "{err}");
+        assert_eq!(gate(&pair, &agrees, &unlisted), Ok(()));
+    }
+
     /// The slot of `engine` in `engines`.
     fn slot(engines: &[(Engine, Option<Box<dyn Executor>>)], engine: Engine) -> usize {
         engines

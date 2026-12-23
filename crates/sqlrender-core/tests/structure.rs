@@ -25,6 +25,9 @@ fn walker_names_no_engine() {
                 "duckdb",
                 "postgres",
                 "tsql",
+                "oracle",
+                "sqlserver",
+                "mssql",
                 "dialecttype::",
                 // Engine-only spellings (not `alphanum`, `regexp_matches` or `tinyint`: the
                 // walker's own names and messages contain them).
@@ -43,6 +46,16 @@ fn walker_names_no_engine() {
                         line.trim()
                     ));
                 }
+            }
+            // A variant of the `Engine` enum (case kept: `crate::engine::` paths are the
+            // walker's own imports).
+            if line.contains("Engine::") {
+                found.push(format!(
+                    "{}:{}: Engine::: {}",
+                    path.display(),
+                    i + 1,
+                    line.trim()
+                ));
             }
         }
     }
