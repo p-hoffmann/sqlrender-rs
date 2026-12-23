@@ -43,9 +43,6 @@ pub(crate) struct SourceSide {
     /// The dialect that reads it in `Compatible` (SqlRender) mode: `Some("ohdsi")` for SQL
     /// Server (OHDSI SQL), `None` for every other engine.
     pub compatible_reader: Option<&'static str>,
-    /// The names `translate_from` knows the source by: `["sql server"]`, `["hana"]`,
-    /// `["duckdb"]`.
-    pub names: &'static [&'static str],
     /// How the input is split into statements.
     pub split: Split,
     /// What is protected from the reader before parsing. A source with something to protect

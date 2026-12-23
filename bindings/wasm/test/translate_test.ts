@@ -285,7 +285,7 @@ Deno.test("invalid options and sources are rejected", () => {
     // deno-lint-ignore no-explicit-any
     expectError(() => translateFrom("SELECT 1", "hana", "postgresql", options as any), "InvalidOption");
   }
-  const e = expectError(() => translateFrom("SELECT 1", "oracle" as never, "postgresql"), "UnknownDialect");
+  const e = expectError(() => translateFrom("SELECT 1", "mysql" as never, "postgresql"), "UnknownDialect");
   assert(e.message.length > 0, "message");
 });
 

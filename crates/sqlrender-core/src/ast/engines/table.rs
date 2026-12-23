@@ -28,7 +28,6 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         source: Some(SourceSide {
             reader: "duckdb",
             compatible_reader: None,
-            names: &["duckdb"],
             split: Split::Whole,
             protect: Protect::None,
             preserving_to: Targets::None,
@@ -80,13 +79,12 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         target: Some(&side::POSTGRESQL),
         #[cfg(not(feature = "engine-postgresql"))]
         source: None,
-        // Exact only: `translate_from` does not know it by name (`SourceDialect`'s list is
-        // fixed), and polyglot's Preserving route takes it as any other source.
+        // Exact only (`translate_from` declines it, naming the target), and polyglot's
+        // Preserving route takes it as any other source.
         #[cfg(feature = "engine-postgresql")]
         source: Some(SourceSide {
             reader: "postgresql",
             compatible_reader: None,
-            names: &["postgresql"],
             split: Split::Whole,
             protect: Protect::None,
             preserving_to: Targets::None,
@@ -136,7 +134,6 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         source: Some(SourceSide {
             reader: "tsql",
             compatible_reader: Some("ohdsi"),
-            names: &["sql server"],
             split: Split::SqlRender,
             protect: Protect::OhdsiText,
             preserving_to: Targets::None,
@@ -197,13 +194,12 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         target: Some(&side::ORACLE),
         #[cfg(not(feature = "engine-oracle"))]
         source: None,
-        // Exact only: `translate_from` does not know it by name (`SourceDialect`'s list is
-        // fixed), and no OHDSI reader reads it (OHDSI SQL is SQL Server's).
+        // Exact only (`translate_from` declines it, naming the target), and no OHDSI reader
+        // reads it (OHDSI SQL is SQL Server's).
         #[cfg(feature = "engine-oracle")]
         source: Some(SourceSide {
             reader: "oracle",
             compatible_reader: None,
-            names: &["oracle"],
             split: Split::Whole,
             protect: Protect::None,
             preserving_to: Targets::None,
@@ -303,7 +299,6 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
         source: Some(SourceSide {
             reader: "hana",
             compatible_reader: None,
-            names: &["hana"],
             split: Split::SqlRender,
             protect: Protect::HanaTokens,
             preserving_to: Targets::Only(&[Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]),
@@ -383,12 +378,39 @@ pub(crate) fn source_side(e: Engine) -> Option<&'static SourceSide> {
     profile(e).source.as_ref()
 }
 
-/// The engine and source side `translate_from` knows by `name` ([`SourceSide::names`], exact).
-pub(crate) fn source_named(name: &str) -> Option<(Engine, &'static SourceSide)> {
-    ENGINES.iter().find_map(|p| {
-        let side = p.source.as_ref()?;
-        side.names.contains(&name).then_some((p.engine, side))
-    })
+/// The engines `translate_from` reads, in the order its error lists them: the three it read
+/// first (OHDSI SQL, HANA, DuckDB), then the others with a source side. Each engine with a
+/// source side of its own is here (a test checks it); one built without its feature is not
+/// read.
+const SOURCES: [Engine; 5] = [
+    Engine::SqlServer,
+    Engine::Hana,
+    Engine::DuckDb,
+    Engine::PostgreSql,
+    Engine::Oracle,
+];
+
+/// The engine `translate_from` reads by `name` ([`Engine::lookup`]: any case, spaces around
+/// it ignored) and its source side: an engine of [`SOURCES`] with a source side of its own
+/// (PDW, Synapse and TrexDB share another engine's, and are no source). Another name is
+/// [`TranslateError::UnknownDialect`], listing the sources.
+pub(crate) fn source_named(name: &str) -> Result<(Engine, &'static SourceSide), TranslateError> {
+    let side =
+        |e: Engine| source_side(e).filter(|_| SOURCES.contains(&e) && profile(e).engine == e);
+    Engine::lookup(name)
+        .ok()
+        .and_then(|e| side(e).map(|side| (e, side)))
+        .ok_or_else(|| {
+            let valid: Vec<&str> = SOURCES
+                .into_iter()
+                .filter(|&e| side(e).is_some())
+                .map(|e| e.name())
+                .collect();
+            TranslateError::UnknownDialect(format!(
+                "{name} (valid source dialects: {})",
+                valid.join(", ")
+            ))
+        })
 }
 
 /// How one engine's SQL translates into another's.
@@ -432,26 +454,6 @@ pub(crate) fn route(from: Engine, to: Engine, mode: Option<Mode>) -> Result<Rout
 /// is not theirs.
 fn has_exact_pairs(from: Engine) -> bool {
     !matches!(from, Engine::Pdw | Engine::Synapse)
-}
-
-/// The targets of `from`'s `exact_to`, in order (none for an engine without a source side).
-#[cfg(feature = "sqlrender")]
-pub(crate) fn exact_targets(from: Engine) -> &'static [Engine] {
-    static TARGETS: std::sync::OnceLock<Vec<(Engine, Vec<Engine>)>> = std::sync::OnceLock::new();
-    TARGETS
-        .get_or_init(|| {
-            ENGINES
-                .iter()
-                .filter_map(|p| {
-                    let side = p.source.as_ref()?;
-                    Some((p.engine, side.exact_to.iter().map(|e| e.to).collect()))
-                })
-                .collect()
-        })
-        .iter()
-        .find(|(e, _)| *e == from)
-        .map(|(_, targets)| targets.as_slice())
-        .unwrap_or(&[])
 }
 
 /// The error for a pair without a route: [`TranslateError::Unsupported`] with the source
@@ -602,27 +604,55 @@ mod tests {
                 target: target.to_string(),
             })
         };
-        let sources: Vec<(Engine, &str)> = ENGINES
+        let sources: Vec<Engine> = ENGINES
             .iter()
-            .filter_map(|p| Some((p.engine, p.source.as_ref()?.names[0])))
+            .filter(|p| p.source.is_some())
+            .map(|p| p.engine)
             .collect();
-        let built: &[(Engine, &str)] = &[
+        let built: &[Engine] = &[
             #[cfg(feature = "engine-duckdb")]
-            (E::DuckDb, "duckdb"),
+            E::DuckDb,
             #[cfg(feature = "engine-postgresql")]
-            (E::PostgreSql, "postgresql"),
+            E::PostgreSql,
             #[cfg(feature = "engine-tsql")]
-            (E::SqlServer, "sql server"),
+            E::SqlServer,
             #[cfg(feature = "engine-oracle")]
-            (E::Oracle, "oracle"),
+            E::Oracle,
             #[cfg(feature = "engine-hana")]
-            (E::Hana, "hana"),
+            E::Hana,
         ];
         assert_eq!(sources, built);
-        for (e, name) in sources {
-            assert_eq!(source_named(name).map(|(found, _)| found), Some(e));
+        // `translate_from` reads each by its name, in any case.
+        for &e in &sources {
+            assert!(SOURCES.contains(&e), "{}", e.name());
+            for name in [
+                e.name().to_string(),
+                format!(" {} ", e.name().to_uppercase()),
+            ] {
+                assert_eq!(source_named(&name).map(|(found, _)| found), Ok(e), "{name}");
+            }
         }
-        assert!(source_named("mysql").is_none());
+        // Not an engine with a source side of its own.
+        for name in ["mysql", "pdw", "synapse", "trexdb", "sqlite"] {
+            assert!(
+                matches!(source_named(name), Err(TranslateError::UnknownDialect(_))),
+                "{name}"
+            );
+        }
+        #[cfg(all(
+            feature = "engine-duckdb",
+            feature = "engine-postgresql",
+            feature = "engine-tsql",
+            feature = "engine-oracle",
+            feature = "engine-hana"
+        ))]
+        assert_eq!(
+            source_named("mysql").map(|(found, _)| found),
+            Err(TranslateError::UnknownDialect(
+                "mysql (valid source dialects: sql server, hana, duckdb, postgresql, oracle)"
+                    .to_string()
+            ))
+        );
 
         #[cfg(any(feature = "engine-tsql", feature = "engine-hana"))]
         for &to in Engine::all() {

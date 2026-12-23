@@ -4,7 +4,7 @@
 #[cfg(feature = "sqlrender")]
 use crate::ast::pipeline::{self, Kept};
 #[cfg(feature = "sqlrender")]
-use crate::dialect::{SourceDialect, TargetDialect};
+use crate::dialect::TargetDialect;
 #[cfg(feature = "sqlrender")]
 use crate::engine::{Engine, Mode, Options};
 use crate::error::TranslateError;
@@ -33,16 +33,20 @@ pub fn translate(
 }
 
 #[cfg(feature = "sqlrender")]
-/// Translates `sql`, written in the dialect named `source` (see [`SourceDialect`]), into the
-/// dialect named `target` (SqlRender's names, see [`TargetDialect`]).
+/// Translates `sql`, written in the dialect of the engine named `source`, into the dialect
+/// named `target` (SqlRender's names, see [`TargetDialect`]).
 ///
-/// `"sql server"` is OHDSI SQL, translated exactly as [`translate`] does it. `"hana"` is SAP
-/// HANA SQL: statements are split and joined as [`translate`] does it, and each is read by the
-/// HANA dialect and written for the target without SqlRender's rules. A HANA construct without
-/// a verified translation for the target is [`TranslateError::Unsupported`]; it is never passed
-/// through. `"duckdb"` input is [`TranslateError::Unsupported`] here for `"hana"` and every
-/// known target: it translates to HANA only, through [`crate::translate_duckdb_to_hana()`]. An
-/// unknown target is [`TranslateError::UnknownDialect`], whatever the source.
+/// `source` is the [`Engine::name`] (any case) of an engine with a source side:
+/// `"sql server"`, `"hana"`, `"duckdb"`, `"postgresql"` or `"oracle"`; any other is
+/// [`TranslateError::UnknownDialect`], listing them. `"sql server"` is OHDSI SQL, translated
+/// exactly as [`translate`] does it. `"hana"` is SAP HANA SQL: statements are split and joined
+/// as [`translate`] does it, and each is read by the HANA dialect and written for the target
+/// without SqlRender's rules. A HANA construct without a verified translation for the target is
+/// [`TranslateError::Unsupported`]; it is never passed through. `"duckdb"`, `"postgresql"` and
+/// `"oracle"` input is [`TranslateError::Unsupported`] here for every known target, and for
+/// `"hana"` where the source has an `Exact` pair to it: it translates in `Exact` mode only,
+/// with the target's catalog (DuckDB to HANA through [`crate::translate_duckdb_to_hana()`]).
+/// An unknown target is [`TranslateError::UnknownDialect`], whatever the source.
 pub fn translate_from(
     sql: &str,
     source: &str,
@@ -50,9 +54,7 @@ pub fn translate_from(
     opts: &TranslateOptions,
 ) -> Result<String, TranslateError> {
     use crate::ast::engines::{self, Route, Targets};
-    let source: SourceDialect = source.parse()?;
-    let (from, side) =
-        engines::source_named(source.name()).expect("every source dialect has a source side");
+    let (from, side) = engines::source_named(source)?;
     // A SqlRender name, or one of the source's other targets (HANA, for DuckDB input).
     let to = TargetDialect::from_name(target).or_else(|e| match TargetDialect::lookup(target) {
         Ok(to) if side.exact(to).is_some() => Ok(to),

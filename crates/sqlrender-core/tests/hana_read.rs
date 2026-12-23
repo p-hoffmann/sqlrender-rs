@@ -1,7 +1,8 @@
 //! The `hana` read dialect: SAP HANA SQL in, every target out.
 
+use sqlrender_core::engine::Support;
 use sqlrender_core::{
-    translate_from, ParamStyle, ParamType, SourceDialect, TargetDialect, TranslateError,
+    capabilities, translate_from, ParamStyle, ParamType, TargetDialect, TranslateError,
     TranslateOptions,
 };
 
@@ -9,9 +10,17 @@ fn hana(sql: &str, target: TargetDialect) -> Result<String, TranslateError> {
     translate_from(sql, "hana", target.name(), &TranslateOptions::default())
 }
 
+/// Whether `target` reads HANA: its Preserving mappings are verified.
+fn reads_hana(target: TargetDialect) -> bool {
+    capabilities(TargetDialect::Hana, target).preserving == Support::Verified
+}
+
 /// The targets that read HANA: PostgreSQL, DuckDB and TrexDB.
 fn hana_targets() -> impl Iterator<Item = TargetDialect> {
-    SourceDialect::Hana.targets().iter().copied()
+    TargetDialect::all()
+        .iter()
+        .copied()
+        .filter(|&t| reads_hana(t))
 }
 
 /// The targets that reject HANA input.
@@ -19,14 +28,14 @@ fn unverified() -> impl Iterator<Item = TargetDialect> {
     TargetDialect::all()
         .iter()
         .copied()
-        .filter(|t| !SourceDialect::Hana.targets().contains(t))
+        .filter(|&t| !reads_hana(t))
 }
 
 /// Only PostgreSQL, DuckDB and TrexDB have verified HANA mappings; every other target rejects
 /// HANA input, even a plain query, naming the target.
 #[test]
 fn unverified_targets_reject_hana_input() {
-    let verified = SourceDialect::Hana.targets();
+    let verified: Vec<TargetDialect> = hana_targets().collect();
     assert_eq!(
         verified,
         [

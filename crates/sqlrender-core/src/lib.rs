@@ -79,7 +79,7 @@ mod transpile;
 #[cfg(feature = "sqlrender")]
 pub use check::translate_check;
 #[cfg(feature = "sqlrender")]
-pub use dialect::{supported_dialects, temp_table_prefix, Engine, SourceDialect, TargetDialect};
+pub use dialect::{supported_dialects, temp_table_prefix, Engine, TargetDialect};
 #[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub use engine::{capabilities, translate as translate_between, Mode, Options, Translated};
 pub use error::{RenderError, TranslateError};
