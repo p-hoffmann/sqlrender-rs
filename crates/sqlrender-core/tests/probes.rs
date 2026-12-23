@@ -384,6 +384,25 @@ mod seeds {
         ex.query(&sql, &[])
     }
 
+    /// `rows` with each empty text as `NULL`, as Oracle stores it.
+    fn empty_as_null(rows: &Rows) -> Rows {
+        Rows {
+            columns: rows.columns.clone(),
+            rows: rows
+                .rows
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|c| match c {
+                            Cell::Text(t) if t.is_empty() => Cell::Null,
+                            c => c.clone(),
+                        })
+                        .collect()
+                })
+                .collect(),
+        }
+    }
+
     /// Rows as trex's hana scan delivers them, by each column's type ([`trex_value`]).
     fn trex_rows(rows: &Rows) -> Rows {
         let types: Vec<&str> = rows.columns.iter().map(|(_, t)| t.as_str()).collect();
@@ -559,6 +578,10 @@ mod seeds {
                         let (own, viewed) = &references[t.as_str()];
                         let result = read_table(ex.as_mut(), t).and_then(|rows| match topology {
                             Topology::TrexHanaScan => same_rows(viewed, &trex_rows(&rows)),
+                            // Oracle stores the empty text as NULL (`empty_is_null`).
+                            Topology::Native if engine == Engine::Oracle => {
+                                same_rows(&empty_as_null(own), &rows)
+                            }
                             Topology::Native => same_rows(own, &rows),
                         });
                         if let Err(e) = result {
@@ -676,6 +699,81 @@ mod cells {
         );
         assert_eq!(mssql_cell(&ColumnData::I32(None)), Cell::Null);
         assert_eq!(mssql_cell(&ColumnData::Bit(Some(true))), Cell::Bool(true));
+    }
+
+    /// The Oracle executor's forms, without a server: each `?`, `:n` or `$n` outside literals,
+    /// quoted names and comments bound as `:k` in order (a repeated parameter bound again); a
+    /// `DATE` as the timestamp it is; a `NUMBER` with its digits; the names a seed creates.
+    #[test]
+    fn oracle_forms() {
+        use super::common::probe::exec_oracle::{
+            catalog_type, created_table, markers, oracle_cell, oracle_config, spelled,
+        };
+        use oracle_rs::types::{OracleDate, OracleNumber};
+        use oracle_rs::Value;
+        assert_eq!(
+            markers(
+                "SELECT ?, '?', \"b?\" -- ?\n, ? /* ? */ FROM t WHERE x = 'it''s ?'",
+                2
+            ),
+            Ok((
+                s("SELECT :1, '?', \"b?\" -- ?\n, :2 /* ? */ FROM t WHERE x = 'it''s ?'"),
+                vec![0, 1]
+            ))
+        );
+        assert_eq!(
+            markers("SELECT :2, $1, :2 FROM t", 2),
+            Ok((s("SELECT :1, :2, :3 FROM t"), vec![1, 0, 1]))
+        );
+        assert!(markers("SELECT ?, :1 FROM t", 1).is_err());
+        assert!(markers("SELECT :3 FROM t", 2).is_err());
+        assert!(markers("SELECT ?, ? FROM t", 1).is_err());
+        let date = Value::Date(OracleDate {
+            year: 2020,
+            month: 2,
+            day: 14,
+            hour: 0,
+            minute: 0,
+            second: 0,
+        });
+        assert_eq!(
+            oracle_cell(&date),
+            Cell::Timestamp(s("2020-02-14 00:00:00.000000"))
+        );
+        assert_eq!(oracle_cell(&Value::Integer(7)), Cell::Exact(s("7")));
+        assert_eq!(
+            oracle_cell(&Value::Number(OracleNumber::new("1.5"))),
+            Cell::Exact(s("1.5"))
+        );
+        assert_eq!(oracle_cell(&Value::Float(0.1)), Cell::Approx(s("0.1")));
+        assert_eq!(oracle_cell(&Value::Null), Cell::Null);
+        assert_eq!(
+            catalog_type("NUMBER", Some(10), Some(0), None),
+            "NUMBER(10,0)"
+        );
+        assert_eq!(catalog_type("NUMBER", None, Some(0), None), "NUMBER(*,0)");
+        assert_eq!(catalog_type("NUMBER", None, None, None), "NUMBER");
+        assert_eq!(
+            catalog_type("VARCHAR2", None, None, Some(50)),
+            "VARCHAR2(50)"
+        );
+        assert_eq!(
+            catalog_type("TIMESTAMP(6)", None, Some(6), None),
+            "TIMESTAMP(6)"
+        );
+        assert_eq!(
+            created_table("CREATE TABLE nums (id NUMBER(10))"),
+            Some(s("NUMS"))
+        );
+        assert_eq!(
+            created_table("CREATE TABLE \"Mixed\" (\"Id\" NUMBER(10))"),
+            Some(s("Mixed"))
+        );
+        assert_eq!(created_table("INSERT INTO nums VALUES (1)"), None);
+        assert_eq!(spelled("probe"), "PROBE");
+        assert_eq!(spelled("Mixed"), "Mixed");
+        assert!(oracle_config("oracle://probe:pw@localhost:1521/FREEPDB1").is_some());
+        assert!(oracle_config("postgres://a:b@c:1/d").is_none());
     }
 
     fn s(v: &str) -> String {

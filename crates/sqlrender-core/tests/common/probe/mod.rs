@@ -17,6 +17,7 @@ pub mod cells;
 pub mod exec_duckdb;
 pub mod exec_hana;
 pub mod exec_mssql;
+pub mod exec_oracle;
 pub mod exec_postgres;
 pub mod format;
 pub mod runner;
@@ -184,6 +185,7 @@ pub fn connect(engine: Engine) -> Option<Box<dyn Executor>> {
         Engine::Hana => Some(Box::new(exec_hana::Hana::connect())),
         Engine::PostgreSql => Some(Box::new(exec_postgres::Postgres::connect())),
         Engine::SqlServer => Some(Box::new(exec_mssql::SqlServer::connect())),
+        Engine::Oracle => Some(Box::new(exec_oracle::Oracle::connect())),
         _ => panic!("PROBE_ENGINES names {slug}, which has no probe executor yet"),
     }
 }
