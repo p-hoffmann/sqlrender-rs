@@ -3,7 +3,9 @@
 #
 # [declined]: statements Exact does not run — it declines them (the construct), or the fixed
 # parameter values of expected_rows/_meta.json are not admitted (Admission::admits).
-# [differs]: statements Exact runs whose rows are not HANA's bit for bit (or that fail on DuckDB).
+# [differs]: statements Exact runs whose result is not HANA's bit for bit (values, column count,
+# column type families, order) or that fail on DuckDB, and statements whose translation fails
+# other than by declining.
 #
 # Each entry: <id> = { reason = "..." }. A [differs] entry may add
 #   significant_digits = N   the accepted tolerance: the statement must match with DOUBLE, REAL

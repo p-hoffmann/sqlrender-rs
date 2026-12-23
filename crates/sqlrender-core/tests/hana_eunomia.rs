@@ -29,6 +29,7 @@ mod common;
 use common::hana_corpus::{
     constructs, error_class, expected, hana_dir, load, meta, translate_row, Row,
 };
+use duckdb::arrow::datatypes::DataType;
 use duckdb::types::{TimeUnit, Value};
 use postgres::{Client, NoTls, SimpleQueryMessage};
 use serde_json::{json, Value as Json};
@@ -172,20 +173,30 @@ impl Duck {
                 .map(|n| Output::Affected(n as u64))
                 .map_err(|e| e.to_string());
         }
-        self.query_bound(sql, &[], dml)
+        self.query_bound(sql, &[], dml).map(|(out, _)| out)
     }
 
-    /// `sql` run with `values` bound to its parameters (`$1` first).
-    fn query_bound(&self, sql: &str, values: &[Value], dml: bool) -> Result<Output, String> {
+    /// `sql` run with `values` bound to its parameters (`$1` first), and the result's column
+    /// types (none for `dml`).
+    fn query_bound(
+        &self,
+        sql: &str,
+        values: &[Value],
+        dml: bool,
+    ) -> Result<(Output, Vec<DataType>), String> {
         let mut stmt = self.0.prepare(sql).map_err(|e| e.to_string())?;
         let params = duckdb::params_from_iter(values.iter().cloned());
         if dml {
             return stmt
                 .execute(params)
-                .map(|n| Output::Affected(n as u64))
+                .map(|n| (Output::Affected(n as u64), Vec::new()))
                 .map_err(|e| e.to_string());
         }
         let mut rows = stmt.query(params).map_err(|e| e.to_string())?;
+        let types: Vec<DataType> = match rows.as_ref() {
+            Some(s) => (0..s.column_count()).map(|i| s.column_type(i)).collect(),
+            None => Vec::new(),
+        };
         let mut out = Vec::new();
         while let Some(row) = rows.next().map_err(|e| e.to_string())? {
             let n = row.as_ref().column_count();
@@ -195,7 +206,7 @@ impl Duck {
                 .map_err(|e| e.to_string())?;
             out.push(cells);
         }
-        Ok(Output::Rows(out))
+        Ok((Output::Rows(out), types))
     }
 
     /// `statements` run in one transaction that is rolled back, or committed if `keep`: each
@@ -206,7 +217,7 @@ impl Duck {
         values: &[Value],
         dml: bool,
         keep: bool,
-    ) -> Result<Output, String> {
+    ) -> Result<(Output, Vec<DataType>), String> {
         let Some((last, before)) = statements.split_last() else {
             return Err("no statement".to_string());
         };
@@ -1276,7 +1287,7 @@ fn corpus_runs_on_eunomia() {
 
 /// The ratchet of the Exact pass: `[declined]` lists the statements Exact does not run
 /// (declined, or parameter values its admission rules refuse), `[differs]` the ones it runs
-/// whose rows are not HANA's bit for bit, each `id = { reason = "..." }`. A `[differs]` entry
+/// whose result is not HANA's bit for bit and the ones whose translation fails otherwise, each `id = { reason = "..." }`. A `[differs]` entry
 /// may name a tolerance, `significant_digits = N`: the statement must then match with the
 /// Preserving comparison at `N` significant digits (DOUBLE, REAL and DECIMAL to `N` digits,
 /// integers by value); and `error = "..."`: text its difference must contain.
@@ -1486,6 +1497,132 @@ fn withheld(why: &str) -> String {
     }
 }
 
+/// The type family of HANA's result column type `ty`.
+fn hana_family(ty: &str) -> &str {
+    match ty {
+        "TINYINT" | "SMALLINT" | "INTEGER" | "BIGINT" => "integer",
+        "DECIMAL" | "SMALLDECIMAL" => "decimal",
+        "DOUBLE" | "REAL" => "float",
+        "VARCHAR" | "NVARCHAR" | "CHAR" | "NCHAR" | "ALPHANUM" | "SHORTTEXT" | "CLOB" | "NCLOB" => {
+            "text"
+        }
+        "DATE" => "date",
+        "TIME" => "time",
+        "SECONDDATE" | "TIMESTAMP" => "timestamp",
+        "BOOLEAN" => "boolean",
+        other => other,
+    }
+}
+
+/// The type family of a DuckDB result column (its Arrow type), as [`hana_family`] names them.
+fn duck_family(ty: &DataType) -> String {
+    match ty {
+        DataType::Int8
+        | DataType::Int16
+        | DataType::Int32
+        | DataType::Int64
+        | DataType::UInt8
+        | DataType::UInt16
+        | DataType::UInt32
+        | DataType::UInt64 => "integer".to_string(),
+        DataType::Decimal128(..) | DataType::Decimal256(..) => "decimal".to_string(),
+        DataType::Float16 | DataType::Float32 | DataType::Float64 => "float".to_string(),
+        DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View => "text".to_string(),
+        DataType::Date32 | DataType::Date64 => "date".to_string(),
+        DataType::Time32(_) | DataType::Time64(_) => "time".to_string(),
+        DataType::Timestamp(..) => "timestamp".to_string(),
+        DataType::Boolean => "boolean".to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// `out` (with DuckDB's result column `types`) checked against HANA's result `exp` for HANA
+/// statement `hana_sql`: the column count and each column's type family, then the rows as
+/// [`compare_with`] compares them with `canonical`. `Ok(None)`: all of it holds, the order
+/// too; `Ok(Some(n))`: it holds, but HANA's ORDER BY has ties and keys that are not output
+/// columns ([`Mode::TiesUnmapped`]), so the rows were compared as a multiset and their order
+/// only on the `n` leading ORDER BY keys that are columns.
+fn exact_check(
+    exp: &Json,
+    hana_sql: &str,
+    out: &Output,
+    types: &[DataType],
+    canonical: &dyn Fn(Option<&str>, &str) -> String,
+) -> Result<Option<usize>, String> {
+    if let Output::Rows(_) = out {
+        let columns = exp["columns"].as_array().unwrap();
+        if types.len() != columns.len() {
+            return Err(format!("{} columns, HANA {}", types.len(), columns.len()));
+        }
+        for (i, (duck, col)) in types.iter().zip(columns).enumerate() {
+            let hana = col["type"].as_str().unwrap_or("");
+            let (d, h) = (duck_family(duck), hana_family(hana));
+            if d != h {
+                return Err(format!(
+                    "column {i} of type {duck:?} ({d}), HANA {hana} ({h})"
+                ));
+            }
+        }
+    }
+    let (mode, result) = compare_with(exp, hana_sql, out, canonical);
+    result?;
+    if mode != Mode::TiesUnmapped {
+        return Ok(None);
+    }
+    order_prefix(exp, hana_sql, out, canonical).map(Some)
+}
+
+/// For an ORDER BY with ties on keys that are not all output columns: the rows of `out` and
+/// HANA's in the same order on the leading ORDER BY keys that are columns; how many there are.
+fn order_prefix(
+    exp: &Json,
+    hana_sql: &str,
+    out: &Output,
+    canonical: &dyn Fn(Option<&str>, &str) -> String,
+) -> Result<usize, String> {
+    let Output::Rows(rows) = out else {
+        return Ok(0);
+    };
+    let columns = exp["columns"].as_array().unwrap();
+    let names: Vec<&str> = columns
+        .iter()
+        .map(|c| c["name"].as_str().unwrap_or(""))
+        .collect();
+    let types: Vec<&str> = columns
+        .iter()
+        .map(|c| c["type"].as_str().unwrap_or(""))
+        .collect();
+    let prefix: Vec<usize> = order_keys(hana_sql)
+        .unwrap_or_default()
+        .iter()
+        .map_while(|k| key_column(k, &names))
+        .collect();
+    if prefix.is_empty() {
+        return Ok(0);
+    }
+    let key = |cells: &[Option<String>]| -> Vec<String> {
+        prefix
+            .iter()
+            .map(|&k| canonical(cells[k].as_deref(), types[k]))
+            .collect()
+    };
+    let expected: Vec<Vec<Option<String>>> = exp["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r.as_array().unwrap().iter().map(json_cell).collect())
+        .collect();
+    for (i, (a, e)) in rows.iter().zip(&expected).enumerate() {
+        let (ka, ke) = (key(a), key(e));
+        if ka != ke {
+            return Err(format!(
+                "order on the leading ORDER BY key columns {prefix:?} row {i}: {ka:?}, HANA {ke:?}"
+            ));
+        }
+    }
+    Ok(prefix.len())
+}
+
 /// One `[differs]` entry of [`EXACT_UNSUPPORTED`].
 struct ExactListed {
     digits: Option<usize>,
@@ -1524,10 +1661,18 @@ fn exact_listed() -> (BTreeSet<String>, BTreeMap<String, ExactListed>) {
 }
 
 enum ExactStatus {
-    /// Exact did not run it: the construct it declined, or why not.
+    /// Exact did not run it: the construct it declined, or the parameter values it does not
+    /// admit.
     Declined(String),
-    /// It ran; the rows are HANA's bit for bit.
+    /// The translation failed other than by declining (an error that is not `Unsupported`, or
+    /// another mode ran): a failure, ratcheted in `[differs]`.
+    Failed(String),
+    /// It ran; the rows are HANA's bit for bit, in HANA's order, of HANA's column types.
     Agreed,
+    /// It ran; the rows are HANA's bit for bit and of HANA's column types, but HANA's ORDER BY
+    /// has ties and keys that are not output columns ([`Mode::TiesUnmapped`]): compared as a
+    /// multiset, the order checked only on the leading keys that are columns (how many).
+    OrderUnchecked(usize),
     /// It ran; the difference, and whether it holds within the listed tolerance (`None`: no
     /// tolerance listed).
     Differs(String, Option<bool>),
@@ -1552,9 +1697,12 @@ fn caught(f: impl FnOnce() + std::panic::UnwindSafe) -> Option<String> {
 /// The corpus in `Exact` HANA → DuckDB (`translate_between`, DuckDB's catalog with HANA's
 /// source types, [`views::NATIVE`], names as written, `$n` parameters bound to the fixed
 /// values of `_meta.json` where the admission rules admit them), run on DuckDB over the same
-/// Eunomia load and compared with HANA's rows bit for bit ([`exact_canonical`]; ORDER BY and
-/// changed rows as in [`compare`]). Ratcheted by [`EXACT_UNSUPPORTED`]; no tolerance is
-/// applied but one listed for the statement. The plugin patient table is a table in `cdm`
+/// Eunomia load and compared with HANA's rows bit for bit ([`exact_check`]: the column count,
+/// each column's type family against HANA's recorded column type, each value by
+/// [`exact_canonical`]; ORDER BY and changed rows as in [`compare`], an ORDER BY with ties on
+/// keys that are not columns counted apart as "agreed, order unchecked"). Ratcheted by
+/// [`EXACT_UNSUPPORTED`]; a translation error other than a decline is a failure, ratcheted in
+/// its `[differs]`; no tolerance is applied but one listed for the statement. The plugin patient table is a table in `cdm`
 /// (the one-part names of the corpus resolve in the session schema, `CDM`), and gets HANA's
 /// rows whatever Exact does: an INSERT into it that Exact does not run is run as translated in
 /// `Preserving`. Each outcome goes to `HANA_EUNOMIA_OUT/duckdb-exact.jsonl` (the SQL with its
@@ -1623,9 +1771,9 @@ fn corpus_exact_on_duckdb() {
         let mut kept = false;
         let status = match translate_between(&hana_sql, Db::Hana, Db::DuckDb, &opts) {
             Err(TranslateError::Unsupported { construct, .. }) => ExactStatus::Declined(construct),
-            Err(e) => ExactStatus::Declined(format!("error: {}", error_class(&e.to_string()))),
+            Err(e) => ExactStatus::Failed(format!("error: {}", error_class(&e.to_string()))),
             Ok(t) if t.mode != TMode::Exact => {
-                ExactStatus::Declined(format!("ran in {:?}, not Exact", t.mode))
+                ExactStatus::Failed(format!("ran in {:?}, not Exact", t.mode))
             }
             Ok(t) if !t.admits.admits(&param_values) => {
                 sql = Some(t.joined());
@@ -1645,7 +1793,7 @@ fn corpus_exact_on_duckdb() {
                         let e = if has_params { error_class(&e) } else { e };
                         ExactStatus::Differs(format!("error: {e}"), None)
                     }
-                    Ok(out) => {
+                    Ok((out, types)) => {
                         kept = keep;
                         if !has_params {
                             sample = match &out {
@@ -1653,8 +1801,9 @@ fn corpus_exact_on_duckdb() {
                                 Output::Affected(n) => vec![vec![Some(n.to_string())]],
                             };
                         }
-                        match compare_with(&exp, &hana_sql, &out, &exact_canonical).1 {
-                            Ok(()) => ExactStatus::Agreed,
+                        match exact_check(&exp, &hana_sql, &out, &types, &exact_canonical) {
+                            Ok(None) => ExactStatus::Agreed,
+                            Ok(Some(prefix)) => ExactStatus::OrderUnchecked(prefix),
                             Err(why) => {
                                 let tolerated = listed_differs
                                     .get(&r.id)
@@ -1663,7 +1812,7 @@ fn corpus_exact_on_duckdb() {
                                         let canon = |c: Option<&str>, ty: &str| {
                                             canonical_digits(c, ty, digits)
                                         };
-                                        compare_with(&exp, &hana_sql, &out, &canon).1.is_ok()
+                                        exact_check(&exp, &hana_sql, &out, &types, &canon).is_ok()
                                     });
                                 let why = if has_params { withheld(&why) } else { why };
                                 ExactStatus::Differs(why, tolerated)
@@ -1693,7 +1842,12 @@ fn corpus_exact_on_duckdb() {
         }
         let (state, reason) = match &status {
             ExactStatus::Declined(why) => ("declined", why.clone()),
+            ExactStatus::Failed(why) => ("failing", why.clone()),
             ExactStatus::Agreed => ("agreed", String::new()),
+            ExactStatus::OrderUnchecked(prefix) => (
+                "agreed, order unchecked",
+                format!("ORDER BY with ties on keys that are not columns; order checked on {prefix} leading keys"),
+            ),
             ExactStatus::Differs(why, Some(true)) => ("within listed tolerance", why.clone()),
             ExactStatus::Differs(why, _) => ("differs", why.clone()),
         };
@@ -1717,6 +1871,16 @@ fn corpus_exact_on_duckdb() {
     let ids: BTreeSet<&str> = outcomes.iter().map(|(id, _)| id.as_str()).collect();
     let mut differs_ids: BTreeSet<&str> = BTreeSet::new();
     for (id, status) in &outcomes {
+        if let ExactStatus::Failed(why) = status {
+            differs_ids.insert(id.as_str());
+            if let Some(error) = listed_differs.get(id).and_then(|l| l.error.as_ref()) {
+                if !why.contains(error.as_str()) {
+                    problems.push(format!(
+                        "{id} fails, but not with the listed error {error:?}: {why}"
+                    ));
+                }
+            }
+        }
         if let ExactStatus::Differs(why, tolerated) = status {
             differs_ids.insert(id.as_str());
             if *tolerated == Some(false) {
@@ -1743,12 +1907,12 @@ fn corpus_exact_on_duckdb() {
     }
     let translated: BTreeSet<&str> = outcomes
         .iter()
-        .filter(|(_, s)| !matches!(s, ExactStatus::Declined(_)))
+        .filter(|(_, s)| !matches!(s, ExactStatus::Declined(_) | ExactStatus::Failed(_)))
         .map(|(id, _)| id.as_str())
         .collect();
     for id in listed_differs
         .keys()
-        .filter(|id| !translated.contains(id.as_str()))
+        .filter(|id| !translated.contains(id.as_str()) && !differs_ids.contains(id.as_str()))
     {
         problems.push(format!(
             "remove {id} from [differs] of {EXACT_UNSUPPORTED}: Exact does not run it"
@@ -1762,7 +1926,10 @@ fn corpus_exact_on_duckdb() {
     let differs_results: Vec<(String, bool)> = outcomes
         .iter()
         .filter(|(_, s)| !matches!(s, ExactStatus::Declined(_)))
-        .map(|(id, s)| (id.clone(), matches!(s, ExactStatus::Agreed)))
+        .map(|(id, s)| {
+            let ok = matches!(s, ExactStatus::Agreed | ExactStatus::OrderUnchecked(_));
+            (id.clone(), ok)
+        })
         .collect();
     let k1 = known.clone();
     let k2 = known;
@@ -1780,7 +1947,7 @@ fn corpus_exact_on_duckdb() {
         for (id, s) in &outcomes {
             let reason = match (s, pick) {
                 (ExactStatus::Declined(why), true) => why,
-                (ExactStatus::Differs(why, _), false) => why,
+                (ExactStatus::Differs(why, _) | ExactStatus::Failed(why), false) => why,
                 _ => continue,
             };
             let mut e = toml::Table::new();
@@ -1810,6 +1977,8 @@ fn corpus_exact_on_duckdb() {
     let declined = count(&|s: &ExactStatus| matches!(s, ExactStatus::Declined(_)));
     let agreed = count(&|s: &ExactStatus| matches!(s, ExactStatus::Agreed));
     let differing = count(&|s: &ExactStatus| matches!(s, ExactStatus::Differs(..)));
+    let unchecked = count(&|s: &ExactStatus| matches!(s, ExactStatus::OrderUnchecked(_)));
+    let failing = count(&|s: &ExactStatus| matches!(s, ExactStatus::Failed(_)));
     let tolerated = count(&|s: &ExactStatus| matches!(s, ExactStatus::Differs(_, Some(true))));
     let listed = differs_ids
         .iter()
@@ -1828,16 +1997,22 @@ fn corpus_exact_on_duckdb() {
         String::new(),
         format!(
             "exact hana>duckdb: {} statements, {} translated, {agreed} agreed bit-exact, \
-             {declined} declined, {differing} differing ({listed} listed, {tolerated} within a \
-             listed tolerance)",
+             {unchecked} agreed (order unchecked), {declined} declined, {differing} differing \
+             ({listed} listed, {tolerated} within a listed tolerance), {failing} failing",
             outcomes.len(),
             translated.len()
         ),
         String::new(),
-        "| HANA ok | translated | agreed bit-exact | declined | differing | listed differing | within listed tolerance |".to_string(),
-        "|---|---|---|---|---|---|---|".to_string(),
+        "Bit-exact: each value bit for bit by HANA's column type (DOUBLE and REAL by their bits, \
+         DECIMAL by its digits, the rest as text), each column of HANA's type family (integer, \
+         decimal, float, text, date, timestamp, time, boolean; HANA's types from expected_rows), \
+         the column count, and HANA's row order where its ORDER BY fixes one."
+            .to_string(),
+        String::new(),
+        "| HANA ok | translated | agreed bit-exact | agreed, order unchecked | declined | differing | listed differing | within listed tolerance | failing |".to_string(),
+        "|---|---|---|---|---|---|---|---|---|".to_string(),
         format!(
-            "| {} | {} | {agreed} | {declined} | {differing} | {listed} | {tolerated} |",
+            "| {} | {} | {agreed} | {unchecked} | {declined} | {differing} | {listed} | {tolerated} | {failing} |",
             outcomes.len(),
             translated.len()
         ),
