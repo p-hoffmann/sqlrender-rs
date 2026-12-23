@@ -1397,13 +1397,23 @@ impl Pair {
     }
 
     /// Whether the target fails at run time on a value the translation builds (a cast of
-    /// `'x…'` to an integer, [`Checks::invalid_number_fails`]): the failure every checked
+    /// `'x…'` to an integer, [`Checks::invalid_number_fails`]) and the caller then runs the
+    /// statement on the source ([`falls_back`](Pair::falls_back)): the failure every checked
     /// construct writes where its check does not hold, so that the statement runs on the
-    /// source (the error policy).
+    /// source (the error policy). Without the fallback a checked construct's failure is the
+    /// caller's error, not the source's result: it declines.
     ///
     /// [`Checks::invalid_number_fails`]: super::semantics::Checks::invalid_number_fails
     pub(crate) fn fails_on_value(&self) -> bool {
-        self.to.checks.invalid_number_fails
+        self.to.checks.invalid_number_fails && self.falls_back()
+    }
+
+    /// Whether the caller runs the statement on the source where the target fails: trex's
+    /// topology, whose scan falls back to DuckDB on a HANA error. It is the view whose output
+    /// the caller casts ([`View::source_casts_output`], trex's HANA scan); a caller reading
+    /// natively (the engine API's bindings) has no fallback for a run-time error.
+    pub(crate) fn falls_back(&self) -> bool {
+        self.view.source_casts_output
     }
 
     /// How the target checks a text against a regular expression of ASCII, where it fails on

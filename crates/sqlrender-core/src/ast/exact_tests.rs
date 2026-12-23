@@ -167,8 +167,15 @@ mod pair_rules {
         assert_eq!(hana_duckdb.checked_concat(), None);
         assert_eq!(hana_duckdb.checked_division(), None);
         assert!(!hana_duckdb.comma_groups_joins());
+        // Read natively, a target error is the caller's error: nothing is checked.
         let native = pair(Engine::DuckDb, Engine::Hana, &views::NATIVE).expect("semantics");
         assert!(!native.caller_casts_output());
+        assert_eq!(native.text_check(), None);
+        assert_eq!(native.checked_text_to_int(&text(), &int(32)), None);
+        assert_eq!(native.checked_text_order(&text()), None);
+        assert_eq!(native.checked_lower(), None);
+        assert_eq!(native.checked_concat(), None);
+        assert_eq!(native.checked_division(), None);
     }
 }
 
@@ -901,6 +908,40 @@ mod gaps {
                 assert!(construct.contains(part), "{sql}: {construct}")
             }
             other => panic!("{sql}: {other:?}"),
+        }
+    }
+
+    /// A checked construct (non-ASCII text order, `lower`, `/` by a column, text to integer,
+    /// `concat`) fails on the target where its check does not hold, so that the caller runs the
+    /// statement on the source: trex does (its scan falls back to DuckDB); a caller reading
+    /// natively does not, so DuckDB → HANA over the native view declines each, as over trex's
+    /// view it checks it.
+    #[cfg(feature = "engine-hana")]
+    #[test]
+    fn gap_checked_constructs_need_fallback() {
+        let sqls = [
+            "SELECT id FROM cdm.events ORDER BY s, id",
+            "SELECT lower(s) AS l FROM cdm.events",
+            "SELECT id / id AS q FROM cdm.events",
+            "SELECT CAST(s AS INTEGER) AS i FROM cdm.events",
+            "SELECT concat(s, 'a') AS c FROM cdm.events",
+        ];
+        for sql in sqls {
+            declined(Engine::DuckDb, Engine::Hana, sql, "DuckDB ");
+        }
+        let trex = Options {
+            view: &crate::engine::views::TREX_HANA_SCAN,
+            output: crate::engine::OutputNames::Positional,
+            ..options(ParamStyle::Question)
+        };
+        for sql in sqls {
+            let t = super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::Hana), &trex)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0].contains("CASE WHEN"),
+                "{sql}: {:?}",
+                t.statements
+            );
         }
     }
 
