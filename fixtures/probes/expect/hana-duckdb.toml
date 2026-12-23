@@ -247,6 +247,7 @@
 "lower-ascii" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
 "lower-ascii-where" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
 "string-literal-item" = { declines = "HANA literal or NULL as a select-list item" }
+"regexp-other-option" = { declines = "HANA LIKE_REGEXPR FLAG other than 'i'" }
 
 [not-admitted]
 ids = [
@@ -271,4 +272,3 @@ ids = [
 [skipped]
 "decimal-output-round" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
 "decimal-output-round-fewer-digits" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
-"regexp-other-option" = { reason = "no hana text: duckdb to hana: Unsupported: DuckDB regexp_matches options other than 'c' or 'i' is not supported in hana" }

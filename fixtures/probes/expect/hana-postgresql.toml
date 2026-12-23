@@ -356,6 +356,7 @@
 "int-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
 "int-divide-by-negative-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
 "string-literal-item" = { declines = "HANA literal or NULL as a select-list item" }
+"regexp-other-option" = { declines = "HANA LIKE_REGEXPR FLAG other than 'i'" }
 
 [target-error]
 
@@ -426,4 +427,3 @@ ids = [
 "decimal-output-round-fewer-digits" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
 "lower-ascii" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
 "lower-ascii-where" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"regexp-other-option" = { reason = "no hana text: duckdb to hana: Unsupported: DuckDB regexp_matches options other than 'c' or 'i' is not supported in hana" }
