@@ -8,8 +8,7 @@
 
 use crate::engine::semantics::Question;
 use crate::engine::{
-    Admission, Catalog, CatalogRow, Engine, Mode, NType, NameScope, Options, ParamStyle,
-    RowCatalog, ValueRule,
+    Admission, Catalog, CatalogRow, Engine, Mode, NType, NameScope, Options, ParamStyle, RowCatalog,
 };
 use crate::{ParamType, TargetDialect, TranslateOptions};
 use std::panic::AssertUnwindSafe;
@@ -219,11 +218,12 @@ pub fn translate_between<S: AsRef<str>>(
 }
 
 /// `admits=<rules>`: one rule per parameter type the caller gave, in order, separated by `,`
-/// (none: empty), each `<used>:<ascii>:<max>` ([`ValueRule`]): `used` whether the statement
-/// binds the parameter, `ascii` whether a text value must be ASCII, `max` the longest text
-/// value in UTF-16 code units (empty: no limit). A used parameter's value must also be `NULL`
-/// or of its type (a text, or an integer within the integer type's range); one of any other
-/// type admits no value ([`Admission::admits`]). Types and limits only, never a value.
+/// (none: empty), each `<used>:<ascii>:<max>` ([`ValueRule`](crate::engine::ValueRule)):
+/// `used` whether the statement binds the parameter, `ascii` whether a text value must be
+/// ASCII, `max` the longest text value in UTF-16 code units (empty: no limit). A used
+/// parameter's value must also be `NULL` or of its type (a text, or an integer within the
+/// integer type's range); one of any other type admits no value ([`Admission::admits`]). Types
+/// and limits only, never a value.
 fn admits_element(admits: &Admission) -> String {
     let rules: Vec<String> = admits
         .rules
@@ -308,6 +308,7 @@ fn param_type(t: &NType) -> ParamType {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::ValueRule;
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
