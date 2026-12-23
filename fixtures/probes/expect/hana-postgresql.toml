@@ -88,7 +88,7 @@
 "int-division" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
 "int-division-by-zero" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
 "decimal-times-integer" = { declines = "HANA arithmetic on Decimal and Int(Narrow)" }
-"decimal-division" = { declines = "HANA CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
+"decimal-division" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
 "concat-over-5000" = { declines = "HANA concat expression (no verified PostgreSQL mapping)" }
 "replace-over-5000" = { declines = "HANA function REPLACE (no verified PostgreSQL mapping)" }
 "upper-lower-non-ascii" = { declines = "HANA function Upper of [] (unverified)" }
@@ -333,6 +333,30 @@
 "param-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "cast-bigint-to-integer-bounds" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
 "cast-integer-to-tinyint-range" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"TINYINT\", parameters: [] } } (conversions differ)" }
+"text-int-cast-canonical" = { declines = "HANA CAST of Text to" }
+"text-bigint-cast-canonical" = { declines = "HANA CAST of Text to" }
+"text-smallint-cast-canonical" = { declines = "HANA CAST of Text to" }
+"text-int-cast-case" = { declines = "HANA CAST of Text to" }
+"text-int-cast-join" = { declines = "HANA CAST of Text to" }
+"text-int-cast-space" = { declines = "HANA CAST of Text to" }
+"text-int-cast-plus" = { declines = "HANA CAST of Text to" }
+"text-int-cast-leading-zero" = { declines = "HANA CAST of Text to" }
+"text-int-cast-decimal" = { declines = "HANA CAST of Text to" }
+"text-int-cast-minus-zero" = { declines = "HANA CAST of Text to" }
+"text-int-cast-exponent" = { declines = "HANA CAST of Text to" }
+"concat-text-and-integers" = { declines = "(no verified PostgreSQL mapping)" }
+"concat-nested" = { declines = "(no verified PostgreSQL mapping)" }
+"concat-all-null-columns" = { declines = "(no verified PostgreSQL mapping)" }
+"comma-after-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"comma-before-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"comma-before-left-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"comma-before-full-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"comma-on-reads-earlier-group" = { declines = "HANA FROM mixing a comma list and JOIN" }
+"text-order-ascii" = { declines = "HANA ORDER BY Text" }
+"decimal-times-int-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"int-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"int-divide-by-negative-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"string-literal-item" = { declines = "HANA literal or NULL as a select-list item" }
 
 [target-error]
 
@@ -399,3 +423,7 @@ ids = [
 "seconddate-cast-date" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
 "seconddate-date-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
 "seconddate-vs-timestamp" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"decimal-output-round" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
+"decimal-output-round-fewer-digits" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
+"lower-ascii" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"lower-ascii-where" = { reason = "table types is not seeded on postgresql ([skip_tables])" }

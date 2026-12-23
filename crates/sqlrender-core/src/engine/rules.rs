@@ -15,11 +15,11 @@ use std::borrow::Cow;
 
 use super::capabilities::{Rewrite, Verdict};
 use super::label::class;
-use super::overrides::{for_pair, OverrideConstruct, OverrideRule, PairOverride};
+use super::overrides::{for_pair, Condition, OverrideConstruct, OverrideRule, PairOverride};
 use super::regex;
 use super::semantics::{
-    AliasRule, AvgRule, CaseMap, DivByZero, Edge, EngineSemantics, Escape, FnId, FnResult,
-    FunctionFact, IntDivision, RegexCi, Rounding, TextEquality, TextOrder,
+    AliasRule, AvgRule, CaseMap, CommaJoin, DivByZero, Edge, EngineSemantics, Escape, FnId,
+    FnResult, FunctionFact, IntDivision, RegexCi, Rounding, TextEquality, TextOrder, TextToInt,
 };
 use super::types::{NType, Operand, Typed, View};
 use super::Engine;
@@ -49,6 +49,17 @@ pub(crate) fn pair(from: Engine, to: Engine, view: &'static View) -> Option<Pair
         view,
         overrides: for_pair(from.engine, to.engine),
     })
+}
+
+/// How the target checks a text at run time ([`Pair::text_check`]): `s <regex> '^…<end>'`, its
+/// regular expression match anchored at the end of the text, and the failure of
+/// [`Pair::fails_on_value`] where the check does not hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TextCheck {
+    /// The target's name of its regular expression match (`FnId::RegexpMatch`).
+    pub regex: &'static str,
+    /// The target's escape matching at the end of the text only.
+    pub end: &'static str,
 }
 
 /// An arithmetic operator.
@@ -1093,6 +1104,137 @@ impl Pair {
     /// ([`Rewrite::Hoist`]).
     pub fn keeps_inner_order(&self) -> bool {
         self.from.queries.keeps_inner_order && !self.to.queries.keeps_inner_order
+    }
+
+    /// Whether the target fails at run time on a value the translation builds (a cast of
+    /// `'x…'` to an integer, [`Checks::invalid_number_fails`]): the failure every checked
+    /// construct writes where its check does not hold, so that the statement runs on the
+    /// source (the error policy).
+    ///
+    /// [`Checks::invalid_number_fails`]: super::semantics::Checks::invalid_number_fails
+    pub(crate) fn fails_on_value(&self) -> bool {
+        self.to.checks.invalid_number_fails
+    }
+
+    /// How the target checks a text against a regular expression of ASCII, where it fails on
+    /// a value ([`fails_on_value`](Pair::fails_on_value)), matches regular expressions and has
+    /// an end-of-text escape.
+    pub(crate) fn text_check(&self) -> Option<TextCheck> {
+        if !self.fails_on_value() {
+            return None;
+        }
+        let regex = *fact(self.to, FnId::RegexpMatch)?.names.first()?;
+        let end = self.to.regex.end_of_text?;
+        Some(TextCheck { regex, end })
+    }
+
+    /// Whether both engines order printable ASCII by code point (ordering by code point or by
+    /// UTF-16 code unit, both do).
+    fn ascii_orders_alike(&self) -> bool {
+        let lemma = |o: TextOrder| matches!(o, TextOrder::CodePoint | TextOrder::Utf16CodeUnit);
+        lemma(self.from.text.order) && lemma(self.to.text.order)
+    }
+
+    /// `CAST(a AS to)` of a text `a` to the signed integer `to` (of at least 16 bits), checked
+    /// (see "Text to integer" in `ast/exact/mod.rs`): both engines read the canonical text of
+    /// an integer within `to` as that integer ([`TextToInt`]), the target compares texts of
+    /// ASCII digits as numbers of the same length compare (it orders ASCII by code), has
+    /// `to`, and checks text ([`text_check`](Pair::text_check)); any other text is the
+    /// target's failure. `None` otherwise.
+    pub(crate) fn checked_text_to_int(&self, a: &Operand, to: &NType) -> Option<TextCheck> {
+        let reads = |t: TextToInt| matches!(t, TextToInt::Canonical | TextToInt::Lenient);
+        let Operand::Typed(t) = a else {
+            return None;
+        };
+        let dst = self.computed(t)?;
+        let text = is_text(&t.src) && is_text(&dst) && self.same_value(t, &dst);
+        let target_has = self
+            .to
+            .types
+            .iter()
+            .any(|n| (self.to.column_type)(n) == *to);
+        let int = matches!(to, NType::Int { bits, signed: true } if (16..=64).contains(bits));
+        let ok = text
+            && int
+            && target_has
+            && reads(self.from.numeric.text_to_int)
+            && reads(self.to.numeric.text_to_int)
+            && self.ascii_orders_alike();
+        ok.then(|| self.text_check()).flatten()
+    }
+
+    /// `ORDER BY a` (and a window's) of a text the engines order differently
+    /// ([`orders`](Pair::orders) declines it), checked (see "Text order"): both order
+    /// printable ASCII by code point, so the key is `a` where it is printable ASCII and the
+    /// target's failure elsewhere. `None` where `a` is no such text or the target cannot check.
+    pub(crate) fn checked_text_order(&self, a: &Operand) -> Option<TextCheck> {
+        let Operand::Typed(t) = a else {
+            return None;
+        };
+        let dst = self.computed(t)?;
+        let text = is_text(&t.src) && is_text(&dst) && self.same_value(t, &dst);
+        let ok = text && self.groups(a).agrees() && self.ascii_orders_alike();
+        ok.then(|| self.text_check()).flatten()
+    }
+
+    /// `lower(s)` of text, checked (see "Case mapping"): where the pair's override admits it
+    /// so ([`Condition::PrintableAsciiChecked`]) and both engines map printable ASCII alike
+    /// (`ascii_case`), its value where `s` is printable ASCII and the target's failure
+    /// elsewhere.
+    pub(crate) fn checked_lower(&self) -> Option<TextCheck> {
+        let admitted = matches!(
+            self.override_rule(OverrideConstruct::Function(FnId::Lower)),
+            Some(OverrideRule::AllowOnly(Condition::PrintableAsciiChecked))
+        );
+        let ok = admitted && self.from.text.ascii_case && self.to.text.ascii_case;
+        ok.then(|| self.text_check()).flatten()
+    }
+
+    /// The source's `concat(…)`, which skips `NULL` arguments ([`Edge::NullSkipped`]), checked
+    /// (see "concat"): written as `||` of each argument or `''`, where the target's `||` is
+    /// verified up to the units returned (`concat_units`); a longer result is the target's
+    /// failure. `None` otherwise.
+    pub(crate) fn checked_concat(&self) -> Option<u32> {
+        let skips = fact(self.from, FnId::Concat)?
+            .edges
+            .contains(&Edge::NullSkipped);
+        let units = self.to.text.concat_units?;
+        (skips && self.fails_on_value()).then_some(units)
+    }
+
+    /// `/` of integers by an integer that is not a literal (or of an integral decimal literal
+    /// times an integer), checked (see "Division"): where the source divides integers as
+    /// `DOUBLE`s ([`IntDivision::ToDouble`]) and both engines' `DOUBLE` is IEEE 754 (every
+    /// integer within ±2^53 exact, `/` correctly rounded), the bound 2^53: the target divides
+    /// the two `DOUBLE`s where the dividend is within ±2^53 and the divisor from 1 to 2^53, and
+    /// fails elsewhere (a zero quotient's sign, a division by zero, inexact operands). An
+    /// integral decimal literal times an integer is the source's decimal, converted exactly
+    /// where it converts decimals correctly. `None` otherwise.
+    pub(crate) fn checked_division(&self) -> Option<i64> {
+        let ok = self.from.numeric.int_div == IntDivision::ToDouble
+            && self.from.numeric.ieee_double
+            && self.to.numeric.ieee_double
+            && self.fails_on_value();
+        ok.then_some(1 << 53)
+    }
+
+    /// Whether an integral decimal literal times an integer converts to the same `DOUBLE` on
+    /// both engines within ±2^53: the source converts decimals correctly rounded.
+    pub(crate) fn exact_decimal_product(&self) -> bool {
+        self.from.numeric.decimal_to_float == Rounding::Correct
+    }
+
+    /// Whether `FROM a, b JOIN c ON …` is translated (see "Joins"): the source binds a comma
+    /// looser than `JOIN`, so its groups are written as one chain of joins.
+    pub(crate) fn comma_groups_joins(&self) -> bool {
+        self.from.queries.comma_join == CommaJoin::LooserThanJoin
+    }
+
+    /// Whether a top-level `CAST` to the source's type of the column is the caller's own (see
+    /// "Decimal output columns"): the caller casts each output column so with the source's
+    /// `CAST` ([`View::source_casts_output`]).
+    pub(crate) fn caller_casts_output(&self) -> bool {
+        self.view.source_casts_output
     }
 
     /// The message of unary `-` of a float that may give -0.0 on one engine only.

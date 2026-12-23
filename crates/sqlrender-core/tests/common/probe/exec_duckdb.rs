@@ -131,9 +131,11 @@ fn typed_null(t: ParamType) -> Result<Expression, String> {
             integer_spelling: true,
         },
         ParamType::Int64 => DataType::BigInt { length: None },
-        ParamType::Int128 | ParamType::Float64 => {
-            return Err(format!("no typed NULL for a {} parameter", t.name()))
-        }
+        ParamType::Float64 => DataType::Double {
+            precision: None,
+            scale: None,
+        },
+        ParamType::Int128 => return Err(format!("no typed NULL for a {} parameter", t.name())),
     };
     Ok(Expression::Cast(Box::new(Cast {
         this: Expression::Null(Null),

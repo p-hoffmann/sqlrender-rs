@@ -323,6 +323,28 @@
 "param-group-by-expression" = { declines = "PostgreSQL parameter in a GROUP BY item" }
 "param-group-by-alias" = { declines = "PostgreSQL parameter in a GROUP BY item" }
 "cast-bigint-to-integer-bounds" = { declines = "PostgreSQL literal outside INTEGER, 18 decimal digits or a DATE" }
+"text-int-cast-canonical" = { declines = "PostgreSQL CAST of Text to" }
+"text-bigint-cast-canonical" = { declines = "PostgreSQL CAST of Text to" }
+"text-smallint-cast-canonical" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-case" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-join" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-space" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-plus" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-leading-zero" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-decimal" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-minus-zero" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-exponent" = { declines = "PostgreSQL CAST of Text to" }
+"concat-text-and-integers" = { declines = "(no verified DuckDB mapping)" }
+"concat-nested" = { declines = "(no verified DuckDB mapping)" }
+"concat-all-null-columns" = { declines = "(no verified DuckDB mapping)" }
+"comma-after-join" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"comma-before-join" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"comma-before-left-join" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"comma-before-full-join" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"comma-on-reads-earlier-group" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"text-order-ascii" = { declines = "PostgreSQL ORDER BY Text" }
+"decimal-output-round-fewer-digits" = { declines = "(no verified DuckDB mapping)" }
+"string-literal-item" = { declines = "PostgreSQL literal or NULL as a select-list item" }
 
 [target-error]
 
@@ -392,3 +414,9 @@ ids = [
 "seconddate-vs-timestamp" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
 "signed-zero-divide" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
 "signed-zero-integer-divide" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"decimal-times-int-divide" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"int-divide-by-column" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"int-divide-by-negative-column" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"decimal-output-round" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"lower-ascii" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"lower-ascii-where" = { reason = "table types is not seeded on postgresql ([skip_tables])" }

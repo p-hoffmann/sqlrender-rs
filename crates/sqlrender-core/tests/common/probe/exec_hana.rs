@@ -62,9 +62,12 @@ pub fn trex_type(hana: &str) -> &'static str {
 ///   DuckDB keeps `SMALLINT` (`s + 1`, `INTEGER` on HANA): the values are compared as numbers,
 ///   and a value outside DuckDB's type fails trex's cast where DuckDB fails too (it overflows);
 /// - `SMALLINT`, `INTEGER`, `BIGINT` or `FLOAT` → `DOUBLE`;
-/// - the ISO text of a HANA `DATE` → `DATE`, of a `TIMESTAMP` or `SECONDDATE` → `TIMESTAMP`.
+/// - the ISO text of a HANA `DATE` → `DATE`, of a `TIMESTAMP` or `SECONDDATE` → `TIMESTAMP`;
+/// - a `DOUBLE` → `DECIMAL(p,s)`: this cast changes the value, and is DuckDB's own conversion
+///   of the same `DOUBLE` (the translator's "Decimal output columns"), so the runner applies it
+///   to the target's values first (`runner::outer_decimal_cast`).
 ///
-/// Nothing else: no text to a number or date, no `DOUBLE` to an integer or `DECIMAL`.
+/// Nothing else: no text to a number or date, no `DOUBLE` to an integer.
 pub fn cast_removes(hana: &str, duck: &str) -> bool {
     const INTEGERS: [&str; 5] = ["TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT"];
     let mapped = trex_type(hana);
@@ -74,6 +77,7 @@ pub fn cast_removes(hana: &str, duck: &str) -> bool {
         || (duck == "DOUBLE" && (rank(mapped).is_some() || mapped == "FLOAT"))
         || (hana == "DAYDATE" && duck == "DATE")
         || (matches!(hana, "LONGDATE" | "SECONDDATE") && duck == "TIMESTAMP")
+        || (hana == "DOUBLE" && duck.starts_with("DECIMAL("))
 }
 
 /// A HANA value in its natural [`Cell`] form: a decimal with HANA's digits, a float bit for bit,

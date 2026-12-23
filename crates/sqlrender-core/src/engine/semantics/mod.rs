@@ -54,8 +54,23 @@ pub struct EngineSemantics {
     pub params: ParamSyntax,
     /// The functions whose meaning is known, each [`FnId`] at most once.
     pub functions: &'static [FunctionFact],
+    /// How a translation to the engine checks a value at run time.
+    pub checks: Checks,
     /// How decline messages name the engine's types.
     pub wording: Wording,
+}
+
+/// How a translation to an engine checks a value at run time: where the engines agree on some
+/// values only, the target computes the source's value where a check holds and fails
+/// elsewhere, and a statement that fails on the target runs on the source (the `Exact` error
+/// policy).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Checks {
+    /// Whether `CAST` of a text that is no number (`'x…'`) to `INTEGER` fails at run time, for
+    /// that row: the failure a check writes where it does not hold. The text is built from a
+    /// value of the row, so that the engine cannot fold it to a constant and fail every
+    /// statement.
+    pub invalid_number_fails: bool,
 }
 
 /// How decline messages name an engine's types.
@@ -131,6 +146,12 @@ pub struct TextSemantics {
     /// The longest text parameter the engine takes as written, in [`TextSemantics::unit`]s
     /// (`None`: no limit).
     pub max_param_units: Option<u32>,
+    /// Whether `lower` and `upper` of printable ASCII (`' '` to `'~'`) map `A`–`Z` to `a`–`z`
+    /// and back and leave every other character as it is.
+    pub ascii_case: bool,
+    /// The longest result of `||` whose value is verified, in [`TextSemantics::unit`]s
+    /// (`None`: not verified).
+    pub concat_units: Option<u32>,
 }
 
 /// How texts order.
@@ -252,6 +273,24 @@ pub struct Numeric {
     pub decimal_to_float: Rounding,
     /// `/` by zero.
     pub div_by_zero: DivByZero,
+    /// `CAST` of text to an integer.
+    pub text_to_int: TextToInt,
+    /// Whether `DOUBLE` is IEEE 754 binary64: every integer within ±2^53 converts to it
+    /// exactly, and `/` of two `DOUBLE`s is correctly rounded.
+    pub ieee_double: bool,
+}
+
+/// How `CAST` of text to an integer reads the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextToInt {
+    /// The canonical text of an integer within the type (an optional `-`, digits without a
+    /// leading zero, or `0`) as that integer; what other text gives is not verified.
+    Canonical,
+    /// Canonical text as that integer, and other text too (spaces, `+`, leading zeros,
+    /// decimals rounded, exponents, …).
+    Lenient,
+    /// Not verified.
+    Unverified,
 }
 
 /// `/` of two integers.
@@ -369,6 +408,8 @@ pub struct RegexFlavor {
     pub ci_extra_folds: &'static [(char, char)],
     /// Whether case-insensitive matching is verified.
     pub ci: RegexCi,
+    /// The escape that matches at the end of the text only (`\z`); `None`: none verified.
+    pub end_of_text: Option<&'static str>,
 }
 
 /// Where `$` matches.
@@ -417,6 +458,18 @@ pub struct QueryRules {
     /// joins by merging or hashing: an `=` of a column of the joined table with one of the
     /// tables to its left among the top-level `AND` terms, or no column at all (a constant).
     pub full_join_any_condition: bool,
+    /// How `FROM a, b JOIN c ON …` groups its tables.
+    pub comma_join: CommaJoin,
+}
+
+/// How a `FROM` mixing a comma list and `JOIN` groups its tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommaJoin {
+    /// A comma binds looser than `JOIN`: each comma item and the joins after it are one group,
+    /// the groups crossed (`a, b JOIN c` is `a` crossed with `b JOIN c`).
+    LooserThanJoin,
+    /// Not verified.
+    Unverified,
 }
 
 /// How a clause reads a name that is both a select-list alias and a column.
@@ -533,6 +586,8 @@ pub enum FnId {
     Replace,
     /// Texts joined.
     Concat,
+    /// A number rounded to a number of decimal digits.
+    Round,
 }
 
 /// What a function takes.
@@ -576,6 +631,8 @@ pub enum Edge {
     CountsBoundaries,
     /// Takes no boolean.
     NoBoolean,
+    /// Skips a `NULL` argument (`NULL` only where every argument is).
+    NullSkipped,
     /// What it does is not verified.
     Unverified,
     /// Written as a predicate, `s NAME pattern [FLAG f]`, not as a call (the regular

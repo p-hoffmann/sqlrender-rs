@@ -90,9 +90,9 @@
 "window-sum-decimal" = { declines = "PostgreSQL sum of Decimal" }
 "window-count-distinct" = { declines = "PostgreSQL count(DISTINCT …) OVER (…)" }
 "window-ntile" = { declines = "PostgreSQL window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
-"int-division" = { declines = "PostgreSQL function nullif (no verified HANA mapping)" }
+"int-division" = { declines = "PostgreSQL / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on PostgreSQL, 0.0 on HANA)" }
 "decimal-times-integer" = { declines = "PostgreSQL arithmetic on Decimal and Int(Narrow)" }
-"decimal-division" = { declines = "PostgreSQL CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
+"decimal-division" = { declines = "PostgreSQL / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on PostgreSQL, 0.0 on HANA)" }
 "concat-over-5000" = { declines = "PostgreSQL concat expression (no verified HANA mapping)" }
 "replace-over-5000" = { declines = "PostgreSQL function replace (no verified HANA mapping)" }
 "upper-lower-non-ascii" = { declines = "PostgreSQL function Upper of [] (unverified)" }
@@ -127,7 +127,7 @@
 "signed-zero-negate" = { declines = "PostgreSQL unary - of a DOUBLE PRECISION (PostgreSQL negates 0.0 to -0.0, HANA to 0.0)" }
 "signed-zero-multiply" = { declines = "PostgreSQL * of a DOUBLE PRECISION other than by a positive integer literal (a zero product may be -0.0 on PostgreSQL, 0.0 on HANA)" }
 "signed-zero-times-negative" = { declines = "PostgreSQL * of a DOUBLE PRECISION other than by a positive integer literal (a zero product may be -0.0 on PostgreSQL, 0.0 on HANA)" }
-"signed-zero-integer-by-literal" = { declines = "PostgreSQL function nullif (no verified HANA mapping)" }
+"signed-zero-integer-by-literal" = { declines = "PostgreSQL / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on PostgreSQL, 0.0 on HANA)" }
 "regexp-literal" = { declines = "PostgreSQL regexp_like expression (no verified HANA mapping)" }
 "regexp-literal-i" = { declines = "PostgreSQL regexp_i_like expression (no verified HANA mapping)" }
 "regexp-option-c" = { declines = "PostgreSQL regexp_like expression (no verified HANA mapping)" }
@@ -264,7 +264,7 @@
 "upper-cm-lower-case-not-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
 "upper-cm-lower-of-literal" = { declines = "PostgreSQL function Upper of [] (unverified)" }
 "upper-cm-mixed-case" = { declines = "PostgreSQL function Upper of [] (unverified)" }
-"param-int-divide" = { declines = "PostgreSQL function nullif (no verified HANA mapping)" }
+"param-int-divide" = { declines = "PostgreSQL / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on PostgreSQL, 0.0 on HANA)" }
 "param-avg" = { declines = "PostgreSQL avg of Int(Narrow)" }
 "param-avg-null" = { declines = "PostgreSQL avg of Int(Narrow)" }
 "param-upper-i" = { declines = "PostgreSQL function Upper of [] (unverified)" }
@@ -333,6 +333,28 @@
 "param-group-by-expression" = { declines = "PostgreSQL parameter in a GROUP BY item" }
 "param-group-by-alias" = { declines = "PostgreSQL parameter in a GROUP BY item" }
 "cast-bigint-to-integer-bounds" = { declines = "PostgreSQL literal outside INTEGER, 18 decimal digits or a DATE" }
+"text-int-cast-canonical" = { declines = "PostgreSQL CAST of Text to" }
+"text-bigint-cast-canonical" = { declines = "PostgreSQL CAST of Text to" }
+"text-smallint-cast-canonical" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-case" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-join" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-space" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-plus" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-leading-zero" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-decimal" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-minus-zero" = { declines = "PostgreSQL CAST of Text to" }
+"text-int-cast-exponent" = { declines = "PostgreSQL CAST of Text to" }
+"concat-text-and-integers" = { declines = "(no verified HANA mapping)" }
+"concat-nested" = { declines = "(no verified HANA mapping)" }
+"concat-all-null-columns" = { declines = "(no verified HANA mapping)" }
+"comma-after-join" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"comma-before-join" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"comma-before-left-join" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"comma-before-full-join" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"comma-on-reads-earlier-group" = { declines = "PostgreSQL FROM mixing a comma list and JOIN" }
+"text-order-ascii" = { declines = "PostgreSQL ORDER BY Text" }
+"decimal-output-round-fewer-digits" = { declines = "(no verified HANA mapping)" }
+"string-literal-item" = { declines = "PostgreSQL literal or NULL as a select-list item" }
 
 [target-error]
 
@@ -404,3 +426,9 @@ ids = [
 "seconddate-vs-timestamp" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
 "signed-zero-divide" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
 "signed-zero-integer-divide" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"decimal-times-int-divide" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"int-divide-by-column" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"int-divide-by-negative-column" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"decimal-output-round" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"lower-ascii" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"lower-ascii-where" = { reason = "table types is not seeded on postgresql ([skip_tables])" }

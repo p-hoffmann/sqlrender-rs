@@ -250,3 +250,23 @@ INSERT INTO cm_row VALUES (57, 'ǈ');
 INSERT INTO cm_row VALUES (58, 'ﬓ');
 INSERT INTO cm_row VALUES (59, 'Ǳ');
 INSERT INTO cm_row VALUES (60, 'ǲ');
+
+-- Text read as integers (CAST of text to INTEGER, BIGINT, SMALLINT; WebAPI's report SQL): ids 1
+-- to 8 canonical integer text (an optional '-', digits without a leading zero) within INTEGER,
+-- plain ASCII; from 9 on, text DuckDB also reads as an integer but HANA must refuse.
+CREATE TABLE numtext (id INTEGER, s NVARCHAR(30));
+INSERT INTO numtext VALUES (1, '0');
+INSERT INTO numtext VALUES (2, '1');
+INSERT INTO numtext VALUES (3, '2');
+INSERT INTO numtext VALUES (4, '-12');
+INSERT INTO numtext VALUES (5, '2147483647');
+INSERT INTO numtext VALUES (6, '-2147483648');
+INSERT INTO numtext VALUES (7, NULL);
+INSERT INTO numtext VALUES (8, '32767');
+INSERT INTO numtext VALUES (9, ' 12');
+INSERT INTO numtext VALUES (10, '+12');
+INSERT INTO numtext VALUES (11, '012');
+INSERT INTO numtext VALUES (12, '1.5');
+INSERT INTO numtext VALUES (13, '-0');
+INSERT INTO numtext VALUES (14, '1e2');
+INSERT INTO numtext VALUES (15, '9223372036854775807');

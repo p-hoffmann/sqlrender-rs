@@ -25,14 +25,16 @@
 //! is written without the `CAST` (only computing or comparing it needs one); a DuckDB `DATE`
 //! at midnight (`date_trunc` of a `DATE`) is neither cast to `VARCHAR` nor an output column
 //! (its text differs on HANA); and since text is ordered alike only against ASCII, `<`,
-//! `<=`, `>`, `>=` and `BETWEEN` take two texts only when one is a string literal.
+//! `<=`, `>`, `>=` and `BETWEEN` take two texts only when one is a string literal, `min` and
+//! `max` take no text, and a text `ORDER BY` key is checked (`ast/exact/mod.rs` "Text order").
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
-    DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame,
-    FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric,
-    Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero,
-    Temporal, TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
+    Checks, CommaJoin, DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId,
+    FnResult, Fold, Frame, FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match,
+    NullOrder, Numeric, Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor,
+    Rounding, SignedZero, Temporal, TextEquality, TextOrder, TextSemantics, TextToInt, TextUnit,
+    Wording, Zone,
 };
 use crate::engine::types::{hana_column_type, NType};
 use crate::engine::Engine;
@@ -70,7 +72,11 @@ use crate::engine::Engine;
 ///   ASCII (`mod.rs` "Case mapping": `lower` maps U+0131 and U+017F to `i` and `s` in a
 ///   `WHERE`, db-exec run 50822841778, `lower-dotted-i`, `lower-kelvin`); text parameters at
 ///   most 5000 UTF-16 code units, an `NVARCHAR(5000)` (`mod.rs` "Parameters";
-///   `param-text-5000-*`, `param-text-5001-*`); no collation named.
+///   `param-text-5000-*`, `param-text-5001-*`); `LOWER` of printable ASCII maps `A`–`Z` to
+///   `a`–`z` and leaves the rest (`ascii_case`: `lower-ascii`, `lower-ascii-where`); `||` of
+///   at most 5000 characters, its longest `NVARCHAR` (`concat_units`; `mod.rs` "concat":
+///   `concat-text-and-integers`, `concat-nested`, `concat-all-null-columns`; past it
+///   unverified, `concat-over-5000`); no collation named.
 /// - `nulls`: first ascending, last descending (`mod.rs` "Order"; `order-nulls-asc`,
 ///   `order-nulls-desc`); `NULLS FIRST` and `NULLS LAST` read (pair duckdb>hana writes one on
 ///   every order item: `order-nulls-asc`, `order-nulls-desc`).
@@ -85,7 +91,13 @@ use crate::engine::Engine;
 ///   (`expr.rs` `E::Sum`); `avg` of integers unverified (written as a `DOUBLE` quotient,
 ///   `avg-int`); `CAST(DECIMAL AS DOUBLE)` not correctly rounded (`mod.rs` "Errors",
 ///   `decimal-as-double`, `decimal-min-max`); `/` by zero unverified
-///   (`int-division-by-zero` declines on every pair with HANA, for the zero's sign).
+///   (`int-division-by-zero` declines on every pair with HANA, for the zero's sign); `CAST` of
+///   text to an integer reads canonical
+///   integer text as that integer, other text unverified (`text_to_int`; `mod.rs` "Text to
+///   integer": `text-int-cast-canonical`, `text-bigint-cast-canonical`,
+///   `text-smallint-cast-canonical`, `text-int-cast-case`, `text-int-cast-join`); `DOUBLE`
+///   IEEE 754 (`ieee_double`; `mod.rs` "Division": `int-divide-by-column`,
+///   `decimal-times-int-divide`, `decimal-output-round`).
 /// - `temporal`: `current_date` in the server's time zone (`current-date`; polyglot's
 ///   `normalization/duckdb_to_hana.rs`); `date_trunc` of a `DATE` written as a `DATE`
 ///   (`ADD_DAYS(d, 1 - DAYOFYEAR(d))`; `date-trunc-where`).
@@ -94,7 +106,9 @@ use crate::engine::Engine;
 ///   `regexp-two-unbounded` decline); `FLAG 'i'` folds as RE2 does (`regexp-kelvin-i`,
 ///   `regexp-long-s-i`, `regexp-class-kelvin-long-s-i`, `regexp-dotted-i`,
 ///   `regexp-dotless-i-lower`, `regexp-dotless-i-upper`, `regexp-dotless-i-word`,
-///   `regexp-sharp-s-i` agree).
+///   `regexp-sharp-s-i` agree); `\z` matches at the end of the text (`end_of_text`: the
+///   canonical-text checks of `text-int-cast-canonical`, `text-order-ascii`, `lower-ascii`
+///   hold).
 /// - `queries`: no order kept from a `WITH` query or derived table (`mod.rs` "Inner order");
 ///   a bare `ORDER BY` name reads the alias first, also inside an expression, and is an error
 ///   where two output columns have it (HANA as the source, probes run 51173941426:
@@ -107,7 +121,13 @@ use crate::engine::Engine;
 ///   frame as DuckDB's (`mod.rs` "Windows"; `window-count-running-ties`,
 ///   `window-count-default-frame-explicit`); no `MIN` or `MAX` of a `BOOLEAN`
 ///   (`boolean-min-max`: `[266] inconsistent datatype`); a `FULL JOIN` on any condition
-///   (`full-join-non-equi`, `full-join-subquery-in-on` run on HANA).
+///   (`full-join-non-equi`, `full-join-subquery-in-on` run on HANA); how a comma list mixed
+///   with `JOIN` groups is not probed (`comma_join`: HANA is no source; the translation writes
+///   a chain of joins, which HANA reads left to right).
+/// - `checks`: `CAST('x…' AS INTEGER)` fails, `[339] invalid number` (`invalid_number_fails`:
+///   `text-int-cast-space`, `text-int-cast-plus`, `text-int-cast-leading-zero`,
+///   `text-int-cast-decimal`, `text-int-cast-minus-zero`, `text-int-cast-exponent`,
+///   `int-divide-by-negative-column`, `signed-zero-integer-divide`, `lower`, `order-text`).
 /// - `params`: `?` in order of appearance (`ast/params/place.rs` writes each as a typed
 ///   `?`); no `$n` or named parameters; a text parameter `CAST(? AS NVARCHAR(5000))`.
 /// - `functions`: the HANA spellings polyglot's `normalization/duckdb_to_hana.rs` writes
@@ -162,6 +182,8 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         case_map: CaseMap::Unverified,
         collations: &[],
         max_param_units: Some(5000),
+        ascii_case: true,
+        concat_units: Some(5000),
     },
     nulls: NullOrder {
         asc_first: true,
@@ -185,6 +207,8 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         avg_int: AvgRule::Unverified,
         decimal_to_float: Rounding::NotCorrect,
         div_by_zero: DivByZero::Unverified,
+        text_to_int: TextToInt::Canonical,
+        ieee_double: true,
     },
     temporal: Temporal {
         current_zone: Zone::Server,
@@ -197,6 +221,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         backtracks: true,
         ci_extra_folds: &[('k', '\u{212A}'), ('s', '\u{017F}')],
         ci: RegexCi::Verified,
+        end_of_text: Some("\\z"),
     },
     queries: QueryRules {
         keeps_inner_order: false,
@@ -209,6 +234,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         default_frame: Frame::RangeToCurrentRow,
         min_max_bool: false,
         full_join_any_condition: true,
+        comma_join: CommaJoin::Unverified,
     },
     params: ParamSyntax {
         dollar: false,
@@ -220,6 +246,9 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
         },
     },
     functions: &FUNCTIONS,
+    checks: Checks {
+        invalid_number_fails: true,
+    },
     wording: Wording {
         float64: "DOUBLE",
         narrow_int: Some("TINYINT (unsigned on HANA; cast it to INTEGER)"),

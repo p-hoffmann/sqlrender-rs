@@ -14,10 +14,11 @@
 
 use super::{
     int_with_decimal, join_decimals, join_ints, longer, AliasRule, ArgKind, AvgRule, CaseMap,
-    DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId, FnResult, Fold, Frame,
-    FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match, NullOrder, Numeric,
-    Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor, Rounding, SignedZero,
-    Temporal, TextEquality, TextOrder, TextSemantics, TextUnit, Wording, Zone,
+    Checks, CommaJoin, DivByZero, Dollar, Edge, EngineSemantics, Escape, FloatToInt, FnId,
+    FnResult, Fold, Frame, FunctionFact, Identifiers, IntDivision, LikeRules, Literals, Match,
+    NullOrder, Numeric, Overflow, ParamSyntax, QueryRules, Question, RegexCi, RegexFlavor,
+    Rounding, SignedZero, Temporal, TextEquality, TextOrder, TextSemantics, TextToInt, TextUnit,
+    Wording, Zone,
 };
 use crate::engine::types::NType;
 use crate::engine::Engine;
@@ -55,7 +56,9 @@ use crate::engine::Engine;
 ///   (`str-eq-is-case-sensitive`, `str-eq-trailing-space`, `text-group-by-non-bmp`,
 ///   `text-distinct-non-bmp`); `text.unit` and `_` a code point (`length-substring-non-bmp`,
 ///   `like-underscore-non-bmp`); `\` the default `LIKE` escape (`like-backslash`); case
-///   mapping unverified (`upper-*`, `lower-*`); no limit on text parameters.
+///   mapping unverified (`upper-*`, `lower-*`), of printable ASCII too (`ascii_case`:
+///   `lower-ascii`, `lower-ascii-where` have not run on PostgreSQL); no limit on text
+///   parameters; how long a `||` may grow is not probed (`concat_units`).
 /// - `nulls`: last ascending, first descending; `NULLS FIRST` and `NULLS LAST` read
 ///   (`order-nulls-asc`, `order-nulls-desc`).
 /// - `numeric`: `/` of integers truncates (`int-division`); -0.0 kept (`signed-zero-select`,
@@ -69,7 +72,10 @@ use crate::engine::Engine;
 ///   `NUMERIC` (PostgreSQL's documented result type; the fact only declines: `sum-bigint`);
 ///   `avg` of integers a `NUMERIC` (`avg-int`); a `NUMERIC` cast to `DOUBLE PRECISION`
 ///   unverified (`decimal-as-double` returns no cast to it, `real-cast-double` and
-///   `tinyint-cast` are not run on PostgreSQL).
+///   `tinyint-cast` are not run on PostgreSQL); `CAST` of text to an integer unverified
+///   (`text_to_int`: the `text-int-cast-*` probes have not run on PostgreSQL); `DOUBLE
+///   PRECISION` as IEEE 754 unverified (`ieee_double`: `int-divide-by-column`,
+///   `decimal-times-int-divide` have not run on PostgreSQL).
 /// - `temporal`: `current_date` in the session's time zone (`current-date`); `date_trunc` of a
 ///   `DATE` a `TIMESTAMP WITH TIME ZONE` (the date's midnight in the session's time zone:
 ///   `date-trunc-year`, `date-trunc-output` returned it where DuckDB returns a `TIMESTAMP`),
@@ -77,7 +83,8 @@ use crate::engine::Engine;
 /// - `regex`: Henry Spencer's ARE (`regexp_like`, `~`): a code point per `.` (`regexp-dot`),
 ///   `$` at the end only (`regexp-dollar`), no backtracking blow-up
 ///   (`regexp-group-quantifiers`, `regexp-two-unbounded`); case-insensitive matching unverified
-///   (`regexp-kelvin-i`, `regexp-long-s-i`, `regexp-dotted-i`).
+///   (`regexp-kelvin-i`, `regexp-long-s-i`, `regexp-dotted-i`); its end-of-text escape is not
+///   probed (`end_of_text`).
 /// - `queries`: no order kept from a `WITH` query or derived table (`inner-order-derived-where`,
 ///   `inner-order-d2e-shape`); a bare `ORDER BY` name reads the alias first
 ///   (`alias-order-by-shadows-column`) and is an error where two output columns have it
@@ -90,11 +97,14 @@ use crate::engine::Engine;
 ///   of a `BOOLEAN` (`boolean-min-max`); a `FULL JOIN` only on a merge- or hash-joinable
 ///   condition (`full-join-non-equi`, `full-join-subquery-in-on`: [0A000] FULL JOIN is only
 ///   supported with merge-joinable or hash-joinable join conditions; `full-join-on-constant`,
-///   `full-join-condition-on-one-side` run).
+///   `full-join-condition-on-one-side` run); how a comma list mixed with `JOIN` groups is
+///   unverified (`comma_join`: the `comma-*` probes have not run on PostgreSQL).
 /// - `params`: `$n` only (no `?`, no named parameters); a text parameter `TEXT`.
 /// - `functions`: `count`, `sum`, `avg`, `min`, `max`, `trim`, `upper`, `lower` (unverified),
 ///   `date_trunc`, `EXTRACT(YEAR | MONTH | DAY FROM d)` (a `NUMERIC`), `regexp_like` and `~`,
 ///   `row_number`, `rank`, `dense_rank`, `coalesce`.
+/// - `checks`: whether a cast of `'x…'` to an integer fails is not probed on PostgreSQL, so no
+///   check is written for it.
 /// - `wording`: `DOUBLE PRECISION`; no integer holds fewer values than another engine sees in
 ///   it.
 pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
@@ -138,6 +148,8 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         case_map: CaseMap::Unverified,
         collations: &[("C", TextOrder::CodePoint)],
         max_param_units: None,
+        ascii_case: false,
+        concat_units: None,
     },
     nulls: NullOrder {
         asc_first: false,
@@ -161,6 +173,8 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         avg_int: AvgRule::Decimal,
         decimal_to_float: Rounding::Unverified,
         div_by_zero: DivByZero::Error,
+        text_to_int: TextToInt::Unverified,
+        ieee_double: false,
     },
     temporal: Temporal {
         current_zone: Zone::Session,
@@ -173,6 +187,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         backtracks: false,
         ci_extra_folds: &[],
         ci: RegexCi::Unverified,
+        end_of_text: None,
     },
     queries: QueryRules {
         keeps_inner_order: false,
@@ -185,6 +200,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         default_frame: Frame::RangeToCurrentRow,
         min_max_bool: false,
         full_join_any_condition: false,
+        comma_join: CommaJoin::Unverified,
     },
     params: ParamSyntax {
         dollar: true,
@@ -196,6 +212,9 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         },
     },
     functions: &FUNCTIONS,
+    checks: Checks {
+        invalid_number_fails: false,
+    },
     wording: Wording {
         float64: "DOUBLE PRECISION",
         narrow_int: None,

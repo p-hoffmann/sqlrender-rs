@@ -17,8 +17,6 @@
 "date-eq-timestamp" = { declines = "comparison of DateText and TimestampText (DuckDB and HANA convert differently)" }
 "date-lt-timestamp" = { declines = "comparison of DateText and TimestampText (DuckDB and HANA convert differently)" }
 "date-gte-timestamp" = { declines = "comparison of DateText and TimestampText (DuckDB and HANA convert differently)" }
-"order-text" = { declines = "ORDER BY Text" }
-"order-text-desc" = { declines = "ORDER BY Text" }
 "left-join-condition-on-right" = { declines = "comparison of DateText and TimestampText (DuckDB and HANA convert differently)" }
 "full-join-using" = { declines = "JOIN … USING" }
 "full-join-subquery-in-on" = { declines = "subquery in a FULL JOIN condition" }
@@ -31,7 +29,6 @@
 "date-vs-int" = { declines = "comparison of DateText and Int(Narrow) (DuckDB and HANA convert differently)" }
 "bigint-literal" = { declines = "literal outside INTEGER, 18 decimal digits or a DATE" }
 "boolean-column-as-condition" = { declines = "condition that is not a predicate" }
-"literal-select-item" = { declines = "literal or NULL as a select-list item" }
 "order-by-position" = { declines = "ORDER BY position" }
 "group-by-all" = { declines = "GROUP BY ALL" }
 "table-function" = { declines = "function in FROM" }
@@ -53,7 +50,6 @@
 "ilike" = { declines = "i_like expression (no verified HANA mapping)" }
 "ilike-unicode" = { declines = "i_like expression (no verified HANA mapping)" }
 "ilike-unicode-accent" = { declines = "i_like expression (no verified HANA mapping)" }
-"lower" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
 "upper" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
 "length" = { declines = "length expression (no verified HANA mapping)" }
 "substring" = { declines = "substring expression (no verified HANA mapping)" }
@@ -83,7 +79,6 @@
 "date-vs-string-literal-cast" = { declines = "comparison of DateText and Text (DuckDB and HANA convert differently)" }
 "date-trunc-output" = { declines = "TIMESTAMP of date_trunc as an output column (a DATE on HANA)" }
 "decimal-as-double-where" = { declines = "comparison of Double and Decimal (DuckDB and HANA convert differently)" }
-"order-text-non-bmp" = { declines = "ORDER BY Text" }
 "derived-lateral" = { declines = "column unknown to HANA" }
 "derived-no-alias" = { declines = "subquery in FROM without an alias" }
 "limit-ties-cut" = { declines = "LIMIT or OFFSET without an ORDER BY that orders every row" }
@@ -95,9 +90,7 @@
 "timestamp-literal-as-date" = { declines = "CAST of Text to Timestamp" }
 "like-backslash" = { declines = "LIKE pattern other than a literal without _ or \\" }
 "str-between-column" = { declines = "of two texts" }
-"text-rank-order" = { declines = "ORDER BY Text" }
 "text-max-window" = { declines = "max of Text" }
-"tinyint-divide-by-column" = { declines = "/ other than of an integer by a positive integer literal" }
 "tinyint-negate" = { declines = "computation on a HANA TINYINT" }
 "tinyint-subtract" = { declines = "computation on a HANA TINYINT" }
 "tinyint-add-columns" = { declines = "computation on a HANA TINYINT" }
@@ -109,7 +102,6 @@
 "real-arithmetic" = { declines = "arithmetic on Real and Real" }
 "smalldecimal-divide" = { declines = "/ other than of an integer by a positive integer literal" }
 "smalldecimal-negate" = { declines = "unary - of a DOUBLE" }
-"varchar-order" = { declines = "ORDER BY Text" }
 "time-vs-literal" = { declines = "comparison of TimeText and Text" }
 "seconddate-vs-timestamp" = { declines = "comparison of SecondDateText and TimestampText" }
 "boolean-min-max" = { declines = "min of Boolean" }
@@ -117,7 +109,6 @@
 "signed-zero-multiply" = { declines = "* of a DOUBLE other than by a positive integer literal" }
 "signed-zero-times-negative" = { declines = "* of a DOUBLE other than by a positive integer literal" }
 "signed-zero-divide" = { declines = "/ other than of an integer by a positive integer literal" }
-"signed-zero-integer-divide" = { declines = "/ other than of an integer by a positive integer literal" }
 "regexp-group-quantifiers" = { declines = "regexp_matches pattern" }
 "regexp-value" = { declines = "select-list item of Predicate" }
 "regexp-dot" = { declines = "regexp_matches pattern" }
@@ -136,24 +127,14 @@
 "alias-group-by-aggregate" = { declines = "alias of an aggregate or window function" }
 "alias-having-shadows-column" = { declines = "HAVING name of a select-list alias" }
 "alias-having-alias" = { declines = "HAVING name of a select-list alias" }
-"alias-derived-text-order" = { declines = "ORDER BY Text" }
 "alias-twice" = { declines = "select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "alias of an aggregate or window function" }
 "regexp-two-unbounded" = { declines = "regexp_matches pattern" }
-"inner-order-text" = { declines = "ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "whose order the query reading it does not keep" }
 "inner-order-join-reader" = { declines = "whose order the query reading it does not keep" }
 "inner-order-where-in" = { declines = "whose order the query reading it does not keep" }
 "inner-order-where-exists" = { declines = "whose order the query reading it does not keep" }
 "inner-order-not-output" = { declines = "on other than its output columns" }
-"lower-map" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
-"lower-dotted-i" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
-"lower-kelvin" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
-"lower-dotless-i-long-s" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
-"lower-sharp-s" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
-"lower-compatibility" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
-"lower-literal" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
-"lower-non-ascii" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
 "upper-two-columns" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
 "upper-column" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
 "upper-non-ascii-literal" = { declines = "upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters" }
@@ -189,8 +170,34 @@
 "param-upper-vs-bare-parameter" = { declines = "upper or lower other than upper of text compared" }
 "param-group-by-expression" = { declines = "parameter in a GROUP BY item" }
 "param-group-by-alias" = { declines = "parameter in a GROUP BY item" }
+"alias-derived-text-order" = { declines = "on other than its output columns" }
+"inner-order-text" = { declines = "on other than its output columns" }
+"comma-before-full-join" = { declines = "FULL JOIN after a comma" }
+"comma-on-reads-earlier-group" = { declines = "reading a table before a comma" }
+"decimal-output-round-fewer-digits" = { declines = "function round" }
 
 [target-error]
+"order-text" = { error = "339" }
+"order-text-desc" = { error = "339" }
+"lower" = { error = "339" }
+"order-text-non-bmp" = { error = "339" }
+"text-rank-order" = { error = "339" }
+"signed-zero-integer-divide" = { error = "339" }
+"lower-map" = { error = "339" }
+"lower-dotted-i" = { error = "339" }
+"lower-kelvin" = { error = "339" }
+"lower-dotless-i-long-s" = { error = "339" }
+"lower-sharp-s" = { error = "339" }
+"lower-compatibility" = { error = "339" }
+"lower-literal" = { error = "339" }
+"lower-non-ascii" = { error = "339" }
+"text-int-cast-space" = { error = "339" }
+"text-int-cast-plus" = { error = "339" }
+"text-int-cast-leading-zero" = { error = "339" }
+"text-int-cast-decimal" = { error = "339" }
+"text-int-cast-minus-zero" = { error = "339" }
+"text-int-cast-exponent" = { error = "339" }
+"int-divide-by-negative-column" = { error = "339" }
 
 [not-admitted]
 ids = [
