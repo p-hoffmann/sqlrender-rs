@@ -1147,12 +1147,23 @@ impl Pair {
         Ok(())
     }
 
-    /// A column a `*` or `t.*` returns: of one kind of type on both engines (a boolean, a
-    /// number, a text or a date and time; a text the view shows for a target date or time
-    /// too), else why not. A named output column is checked by
-    /// [`outputs`](Pair::outputs); a `*` column, which has no other check, at least returns
-    /// the same kind of value (Oracle's `NUMBER(1)` flag is no DuckDB `BOOLEAN`).
+    /// A column a `*` or `t.*` returns, as a bare column of the select list is: under the
+    /// native view, one the target returns as the source's value ([`outputs`](Pair::outputs):
+    /// Oracle's `DATE` is no DuckDB `DATE`, nor a DuckDB `DECIMAL(10,2)` PostgreSQL's
+    /// `NUMERIC`), else why not. Under another view (trex's, whose caller casts each output
+    /// column to the source's type), of one kind of type on both engines: a boolean, a number,
+    /// a text or a date and time, a text the view shows for a target date or time too.
     pub(crate) fn star_column(&self, op: &Operand) -> Result<(), String> {
+        if self.view.name == super::types::views::NATIVE.name {
+            if self.outputs(op) {
+                return Ok(());
+            }
+            return Err(format!(
+                "{} select-list item of {:?}",
+                self.from.display,
+                class(op)
+            ));
+        }
         let Operand::Typed(t) = op else {
             return Ok(());
         };

@@ -894,9 +894,12 @@ fn oracle_date_is_a_timestamp() {
         (Engine::DuckDb, Engine::Oracle),
         (Engine::Oracle, Engine::DuckDb),
     ] {
-        match between("SELECT d FROM probe.events", from, to) {
-            Err(TranslateError::Unsupported { target, .. }) => assert_eq!(target, to.name()),
-            other => panic!("{} to {}: {other:?}", from.name(), to.name()),
+        // A `*` returns the column as a named item does (`Pair::star_column`).
+        for sql in ["SELECT d FROM probe.events", "SELECT * FROM probe.events"] {
+            match between(sql, from, to) {
+                Err(TranslateError::Unsupported { target, .. }) => assert_eq!(target, to.name()),
+                other => panic!("{} to {}: {sql}: {other:?}", from.name(), to.name()),
+            }
         }
     }
 }

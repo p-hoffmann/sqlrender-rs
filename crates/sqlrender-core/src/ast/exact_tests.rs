@@ -132,8 +132,9 @@ mod gaps {
 
     /// Schema `CDM` (DuckDB's `cdm`) with `PERSON(PERSON_ID BIGINT, YEAR_OF_BIRTH INTEGER)` and
     /// `EVENTS(ID INTEGER, S VARCHAR, D DATE)`, `SMALL(TI UTINYINT)` (HANA's `TINYINT`), the
-    /// source's types the same, and `CODES(CODE)`:
-    /// an `INTEGER` on the target that the source holds as text.
+    /// source's types the same, `CODES(CODE)`: an `INTEGER` on the target that the source
+    /// holds as text, and `DATED(D)`: a `TIMESTAMP` on the target that the source holds as a
+    /// `DATE`.
     struct Cdm;
 
     impl Catalog for Cdm {
@@ -183,6 +184,11 @@ mod gaps {
                             signed: false,
                         },
                     )],
+                })
+            } else if name.eq_ignore_ascii_case("dated") {
+                Some(Table {
+                    name: "dated".to_string(),
+                    columns: vec![column("d", "TIMESTAMP", NType::Date)],
                 })
             } else if name.eq_ignore_ascii_case("codes") {
                 Some(Table {
@@ -888,18 +894,33 @@ mod gaps {
         assert!(t.statements[0].contains("AS FLOAT)"), "{:?}", t.statements);
     }
 
-    /// A `*` column returns the same kind of value on both engines: `cdm.codes.code` is a text
-    /// on the source and an `INTEGER` on the target, so `SELECT *` declines as `SELECT code`
-    /// does, naming why; `SELECT *` of `cdm.person` translates as before.
+    /// A `*` column is returned as a named one is (`Pair::outputs`): `cdm.codes.code` is a text
+    /// on the source and an `INTEGER` on the target, `cdm.dated.d` a `DATE` on the source and a
+    /// `TIMESTAMP` on the target, so `SELECT *` declines as `SELECT code` and `SELECT d` do,
+    /// naming why; `SELECT *` of `cdm.person` translates as before.
     #[cfg(feature = "sqlrender")]
     #[test]
     fn gap_star_type_family() {
-        declined(
-            Engine::DuckDb,
-            Engine::PostgreSql,
-            "SELECT * FROM cdm.codes",
-            "DuckDB * column of Text",
-        );
+        // As a named item is (`Pair::outputs`): a text that is an integer, a date that is a
+        // timestamp (one kind of type, so a check of the kind alone admitted it).
+        for (sql, part) in [
+            (
+                "SELECT * FROM cdm.codes",
+                "DuckDB select-list item of Unknown",
+            ),
+            ("SELECT code FROM cdm.codes", "DuckDB"),
+            (
+                "SELECT * FROM cdm.dated",
+                "DuckDB select-list item of Unknown",
+            ),
+            (
+                "SELECT t.* FROM cdm.dated AS t",
+                "DuckDB select-list item of Unknown",
+            ),
+            ("SELECT d FROM cdm.dated", "DuckDB"),
+        ] {
+            declined(Engine::DuckDb, Engine::PostgreSql, sql, part);
+        }
         let opts = options(ParamStyle::Dollar);
         let sql = "SELECT * FROM cdm.person";
         super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::PostgreSql), &opts)
