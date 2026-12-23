@@ -6,6 +6,7 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
+"select-star" = { declines = "DuckDB * column of Bool that is Decimal" }
 "select-table-star" = { declines = "DuckDB" }
 "select-boolean-column" = { declines = "DuckDB" }
 "select-date-column" = { declines = "DuckDB" }
@@ -141,6 +142,7 @@
 "date-trunc-where" = { declines = "DuckDB" }
 "cast-varchar-int-date" = { declines = "DuckDB" }
 "order-text-non-bmp" = { declines = "DuckDB" }
+"derived-distinct-basequery" = { declines = "DuckDB count(DISTINCT …) in a grouped query (it fails on Oracle)" }
 "derived-join" = { declines = "DuckDB" }
 "derived-lateral" = { declines = "DuckDB" }
 "derived-no-alias" = { declines = "DuckDB" }

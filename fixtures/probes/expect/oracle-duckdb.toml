@@ -6,7 +6,7 @@
 # differ is never listed: its fact or the translation is fixed.
 
 [unsupported]
-"select-star" = { declines = "Oracle" }
+"select-star" = { declines = "Oracle * column of Decimal" }
 "select-columns-alias" = { declines = "Oracle" }
 "select-table-star" = { declines = "Oracle" }
 "select-boolean-column" = { declines = "Oracle" }
@@ -480,7 +480,6 @@
 "param-upper-long-s" = { declines = "Oracle" }
 "param-upper-ligature-fi" = { declines = "Oracle" }
 "param-question-mark" = { declines = "Oracle" }
-"param-limit" = { declines = "Oracle" }
 "param-offset" = { declines = "Oracle" }
 "param-order-by" = { declines = "Oracle" }
 "param-group-by" = { declines = "Oracle" }
@@ -611,3 +610,4 @@
 "seconddate-vs-timestamp" = { reason = "table types is not seeded on oracle ([skip_tables])" }
 "lower-ascii" = { reason = "table types is not seeded on oracle ([skip_tables])" }
 "lower-ascii-where" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"param-limit" = { reason = "qualify: not oracle SQL: Parse error at line 1, column 55: Invalid expression / Unexpected token" }
