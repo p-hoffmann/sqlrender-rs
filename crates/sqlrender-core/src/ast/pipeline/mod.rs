@@ -907,3 +907,83 @@ mod tests {
         assert_eq!((t.first(), t.last()), (Some(&Split), Some(&Bind)), "{t:?}");
     }
 }
+
+/// `taken_param_type` and the pushdown's `DuckDbParamType` conversions take the same types.
+#[cfg(all(test, feature = "duckdb-to-hana"))]
+mod param_type_tests {
+    use super::taken_param_type;
+    use crate::engine::NType;
+    use crate::DuckDbParamType;
+
+    /// Every `DuckDbParamType`; the match has no wildcard, so a new variant fails to build here.
+    fn variants() -> Vec<DuckDbParamType> {
+        let all = vec![
+            DuckDbParamType::Varchar,
+            DuckDbParamType::TinyInt,
+            DuckDbParamType::SmallInt,
+            DuckDbParamType::Integer,
+            DuckDbParamType::BigInt,
+            DuckDbParamType::Other,
+        ];
+        for t in &all {
+            match t {
+                DuckDbParamType::Varchar
+                | DuckDbParamType::TinyInt
+                | DuckDbParamType::SmallInt
+                | DuckDbParamType::Integer
+                | DuckDbParamType::BigInt
+                | DuckDbParamType::Other => {}
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn taken_param_type_matches_duckdb_param_type() {
+        // Each DuckDB type's neutral type is taken as it is.
+        for v in variants() {
+            let n = NType::from(v);
+            assert_eq!(taken_param_type(n.clone()), n, "{v:?}");
+            assert_eq!(DuckDbParamType::from(n), v, "{v:?}");
+        }
+        // Any neutral type is taken as the round trip through `DuckDbParamType` gives.
+        let mut samples = vec![
+            NType::Bool,
+            NType::Decimal {
+                precision: Some(10),
+                scale: Some(2),
+            },
+            NType::Decimal {
+                precision: None,
+                scale: None,
+            },
+            NType::Float { bits: 32 },
+            NType::Float { bits: 64 },
+            NType::Date,
+            NType::Time,
+            NType::Timestamp { frac_digits: 6 },
+            NType::Opaque("OTHER".to_string()),
+            NType::Opaque("UUID".to_string()),
+        ];
+        for (max_units, fixed) in [
+            (None, false),
+            (None, true),
+            (Some(10), false),
+            (Some(10), true),
+        ] {
+            samples.push(NType::Text { max_units, fixed });
+        }
+        for bits in [8, 16, 32, 64, 128] {
+            for signed in [true, false] {
+                samples.push(NType::Int { bits, signed });
+            }
+        }
+        for t in samples {
+            assert_eq!(
+                taken_param_type(t.clone()),
+                NType::from(DuckDbParamType::from(t.clone())),
+                "{t:?}"
+            );
+        }
+    }
+}
