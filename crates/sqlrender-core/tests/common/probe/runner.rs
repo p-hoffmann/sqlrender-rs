@@ -1162,10 +1162,12 @@ fn word(pair: &PairConfig, outcome: &Outcome) -> String {
     }
 }
 
-/// The report's detail of an outcome (a decline's construct is not shown, as before).
+/// The report's detail of an outcome: a decline's construct too, so that a run's log gives
+/// each `declines` of its expectation file.
 fn detail(outcome: &Outcome) -> &str {
     match outcome {
-        Outcome::Agrees | Outcome::Declines(_) => "",
+        Outcome::Agrees => "",
+        Outcome::Declines(s) => s,
         Outcome::TargetError(s) | Outcome::NotAdmitted(s) | Outcome::Fails(s) => s,
         Outcome::Skipped(s) => s,
     }
