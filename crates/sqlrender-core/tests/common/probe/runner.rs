@@ -629,7 +629,7 @@ fn outer_decimal_cast(
         if !ty.starts_with("DECIMAL(") || !double {
             continue;
         }
-        let sql = format!("SELECT CAST(CAST(? AS DOUBLE) AS {ty})::VARCHAR");
+        let sql = format!("SELECT CAST(CAST($1 AS DOUBLE) AS {ty})::VARCHAR");
         for row in &mut target.rows {
             let Some(Cell::Approx(x)) = row.get(i) else {
                 continue;
