@@ -50,7 +50,7 @@ use crate::engine::Engine;
 ///   and `_` a code point (`length-substring-non-bmp`, `like-underscore-non-bmp`); `\` as a
 ///   default `LIKE` escape unverified (`like-backslash`, `expr.rs` `like`); `upper` and `lower`
 ///   utf8proc's simple mapping one code point at a time (`mod.rs` "Case mapping",
-///   `upper-sharp-s`); no limit on text parameters.
+///   `upper-sharp-s`); no collation named; no limit on text parameters.
 /// - `nulls`: last in both directions (`mod.rs` "Order"; `order-nulls-asc`,
 ///   `order-nulls-desc`); `NULLS FIRST` and `NULLS LAST` read (pair hana>duckdb writes one on
 ///   every order item: `order-nulls-asc`, `order-nulls-desc`).
@@ -139,6 +139,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
             default_escape: Escape::Unverified,
         },
         case_map: CaseMap::SimpleCodePoint,
+        collations: &[],
         max_param_units: None,
     },
     nulls: NullOrder {

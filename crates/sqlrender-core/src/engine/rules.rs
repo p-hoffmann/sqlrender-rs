@@ -373,34 +373,60 @@ impl Pair {
     }
 
     /// `ORDER BY` of `a` (and a window's): it [`groups`](Pair::groups) alike, and a text orders
-    /// alike; with an explicit `NULLS FIRST` or `NULLS LAST` where the engines' defaults differ
-    /// (in either direction), which the target must read (`NullOrder::nulls_clause`).
+    /// alike, as written or in a collation of the target that orders as the source does
+    /// ([`Rewrite::Collate`]); with an explicit `NULLS FIRST` or `NULLS LAST` where the engines'
+    /// defaults differ (in either direction), which the target must read
+    /// (`NullOrder::nulls_clause`; [`Rewrite::NullsExplicit`], or with a collation the walker's
+    /// [`nulls`](Pair::nulls)).
     pub fn orders(&self, a: &Operand) -> Verdict {
         let no = || declines(format!("{} ORDER BY {:?}", self.from.display, class(a)));
         if !self.groups(a).agrees() {
             return no();
         }
+        let mut collate = None;
         if let Operand::Typed(t) = a {
             let Some(dst) = self.computed(t) else {
                 return no();
             };
             let text = is_text(&t.src) && is_text(&dst) && self.same_value(t, &dst);
             if text && !self.text_orders_alike() {
-                return no();
+                match self.collation_ordering_as_source() {
+                    Some(name) => collate = Some(name),
+                    None => return no(),
+                }
             }
         }
-        if self.from.nulls.same_defaults(&self.to.nulls) {
-            Verdict::Agrees
-        } else if self.to.nulls.nulls_clause {
-            Verdict::Rewrite(Rewrite::NullsExplicit)
-        } else {
-            declines(format!(
+        if !self.from.nulls.same_defaults(&self.to.nulls) && !self.to.nulls.nulls_clause {
+            return declines(format!(
                 "{} ORDER BY {:?} ({} sorts NULLs otherwise and has no NULLS FIRST or NULLS LAST)",
                 self.from.display,
                 class(a),
                 self.to.display
-            ))
+            ));
         }
+        if let Some(name) = collate {
+            Verdict::Rewrite(Rewrite::Collate(name))
+        } else if self.from.nulls.same_defaults(&self.to.nulls) {
+            Verdict::Agrees
+        } else {
+            Verdict::Rewrite(Rewrite::NullsExplicit)
+        }
+    }
+
+    /// The target's collation that orders texts as the source does (its verified
+    /// `TextSemantics::collations`), where the source's order is a verified one other than a
+    /// named collation.
+    fn collation_ordering_as_source(&self) -> Option<&'static str> {
+        let order = self.from.text.order;
+        if matches!(order, TextOrder::Unverified | TextOrder::Collation(_)) {
+            return None;
+        }
+        self.to
+            .text
+            .collations
+            .iter()
+            .find(|(_, o)| *o == order)
+            .map(|(name, _)| *name)
     }
 
     /// Where the `NULL`s of an order item (`desc`, and `written`: the source's `NULLS FIRST`
@@ -428,8 +454,9 @@ impl Pair {
         }
     }
 
-    /// `min` and `max` of `a`: it [`orders`](Pair::orders) alike, and neither engine's `min` or
-    /// `max` refuses its type ([`Edge::NoBoolean`]).
+    /// `min` and `max` of `a`: it [`orders`](Pair::orders) alike as written (not through a
+    /// collation: `min` and `max` take none), and neither engine's `min` or `max` refuses its
+    /// type ([`Edge::NoBoolean`]).
     pub fn extremum(&self, a: &Operand) -> Verdict {
         let no = || {
             declines(format!(
@@ -438,7 +465,10 @@ impl Pair {
                 class(a)
             ))
         };
-        if !self.orders(a).agrees() {
+        if !matches!(
+            self.orders(a),
+            Verdict::Agrees | Verdict::Rewrite(Rewrite::NullsExplicit)
+        ) {
             return no();
         }
         let boolean = match a {

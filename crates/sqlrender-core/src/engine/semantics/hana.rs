@@ -70,7 +70,7 @@ use crate::engine::Engine;
 ///   ASCII (`mod.rs` "Case mapping": `lower` maps U+0131 and U+017F to `i` and `s` in a
 ///   `WHERE`, db-exec run 50822841778, `lower-dotted-i`, `lower-kelvin`); text parameters at
 ///   most 5000 UTF-16 code units, an `NVARCHAR(5000)` (`mod.rs` "Parameters";
-///   `param-text-5000-*`, `param-text-5001-*`).
+///   `param-text-5000-*`, `param-text-5001-*`); no collation named.
 /// - `nulls`: first ascending, last descending (`mod.rs` "Order"; `order-nulls-asc`,
 ///   `order-nulls-desc`); `NULLS FIRST` and `NULLS LAST` read (pair duckdb>hana writes one on
 ///   every order item: `order-nulls-asc`, `order-nulls-desc`).
@@ -158,6 +158,7 @@ pub(crate) static HANA: EngineSemantics = EngineSemantics {
             default_escape: Escape::Unverified,
         },
         case_map: CaseMap::Unverified,
+        collations: &[],
         max_param_units: Some(5000),
     },
     nulls: NullOrder {

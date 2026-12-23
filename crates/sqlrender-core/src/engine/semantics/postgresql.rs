@@ -47,7 +47,9 @@ use crate::engine::Engine;
 /// - `identifiers`: unquoted names folded to lower case, quoted ones matched exactly
 ///   (`identifier-case`, `identifier-case-upper`).
 /// - `text.order` the default collation (`order-text`, `order-text-non-bmp`, `str-col-lt-col`),
-///   not a code point order; `text.equality` binary
+///   not a code point order; `text.collations`: `COLLATE "C"` orders by code point (UTF-8
+///   bytes: the same probes, through `Rewrite::Collate`, and `text-rank-order`);
+///   `text.equality` binary
 ///   (`str-eq-is-case-sensitive`, `str-eq-trailing-space`, `text-group-by-non-bmp`,
 ///   `text-distinct-non-bmp`); `text.unit` and `_` a code point (`length-substring-non-bmp`,
 ///   `like-underscore-non-bmp`); `\` the default `LIKE` escape (`like-backslash`); case
@@ -122,6 +124,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
             default_escape: Escape::Backslash,
         },
         case_map: CaseMap::Unverified,
+        collations: &[("C", TextOrder::CodePoint)],
         max_param_units: None,
     },
     nulls: NullOrder {

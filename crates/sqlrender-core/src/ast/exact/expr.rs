@@ -1,5 +1,5 @@
 use super::build::{
-    agg, ascii_text, both, cast, column, count_of, double_type, int, is_date, is_number,
+    agg, ascii_text, both, cast, collated, column, count_of, double_type, int, is_date, is_number,
     numeric_literal, paren, positive_integer, predicate, source_is, text, unary, unparen, FLOAT64,
 };
 use super::params::{case_mapped, has_parameter, upper_constant, upper_parameter};
@@ -469,9 +469,12 @@ impl Scope<'_, '_> {
             return self.parameter_key();
         }
         let (this, op) = self.expr(ord.this, clause)?;
-        if !self.tr.pair.orders(&op).agrees() {
-            return self.tr.decline(format_args!("ORDER BY {:?}", class(&op)));
-        }
+        let this = match self.tr.pair.orders(&op) {
+            // Ordered in the target's collation that orders as the source does.
+            Verdict::Rewrite(Rewrite::Collate(name)) => collated(this, name),
+            v if v.agrees() => this,
+            _ => return self.tr.decline(format_args!("ORDER BY {:?}", class(&op))),
+        };
         // The source's `NULL` order, written where the engines' defaults differ
         // (`Rewrite::NullsExplicit`) or the source wrote it (`Pair::nulls`).
         let nulls_first = match self.tr.pair.nulls(ord.desc, ord.nulls_first) {

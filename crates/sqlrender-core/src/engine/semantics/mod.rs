@@ -125,6 +125,9 @@ pub struct TextSemantics {
     pub like: LikeRules,
     /// How `upper` and `lower` map.
     pub case_map: CaseMap,
+    /// The collations a `COLLATE` names on the engine, each with how it orders texts (verified):
+    /// a target orders as a source does through one of them (`Rewrite::Collate`).
+    pub collations: &'static [(&'static str, TextOrder)],
     /// The longest text parameter the engine takes as written, in [`TextSemantics::unit`]s
     /// (`None`: no limit).
     pub max_param_units: Option<u32>,

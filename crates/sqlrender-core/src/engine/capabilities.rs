@@ -71,8 +71,8 @@ pub enum Rewrite {
     CastResult(NType),
     /// `avg` is written as the sum over the count, each a `DOUBLE`, as the source computes it.
     SumOverCount,
-    /// The target's text is ordered in this collation. Reserved: no engine's semantics name a
-    /// collation that orders as another engine's text, so no rule gives it yet.
+    /// The target's text is ordered in this collation (`ORDER BY s COLLATE "C"`), which orders
+    /// as the source does; the `NULL`s of the item as `Pair::nulls` says.
     Collate(&'static str),
     /// A `WITH` query's or derived table's order is written again where the source keeps it.
     /// Reserved: the rules say when through a flag the walker reads, not through a verdict.

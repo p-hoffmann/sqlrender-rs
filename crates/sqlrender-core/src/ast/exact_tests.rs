@@ -432,4 +432,38 @@ mod gaps {
         assert_eq!(hana.nulls(false, None), Ok(Some(true)));
         assert_eq!(hana.nulls(true, None), Ok(Some(false)));
     }
+
+    /// A text ordered by code point on the source is ordered in the target's collation that
+    /// orders so (DuckDB → PostgreSQL: `COLLATE "C"`, `Rewrite::Collate`), in a query and in a
+    /// window; `min` and `max`, which take no collation, decline, as does an order the target
+    /// has no collation for (PostgreSQL → DuckDB: its default collation).
+    #[test]
+    fn gap_collate_order() {
+        let opts = options(ParamStyle::Dollar);
+        let walk = |plan: &Plan, sql: &str| super::super::translate(sql, plan, &opts);
+        let to_postgresql = plan_of(Engine::DuckDb, Engine::PostgreSql);
+        for sql in [
+            "SELECT s FROM cdm.events ORDER BY s",
+            "SELECT id, row_number() OVER (ORDER BY s) AS n FROM cdm.events",
+        ] {
+            let t = walk(&to_postgresql, sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0].contains(r#"COLLATE "C""#),
+                "{:?}",
+                t.statements
+            );
+        }
+        for (plan, sql) in [
+            (&to_postgresql, "SELECT min(s) AS m FROM cdm.events"),
+            (
+                &plan_of(Engine::PostgreSql, Engine::DuckDb),
+                "SELECT s FROM cdm.events ORDER BY s",
+            ),
+        ] {
+            match walk(plan, sql) {
+                Err(TranslateError::Unsupported { .. }) => {}
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
 }
