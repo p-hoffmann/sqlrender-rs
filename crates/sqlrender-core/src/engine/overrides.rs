@@ -268,6 +268,13 @@ pub fn __overrides() -> Vec<(&'static str, OverrideProbes)> {
         .collect()
 }
 
+/// Every override's id and its pair (source, target), for the tests: its probes' expectations
+/// are the pair's.
+#[doc(hidden)]
+pub fn __override_pairs() -> Vec<(&'static str, Engine, Engine)> {
+    OVERRIDES.iter().map(|o| (o.id, o.from, o.to)).collect()
+}
+
 /// Every override's id and the kind of its rule, for the tests.
 #[doc(hidden)]
 pub fn __override_kinds() -> Vec<(&'static str, OverrideKind)> {

@@ -82,7 +82,7 @@
 "int-division" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "int-division-by-zero" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "decimal-times-integer" = { declines = "HANA arithmetic on Decimal and Int(Narrow)" }
-"decimal-division" = { declines = "HANA CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
+"decimal-division" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "concat-over-5000" = { declines = "HANA concat expression (no verified DuckDB mapping)" }
 "replace-over-5000" = { declines = "HANA function REPLACE (no verified DuckDB mapping)" }
 "upper-lower-non-ascii" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
@@ -122,7 +122,7 @@
 "smalldecimal-select" = { declines = "HANA select-list item of Decimal" }
 "smalldecimal-compare" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and DuckDB convert differently)" }
 "smalldecimal-arithmetic" = { declines = "HANA arithmetic on Decimal and Int(Narrow)" }
-"smalldecimal-divide" = { declines = "HANA CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
+"smalldecimal-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "smalldecimal-negate" = { declines = "HANA unary - of a DOUBLE (HANA negates 0.0 to 0.0, DuckDB to -0.0)" }
 "smalldecimal-order" = { declines = "HANA select-list item of Decimal" }
 "smalldecimal-min-max" = { declines = "HANA min of Decimal" }
@@ -238,8 +238,6 @@
 "concat-text-and-integers" = { declines = "(no verified DuckDB mapping)" }
 "concat-nested" = { declines = "(no verified DuckDB mapping)" }
 "concat-all-null-columns" = { declines = "(no verified DuckDB mapping)" }
-"decimal-output-round" = { declines = "(no verified DuckDB mapping)" }
-"decimal-output-round-fewer-digits" = { declines = "(no verified DuckDB mapping)" }
 "comma-after-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
 "comma-before-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
 "comma-before-left-join" = { declines = "HANA FROM mixing a comma list and JOIN" }
@@ -272,3 +270,7 @@ ids = [
   "param-upper-derived-ligature",
   "param-upper-with-long-s",
 ]
+
+[skipped]
+"decimal-output-round" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
+"decimal-output-round-fewer-digits" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
