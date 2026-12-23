@@ -4,3 +4,396 @@
 # [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
 # cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
 # differ is never listed: its fact or the translation is fixed.
+
+[unsupported]
+"where-not-null-operand" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and PostgreSQL convert differently)" }
+"where-decimal-vs-decimal-literal" = { declines = "HANA comparison of Decimal and Decimal (HANA and PostgreSQL convert differently)" }
+"where-decimal-vs-int-literal" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and PostgreSQL convert differently)" }
+"where-double-vs-decimal-literal-eq" = { declines = "HANA comparison of Double and Decimal (HANA and PostgreSQL convert differently)" }
+"where-double-vs-decimal-literal-lt" = { declines = "HANA comparison of Double and Decimal (HANA and PostgreSQL convert differently)" }
+"where-double-vs-negative-decimal" = { declines = "HANA comparison of Double and Decimal (HANA and PostgreSQL convert differently)" }
+"where-double-vs-decimal-col" = { declines = "HANA comparison of Double and Decimal (HANA and PostgreSQL convert differently)" }
+"str-eq-unicode" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-eq-cjk" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-lt-literal" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, PostgreSQL default)" }
+"str-gt-literal-unicode" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, PostgreSQL default)" }
+"str-gte-uppercase" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, PostgreSQL default)" }
+"str-col-lt-col" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, PostgreSQL default)" }
+"date-eq-timestamp" = { declines = "HANA comparison of Date and Unknown (HANA and PostgreSQL convert differently)" }
+"date-lt-timestamp" = { declines = "HANA comparison of Date and Unknown (HANA and PostgreSQL convert differently)" }
+"date-gte-timestamp" = { declines = "HANA comparison of Date and Unknown (HANA and PostgreSQL convert differently)" }
+"order-decimal" = { declines = "HANA ORDER BY Decimal" }
+"order-text" = { declines = "HANA ORDER BY Text" }
+"order-text-desc" = { declines = "HANA ORDER BY Text" }
+"left-join-condition-on-right" = { declines = "HANA comparison of Date and Unknown (HANA and PostgreSQL convert differently)" }
+"full-join-non-equi" = { declines = "HANA FULL JOIN without an = of the joined table and the tables to its left in its ON (PostgreSQL runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-double-key" = { declines = "HANA comparison of Decimal and Double (HANA and PostgreSQL convert differently)" }
+"full-join-using" = { declines = "HANA JOIN … USING" }
+"full-join-subquery-in-on" = { declines = "HANA FULL JOIN without an = of the joined table and the tables to its left in its ON (PostgreSQL runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-date-vs-timestamp" = { declines = "HANA comparison of Date and Unknown (HANA and PostgreSQL convert differently)" }
+"str-vs-int-literal" = { declines = "HANA comparison of Text and Int(Narrow) (HANA and PostgreSQL convert differently)" }
+"int-vs-str-literal" = { declines = "HANA comparison of Int(Narrow) and Text (HANA and PostgreSQL convert differently)" }
+"date-vs-str-literal" = { declines = "HANA comparison of Date and Text (HANA and PostgreSQL convert differently)" }
+"timestamp-vs-str-literal" = { declines = "HANA comparison of Unknown and Text (HANA and PostgreSQL convert differently)" }
+"date-vs-int" = { declines = "HANA comparison of Date and Int(Narrow) (HANA and PostgreSQL convert differently)" }
+"bigint-literal" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"boolean-column-as-condition" = { declines = "HANA condition that is not a predicate" }
+"literal-select-item" = { declines = "HANA literal or NULL as a select-list item" }
+"order-by-position" = { declines = "HANA ORDER BY position" }
+"group-by-all" = { declines = "HANA GROUP BY ALL" }
+"table-function" = { declines = "HANA function in FROM" }
+"regexp" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"strftime" = { declines = "HANA function TO_VARCHAR (no verified PostgreSQL mapping)" }
+"qualify" = { declines = "HANA SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"using-sample" = { declines = "HANA SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "HANA array_func expression (no verified PostgreSQL mapping)" }
+"struct-value" = { declines = "HANA map_func expression (no verified PostgreSQL mapping)" }
+"other-catalog" = { declines = "HANA table outside the PostgreSQL catalog" }
+"insert" = { declines = "HANA insert statement (only SELECT)" }
+"sum-decimal" = { declines = "HANA sum of Decimal" }
+"avg-int" = { declines = "HANA avg of Int(Narrow)" }
+"avg-decimal" = { declines = "HANA avg of Decimal" }
+"min-max-text" = { declines = "HANA min of Text" }
+"cast-decimal-to-integer" = { declines = "HANA CAST of Decimal to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"cast-double-to-integer" = { declines = "HANA CAST of Double to Hana { hana_type: HanaDataType { name: \"INT\", parameters: [] } } (conversions differ)" }
+"cast-decimal-to-varchar" = { declines = "HANA CAST of Decimal to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"cast-double-to-varchar" = { declines = "HANA CAST of Double to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"cast-timestamp-to-varchar" = { declines = "HANA CAST of Unknown to Hana { hana_type: HanaDataType { name: \"NVARCHAR\", parameters: [5000] } } (conversions differ)" }
+"concat" = { declines = "HANA concat expression (no verified PostgreSQL mapping)" }
+"ilike" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"ilike-unicode" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"ilike-unicode-accent" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"lower" = { declines = "HANA function Lower of [] (unverified)" }
+"upper" = { declines = "HANA function Upper of [] (unverified)" }
+"length" = { declines = "HANA function LENGTH (no verified PostgreSQL mapping)" }
+"substring" = { declines = "HANA function SUBSTRING (no verified PostgreSQL mapping)" }
+"replace" = { declines = "HANA function REPLACE (no verified PostgreSQL mapping)" }
+"date-trunc-year" = { declines = "HANA function ADD_DAYS (no verified PostgreSQL mapping)" }
+"date-trunc-month-timestamp" = { declines = "HANA function ADD_DAYS (no verified PostgreSQL mapping)" }
+"date-diff-day" = { declines = "HANA function DAYS_BETWEEN (no verified PostgreSQL mapping)" }
+"current-date" = { declines = "HANA function CURRENT_DATE" }
+"window-row-number" = { declines = "HANA row_number() whose order is not total (ties numbered in any order)" }
+"window-row-number-ties" = { declines = "HANA row_number() whose order is not total (ties numbered in any order)" }
+"limit-double-key" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"window-avg" = { declines = "HANA avg of Int(Narrow)" }
+"window-min-max" = { declines = "HANA min of Text" }
+"window-max-decimal" = { declines = "HANA max of Decimal" }
+"window-rows-frame" = { declines = "HANA window frame other than the default or the whole partition" }
+"window-rank-no-order" = { declines = "HANA rank() or dense_rank() without ORDER BY or with arguments" }
+"window-sum-decimal" = { declines = "HANA sum of Decimal" }
+"window-count-distinct" = { declines = "HANA count(DISTINCT …) OVER (…)" }
+"window-ntile" = { declines = "HANA window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"int-division" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"int-division-by-zero" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"decimal-times-integer" = { declines = "HANA arithmetic on Decimal and Int(Narrow)" }
+"decimal-division" = { declines = "HANA CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
+"concat-over-5000" = { declines = "HANA concat expression (no verified PostgreSQL mapping)" }
+"replace-over-5000" = { declines = "HANA function REPLACE (no verified PostgreSQL mapping)" }
+"upper-lower-non-ascii" = { declines = "HANA function Upper of [] (unverified)" }
+"ilike-sharp-s" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"ilike-umlaut" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"length-substring-non-bmp" = { declines = "HANA function LENGTH (no verified PostgreSQL mapping)" }
+"like-underscore-non-bmp" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"nonascii-literal" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"date-vs-string-literal-cast" = { declines = "HANA comparison of Date and Text (HANA and PostgreSQL convert differently)" }
+"date-trunc-output" = { declines = "HANA function ADD_DAYS (no verified PostgreSQL mapping)" }
+"date-trunc-where" = { declines = "HANA function ADD_DAYS (no verified PostgreSQL mapping)" }
+"decimal-min-max" = { declines = "HANA min of Decimal" }
+"decimal-as-double-where" = { declines = "HANA comparison of Decimal and Decimal (HANA and PostgreSQL convert differently)" }
+"order-text-non-bmp" = { declines = "HANA ORDER BY Text" }
+"derived-lateral" = { declines = "HANA column unknown to PostgreSQL" }
+"derived-no-alias" = { declines = "HANA subquery in FROM without an alias" }
+"limit-ties-cut" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"limit-no-order" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"with-limit-ties-cut" = { declines = "HANA LIMIT or OFFSET without an ORDER BY that orders every row" }
+"in-subquery-order" = { declines = "HANA ORDER BY or LIMIT in an IN or EXISTS subquery" }
+"timestamp-literal-cast" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"TIMESTAMP\", parameters: [] } } (conversions differ)" }
+"timestamp-literal-typed" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"TIMESTAMP\", parameters: [] } } (conversions differ)" }
+"timestamp-literal-as-date" = { declines = "HANA CAST of Text to Hana { hana_type: HanaDataType { name: \"TIMESTAMP\", parameters: [] } } (conversions differ)" }
+"like-backslash" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"str-between-literals-non-bmp" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, PostgreSQL default)" }
+"str-gt-literal-non-bmp" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, PostgreSQL default)" }
+"str-between-column" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, PostgreSQL default)" }
+"text-rank-order" = { declines = "HANA ORDER BY Text" }
+"text-max-window" = { declines = "HANA max of Text" }
+"timestamp-cast-date-diff" = { declines = "HANA function DAYS_BETWEEN (no verified PostgreSQL mapping)" }
+"boolean-min-max" = { declines = "HANA min of Boolean" }
+"signed-zero-negate" = { declines = "HANA unary - of a DOUBLE (HANA negates 0.0 to 0.0, PostgreSQL to -0.0)" }
+"signed-zero-multiply" = { declines = "HANA * of a DOUBLE other than by a positive integer literal (a zero product may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"signed-zero-times-negative" = { declines = "HANA * of a DOUBLE other than by a positive integer literal (a zero product may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"signed-zero-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"signed-zero-integer-by-literal" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"signed-zero-integer-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"regexp-literal" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-literal-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-option-c" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-empty" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-empty-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-quotes-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-letter-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-anchor-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-anchor-newline" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-anchor-non-bmp" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-alternation-groups" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-class-bounds" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-class-plus" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-class-non-bmp" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-group-quantifiers" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-optional" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-open-bound" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-escaped-dot" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-kelvin-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-long-s-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-class-kelvin-long-s-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-upper-class-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-ascii-ks-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dotted-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dotless-i-lower" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dotless-i-upper" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dotless-i-word" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-sharp-s-i" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-not" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-case" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-integer-text" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-in-join" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-value" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-dot" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-dollar" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-negated-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-perl-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-unicode-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-backreference" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-lookahead" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-inline-option" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-non-ascii-pattern" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-column-pattern" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-other-option" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-date" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"alias-order-by-expression-shadow" = { declines = "HANA ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-expression-no-column" = { declines = "HANA ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"alias-group-by-aggregate" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"alias-having-shadows-column" = { declines = "HANA HAVING name of a select-list alias" }
+"alias-having-alias" = { declines = "HANA HAVING name of a select-list alias" }
+"alias-derived-text-order" = { declines = "HANA ORDER BY Text" }
+"alias-twice" = { declines = "HANA select-list alias used for more than one item" }
+"alias-window-order-by" = { declines = "HANA GROUP BY or ORDER BY alias of an aggregate or window function" }
+"regexp-two-unbounded" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"alias-order-by-star" = { declines = "HANA ORDER BY name of a select-list alias that a column of * also has (ambiguous)" }
+"inner-order-text" = { declines = "HANA ORDER BY Text" }
+"inner-order-aggregate-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-join-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-in" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-exists" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-not-output" = { declines = "HANA ORDER BY of a WITH query or derived table on other than its output columns" }
+"upper-map" = { declines = "HANA function Upper of [] (unverified)" }
+"lower-map" = { declines = "HANA function Lower of [] (unverified)" }
+"upper-dotless-i" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-dotless-i-word" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-long-s" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-ligatures" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-compatibility" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-dotted-i" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-kelvin" = { declines = "HANA function Upper of [] (unverified)" }
+"lower-dotted-i" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-kelvin" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-dotless-i-long-s" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-sharp-s" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-compatibility" = { declines = "HANA function Lower of [] (unverified)" }
+"upper-non-bmp" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-literal-reversed" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-literal-parens" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-neq" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-not" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-not-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-empty" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-trailing-space" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-null-case" = { declines = "HANA function Upper of [] (unverified)" }
+"lower-literal" = { declines = "HANA function Lower of [] (unverified)" }
+"lower-non-ascii" = { declines = "HANA function Lower of [] (unverified)" }
+"upper-cast-integer" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-coalesce" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-case-subject" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-corpus-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-in-join" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-constant" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-two-columns" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-column" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-non-ascii-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-inequality" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-like" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-in-subquery" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-in-column" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-group-by" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-order-by" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-date" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-timestamp" = { declines = "HANA function Upper of [] (unverified)" }
+"lower-literal-only" = { declines = "HANA function Lower of [] (unverified)" }
+"upper-cm-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-not-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-neq" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-not" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-reversed" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-upper-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-join-on" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-left-join-on" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-having" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-case-order-by" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-case-group-by" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-aggregate" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-in-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-not-in-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-neq-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-not-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-reversed-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-upper-literal-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-join-on-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-left-join-on-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-having-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-case-order-by-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-case-group-by-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-aggregate-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-map-row" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-lower-case-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-lower-case-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-lower-case-not-in" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-lower-of-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"upper-cm-mixed-case" = { declines = "HANA function Upper of [] (unverified)" }
+"param-int-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
+"param-avg" = { declines = "HANA avg of Int(Narrow)" }
+"param-avg-null" = { declines = "HANA avg of Int(Narrow)" }
+"param-upper-i" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-ss" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-kelvin" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-k" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-fi" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-ff" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-st" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-sugar" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-ss-capital" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-i-capital" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-istanbul" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-strasse" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-empty" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-null" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-row-table" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-reversed" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-neq" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-not" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-in" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-not-in" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-case" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-join-on" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-having" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-corpus" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-both" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-kelvin" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-dotted-capital-i" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-dotless-i" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-kelvin-sign" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-long-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-ligature-fi" = { declines = "HANA function Upper of [] (unverified)" }
+"param-limit" = { declines = "HANA LIMIT other than an INTEGER literal" }
+"param-offset" = { declines = "HANA OFFSET other than an INTEGER literal" }
+"param-order-by" = { declines = "HANA parameter as a GROUP BY or ORDER BY item (HANA may read it as a position)" }
+"param-group-by" = { declines = "HANA parameter as a GROUP BY or ORDER BY item (HANA may read it as a position)" }
+"param-upper-bare" = { declines = "HANA function Upper of [] (unverified)" }
+"param-text-order" = { declines = "HANA <, <=, >, >= or BETWEEN of two texts (HANA orders UTF-16 code units, PostgreSQL default)" }
+"param-like" = { declines = "HANA LIKE pattern other than a literal without _ or \\" }
+"param-text-vs-int" = { declines = "HANA comparison of Int(Narrow) and Text (HANA and PostgreSQL convert differently)" }
+"param-bigint-vs-double" = { declines = "HANA comparison of Double and Int(Wide) (HANA and PostgreSQL convert differently)" }
+"param-other-type" = { declines = "HANA parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-hugeint" = { declines = "HANA parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-untyped" = { declines = "numbered parameter $2 in HANA input" }
+"param-upper-of-value-ligature-fi" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-long-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-dotted-capital-i" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-capital-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-fullwidth-a" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-of-value-ascii" = { declines = "HANA function Upper of [] (unverified)" }
+"param-regexp-subject-kelvin" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"param-regexp-subject-long-s" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"param-regexp-subject-null" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"param-upper-derived-ascii" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-derived-ligature" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-with-long-s" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-vs-column" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-vs-lower-case-literal" = { declines = "HANA function Upper of [] (unverified)" }
+"param-upper-vs-bare-parameter" = { declines = "HANA function Upper of [] (unverified)" }
+"param-group-by-expression" = { declines = "HANA parameter in a GROUP BY item" }
+"param-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"cast-bigint-to-integer-bounds" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
+"cast-integer-to-tinyint-range" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"TINYINT\", parameters: [] } } (conversions differ)" }
+
+[target-error]
+
+[not-admitted]
+ids = [
+]
+
+[skipped]
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-cast" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-divide" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-window" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-negate" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-subtract" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-add-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-multiply" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-sum" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-avg" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-cast-double" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-divide" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-negate" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-trim-like" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-cast" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-cast-varchar" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-cast-date" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-date-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on postgresql ([skip_tables])" }

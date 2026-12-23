@@ -4,3 +4,389 @@
 # [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
 # cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
 # differ is never listed: its fact or the translation is fixed.
+
+[unsupported]
+"select-columns-alias" = { declines = "PostgreSQL select-list item of Decimal" }
+"where-not-null-operand" = { declines = "PostgreSQL comparison of Decimal and Int(Narrow) (PostgreSQL and DuckDB convert differently)" }
+"where-decimal-vs-decimal-literal" = { declines = "PostgreSQL comparison of Decimal and Decimal (PostgreSQL and DuckDB convert differently)" }
+"where-decimal-vs-int-literal" = { declines = "PostgreSQL comparison of Decimal and Int(Narrow) (PostgreSQL and DuckDB convert differently)" }
+"where-double-vs-decimal-literal-eq" = { declines = "PostgreSQL comparison of Double and Decimal (PostgreSQL and DuckDB convert differently)" }
+"where-double-vs-decimal-literal-lt" = { declines = "PostgreSQL comparison of Double and Decimal (PostgreSQL and DuckDB convert differently)" }
+"where-double-vs-negative-decimal" = { declines = "PostgreSQL comparison of Double and Decimal (PostgreSQL and DuckDB convert differently)" }
+"where-double-vs-decimal-col" = { declines = "PostgreSQL comparison of Double and Decimal (PostgreSQL and DuckDB convert differently)" }
+"str-lt-literal" = { declines = "PostgreSQL <, <=, >, >= or BETWEEN of two texts (PostgreSQL orders default, DuckDB UTF-8)" }
+"str-gt-literal-unicode" = { declines = "PostgreSQL <, <=, >, >= or BETWEEN of two texts (PostgreSQL orders default, DuckDB UTF-8)" }
+"str-gte-uppercase" = { declines = "PostgreSQL <, <=, >, >= or BETWEEN of two texts (PostgreSQL orders default, DuckDB UTF-8)" }
+"str-col-lt-col" = { declines = "PostgreSQL <, <=, >, >= or BETWEEN of two texts (PostgreSQL orders default, DuckDB UTF-8)" }
+"order-decimal" = { declines = "PostgreSQL select-list item of Decimal" }
+"order-text" = { declines = "PostgreSQL ORDER BY Text" }
+"order-text-desc" = { declines = "PostgreSQL ORDER BY Text" }
+"full-join-non-equi" = { declines = "PostgreSQL FULL JOIN without an = of the joined table and the tables to its left in its ON (PostgreSQL runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-double-key" = { declines = "PostgreSQL comparison of Decimal and Double (PostgreSQL and DuckDB convert differently)" }
+"full-join-using" = { declines = "PostgreSQL JOIN … USING" }
+"full-join-subquery-in-on" = { declines = "PostgreSQL FULL JOIN without an = of the joined table and the tables to its left in its ON (PostgreSQL runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"str-vs-int-literal" = { declines = "PostgreSQL comparison of Text and Int(Narrow) (PostgreSQL and DuckDB convert differently)" }
+"int-vs-str-literal" = { declines = "PostgreSQL comparison of Int(Narrow) and Text (PostgreSQL and DuckDB convert differently)" }
+"date-vs-str-literal" = { declines = "PostgreSQL comparison of Date and Text (PostgreSQL and DuckDB convert differently)" }
+"timestamp-vs-str-literal" = { declines = "PostgreSQL comparison of Unknown and Text (PostgreSQL and DuckDB convert differently)" }
+"date-vs-int" = { declines = "PostgreSQL comparison of Date and Int(Narrow) (PostgreSQL and DuckDB convert differently)" }
+"bigint-literal" = { declines = "PostgreSQL literal outside INTEGER, 18 decimal digits or a DATE" }
+"boolean-column-as-condition" = { declines = "PostgreSQL condition that is not a predicate" }
+"literal-select-item" = { declines = "PostgreSQL literal or NULL as a select-list item" }
+"order-by-position" = { declines = "PostgreSQL ORDER BY position" }
+"group-by-all" = { declines = "PostgreSQL GROUP BY ALL" }
+"table-function" = { declines = "PostgreSQL function in FROM" }
+"regexp" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"strftime" = { declines = "PostgreSQL function to_char (no verified DuckDB mapping)" }
+"qualify" = { declines = "PostgreSQL row_number() whose order is not total (ties numbered in any order)" }
+"using-sample" = { declines = "PostgreSQL SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "PostgreSQL array_func expression (no verified DuckDB mapping)" }
+"struct-value" = { declines = "PostgreSQL map_func expression (no verified DuckDB mapping)" }
+"other-catalog" = { declines = "PostgreSQL table outside the DuckDB catalog" }
+"insert" = { declines = "PostgreSQL insert statement (only SELECT)" }
+"sum-decimal" = { declines = "PostgreSQL sum of Decimal" }
+"avg-int" = { declines = "PostgreSQL avg of Int(Narrow)" }
+"avg-decimal" = { declines = "PostgreSQL avg of Decimal" }
+"min-max-text" = { declines = "PostgreSQL min of Text" }
+"cast-decimal-to-integer" = { declines = "PostgreSQL CAST of Decimal to Int { length: None, integer_spelling: false } (conversions differ)" }
+"cast-double-to-integer" = { declines = "PostgreSQL CAST of Double to Int { length: None, integer_spelling: false } (conversions differ)" }
+"cast-decimal-to-varchar" = { declines = "PostgreSQL CAST of Decimal to Text (conversions differ)" }
+"cast-double-to-varchar" = { declines = "PostgreSQL CAST of Double to Text (conversions differ)" }
+"cast-timestamp-to-varchar" = { declines = "PostgreSQL CAST of Unknown to Text (conversions differ)" }
+"concat" = { declines = "PostgreSQL concat expression (no verified DuckDB mapping)" }
+"ilike" = { declines = "PostgreSQL i_like expression (no verified DuckDB mapping)" }
+"ilike-unicode" = { declines = "PostgreSQL i_like expression (no verified DuckDB mapping)" }
+"ilike-unicode-accent" = { declines = "PostgreSQL i_like expression (no verified DuckDB mapping)" }
+"lower" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"upper" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"length" = { declines = "PostgreSQL length expression (no verified DuckDB mapping)" }
+"substring" = { declines = "PostgreSQL substring expression (no verified DuckDB mapping)" }
+"replace" = { declines = "PostgreSQL function replace (no verified DuckDB mapping)" }
+"date-trunc-year" = { declines = "PostgreSQL select-list item of Unknown" }
+"date-trunc-month-timestamp" = { declines = "PostgreSQL CAST of Unknown to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"year" = { declines = "PostgreSQL function Year of [Date] (results of different types)" }
+"date-diff-day" = { declines = "PostgreSQL extract expression (no verified DuckDB mapping)" }
+"current-date" = { declines = "PostgreSQL function current_date" }
+"window-row-number" = { declines = "PostgreSQL row_number() whose order is not total (ties numbered in any order)" }
+"window-row-number-ties" = { declines = "PostgreSQL row_number() whose order is not total (ties numbered in any order)" }
+"limit-double-key" = { declines = "PostgreSQL LIMIT or OFFSET without an ORDER BY that orders every row" }
+"window-avg" = { declines = "PostgreSQL avg of Int(Narrow)" }
+"window-min-max" = { declines = "PostgreSQL min of Text" }
+"window-max-decimal" = { declines = "PostgreSQL max of Decimal" }
+"window-rows-frame" = { declines = "PostgreSQL window frame other than the default or the whole partition" }
+"window-rank-no-order" = { declines = "PostgreSQL rank() or dense_rank() without ORDER BY or with arguments" }
+"window-sum-decimal" = { declines = "PostgreSQL sum of Decimal" }
+"window-count-distinct" = { declines = "PostgreSQL count(DISTINCT …) OVER (…)" }
+"window-ntile" = { declines = "PostgreSQL window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"int-division" = { declines = "PostgreSQL function nullif (no verified DuckDB mapping)" }
+"decimal-times-integer" = { declines = "PostgreSQL arithmetic on Decimal and Int(Narrow)" }
+"decimal-division" = { declines = "PostgreSQL CAST of Decimal to Double { precision: None, scale: None } (conversions differ)" }
+"concat-over-5000" = { declines = "PostgreSQL concat expression (no verified DuckDB mapping)" }
+"replace-over-5000" = { declines = "PostgreSQL function replace (no verified DuckDB mapping)" }
+"upper-lower-non-ascii" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"ilike-sharp-s" = { declines = "PostgreSQL i_like expression (no verified DuckDB mapping)" }
+"ilike-umlaut" = { declines = "PostgreSQL i_like expression (no verified DuckDB mapping)" }
+"length-substring-non-bmp" = { declines = "PostgreSQL length expression (no verified DuckDB mapping)" }
+"like-underscore-non-bmp" = { declines = "PostgreSQL LIKE pattern other than a literal without _ or \\" }
+"date-vs-string-literal-cast" = { declines = "PostgreSQL comparison of Date and Text (PostgreSQL and DuckDB convert differently)" }
+"date-trunc-output" = { declines = "PostgreSQL select-list item of Unknown" }
+"date-trunc-where" = { declines = "PostgreSQL comparison of Unknown and" }
+"decimal-as-double" = { declines = "PostgreSQL select-list item of Decimal" }
+"decimal-min-max" = { declines = "PostgreSQL min of Decimal" }
+"decimal-case-coalesce" = { declines = "PostgreSQL select-list item of Decimal" }
+"decimal-as-double-where" = { declines = "PostgreSQL comparison of Decimal and Decimal (PostgreSQL and DuckDB convert differently)" }
+"order-text-non-bmp" = { declines = "PostgreSQL ORDER BY Text" }
+"derived-decimal" = { declines = "PostgreSQL select-list item of Decimal" }
+"derived-lateral" = { declines = "PostgreSQL column unknown to DuckDB" }
+"derived-no-alias" = { declines = "PostgreSQL subquery in FROM without an alias" }
+"limit-ties-cut" = { declines = "PostgreSQL LIMIT or OFFSET without an ORDER BY that orders every row" }
+"limit-no-order" = { declines = "PostgreSQL LIMIT or OFFSET without an ORDER BY that orders every row" }
+"with-limit-ties-cut" = { declines = "PostgreSQL LIMIT or OFFSET without an ORDER BY that orders every row" }
+"in-subquery-order" = { declines = "PostgreSQL ORDER BY or LIMIT in an IN or EXISTS subquery" }
+"timestamp-literal-cast" = { declines = "PostgreSQL CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"timestamp-literal-typed" = { declines = "PostgreSQL CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"timestamp-literal-as-date" = { declines = "PostgreSQL CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"like-backslash" = { declines = "PostgreSQL LIKE pattern other than a literal without _ or \\" }
+"str-between-literals-non-bmp" = { declines = "PostgreSQL <, <=, >, >= or BETWEEN of two texts (PostgreSQL orders default, DuckDB UTF-8)" }
+"str-gt-literal-non-bmp" = { declines = "PostgreSQL <, <=, >, >= or BETWEEN of two texts (PostgreSQL orders default, DuckDB UTF-8)" }
+"str-between-column" = { declines = "PostgreSQL <, <=, >, >= or BETWEEN of two texts (PostgreSQL orders default, DuckDB UTF-8)" }
+"text-rank-order" = { declines = "PostgreSQL ORDER BY Text" }
+"text-max-window" = { declines = "PostgreSQL max of Text" }
+"timestamp-cast-date-diff" = { declines = "PostgreSQL extract expression (no verified DuckDB mapping)" }
+"boolean-min-max" = { declines = "PostgreSQL min of Boolean" }
+"signed-zero-negate" = { declines = "PostgreSQL unary - of Double" }
+"signed-zero-integer-by-literal" = { declines = "PostgreSQL function nullif (no verified DuckDB mapping)" }
+"regexp-literal" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-literal-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-option-c" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-empty" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-empty-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-quotes-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-letter-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-anchor-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-anchor-newline" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-anchor-non-bmp" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-alternation-groups" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-class-bounds" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-class-plus" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-class-non-bmp" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-group-quantifiers" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-optional" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-open-bound" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-escaped-dot" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-kelvin-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-long-s-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-class-kelvin-long-s-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-upper-class-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-ascii-ks-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-dotted-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-dotless-i-lower" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-dotless-i-upper" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-dotless-i-word" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-sharp-s-i" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-not" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-case" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"regexp-integer-text" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-in-join" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-value" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-dot" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-dollar" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-negated-class" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-perl-class" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-unicode-class" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-backreference" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-lookahead" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-inline-option" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-non-ascii-pattern" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-column-pattern" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"regexp-other-option" = { declines = "PostgreSQL regexp_like options other than 'c' or 'i'" }
+"regexp-date" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"alias-order-by-expression-no-column" = { declines = "PostgreSQL GROUP BY or ORDER BY expression with a select-list alias" }
+"alias-group-by-aggregate" = { declines = "PostgreSQL GROUP BY or ORDER BY alias of an aggregate or window function" }
+"alias-having-shadows-column" = { declines = "PostgreSQL HAVING name of a select-list alias" }
+"alias-having-alias" = { declines = "PostgreSQL HAVING name of a select-list alias" }
+"alias-derived-text-order" = { declines = "PostgreSQL ORDER BY Text" }
+"alias-twice" = { declines = "PostgreSQL select-list alias used for more than one item" }
+"alias-window-order-by" = { declines = "PostgreSQL GROUP BY or ORDER BY alias of an aggregate or window function" }
+"regexp-two-unbounded" = { declines = "PostgreSQL regexp_like expression (no verified DuckDB mapping)" }
+"alias-order-by-star" = { declines = "PostgreSQL ORDER BY name of a select-list alias that a column of * also has (ambiguous)" }
+"inner-order-text" = { declines = "PostgreSQL ORDER BY Text" }
+"inner-order-aggregate-reader" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-join-reader" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-in" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-exists" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-not-output" = { declines = "PostgreSQL ORDER BY of a WITH query or derived table on other than its output columns" }
+"upper-map" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"lower-map" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"upper-dotless-i" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-dotless-i-word" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-long-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-sharp-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-ligatures" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-compatibility" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-dotted-i" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-kelvin" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"lower-dotted-i" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"lower-kelvin" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"lower-dotless-i-long-s" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"lower-sharp-s" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"lower-compatibility" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"upper-non-bmp" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-literal" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-literal-reversed" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-literal-parens" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-neq" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-not" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-not-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-empty" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-trailing-space" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-null-case" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"lower-literal" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"lower-non-ascii" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"upper-cast-integer" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-coalesce" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-case-subject" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-corpus-literal" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-in-join" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-constant" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-two-columns" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-column" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-non-ascii-literal" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-inequality" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-like" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-in-subquery" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-in-column" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-group-by" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-order-by" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-date" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-timestamp" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"lower-literal-only" = { declines = "PostgreSQL function Lower of [] (unverified)" }
+"upper-cm-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-not-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-neq" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-not" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-reversed" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-upper-literal" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-join-on" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-left-join-on" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-having" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-case-order-by" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-case-group-by" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-aggregate" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-in-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-not-in-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-neq-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-not-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-reversed-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-upper-literal-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-join-on-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-left-join-on-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-having-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-case-order-by-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-case-group-by-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-aggregate-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-map-row" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-lower-case-literal" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-lower-case-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-lower-case-not-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-lower-of-literal" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"upper-cm-mixed-case" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-int-divide" = { declines = "PostgreSQL function nullif (no verified DuckDB mapping)" }
+"param-avg" = { declines = "PostgreSQL avg of Int(Narrow)" }
+"param-avg-null" = { declines = "PostgreSQL avg of Int(Narrow)" }
+"param-upper-i" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-ss" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-kelvin" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-k" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-fi" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-ff" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-st" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-sugar" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-ss-capital" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-i-capital" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-istanbul" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-strasse" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-empty" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-null" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-row-table" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-reversed" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-neq" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-not" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-not-in" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-case" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-join-on" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-having" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-corpus" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-both" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-of-value" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-of-value-sharp-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-of-value-kelvin" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-dotted-capital-i" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-dotless-i" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-sharp-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-kelvin-sign" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-long-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-ligature-fi" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-question-mark" = { declines = "PostgreSQL ? parameter (PostgreSQL numbers it by its place in the text; use $n)" }
+"param-limit" = { declines = "PostgreSQL LIMIT other than an INTEGER literal" }
+"param-offset" = { declines = "PostgreSQL OFFSET other than an INTEGER literal" }
+"param-order-by" = { declines = "PostgreSQL parameter as a GROUP BY or ORDER BY item (PostgreSQL may read it as a position)" }
+"param-group-by" = { declines = "PostgreSQL parameter as a GROUP BY or ORDER BY item (PostgreSQL may read it as a position)" }
+"param-upper-bare" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-text-order" = { declines = "PostgreSQL <, <=, >, >= or BETWEEN of two texts (PostgreSQL orders default, DuckDB UTF-8)" }
+"param-like" = { declines = "PostgreSQL LIKE pattern other than a literal without _ or \\" }
+"param-text-vs-int" = { declines = "PostgreSQL comparison of Int(Narrow) and Text (PostgreSQL and DuckDB convert differently)" }
+"param-bigint-vs-double" = { declines = "PostgreSQL comparison of Double and Int(Wide) (PostgreSQL and DuckDB convert differently)" }
+"param-other-type" = { declines = "PostgreSQL parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-hugeint" = { declines = "PostgreSQL parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-untyped" = { declines = "PostgreSQL parameter without a type" }
+"param-upper-of-value-ligature-fi" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-of-value-long-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-of-value-dotted-capital-i" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-of-value-capital-sharp-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-of-value-fullwidth-a" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-of-value-ascii" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-regexp-subject-kelvin" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"param-regexp-subject-long-s" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"param-regexp-subject-null" = { declines = "PostgreSQL regexp_i_like expression (no verified DuckDB mapping)" }
+"param-upper-derived-ascii" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-derived-ligature" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-with-long-s" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-vs-column" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-vs-lower-case-literal" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-upper-vs-bare-parameter" = { declines = "PostgreSQL function Upper of [] (unverified)" }
+"param-group-by-expression" = { declines = "PostgreSQL parameter in a GROUP BY item" }
+"param-group-by-alias" = { declines = "PostgreSQL parameter in a GROUP BY item" }
+"cast-bigint-to-integer-bounds" = { declines = "PostgreSQL literal outside INTEGER, 18 decimal digits or a DATE" }
+
+[target-error]
+
+[not-admitted]
+ids = [
+]
+
+[skipped]
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"int-division-by-zero" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"tinyint-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-cast" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-divide" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-divide-by-column" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"tinyint-window" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-negate" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-subtract" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-add-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-multiply" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-sum" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-avg" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-cast-double" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-divide" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-negate" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-trim-like" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-cast" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-cast-varchar" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-cast-date" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-date-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"signed-zero-divide" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }
+"signed-zero-integer-divide" = { reason = "no postgresql text: duckdb to postgresql: Unsupported: IEEE division by zero requires infinity/NaN-preserving lowering is not supported in PostgreSQL" }

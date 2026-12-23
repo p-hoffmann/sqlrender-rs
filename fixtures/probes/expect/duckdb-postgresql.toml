@@ -4,3 +4,376 @@
 # [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
 # cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
 # differ is never listed: its fact or the translation is fixed.
+
+[unsupported]
+"select-columns-alias" = { declines = "DuckDB select-list item of Decimal" }
+"where-not-null-operand" = { declines = "DuckDB comparison of Decimal and Int(Narrow) (DuckDB and PostgreSQL convert differently)" }
+"where-decimal-vs-decimal-literal" = { declines = "DuckDB comparison of Decimal and Decimal (DuckDB and PostgreSQL convert differently)" }
+"where-decimal-vs-int-literal" = { declines = "DuckDB comparison of Decimal and Int(Narrow) (DuckDB and PostgreSQL convert differently)" }
+"where-double-vs-decimal-literal-eq" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and PostgreSQL convert differently)" }
+"where-double-vs-decimal-literal-lt" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and PostgreSQL convert differently)" }
+"where-double-vs-negative-decimal" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and PostgreSQL convert differently)" }
+"where-double-vs-decimal-col" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and PostgreSQL convert differently)" }
+"str-lt-literal" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
+"str-gt-literal-unicode" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
+"str-gte-uppercase" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
+"str-col-lt-col" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
+"order-decimal" = { declines = "DuckDB select-list item of Decimal" }
+"full-join-non-equi" = { declines = "DuckDB FULL JOIN without an = of the joined table and the tables to its left in its ON (PostgreSQL runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-double-key" = { declines = "DuckDB comparison of Decimal and Double (DuckDB and PostgreSQL convert differently)" }
+"full-join-using" = { declines = "DuckDB JOIN … USING" }
+"full-join-subquery-in-on" = { declines = "DuckDB FULL JOIN without an = of the joined table and the tables to its left in its ON (PostgreSQL runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"identifier-case-upper" = { declines = "DuckDB table outside the PostgreSQL catalog" }
+"str-vs-int-literal" = { declines = "DuckDB comparison of Text and Int(Narrow) (DuckDB and PostgreSQL convert differently)" }
+"int-vs-str-literal" = { declines = "DuckDB comparison of Int(Narrow) and Text (DuckDB and PostgreSQL convert differently)" }
+"date-vs-str-literal" = { declines = "DuckDB comparison of Date and Text (DuckDB and PostgreSQL convert differently)" }
+"timestamp-vs-str-literal" = { declines = "DuckDB comparison of Unknown and Text (DuckDB and PostgreSQL convert differently)" }
+"date-vs-int" = { declines = "DuckDB comparison of Date and Int(Narrow) (DuckDB and PostgreSQL convert differently)" }
+"bigint-literal" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"boolean-column-as-condition" = { declines = "DuckDB condition that is not a predicate" }
+"literal-select-item" = { declines = "DuckDB literal or NULL as a select-list item" }
+"order-by-position" = { declines = "DuckDB ORDER BY position" }
+"group-by-all" = { declines = "DuckDB GROUP BY ALL" }
+"table-function" = { declines = "DuckDB function in FROM" }
+"regexp" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"strftime" = { declines = "DuckDB function strftime (no verified PostgreSQL mapping)" }
+"qualify" = { declines = "DuckDB SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"using-sample" = { declines = "DuckDB SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "DuckDB array_func expression (no verified PostgreSQL mapping)" }
+"struct-value" = { declines = "DuckDB map_func expression (no verified PostgreSQL mapping)" }
+"other-catalog" = { declines = "DuckDB table outside the PostgreSQL catalog" }
+"insert" = { declines = "DuckDB insert statement (only SELECT)" }
+"sum-decimal" = { declines = "DuckDB sum of Decimal" }
+"avg-decimal" = { declines = "DuckDB avg of Decimal" }
+"min-max-text" = { declines = "DuckDB min of Text" }
+"cast-decimal-to-integer" = { declines = "DuckDB CAST of Decimal to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-double-to-integer" = { declines = "DuckDB CAST of Double to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-decimal-to-varchar" = { declines = "DuckDB CAST of Decimal to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-double-to-varchar" = { declines = "DuckDB CAST of Double to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-timestamp-to-varchar" = { declines = "DuckDB CAST of Unknown to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"concat" = { declines = "DuckDB concat expression (no verified PostgreSQL mapping)" }
+"ilike" = { declines = "DuckDB i_like expression (no verified PostgreSQL mapping)" }
+"ilike-unicode" = { declines = "DuckDB i_like expression (no verified PostgreSQL mapping)" }
+"ilike-unicode-accent" = { declines = "DuckDB i_like expression (no verified PostgreSQL mapping)" }
+"lower" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper" = { declines = "DuckDB function Upper of [] (unverified)" }
+"length" = { declines = "DuckDB length expression (no verified PostgreSQL mapping)" }
+"substring" = { declines = "DuckDB substring expression (no verified PostgreSQL mapping)" }
+"replace" = { declines = "DuckDB function replace (no verified PostgreSQL mapping)" }
+"date-trunc-year" = { declines = "DuckDB select-list item of Unknown" }
+"date-trunc-month-timestamp" = { declines = "DuckDB CAST of Unknown to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"current-date" = { declines = "DuckDB function current_date" }
+"window-row-number" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
+"window-row-number-ties" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
+"limit-double-key" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"window-min-max" = { declines = "DuckDB min of Text" }
+"window-max-decimal" = { declines = "DuckDB max of Decimal" }
+"window-rows-frame" = { declines = "DuckDB window frame other than the default or the whole partition" }
+"window-rank-no-order" = { declines = "DuckDB rank() or dense_rank() without ORDER BY or with arguments" }
+"window-sum-decimal" = { declines = "DuckDB sum of Decimal" }
+"window-count-distinct" = { declines = "DuckDB count(DISTINCT …) OVER (…)" }
+"window-ntile" = { declines = "DuckDB window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"decimal-times-integer" = { declines = "DuckDB arithmetic on Decimal and Int(Narrow)" }
+"decimal-division" = { declines = "DuckDB / of Decimal" }
+"concat-over-5000" = { declines = "DuckDB concat expression (no verified PostgreSQL mapping)" }
+"replace-over-5000" = { declines = "DuckDB function replace (no verified PostgreSQL mapping)" }
+"upper-lower-non-ascii" = { declines = "DuckDB function Upper of [] (unverified)" }
+"ilike-sharp-s" = { declines = "DuckDB i_like expression (no verified PostgreSQL mapping)" }
+"ilike-umlaut" = { declines = "DuckDB i_like expression (no verified PostgreSQL mapping)" }
+"length-substring-non-bmp" = { declines = "DuckDB length expression (no verified PostgreSQL mapping)" }
+"like-underscore-non-bmp" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"date-vs-string-literal-cast" = { declines = "DuckDB comparison of Date and Text (DuckDB and PostgreSQL convert differently)" }
+"date-trunc-output" = { declines = "DuckDB select-list item of Unknown" }
+"date-trunc-where" = { declines = "DuckDB comparison of Unknown and" }
+"decimal-as-double" = { declines = "DuckDB select-list item of Decimal" }
+"decimal-min-max" = { declines = "DuckDB min of Decimal" }
+"decimal-case-coalesce" = { declines = "DuckDB select-list item of Decimal" }
+"decimal-as-double-where" = { declines = "DuckDB comparison of Decimal and Decimal (DuckDB and PostgreSQL convert differently)" }
+"derived-decimal" = { declines = "DuckDB select-list item of Decimal" }
+"derived-lateral" = { declines = "DuckDB column unknown to PostgreSQL" }
+"derived-no-alias" = { declines = "DuckDB subquery in FROM without an alias" }
+"limit-ties-cut" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"limit-no-order" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"with-limit-ties-cut" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"in-subquery-order" = { declines = "DuckDB ORDER BY or LIMIT in an IN or EXISTS subquery" }
+"timestamp-literal-cast" = { declines = "DuckDB CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"timestamp-literal-typed" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"timestamp-literal-as-date" = { declines = "DuckDB CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"like-backslash" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"str-between-literals-non-bmp" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
+"str-gt-literal-non-bmp" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
+"str-between-column" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
+"text-max-window" = { declines = "DuckDB max of Text" }
+"boolean-min-max" = { declines = "DuckDB min of Boolean" }
+"signed-zero-negate" = { declines = "DuckDB unary - of Double" }
+"regexp-literal" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-literal-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-option-c" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-empty" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-empty-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-quotes-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-letter-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-anchor-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-anchor-newline" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-anchor-non-bmp" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-alternation-groups" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-class-bounds" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-class-plus" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-class-non-bmp" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-group-quantifiers" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-optional" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-open-bound" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-escaped-dot" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-kelvin-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-long-s-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-class-kelvin-long-s-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-upper-class-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-ascii-ks-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dotted-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dotless-i-lower" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dotless-i-upper" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dotless-i-word" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-sharp-s-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-not" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-case" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-integer-text" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-in-join" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-value" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dot" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dollar" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-negated-class" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-perl-class" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-unicode-class" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-backreference" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-lookahead" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-inline-option" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-non-ascii-pattern" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-column-pattern" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-other-option" = { declines = "DuckDB regexp_matches options other than 'c' or 'i'" }
+"regexp-date" = { declines = "DuckDB regexp_matches of Date" }
+"alias-order-by-expression-no-column" = { declines = "DuckDB GROUP BY or ORDER BY expression with a select-list alias" }
+"alias-group-by-aggregate" = { declines = "DuckDB GROUP BY or ORDER BY alias of an aggregate or window function" }
+"alias-having-shadows-column" = { declines = "DuckDB HAVING name of a select-list alias" }
+"alias-having-alias" = { declines = "DuckDB HAVING name of a select-list alias" }
+"alias-derived-text-order" = { declines = "DuckDB ORDER BY of a WITH query or derived table on other than its output columns" }
+"alias-twice" = { declines = "DuckDB select-list alias used for more than one item" }
+"alias-window-order-by" = { declines = "DuckDB GROUP BY or ORDER BY alias of an aggregate or window function" }
+"regexp-two-unbounded" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"inner-order-text" = { declines = "DuckDB ORDER BY of a WITH query or derived table on other than its output columns" }
+"inner-order-aggregate-reader" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-join-reader" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-in" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-exists" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-not-output" = { declines = "DuckDB ORDER BY of a WITH query or derived table on other than its output columns" }
+"upper-map" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-map" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-dotless-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-dotless-i-word" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-ligatures" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-compatibility" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-dotted-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-dotted-i" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-kelvin" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-dotless-i-long-s" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-sharp-s" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-compatibility" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-non-bmp" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal-parens" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-empty" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-trailing-space" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-null-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-literal" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-non-ascii" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-cast-integer" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-coalesce" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-case-subject" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-corpus-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in-join" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-constant" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-two-columns" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-non-ascii-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-inequality" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-like" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in-subquery" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-group-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-order-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-date" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-timestamp" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-literal-only" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-cm-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-upper-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-left-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-having" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-case-order-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-case-group-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-aggregate" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-in-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-in-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-neq-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-reversed-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-upper-literal-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-join-on-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-left-join-on-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-having-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-case-order-by-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-case-group-by-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-aggregate-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-map-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-of-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-mixed-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ss" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-k" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ff" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-st" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-sugar" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ss-capital" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-i-capital" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-istanbul" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-strasse" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-empty" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-null" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-row-table" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-having" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-corpus" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-both" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-dotted-capital-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-dotless-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-kelvin-sign" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ligature-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-question-mark" = { declines = "DuckDB ? parameter (DuckDB numbers it by its place in the text; use $n)" }
+"param-limit" = { declines = "DuckDB LIMIT other than an INTEGER literal" }
+"param-offset" = { declines = "DuckDB OFFSET other than an INTEGER literal" }
+"param-order-by" = { declines = "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read it as a position)" }
+"param-group-by" = { declines = "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read it as a position)" }
+"param-upper-bare" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-text-order" = { declines = "DuckDB <, <=, >, >= or BETWEEN of two texts (DuckDB orders UTF-8, PostgreSQL default)" }
+"param-like" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"param-text-vs-int" = { declines = "DuckDB comparison of Int(Narrow) and Text (DuckDB and PostgreSQL convert differently)" }
+"param-bigint-vs-double" = { declines = "DuckDB comparison of Double and Int(Wide) (DuckDB and PostgreSQL convert differently)" }
+"param-other-type" = { declines = "DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-hugeint" = { declines = "DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-untyped" = { declines = "DuckDB parameter without a type" }
+"param-upper-of-value-ligature-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-dotted-capital-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-capital-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-fullwidth-a" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-ascii" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-regexp-subject-kelvin" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"param-regexp-subject-long-s" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"param-regexp-subject-null" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"param-upper-derived-ascii" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-derived-ligature" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-with-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-vs-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-vs-lower-case-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-vs-bare-parameter" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-group-by-expression" = { declines = "DuckDB parameter in a GROUP BY item" }
+"param-group-by-alias" = { declines = "DuckDB parameter in a GROUP BY item" }
+"cast-bigint-to-integer-bounds" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"cast-integer-to-tinyint-range" = { declines = "DuckDB CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)" }
+
+[target-error]
+"date-diff-day" = { error = "[42883] function date_diff(unknown, date, date) does not exist" }
+"int-division-by-zero" = { error = "[22012] division by zero" }
+"timestamp-cast-date-diff" = { error = "[42883] function date_diff(unknown, date, date) does not exist" }
+
+[not-admitted]
+ids = [
+]
+
+[skipped]
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-cast" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-divide" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-window" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-negate" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-subtract" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-add-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-multiply" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-sum" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-avg" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smallint-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-cast-double" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"real-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-divide" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-negate" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-trim-like" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-cast" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"varchar-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-cast-varchar" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"time-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-cast-date" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-date-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
