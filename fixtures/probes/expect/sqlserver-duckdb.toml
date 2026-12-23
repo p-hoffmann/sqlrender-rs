@@ -1,0 +1,77 @@
+# What the SQL Server to DuckDB pair does with each probe of probes.jsonl, where it does not
+# agree. A probe not listed here agrees. [unsupported]: the translation declines it with a
+# construct containing `declines`. [target-error]: DuckDB raises an error containing `error`.
+# [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
+# cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
+# differ is never listed: its fact or the translation is fixed.
+
+[unsupported]
+"str-eq-is-case-sensitive" = { declines = "SQL Server comparison of Text and Text" }
+"like" = { declines = "SQL Server LIKE of text (SQL Server and DuckDB compare text differently)" }
+"like-percent" = { declines = "SQL Server LIKE of text (SQL Server and DuckDB compare text differently)" }
+
+[target-error]
+
+[not-admitted]
+
+[skipped]
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-window" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-subtract" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-add-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-multiply" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-sum" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-avg" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-cast-double" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-trim-like" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-cast-varchar" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-cast-date" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-date-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"lower-ascii" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"lower-ascii-where" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
