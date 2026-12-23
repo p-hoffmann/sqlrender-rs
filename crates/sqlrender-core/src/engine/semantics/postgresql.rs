@@ -34,13 +34,14 @@ use crate::engine::Engine;
 ///   `types`: the names a `CAST` may write (`select-star`, `select-columns-alias`,
 ///   `cast-*`).
 /// - `coerce`: integers to the wider; an integer and a `DOUBLE PRECISION` to `DOUBLE
-///   PRECISION` (`where-double-vs-int-literal`, `param-int-double`); `REAL` with `REAL`
-///   (`real-compare-columns`); an integer and a decimal to a decimal
+///   PRECISION` (`where-double-vs-int-literal`, `param-int-double`); `DOUBLE PRECISION` with
+///   `DOUBLE PRECISION` (`signed-zero-multiply`); an integer and a decimal to a decimal
 ///   (`where-int-vs-negative-decimal`); a `DATE` and a `TIMESTAMP` to the `TIMESTAMP` of the
-///   date's midnight (`date-eq-timestamp`, `date-lt-timestamp`); unpadded
-///   text with unpadded text. Unverified, so `None`: `REAL` with anything but `REAL`
-///   (`real-vs-literal`), a decimal with a float (`where-double-vs-decimal-literal-eq`), text
-///   with anything else (`date-vs-str-literal`, `str-vs-int-literal`), padded text.
+///   date's midnight (`date-eq-timestamp`, `date-lt-timestamp`); unpadded text with unpadded
+///   text. Unverified, so `None`: `REAL` with anything (the `real-*` probes read the table
+///   `types`, which is not seeded on PostgreSQL), a decimal with a float
+///   (`where-double-vs-decimal-literal-eq`), text with anything else (`date-vs-str-literal`,
+///   `str-vs-int-literal`), padded text.
 /// - `literals`: any UTF-8 string (`str-eq-unicode`, `str-eq-cjk`), `BIGINT` integers
 ///   (`bigint-literal`), decimals of up to 1000 digits (held as 255, more than any other
 ///   engine's limit), `DATE` and `TIMESTAMP` literals (`date-literal`,
@@ -57,13 +58,18 @@ use crate::engine::Engine;
 ///   mapping unverified (`upper-*`, `lower-*`); no limit on text parameters.
 /// - `nulls`: last ascending, first descending; `NULLS FIRST` and `NULLS LAST` read
 ///   (`order-nulls-asc`, `order-nulls-desc`).
-/// - `numeric`: `/` of integers truncates (`int-division`); -0.0 kept (`signed-zero-negate`,
-///   `signed-zero-multiply`, `signed-zero-divide`); integer overflow an error
-///   (`smallint-arithmetic`); `+`, `-`, `*`, unary `-` of a `SMALLINT` computed in 16 bits,
-///   failing past them (`smallint-arithmetic`, `tinyint-*`); a float cast to an integer
-///   unverified (`cast-double-to-integer`); `sum` of integers a `BIGINT` (`sum-int-type`; of a
-///   `BIGINT` a `NUMERIC`: `sum-bigint`); `avg` of integers a `NUMERIC` (`avg-int`); a
-///   `NUMERIC` cast to `DOUBLE PRECISION` correctly rounded (`decimal-as-double`).
+/// - `numeric`: `/` of integers truncates (`int-division`); -0.0 kept (`signed-zero-select`,
+///   `signed-zero-multiply`); `/` by zero an error
+///   (`int-division-by-zero`: [22012] division by zero on pair duckdb>postgresql); integer
+///   overflow unverified (`smallint-arithmetic` reads the table `types`, which is not seeded
+///   on PostgreSQL); `+`, `-`, `*`, unary `-` of a `SMALLINT` taken to fail past 16 bits
+///   (PostgreSQL's documented `smallint out of range`; no probe runs it on these pairs: the
+///   fact only declines); a float cast to an integer unverified (`cast-double-to-integer`);
+///   `sum` of integers of at most 32 bits a `BIGINT` (`sum-int-type`), of a `BIGINT` a
+///   `NUMERIC` (PostgreSQL's documented result type; the fact only declines: `sum-bigint`);
+///   `avg` of integers a `NUMERIC` (`avg-int`); a `NUMERIC` cast to `DOUBLE PRECISION`
+///   unverified (`decimal-as-double` returns no cast to it, `real-cast-double` and
+///   `tinyint-cast` are not run on PostgreSQL).
 /// - `temporal`: `current_date` in the session's time zone (`current-date`); `date_trunc` of a
 ///   `DATE` a `TIMESTAMP WITH TIME ZONE` (the date's midnight in the session's time zone:
 ///   `date-trunc-year`, `date-trunc-output` returned it where DuckDB returns a `TIMESTAMP`),
@@ -141,7 +147,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
     numeric: Numeric {
         int_div: IntDivision::Truncating,
         signed_zero: SignedZero::Preserved,
-        overflow: Overflow::Error,
+        overflow: Overflow::Unverified,
         narrow_arith_fails_bits: 16,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
@@ -153,7 +159,7 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
             scale: None,
         },
         avg_int: AvgRule::Decimal,
-        decimal_to_float: Rounding::Correct,
+        decimal_to_float: Rounding::Unverified,
         div_by_zero: DivByZero::Error,
     },
     temporal: Temporal {
@@ -437,7 +443,7 @@ fn coerce(a: &NType, b: &NType) -> Option<NType> {
     Some(match (a, b) {
         (Int { bits, signed }, Int { bits: c, signed: t }) => join_ints((*bits, *signed), (*c, *t)),
         (Int { .. }, Float { bits: 64 }) | (Float { bits: 64 }, Int { .. }) => Float { bits: 64 },
-        (Float { bits: x }, Float { bits: y }) if x == y => Float { bits: *x },
+        (Float { bits: 64 }, Float { bits: 64 }) => Float { bits: 64 },
         (Int { bits, signed }, Decimal { precision, scale })
         | (Decimal { precision, scale }, Int { bits, signed }) => {
             return int_with_decimal(*bits, *signed, *precision, *scale)

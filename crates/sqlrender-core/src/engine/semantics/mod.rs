@@ -331,6 +331,8 @@ pub enum Rounding {
     Correct,
     /// Not always the nearest value.
     NotCorrect,
+    /// Not verified.
+    Unverified,
 }
 
 /// Dates and times.
@@ -694,7 +696,7 @@ mod tests {
             }
         );
         assert_eq!(DUCKDB.engine, Engine::DuckDb);
-        for s in [&DUCKDB, &HANA] {
+        for s in [&DUCKDB, &HANA, &POSTGRESQL] {
             assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
             assert_eq!(
                 s.numeric.float_to_int,
@@ -705,13 +707,6 @@ mod tests {
         }
         assert_eq!(HANA.engine, Engine::Hana);
         assert_eq!(POSTGRESQL.engine, Engine::PostgreSql);
-        assert_eq!(POSTGRESQL.numeric.overflow, Overflow::Error);
-        assert_eq!(
-            POSTGRESQL.numeric.float_to_int,
-            FloatToInt::Unverified,
-            "{}",
-            POSTGRESQL.display
-        );
         for s in [&DUCKDB, &HANA, &POSTGRESQL] {
             for name in s.types {
                 assert!(
@@ -876,6 +871,13 @@ mod tests {
             Some(NType::Float { bits: 64 })
         );
         assert_eq!(pg(&NType::Float { bits: 32 }, &int(32)), None);
+        // `REAL` is in no table the probes seed on PostgreSQL: unverified.
+        let real = NType::Float { bits: 32 };
+        assert_eq!(pg(&real, &real), None);
+        assert_eq!(
+            pg(&NType::Float { bits: 64 }, &NType::Float { bits: 64 }),
+            Some(NType::Float { bits: 64 })
+        );
         assert_eq!(pg(&text, &NType::Date), None);
     }
 }
