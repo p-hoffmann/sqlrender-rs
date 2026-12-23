@@ -1313,6 +1313,12 @@ impl Scope<'_, '_> {
             Some(t) => t.clone(),
             None => source_type(&c.to),
         };
+        // A common type the source spells as another of its own (`Pair::common_cast`).
+        if let (None, Some(t)) = (&own, &to) {
+            if let Err(m) = self.tr.pair.common_cast(t) {
+                return self.tr.declined(m);
+            }
+        }
         if own.is_none() && matches!(to, Some(NType::Text { .. })) && is_text_source(&from) {
             // Already text on the source (a target temporal as ISO text): no cast, and the
             // operand stays, as the target still holds the column's own type.

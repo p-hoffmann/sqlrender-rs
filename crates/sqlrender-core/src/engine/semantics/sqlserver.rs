@@ -151,6 +151,7 @@ pub(crate) static SQLSERVER: EngineSemantics = EngineSemantics {
         signed_zero: SignedZero::Normalized,
         overflow: Overflow::Unverified,
         narrow_arith_fails_bits: 16,
+        fixed_width_ints: true,
         float_to_int: FloatToInt::Unverified,
         sum_int: NType::Int {
             bits: 32,

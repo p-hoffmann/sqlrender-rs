@@ -287,6 +287,10 @@ pub struct Numeric {
     /// the operands' own type, raising an error where the result leaves it, on values that are
     /// ordinary for the type (`0 - 1` of an unsigned one); 0 where none is known to.
     pub narrow_arith_fails_bits: u8,
+    /// Whether the engine's integers (a literal, an integer parameter, `count`) are of fixed
+    /// widths that `+`, `-`, `*` and unary `-` can leave; false for Oracle, whose integers are
+    /// `NUMBER`s of 38 digits.
+    pub fixed_width_ints: bool,
     /// A float cast to an integer.
     pub float_to_int: FloatToInt,
     /// The type of `sum` of integers of at most 32 bits.
@@ -1051,12 +1055,10 @@ mod tests {
         assert_eq!(t("NUMBER(2,-3)"), NType::Opaque("NUMBER(2,-3)".into()));
         assert_eq!(t("BINARY_DOUBLE"), NType::Float { bits: 64 });
         assert_eq!(t("BINARY_FLOAT"), NType::Float { bits: 32 });
-        // FLOAT and DOUBLE PRECISION are decimal floats (FLOAT(126)).
-        assert_eq!(t("FLOAT"), NType::Opaque("FLOAT".into()));
-        assert_eq!(
-            t("DOUBLE PRECISION"),
-            NType::Opaque("DOUBLE PRECISION".into())
-        );
+        // FLOAT, DOUBLE PRECISION and REAL are decimal floats (FLOAT(126), FLOAT(63)).
+        for name in ["FLOAT", "FLOAT(53)", "DOUBLE PRECISION", "REAL"] {
+            assert_eq!(t(name), decimal(None, None), "{name}");
+        }
         let text = NType::Text {
             max_units: None,
             fixed: false,

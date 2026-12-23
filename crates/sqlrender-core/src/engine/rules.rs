@@ -624,6 +624,14 @@ impl Pair {
         };
         let zero_differs = self.from.numeric.signed_zero != self.to.numeric.signed_zero;
         match op {
+            ArithOp::Add | ArithOp::Sub | ArithOp::Mul
+                if is_int(&s) && self.source_unbounded_ints() =>
+            {
+                declines(format!(
+                    "{} arithmetic on integers ({} computes them as NUMBER, {} in fixed widths)",
+                    self.from.display, self.from.display, self.to.display
+                ))
+            }
             ArithOp::Add | ArithOp::Sub => Verdict::Agrees,
             ArithOp::Mul if is_float(&s) && zero_differs && !b_positive_int_literal => {
                 declines(format!(
@@ -671,6 +679,44 @@ impl Pair {
         }
     }
 
+    /// Whether the source computes integers without a fixed width (`Numeric::fixed_width_ints`)
+    /// and the target in fixed widths: a sum, product or negation the source returns may
+    /// overflow on the target.
+    fn source_unbounded_ints(&self) -> bool {
+        !self.from.numeric.fixed_width_ints && self.to.numeric.fixed_width_ints
+    }
+
+    /// A `CAST` to the common type `to` (`SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE PRECISION`):
+    /// where the source spells that type as another it knows (Oracle's `INTEGER` and `SMALLINT`
+    /// are `NUMBER(38)`, its `DOUBLE PRECISION` a decimal float), its cast gives that type,
+    /// which the target's does not; else `Ok`.
+    pub(crate) fn common_cast(&self, to: &NType) -> Result<(), String> {
+        let name = match to {
+            NType::Int {
+                bits: 16,
+                signed: true,
+            } => "SMALLINT",
+            NType::Int {
+                bits: 32,
+                signed: true,
+            } => "INTEGER",
+            NType::Int {
+                bits: 64,
+                signed: true,
+            } => "BIGINT",
+            NType::Float { bits: 64 } => "DOUBLE PRECISION",
+            _ => return Ok(()),
+        };
+        match (self.from.column_type)(name) {
+            NType::Opaque(_) => Ok(()),
+            own if own == *to => Ok(()),
+            own => Err(format!(
+                "{} CAST to {name} (a {:?} on {}, a {:?} on {})",
+                self.from.display, own, self.from.display, to, self.to.display
+            )),
+        }
+    }
+
     /// Whether a `CAST` on the target can name a type that is `t` there (one of its
     /// `EngineSemantics::types`).
     fn target_writes(&self, t: &NType) -> bool {
@@ -692,6 +738,7 @@ impl Pair {
         }
         let zero_differs = self.from.numeric.signed_zero != self.to.numeric.signed_zero;
         match (&t.src, &dst) {
+            (NType::Int { .. }, NType::Int { .. }) if self.source_unbounded_ints() => no(),
             (NType::Int { .. }, NType::Int { .. }) => Verdict::Agrees,
             (NType::Decimal { .. }, NType::Decimal { .. }) if literal => Verdict::Agrees,
             (NType::Float { .. }, NType::Float { .. }) if literal || !zero_differs => {
@@ -752,6 +799,9 @@ impl Pair {
             && self.view.text_orders_as_value;
         match to {
             NType::Int { bits, signed: true } if *bits >= 16 && same => match (&t.src, &dst) {
+                // A value beyond `to` fails on the source only where its integers are of fixed
+                // widths (`Numeric::fixed_width_ints`).
+                (NType::Int { .. }, NType::Int { .. }) if self.source_unbounded_ints() => no(),
                 (NType::Int { .. }, NType::Int { .. }) => Verdict::Agrees,
                 (NType::Float { .. }, NType::Float { .. })
                     if self.from.numeric.float_to_int == self.to.numeric.float_to_int
@@ -933,6 +983,27 @@ impl Pair {
             return None;
         };
         match (&sf.result, &tf.result) {
+            // An integral decimal on the source (Oracle's `COUNT` is a `NUMBER`) and an integer
+            // on the target: the same value where it fits the target's integer (a count does),
+            // held as that many digits on the source, so the target computes it in fewer
+            // values ([`computes`](Pair::computes) is false) and a computation on it declines.
+            (
+                FnResult::Type(NType::Decimal { scale: Some(0), .. }),
+                FnResult::Type(t @ NType::Int { bits, signed }),
+            ) => Some(Typed {
+                src: NType::Decimal {
+                    precision: Some(match (bits, signed) {
+                        (8, _) => 3,
+                        (16, _) => 5,
+                        (32, _) => 10,
+                        (_, true) => 19,
+                        (_, false) => 20,
+                    }),
+                    scale: Some(0),
+                },
+                dst: t.clone(),
+                cast_dst: None,
+            }),
             (FnResult::Type(s @ NType::Int { .. }), FnResult::Type(t @ NType::Int { .. }))
                 if !s.range_within(t) && self.to.numeric.narrow_arith_fails_bits > 0 =>
             {

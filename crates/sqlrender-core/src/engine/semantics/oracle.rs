@@ -73,7 +73,11 @@ use crate::engine::Engine;
 ///   by zero (`ORA-01476` for a `NUMBER`, not probed), integer overflow, a float cast to an
 ///   integer, `avg` of integers, a decimal cast to a float, `CAST` of text to an integer and
 ///   `BINARY_DOUBLE` as IEEE 754 unverified; no integer computed in its own type (every one
-///   is a `NUMBER`); `sum` of integers a `NUMBER`: `sum` has no function fact, so it declines.
+///   is a `NUMBER`, `fixed_width_ints` false: integer `+`, `-`, `*`, unary `-` and casts
+///   between integers decline against an engine whose integers overflow); `sum` of integers
+///   a `NUMBER`: `sum` has no function fact, so it declines. `INTEGER` and `SMALLINT` are
+///   `NUMBER(38)`; `FLOAT`, `DOUBLE PRECISION` and `REAL` decimal floats (`Pair::common_cast`
+///   declines a `CAST` to them).
 /// - `temporal`: `current_date` in the session's time zone (no `CurrentDate` fact);
 ///   `TRUNC` of a `DATE` unverified (no `DateTrunc` fact).
 /// - `regex`: POSIX EREs (`REGEXP_LIKE`), not among the flavours `engine::regex::portable`
@@ -134,6 +138,7 @@ pub(crate) static ORACLE: EngineSemantics = EngineSemantics {
         signed_zero: SignedZero::Normalized,
         overflow: Overflow::Unverified,
         narrow_arith_fails_bits: 0,
+        fixed_width_ints: false,
         float_to_int: FloatToInt::Unverified,
         sum_int: NUMBER_INTEGER,
         sum_bigint: NUMBER_INTEGER,
@@ -326,6 +331,11 @@ pub(crate) fn column_type(name: &str) -> NType {
         ("INTEGER" | "INT" | "SMALLINT", None) => NType::Decimal {
             precision: Some(38),
             scale: Some(0),
+        },
+        // Decimal floats: `FLOAT(126)`, `FLOAT(63)`, `FLOAT(n)` binary digits of a decimal.
+        ("FLOAT" | "DOUBLE PRECISION" | "REAL", None) | ("FLOAT", Some(_)) => NType::Decimal {
+            precision: None,
+            scale: None,
         },
         ("BINARY_DOUBLE", None) => NType::Float { bits: 64 },
         ("BINARY_FLOAT", None) => NType::Float { bits: 32 },

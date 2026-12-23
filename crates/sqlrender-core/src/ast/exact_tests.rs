@@ -906,6 +906,51 @@ mod gaps {
             .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
     }
 
+    /// Oracle's integers are `NUMBER`s (`Numeric::fixed_width_ints` false, `COUNT` a `NUMBER`),
+    /// its `SMALLINT` and `INTEGER` are `NUMBER(38)` and its `DOUBLE PRECISION` a decimal float:
+    /// Oracle → DuckDB declines a cast to those, a computation on `count`, and integer
+    /// arithmetic on parameters, each of which DuckDB may fail or round where Oracle returns a
+    /// value; a bare `count(*)` still translates, and DuckDB → PostgreSQL is unchanged.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_source_number_types() {
+        let mut opts = options(ParamStyle::Question);
+        let big = NType::Int {
+            bits: 64,
+            signed: true,
+        };
+        opts.params = vec![big.clone(), big];
+        let plan = plan_of(Engine::Oracle, Engine::DuckDb);
+        for (sql, part) in [
+            (
+                "SELECT CAST(count(*) AS SMALLINT) AS n FROM cdm.person",
+                "Oracle CAST",
+            ),
+            (
+                "SELECT CAST(count(*) AS DOUBLE PRECISION) + 1.5 AS v FROM cdm.person",
+                "Oracle CAST",
+            ),
+            ("SELECT count(*) * 1000 AS n FROM cdm.person", "Oracle"),
+            (
+                "SELECT count(*) AS n FROM cdm.person WHERE ? * ? > 0",
+                "Oracle arithmetic on integers",
+            ),
+        ] {
+            match super::super::translate(sql, &plan, &opts) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(construct.contains(part), "{sql}: {construct}")
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        let sql = "SELECT count(*) AS n FROM cdm.person";
+        super::super::translate(sql, &plan, &opts).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        let sql = "SELECT count(*) * 1000 AS n FROM cdm.person";
+        let opts = options(ParamStyle::Dollar);
+        super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::PostgreSql), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
     /// SQL Server's `COUNT` and `YEAR` are `INT`, DuckDB's `BIGINT`, and SQL Server computes an
     /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
     /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them
