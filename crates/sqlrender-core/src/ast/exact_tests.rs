@@ -935,7 +935,7 @@ mod gaps {
     #[cfg(feature = "sqlrender")]
     #[test]
     fn gap_source_number_types() {
-        let mut opts = options(ParamStyle::Question);
+        let mut opts = options(ParamStyle::Dollar);
         let big = NType::Int {
             bits: 64,
             signed: true,
@@ -953,7 +953,7 @@ mod gaps {
             ),
             ("SELECT count(*) * 1000 AS n FROM cdm.person", "Oracle"),
             (
-                "SELECT count(*) AS n FROM cdm.person WHERE ? * ? > 0",
+                "SELECT count(*) AS n FROM cdm.person WHERE $1 * $2 > 0",
                 "Oracle arithmetic on integers",
             ),
         ] {
