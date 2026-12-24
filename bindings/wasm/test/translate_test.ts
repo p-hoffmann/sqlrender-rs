@@ -305,19 +305,30 @@ Deno.test("translateBetween compatible equals translate", () => {
   }
 });
 
-Deno.test("translateBetween exact duckdb to hana with a catalog", () => {
-  const r = translateBetween("select person_id from person", "duckdb", "hana", {
+Deno.test("translateBetween exact postgresql to hana with a catalog", () => {
+  const r = translateBetween("select person_id from person", "postgresql", "hana", {
     mode: "exact",
-    defaultSchema: "cdm",
-    catalog: [{ schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "BIGINT" }],
+    defaultSchema: "CDM",
+    catalog: [{ schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "INTEGER" }],
   });
   assert(r.mode === "exact", `mode ${r.mode}`);
-  assert(
-    r.statements.join(";") === 'SELECT "PERSON"."PERSON_ID" AS "c1" FROM "CDM"."PERSON"',
-    r.statements.join(";"),
-  );
+  const sql = r.statements.join(";");
+  assert(sql.includes('"CDM"."PERSON"') && !sql.includes('"c1"'), sql);
   assert(r.columns === 1, `columns ${r.columns}`);
   assert(r.binds.length === 0 && r.admits.length === 0, "binds or admits");
+});
+
+Deno.test("translateBetween exact duckdb to hana declines (proven through trex's scan only)", () => {
+  const e = expectError(
+    () =>
+      translateBetween("select person_id from person", "duckdb", "hana", {
+        mode: "exact",
+        defaultSchema: "cdm",
+        catalog: [{ schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "BIGINT" }],
+      }),
+    "Unsupported",
+  );
+  assert(e.message.includes("through the native view"), e.message);
 });
 
 Deno.test("translateBetween exact hana to duckdb with a catalog", () => {

@@ -155,7 +155,8 @@
 //! lazy (`*?`) and possessive (`*+`) quantifiers. With `'i'`, RE2 folds `k` and `s` also to
 //! U+212A KELVIN SIGN and U+017F LATIN SMALL LETTER LONG S and no ASCII letter to anything
 //! else (not `i` to U+0130 or U+0131); the probes check HANA does the same. A `NULL` `s` is
-//! `NULL` on both.
+//! `NULL` on both. From HANA, `s [NOT] LIKE_REGEXPR pattern [FLAG 'i']` is read alike, with
+//! no flag or `'i'` only: HANA's predicate has no `'c'`, and any other flag declines.
 //!
 //! ## Case mapping
 //!
@@ -226,6 +227,11 @@
 //! `hana-lower` override (`Condition::PrintableAsciiChecked`), both engines' `ascii_case` and
 //! the target's `checks` and `end_of_text`.
 //!
+//! The check writes `s` four times. `lower` of a checked `lower` (directly, in parentheses)
+//! reads printable ASCII or has failed: it is written `LOWER(…)` unchecked, so nested `lower`s
+//! write their operand once. Through other calls, at most two checked `lower`s nest (16
+//! copies); a third is unsupported.
+//!
 //! ## Parameters
 //!
 //! DuckDB's positional parameters `$1`, `$2`, … are accepted when the caller gives each one's
@@ -292,9 +298,12 @@
 //! difference. The reverse is not exact: where the target fails on values that are ordinary
 //! for the type and the source returns one, the pair declines (the target's
 //! `narrow_arith_fails_bits`: arithmetic on a type the target computes in, failing past it,
-//! as `Pair::computes` declines it on a type the target holds fewer values of). Only trex's
-//! topology falls back to the source on a target error; the engine API has no fallback for
-//! run-time errors.
+//! as `Pair::computes` declines it on a type the target holds fewer values of). An integer
+//! `+`, `-`, `*`, unary `-` (but of a literal) or narrowing `CAST` translates only where its
+//! result past the type is an error on the source (or the same on both): a source whose
+//! integer overflow is unverified (HANA's "may widen") declines it (`Pair::overflows_alike`).
+//! Only trex's topology falls back to the source on a target error; the engine API has no
+//! fallback for run-time errors.
 //!
 //! HANA's `CAST(DECIMAL AS DOUBLE)` is not correctly rounded: for a decimal of more than 17
 //! significant digits it may differ by one unit in the last place from trex's scan, which
@@ -323,6 +332,15 @@
 //! A table is `<catalog alias>.<schema>.<table>`, or, with a default schema, `<schema>.<table>`
 //! or `<table>` (a one-part name is a `WITH` name first, as in DuckDB). Any other catalog
 //! (DuckDB's own tables, `temp`, another attached database) is unsupported.
+//!
+//! A schema or table name the source wrote is looked up as the source reads it
+//! (`Translator::catalog_lookup`, by the source's `Identifiers`): as written where the source
+//! matches names ignoring case (DuckDB, SQL Server; the catalog matches as it does); else
+//! folded where unquoted, as written where quoted, and found in that spelling, or in another
+//! case only where the source's name is its folded spelling and the catalog's is the
+//! target's (both created without quotes), or the target matches every name ignoring case
+//! (DuckDB, SQL Server: it holds one table of a name in any case). A name the catalog has only
+//! in another case otherwise, or in more than one case, is unsupported.
 //!
 //! A join's `ON` sees the tables to its left and its own, as in DuckDB.
 //!
@@ -457,6 +475,11 @@
 //! check does not apply, the decline is the zero quotient's sign where the engines' signed
 //! zeros differ (whatever the operands), else the operands' or the rule's own reason.
 //!
+//! Each operand of a `/` is walked once, for the division as written and the checked one
+//! (walked twice, a chain of n divisions would be walked 2^n times); the integer of an
+//! integral `DECIMAL` literal times an integer is walked on its own too, so it is only taken
+//! where it holds no `/`.
+//!
 //! ## Decimal output columns
 //!
 //! A top-level select item `CAST(x AS DECIMAL(p, s))` (`NUMERIC` alike; DuckDB's `DECIMAL`
@@ -506,11 +529,11 @@ use super::is_parse_error;
 use super::params::place::place;
 use super::params::protect::protect;
 use super::pipeline::{record, Plan, Stage};
-use super::spelling::normalise_pair;
 use crate::engine::rules::pair;
 use crate::engine::types::NType;
 use crate::engine::{Admission, Mode, Options, Translated, ValueRule};
 use crate::error::TranslateError;
+use polyglot_sql::dialects::normalize_pair;
 use polyglot_sql::Expression;
 use scope::Translator;
 use std::cell::Cell;
@@ -519,10 +542,10 @@ type Result<T> = std::result::Result<T, TranslateError>;
 
 /// The parse to bind stages of `plan` ([`EnginePath::Direct`]) on `sql`, as calls: the
 /// source's parser, the one `SELECT` taken, the semantic pass ([`Translator`], which asks the
-/// pair's rules), the pair's spelling ([`normalise_pair`]), and the target's generator with
-/// each `?` placed ([`place`]). `opts.catalog` is the target's catalog, each column seen
-/// through `opts.view`; `opts.params` the source types of the parameters `$1` …; the output
-/// columns are named as `opts.output` says.
+/// pair's rules), the pair's spelling (polyglot's [`normalize_pair`]), and the target's
+/// generator with each `?` placed ([`place`]). `opts.catalog` is the target's catalog, each
+/// column seen through `opts.view`; `opts.params` the source types of the parameters `$1` …;
+/// the output columns are named as `opts.output` says.
 ///
 /// [`EnginePath::Direct`]: super::pipeline::EnginePath::Direct
 pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated> {
@@ -603,10 +626,10 @@ pub(crate) fn translate(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Tr
     record(Stage::Semantic);
     let (select, names) = translator.query(*select)?;
     record(Stage::Target);
-    let written = normalise_pair(
+    let written = normalize_pair(
         Expression::Select(Box::new(select)),
-        plan.from.engine,
-        plan.to.engine,
+        plan.from.base,
+        plan.to.base,
     )
     .map_err(|e| match e {
         polyglot_sql::Error::Unsupported { feature, .. } => TranslateError::Unsupported {

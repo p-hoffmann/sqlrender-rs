@@ -43,24 +43,28 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
                     to: Engine::Hana,
                     view: views::TREX_HANA_SCAN.name,
                     output: OutputNames::Positional,
+                    regex: true,
                 },
                 #[cfg(feature = "engine-postgresql")]
                 ExactTo {
                     to: Engine::PostgreSql,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
                 #[cfg(feature = "engine-tsql")]
                 ExactTo {
                     to: Engine::SqlServer,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
                 #[cfg(feature = "engine-oracle")]
                 ExactTo {
                     to: Engine::Oracle,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
             ],
             no_route: Some("DuckDB input without a HANA catalog (see translate_duckdb_to_hana)"),
@@ -98,18 +102,21 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
                     to: Engine::DuckDb,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
                 #[cfg(feature = "engine-duckdb")]
                 ExactTo {
                     to: Engine::TrexDb,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
                 #[cfg(feature = "engine-hana")]
                 ExactTo {
                     to: Engine::Hana,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
             ],
             no_route: None,
@@ -146,6 +153,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
                     to: Engine::DuckDb,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
             ],
             no_route: None,
@@ -212,6 +220,7 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
                     to: Engine::DuckDb,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
             ],
             no_route: None,
@@ -311,18 +320,21 @@ pub(crate) static ENGINES: [EngineProfile; 14] = [
                     to: Engine::DuckDb,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: true,
                 },
                 #[cfg(feature = "engine-duckdb")]
                 ExactTo {
                     to: Engine::TrexDb,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: true,
                 },
                 #[cfg(feature = "engine-postgresql")]
                 ExactTo {
                     to: Engine::PostgreSql,
                     view: views::NATIVE.name,
                     output: OutputNames::AsWritten,
+                    regex: false,
                 },
             ],
             no_route: Some("HANA input (no verified mappings for this target)"),

@@ -39,7 +39,10 @@ use crate::engine::Engine;
 ///   spells `INFORMATION_SCHEMA.COLUMNS` (`int`, `nvarchar(50)`, `decimal(10,2)`,
 ///   `datetime2(6)`, …); `DECIMAL` without a precision a `DECIMAL(18,0)`; `CHAR(n)`,
 ///   `NCHAR(n)` padded text; `BIT` opaque (no `BOOLEAN`: never compared or computed); every
-///   other type opaque. `types`: the names a `CAST` may write (`cast-*`).
+///   other type opaque, `REAL`, `TIME` and `VARCHAR` (code-page text) too: no probe reads or
+///   casts to them on SQL Server (the table `types` is not seeded there, the seed's text is
+///   `NVARCHAR`), so they decline. `SMALLINT` rests on `cast-integer-to-smallint-bounds`.
+///   `types`: the names a `CAST` may write (`cast-*`).
 /// - `coerce`: integers to the wider; an integer of at most 32 bits and a `FLOAT` to `FLOAT`
 ///   (`where-double-vs-int-literal`; a `BIGINT` unverified); `FLOAT` with `FLOAT`; an integer and a decimal to a
 ///   decimal (`where-int-vs-negative-decimal`); a `DATE` and a `DATETIME2` to the
@@ -103,12 +106,9 @@ pub(crate) static SQLSERVER: EngineSemantics = EngineSemantics {
         "INT",
         "BIGINT",
         "DECIMAL",
-        "REAL",
         "FLOAT",
-        "VARCHAR",
         "NVARCHAR",
         "DATE",
-        "TIME",
         "DATETIME2",
     ],
     coerce,
@@ -366,10 +366,9 @@ pub(crate) fn column_type(name: &str) -> NType {
         ("SMALLINT", None) => int(16),
         ("INT" | "INTEGER", None) => int(32),
         ("BIGINT", None) => int(64),
-        ("REAL", None) => NType::Float { bits: 32 },
         ("FLOAT" | "DOUBLE PRECISION", None) => NType::Float { bits: 64 },
         ("FLOAT", Some(n)) => match n.parse::<u8>() {
-            Ok(1..=24) => NType::Float { bits: 32 },
+            // `FLOAT(1)` to `FLOAT(24)` is a `REAL`: unverified, so opaque.
             Ok(25..=53) => NType::Float { bits: 64 },
             _ => opaque(),
         },
@@ -384,7 +383,7 @@ pub(crate) fn column_type(name: &str) -> NType {
             },
             None => opaque(),
         },
-        ("VARCHAR" | "NVARCHAR", _) => NType::Text {
+        ("NVARCHAR", _) => NType::Text {
             max_units: None,
             fixed: false,
         },
@@ -400,11 +399,6 @@ pub(crate) fn column_type(name: &str) -> NType {
             Err(_) => opaque(),
         },
         ("DATE", None) => NType::Date,
-        ("TIME", None) => NType::Time,
-        ("TIME", Some(p)) => match p.parse::<u8>() {
-            Ok(0..=7) => NType::Time,
-            _ => opaque(),
-        },
         ("DATETIME2", None) => NType::Timestamp { frac_digits: 7 },
         ("DATETIME2", Some(p)) => match p.parse::<u8>() {
             Ok(p) if p <= 7 => NType::Timestamp { frac_digits: p },

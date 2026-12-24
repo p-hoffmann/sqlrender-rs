@@ -409,6 +409,19 @@ pub(crate) fn hana_column_type(name: &str) -> NType {
     }
 }
 
+/// A type polyglot keeps in an engine's own spelling, having no common type for it (a HANA
+/// `INT`, `TINYINT` or `NVARCHAR(5000)` as HANA's reader gives them): its name and its
+/// parameters (sizes). `None` for a common type (`DataType::Int`, `VarChar`, …).
+#[cfg(feature = "exact")]
+pub(crate) fn engine_type(t: &polyglot_sql::expressions::DataType) -> Option<(&str, &[u32])> {
+    match t {
+        polyglot_sql::expressions::DataType::Hana { hana_type } => {
+            Some((hana_type.name.as_str(), hana_type.parameters.as_slice()))
+        }
+        _ => None,
+    }
+}
+
 /// How a source engine sees the columns of a target engine's catalog: the source type of a
 /// column of each target type. A remote scan may convert types (trex's HANA scan reads a HANA
 /// `DECIMAL` as a DuckDB `DOUBLE`), and the source's query computes on what it sees.

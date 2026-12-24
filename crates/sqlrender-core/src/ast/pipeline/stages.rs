@@ -45,7 +45,7 @@ pub(crate) enum EnginePath {
         write: polyglot_sql::DialectType,
     },
     /// As calls: the source's parser, the semantic pass, the pair's spelling
-    /// (`ast::spelling::normalise_pair`) and the placing generator (`params::place`).
+    /// (`polyglot_sql::dialects::normalize_pair`) and the placing generator (`params::place`).
     Direct,
 }
 

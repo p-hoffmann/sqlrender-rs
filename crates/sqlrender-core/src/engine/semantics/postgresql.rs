@@ -31,9 +31,11 @@ use crate::engine::Engine;
 /// - `column_type`: PostgreSQL's type names as a `CAST` writes them and as
 ///   `information_schema.columns.data_type` gives them (`integer`, `character varying`,
 ///   `timestamp without time zone`, `double precision`, …); `NUMERIC` without a precision an
-///   unbounded decimal (the catalog gives none); `CHAR(n)` padded text; every other type opaque.
-///   `types`: the names a `CAST` may write (`select-star`, `select-columns-alias`,
-///   `cast-*`).
+///   unbounded decimal (the catalog gives none); `CHAR(n)` padded text; every other type opaque,
+///   `REAL` and `TIME` too: no probe reads or casts to them on PostgreSQL (the table `types` is
+///   not seeded there), so they decline. `SMALLINT` rests on `cast-integer-to-smallint-bounds`,
+///   `VARCHAR(n)` on the seed's own columns (`texts`, `persons`, …). `types`: the names a
+///   `CAST` may write (`select-star`, `select-columns-alias`, `cast-*`).
 /// - `coerce`: integers to the wider; an integer and a `DOUBLE PRECISION` to `DOUBLE
 ///   PRECISION` (`where-double-vs-int-literal`, `param-int-double`); `DOUBLE PRECISION` with
 ///   `DOUBLE PRECISION` (`signed-zero-multiply`); an integer and a decimal to a decimal
@@ -116,13 +118,11 @@ pub(crate) static POSTGRESQL: EngineSemantics = EngineSemantics {
         "INTEGER",
         "BIGINT",
         "NUMERIC",
-        "REAL",
         "DOUBLE PRECISION",
         "VARCHAR",
         "TEXT",
         "BOOLEAN",
         "DATE",
-        "TIME",
         "TIMESTAMP",
     ],
     coerce,
@@ -406,7 +406,6 @@ pub(crate) fn column_type(name: &str) -> NType {
         ("SMALLINT" | "INT2", None) => int(16),
         ("INTEGER" | "INT" | "INT4", None) => int(32),
         ("BIGINT" | "INT8", None) => int(64),
-        ("REAL" | "FLOAT4", None) => NType::Float { bits: 32 },
         ("DOUBLE PRECISION" | "FLOAT8" | "FLOAT", None) => NType::Float { bits: 64 },
         ("NUMERIC" | "DECIMAL", None) => NType::Decimal {
             precision: None,
@@ -435,7 +434,6 @@ pub(crate) fn column_type(name: &str) -> NType {
         },
         ("BOOLEAN" | "BOOL", None) => NType::Bool,
         ("DATE", None) => NType::Date,
-        ("TIME" | "TIME WITHOUT TIME ZONE", None) => NType::Time,
         ("TIMESTAMP" | "TIMESTAMP WITHOUT TIME ZONE", None) => NType::Timestamp { frac_digits: 6 },
         ("TIMESTAMP", Some(p)) => match p.trim().parse::<u8>() {
             Ok(p) if p <= 6 => NType::Timestamp { frac_digits: p },

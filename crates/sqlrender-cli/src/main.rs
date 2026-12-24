@@ -2,9 +2,7 @@
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Parser, Subcommand};
-use sqlrender_core::engine::{
-    views, Catalog, NType, NameScope, OutputNames, ParamStyle, RowCatalog, Translated,
-};
+use sqlrender_core::engine::{Catalog, NType, NameScope, ParamStyle, RowCatalog, Translated};
 use sqlrender_core::{
     render::render, translate_between, Engine, Mode, Options, TargetDialect, TranslateOptions,
 };
@@ -174,13 +172,9 @@ fn run(cli: Cli) -> Result<Output, Failure> {
                 catalog_alias,
                 default_schema,
             };
+            // Exact reads each engine's own tables natively and names the result as written
+            // (the default view and names): trex's HANA scan is its pushdown API's alone.
             opts.catalog = catalog.as_ref().map(|c| c as &dyn Catalog);
-            if mode_is_exact_into_hana(opts.mode, to) {
-                // The proven DuckDB to HANA translation reads HANA through trex's scan and
-                // names the result columns c1..cN.
-                opts.view = &views::TREX_HANA_SCAN;
-                opts.output = OutputNames::Positional;
-            }
             let t = translate_between(&sql, from, to, &opts).map_err(|e| e.to_string())?;
             let stderr = (opts.mode == Mode::Exact).then(|| exact_summary(&t));
             Ok(Output {
@@ -199,16 +193,45 @@ fn run(cli: Cli) -> Result<Output, Failure> {
     }
 }
 
-fn mode_is_exact_into_hana(mode: Mode, to: Engine) -> bool {
-    mode == Mode::Exact && to == Engine::Hana
-}
-
-/// `binds=[0, 1] columns=3`: the parameters' positions and the result's width. No values exist
-/// in the CLI, so none are printed.
+/// `binds=[0, 1] columns=3 mode=exact`: the parameters' positions, the result's width and the
+/// mode that ran (`preserving` where `--mode exact` had no catalog), then, where parameter types
+/// were given, a line `admits=[$1 int64 used, $2 text used ascii max 5000]`: per parameter, its
+/// type, whether the statement uses it, whether a text value must be ASCII and its longest text
+/// value in UTF-16 code units (`Translated::admits`; a used parameter's value must also be
+/// `NULL` or of its type). No values exist in the CLI, so none are printed.
 fn exact_summary(t: &Translated) -> String {
     let binds: Vec<String> = t.binds.iter().map(usize::to_string).collect();
     let columns = t.columns.map_or("unknown".to_string(), |n| n.to_string());
-    format!("binds=[{}] columns={columns}", binds.join(", "))
+    let mut out = format!(
+        "binds=[{}] columns={columns} mode={}",
+        binds.join(", "),
+        t.mode.name()
+    );
+    if !t.admits.rules.is_empty() {
+        let rules: Vec<String> = t
+            .admits
+            .rules
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let mut rule = format!(
+                    "${} {} {}",
+                    i + 1,
+                    r.ty,
+                    if r.used { "used" } else { "unused" }
+                );
+                if r.ascii {
+                    rule.push_str(" ascii");
+                }
+                if let Some(max) = r.max_text_units {
+                    rule.push_str(&format!(" max {max}"));
+                }
+                rule
+            })
+            .collect();
+        out.push_str(&format!("\nadmits=[{}]", rules.join(", ")));
+    }
+    out
 }
 
 fn main() -> ExitCode {

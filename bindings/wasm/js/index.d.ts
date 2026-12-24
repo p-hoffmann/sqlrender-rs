@@ -84,7 +84,7 @@ export interface TranslateBetweenOptions extends TranslateOptions {
   defaultSchema?: string;
   /** The neutral type of each positional parameter (`$1`, `?`), in order. */
   params?: NeutralType[];
-  /** How the result's columns are named in `"exact"`; positional into HANA. */
+  /** How the result's columns are named in `"exact"`: as written (default). */
   output?: "positional" | "asWritten";
   /** `"preserving"`: retry in `"preserving"` what `"exact"` declines. */
   fallback?: "decline" | "preserving";

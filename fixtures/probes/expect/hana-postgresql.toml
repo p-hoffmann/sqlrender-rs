@@ -140,7 +140,7 @@
 "regexp-class-bounds" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-class-plus" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-class-non-bmp" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
-"regexp-group-quantifiers" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"regexp-group-quantifiers" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-optional" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-open-bound" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-escaped-dot" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
@@ -158,30 +158,29 @@
 "regexp-case" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-integer-text" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "regexp-in-join" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
-"regexp-value" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-dot" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-dollar" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-negated-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-perl-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-unicode-class" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-backreference" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-lookahead" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-inline-option" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-non-ascii-pattern" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-column-pattern" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-other-option" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"regexp-date" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"alias-order-by-expression-shadow" = { declines = "HANA ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
-"alias-order-by-expression-no-column" = { declines = "HANA ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"regexp-value" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dot" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dollar" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-negated-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-perl-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-unicode-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-backreference" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-lookahead" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-inline-option" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-non-ascii-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-column-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-date" = { declines = "HANA LIKE_REGEXPR of Date" }
+"alias-order-by-expression-shadow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-order-by-expression-no-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 "alias-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "alias-group-by-aggregate" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
-"alias-having-shadows-column" = { declines = "HANA HAVING name of a select-list alias" }
+"alias-having-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 "alias-having-alias" = { declines = "HANA HAVING name of a select-list alias" }
 "alias-derived-text-order" = { declines = "HANA ORDER BY Text" }
 "alias-twice" = { declines = "HANA select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "HANA GROUP BY or ORDER BY alias of an aggregate or window function" }
-"regexp-two-unbounded" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"alias-order-by-star" = { declines = "HANA ORDER BY name of a select-list alias that a column of * also has (ambiguous)" }
+"regexp-two-unbounded" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"alias-order-by-star" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 "inner-order-text" = { declines = "HANA ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
 "inner-order-join-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
@@ -320,9 +319,9 @@
 "param-upper-of-value-capital-sharp-s" = { declines = "HANA function Upper of [] (unverified)" }
 "param-upper-of-value-fullwidth-a" = { declines = "HANA function Upper of [] (unverified)" }
 "param-upper-of-value-ascii" = { declines = "HANA function Upper of [] (unverified)" }
-"param-regexp-subject-kelvin" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"param-regexp-subject-long-s" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
-"param-regexp-subject-null" = { declines = "HANA function REGEXP_LIKE (no verified PostgreSQL mapping)" }
+"param-regexp-subject-kelvin" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"param-regexp-subject-long-s" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"param-regexp-subject-null" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "param-upper-derived-ascii" = { declines = "HANA function Upper of [] (unverified)" }
 "param-upper-derived-ligature" = { declines = "HANA function Upper of [] (unverified)" }
 "param-upper-with-long-s" = { declines = "HANA function Upper of [] (unverified)" }
@@ -332,7 +331,7 @@
 "param-group-by-expression" = { declines = "HANA parameter in a GROUP BY item" }
 "param-group-by-alias" = { declines = "HANA GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "cast-bigint-to-integer-bounds" = { declines = "HANA literal outside INTEGER, 18 decimal digits or a DATE" }
-"cast-integer-to-tinyint-range" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"TINYINT\", parameters: [] } } (conversions differ)" }
+"cast-integer-to-tinyint-range" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 "text-int-cast-canonical" = { declines = "HANA CAST of Text to" }
 "text-bigint-cast-canonical" = { declines = "HANA CAST of Text to" }
 "text-smallint-cast-canonical" = { declines = "HANA CAST of Text to" }
@@ -357,6 +356,26 @@
 "int-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
 "int-divide-by-negative-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on PostgreSQL)" }
 "string-literal-item" = { declines = "HANA literal or NULL as a select-list item" }
+"regexp-other-option" = { declines = "HANA LIKE_REGEXPR FLAG other than 'i'" }
+"full-join-twice" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"integer-arithmetic" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"cast-varchar-int-date" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-order-by-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-group-by-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-derived-limit" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-distinct-order-by" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"alias-order-by-parenthesised" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"inner-order-derived-where" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"inner-order-nested" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-int-arithmetic" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-int-near-overflow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-bigint-near-overflow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-tinyint-sum" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-int-negate" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-order-by-alias" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-window-partition" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"param-hoisted-inner-order" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
+"cast-integer-to-smallint-bounds" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, unverified on PostgreSQL)" }
 
 [target-error]
 
@@ -365,65 +384,65 @@ ids = [
 ]
 
 [skipped]
-"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-compare-literals" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-cast" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-divide" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-divide-by-column" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-window" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-negate" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-subtract" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-add-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-multiply" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-sum" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-avg" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"tinyint-coalesce-int" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smallint-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smallint-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smallint-order-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smallint-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"real-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"real-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"real-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"real-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"real-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"real-cast-double" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"real-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"real-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smalldecimal-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smalldecimal-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smalldecimal-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smalldecimal-divide" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smalldecimal-negate" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smalldecimal-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"smalldecimal-min-max" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"varchar-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"varchar-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"varchar-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"varchar-trim-like" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"varchar-cast" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"varchar-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"time-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"time-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"time-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"time-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"time-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"time-cast-varchar" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"time-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"seconddate-select" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"seconddate-order" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"seconddate-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"seconddate-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"seconddate-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"seconddate-cast-date" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"seconddate-date-compare" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"seconddate-vs-timestamp" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-select" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-order" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-cast" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-divide" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-window" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-negate" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-subtract" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-add-columns" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-multiply" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-sum" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-avg" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smallint-select" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smallint-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smallint-compare" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"real-select" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"real-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"real-order" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"real-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"real-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"real-cast-double" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"real-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"real-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smalldecimal-select" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smalldecimal-compare" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smalldecimal-divide" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smalldecimal-negate" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smalldecimal-order" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"varchar-select" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"varchar-compare" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"varchar-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"varchar-trim-like" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"varchar-cast" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"varchar-order" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"time-select" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"time-order" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"time-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"time-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"time-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"time-cast-varchar" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"time-vs-literal" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"seconddate-select" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"seconddate-order" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"seconddate-aggregates" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"seconddate-group-by" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"seconddate-cast-date" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"seconddate-date-compare" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
 "decimal-output-round" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
 "decimal-output-round-fewer-digits" = { reason = "no hana text: duckdb to hana: Unsupported: Decimal CAST to HANA requires a verified source conversion; numeric rounding and overflow rules differ is not supported in hana" }
-"lower-ascii" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
-"lower-ascii-where" = { reason = "table types is not seeded on postgresql ([skip_tables])" }
+"lower-ascii" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }
+"lower-ascii-where" = { reason = "table types is not seeded on postgresql ([skip_tables]): no probe evidence there" }

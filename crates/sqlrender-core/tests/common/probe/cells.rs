@@ -270,7 +270,13 @@ pub fn kinds(width: usize, rows: &[Vec<Cell>]) -> Vec<Option<Kind>> {
 /// bit or, with `approximate`, to 13 significant digits. A value that does not fit the kind
 /// becomes [`Cell::Other`], which equals no value of the reference side; so does every value of
 /// a column whose kind is `None` (the reference has only `NULL`s there).
-pub fn conform(cell: &Cell, kind: Option<Kind>, approximate: bool) -> Cell {
+///
+/// With `convert`, a value of another kind is converted where trex's scan gives it so (a
+/// `DOUBLE` for an exact number, a text for a date or timestamp, a timestamp at midnight for a
+/// date) or an engine without the type stores it so (`0`/`1` for a boolean): trex's topology,
+/// and the seeds of engines that lack a type. Without it (a native pair, whose result is the
+/// target's own type) those are [`Cell::Other`]: a value of the wrong type never equals one.
+pub fn conform(cell: &Cell, kind: Option<Kind>, approximate: bool, convert: bool) -> Cell {
     let other = || match cell {
         Cell::Other(_) => cell.clone(),
         _ => Cell::Other(format!("{cell} as {kind:?}")),
@@ -285,31 +291,33 @@ pub fn conform(cell: &Cell, kind: Option<Kind>, approximate: bool) -> Cell {
         (_, Cell::Null) => Cell::Null,
         (Some(Kind::Exact), Cell::Exact(s)) => Cell::Exact(exact(s)),
         // A float's decimal text (Rust's `Display`), as a number.
-        (Some(Kind::Exact), Cell::Approx(_)) => {
+        (Some(Kind::Exact), Cell::Approx(_)) if convert => {
             number().map_or_else(other, |x| Cell::Exact(exact(&x.to_string())))
         }
         (Some(Kind::Approx), Cell::Exact(_) | Cell::Approx(_)) => {
             number().map_or_else(other, |x| Cell::Approx(float(x, approximate)))
         }
         (Some(Kind::Bool), Cell::Bool(b)) => Cell::Bool(*b),
-        (Some(Kind::Bool), Cell::Exact(s)) => match exact(s).as_str() {
+        (Some(Kind::Bool), Cell::Exact(s)) if convert => match exact(s).as_str() {
             "0" => Cell::Bool(false),
             "1" => Cell::Bool(true),
             _ => other(),
         },
         (Some(Kind::Text), Cell::Text(s)) => Cell::Text(s.clone()),
         (Some(Kind::Date), Cell::Date(s)) => Cell::Date(s.clone()),
-        (Some(Kind::Date), Cell::Text(s)) if s.len() == 10 => Cell::Date(s.clone()),
-        (Some(Kind::Date), Cell::Timestamp(ts)) => match ts.strip_suffix(" 00:00:00.000000") {
-            Some(day) => Cell::Date(day.to_string()),
-            None => other(),
-        },
+        (Some(Kind::Date), Cell::Text(s)) if convert && s.len() == 10 => Cell::Date(s.clone()),
+        (Some(Kind::Date), Cell::Timestamp(ts)) if convert => {
+            match ts.strip_suffix(" 00:00:00.000000") {
+                Some(day) => Cell::Date(day.to_string()),
+                None => other(),
+            }
+        }
         (Some(Kind::Timestamp), Cell::Timestamp(ts)) => Cell::Timestamp(ts.clone()),
         (Some(Kind::Timestamp), Cell::Date(d)) => Cell::Timestamp(format!("{d} 00:00:00.000000")),
-        (Some(Kind::Timestamp), Cell::Text(s)) if s.len() == 10 => {
+        (Some(Kind::Timestamp), Cell::Text(s)) if convert && s.len() == 10 => {
             Cell::Timestamp(format!("{s} 00:00:00.000000"))
         }
-        (Some(Kind::Timestamp), Cell::Text(s)) if s.len() >= 19 => {
+        (Some(Kind::Timestamp), Cell::Text(s)) if convert && s.len() >= 19 => {
             Cell::Timestamp(match s.split_once('.') {
                 Some((head, frac)) if frac.len() <= 6 => format!("{head}.{frac:0<6}"),
                 Some(_) => s.clone(),
@@ -320,19 +328,20 @@ pub fn conform(cell: &Cell, kind: Option<Kind>, approximate: bool) -> Cell {
     }
 }
 
-/// Rows put into `kinds` ([`conform`]), sorted unless `ordered`.
+/// Rows put into `kinds` ([`conform`], converting with `convert`), sorted unless `ordered`.
 pub fn conform_rows(
     rows: &[Vec<Cell>],
     kinds: &[Option<Kind>],
     approximate: bool,
     ordered: bool,
+    convert: bool,
 ) -> Vec<Vec<Cell>> {
     let mut out: Vec<Vec<Cell>> = rows
         .iter()
         .map(|row| {
             row.iter()
                 .enumerate()
-                .map(|(i, c)| conform(c, kinds.get(i).copied().flatten(), approximate))
+                .map(|(i, c)| conform(c, kinds.get(i).copied().flatten(), approximate, convert))
                 .collect()
         })
         .collect();

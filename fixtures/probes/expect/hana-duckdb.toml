@@ -9,7 +9,7 @@
 "select-star" = { declines = "HANA select-list item of Decimal" }
 "strftime" = { declines = "HANA function TO_VARCHAR (no verified DuckDB mapping)" }
 "current-date" = { declines = "HANA function CURRENT_DATE" }
-"cast-integer-to-tinyint-range" = { declines = "HANA CAST of Int(Narrow) to Hana { hana_type: HanaDataType { name: \"TINYINT\", parameters: [] } } (conversions differ)" }
+"cast-integer-to-tinyint-range" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
 "select-columns-alias" = { declines = "HANA select-list item of Decimal" }
 "where-not-null-operand" = { declines = "HANA comparison of Decimal and Int(Narrow) (HANA and DuckDB convert differently)" }
 "where-decimal-vs-decimal-literal" = { declines = "HANA comparison of Decimal and Decimal (HANA and DuckDB convert differently)" }
@@ -117,7 +117,7 @@
 "tinyint-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "tinyint-divide-by-column" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "tinyint-avg" = { declines = "HANA avg of Int(Narrow)" }
-"smallint-arithmetic" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
+"smallint-arithmetic" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
 "real-vs-literal" = { declines = "HANA comparison of Real and Int(Narrow) (HANA and DuckDB convert differently)" }
 "real-arithmetic" = { declines = "HANA arithmetic on Real and Real" }
 "smalldecimal-select" = { declines = "HANA select-list item of Decimal" }
@@ -139,30 +139,29 @@
 "signed-zero-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "signed-zero-integer-by-literal" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
 "signed-zero-integer-divide" = { declines = "HANA / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on HANA, -0.0 on DuckDB)" }
-"regexp-group-quantifiers" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-value" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-dot" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-dollar" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-negated-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-perl-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-unicode-class" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-backreference" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-lookahead" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-inline-option" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-non-ascii-pattern" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-column-pattern" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-other-option" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"regexp-date" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"alias-order-by-expression-shadow" = { declines = "ORDER BY expression with a select-list alias" }
-"alias-order-by-expression-no-column" = { declines = "ORDER BY expression with a select-list alias" }
+"regexp-group-quantifiers" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-value" = { declines = "HANA select-list item of Predicate" }
+"regexp-dot" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-dollar" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-negated-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-perl-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-unicode-class" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-backreference" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-lookahead" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-inline-option" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-non-ascii-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-column-pattern" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
+"regexp-date" = { declines = "HANA LIKE_REGEXPR of Date" }
+"alias-order-by-expression-shadow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"alias-order-by-expression-no-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
 "alias-group-by-alias" = { declines = "GROUP BY name that is only a select-list alias" }
 "alias-group-by-aggregate" = { declines = "GROUP BY name that is only a select-list alias" }
-"alias-having-shadows-column" = { declines = "HANA HAVING name of a select-list alias" }
+"alias-having-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
 "alias-having-alias" = { declines = "HANA HAVING name of a select-list alias" }
 "alias-derived-text-order" = { declines = "HANA ORDER BY Text" }
 "alias-twice" = { declines = "HANA select-list alias used for more than one item" }
 "alias-window-order-by" = { declines = "HANA GROUP BY or ORDER BY alias of an aggregate or window function" }
-"regexp-two-unbounded" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
+"regexp-two-unbounded" = { declines = "HANA LIKE_REGEXPR pattern other than a literal of the portable subset" }
 "alias-order-by-star" = { declines = "HANA select-list item of Decimal" }
 "inner-order-text" = { declines = "HANA ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "HANA ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
@@ -210,9 +209,6 @@
 "param-other-type" = { declines = "HANA parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
 "param-hugeint" = { declines = "HANA parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
 "param-untyped" = { declines = "numbered parameter $2 in HANA input" }
-"param-regexp-subject-kelvin" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"param-regexp-subject-long-s" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
-"param-regexp-subject-null" = { declines = "HANA function REGEXP_LIKE (no verified DuckDB mapping)" }
 "param-upper-vs-column" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
 "param-upper-vs-lower-case-literal" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
 "param-upper-vs-bare-parameter" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
@@ -251,6 +247,27 @@
 "lower-ascii" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
 "lower-ascii-where" = { declines = "HANA upper or lower other than upper of text compared by =, <> or IN with ASCII constants without lower-case letters (HANA and DuckDB map case differently beyond ASCII)" }
 "string-literal-item" = { declines = "HANA literal or NULL as a select-list item" }
+"regexp-other-option" = { declines = "HANA LIKE_REGEXPR FLAG other than 'i'" }
+"full-join-twice" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"integer-arithmetic" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"cast-varchar-int-date" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"alias-order-by-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"alias-group-by-shadows-column" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"alias-derived-limit" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"alias-distinct-order-by" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"alias-order-by-parenthesised" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"inner-order-derived-where" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"inner-order-nested" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"param-int-arithmetic" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"param-int-near-overflow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"param-bigint-near-overflow" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"param-tinyint-sum" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"param-int-negate" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"param-order-by-alias" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"param-window-partition" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"param-hoisted-inner-order" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"cast-integer-to-smallint-bounds" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
+"tinyint-cast" = { declines = "HANA integer arithmetic or narrowing CAST (an integer past its type is unverified on HANA, an error on DuckDB)" }
 
 [not-admitted]
 ids = [

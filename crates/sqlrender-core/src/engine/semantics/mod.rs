@@ -292,7 +292,9 @@ pub struct Numeric {
     pub int_div: IntDivision,
     /// Whether a computation keeps -0.0.
     pub signed_zero: SignedZero,
-    /// An integer result past its type.
+    /// An integer result past its type (`+`, `-`, `*`, unary `-`, a narrowing `CAST`): where
+    /// the source's is not an error and differs from the target's or is unverified, the walker
+    /// declines those (`Pair::overflows_alike`).
     pub overflow: Overflow,
     /// The widest integers (in bits) whose `+`, `-`, `*` and unary `-` the engine computes in
     /// the operands' own type, raising an error where the result leaves it, on values that are
@@ -815,7 +817,14 @@ mod tests {
             assert_eq!(DUCKDB.engine, Engine::DuckDb);
         }
         for s in ENTRIES {
-            assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
+            // DuckDB's integer overflow is an error (the error policy rests on it); every other
+            // engine's is unverified, so their integer arithmetic declines (`overflows_alike`).
+            let overflow = if s.engine == Engine::DuckDb {
+                Overflow::Error
+            } else {
+                Overflow::Unverified
+            };
+            assert_eq!(s.numeric.overflow, overflow, "{}", s.display);
             assert_eq!(
                 s.numeric.float_to_int,
                 FloatToInt::Unverified,
@@ -947,7 +956,10 @@ mod tests {
         assert_eq!(t("smallint"), int(16));
         assert_eq!(t("bigint"), int(64));
         assert_eq!(t("double precision"), NType::Float { bits: 64 });
-        assert_eq!(t("real"), NType::Float { bits: 32 });
+        // REAL and TIME: no probe evidence on PostgreSQL (the table `types` is not seeded).
+        assert_eq!(t("real"), NType::Opaque("REAL".into()));
+        assert_eq!(t("time"), NType::Opaque("TIME".into()));
+        assert!(!POSTGRESQL.types.contains(&"REAL") && !POSTGRESQL.types.contains(&"TIME"));
         assert_eq!(
             t("numeric"),
             NType::Decimal {
@@ -978,7 +990,10 @@ mod tests {
         );
         assert_eq!(t("boolean"), NType::Bool);
         assert_eq!(t("date"), NType::Date);
-        assert_eq!(t("time without time zone"), NType::Time);
+        assert_eq!(
+            t("time without time zone"),
+            NType::Opaque("TIME WITHOUT TIME ZONE".into())
+        );
         assert_eq!(
             t("timestamp without time zone"),
             NType::Timestamp { frac_digits: 6 }
@@ -1022,8 +1037,15 @@ mod tests {
             }
         );
         assert_eq!(t("float"), NType::Float { bits: 64 });
-        assert_eq!(t("FLOAT(24)"), NType::Float { bits: 32 });
-        assert_eq!(t("real"), NType::Float { bits: 32 });
+        // REAL (FLOAT(1) to FLOAT(24)), TIME and code-page VARCHAR: no probe evidence on SQL
+        // Server (the table `types` is not seeded, the seed's text is NVARCHAR).
+        assert_eq!(t("FLOAT(24)"), NType::Opaque("FLOAT(24)".into()));
+        assert_eq!(t("real"), NType::Opaque("REAL".into()));
+        assert_eq!(t("time(7)"), NType::Opaque("TIME(7)".into()));
+        assert_eq!(t("varchar(20)"), NType::Opaque("VARCHAR(20)".into()));
+        for name in ["REAL", "TIME", "VARCHAR"] {
+            assert!(!SQLSERVER.types.contains(&name), "{name}");
+        }
         assert_eq!(
             t("decimal(10,2)"),
             NType::Decimal {
@@ -1093,9 +1115,15 @@ mod tests {
         assert_eq!(t("NUMBER(2,-3)"), NType::Opaque("NUMBER(2,-3)".into()));
         assert_eq!(t("BINARY_DOUBLE"), NType::Float { bits: 64 });
         assert_eq!(t("BINARY_FLOAT"), NType::Float { bits: 32 });
-        // FLOAT, DOUBLE PRECISION and REAL are decimal floats (FLOAT(126), FLOAT(63)).
-        for name in ["FLOAT", "FLOAT(53)", "DOUBLE PRECISION", "REAL"] {
+        // FLOAT and DOUBLE PRECISION are decimal floats (FLOAT(126)); SMALLINT a NUMBER(38).
+        for name in ["FLOAT", "FLOAT(53)", "DOUBLE PRECISION"] {
             assert_eq!(t(name), decimal(None, None), "{name}");
+        }
+        assert_eq!(t("SMALLINT"), decimal(Some(38), Some(0)));
+        // REAL, TIME and VARCHAR(n): no probe evidence on Oracle (the table `types` is not
+        // seeded).
+        for name in ["REAL", "TIME", "VARCHAR(20)"] {
+            assert_eq!(t(name), NType::Opaque(name.into()), "{name}");
         }
         let text = NType::Text {
             max_units: None,

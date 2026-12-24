@@ -1,4 +1,5 @@
-//! `regexp_matches` (the source's regular expression match) as the target's: see "Regular
+//! The source's regular expression match, checked by the pair's rules and kept as the source
+//! writes it (polyglot's `normalize_pair` writes it as the target's): see "Regular
 //! expressions". [`portable_regex`] stays for the tests that compare it with the pair's rule
 //! (`Pair::regex`).
 
@@ -7,73 +8,125 @@
 use super::build::predicate;
 use super::scope::{Clause, Scope};
 use super::Result;
-use crate::engine::semantics::{Edge, FnId};
+use crate::ast::engines;
+use crate::engine::semantics::FnId;
 use crate::engine::types::Operand;
-use polyglot_sql::expressions::{Function, Literal, RegexOptions, RegexpFunc};
+use polyglot_sql::expressions::{Function, Literal, RegexpFunc};
 use polyglot_sql::Expression;
 
 impl Scope<'_, '_> {
-    /// `name(s, pattern[, options])`, the source's regular expression match, as the target's:
-    /// a predicate node where the target's fact says so (`Edge::Predicate`: `s LIKE_REGEXPR
-    /// pattern [FLAG 'i']`), else the call of the target's name (`regexp_matches(s, pattern[,
-    /// 'i'])`): see "Regular expressions".
+    /// `name(s, pattern[, options])`, the source's regular expression match as a call (`f`,
+    /// with two or three arguments): checked ([`Self::matched`]), options `'c'` or `'i'`, and
+    /// kept with `s` as walked.
     pub(super) fn regexp_matches(
         &self,
-        args: Vec<Expression>,
+        f: Function,
         clause: Clause,
         name: &str,
     ) -> Result<(Expression, Operand)> {
-        let mut args = args.into_iter();
+        let mut args = f.args.into_iter();
         let this = self.text(args.next().expect("two or three arguments"), clause, name)?;
         let pattern = args.next().expect("two or three arguments");
-        let options = || {
-            self.tr
-                .decline(format_args!("{name} options other than 'c' or 'i'"))
-        };
-        let case_insensitive = match args.next() {
+        let options = args.next();
+        let case_insensitive = match &options {
             None => false,
             Some(Expression::Literal(l)) => match l.as_ref() {
                 Literal::String(o) if o == "c" => false,
                 Literal::String(o) if o == "i" => true,
-                _ => return options(),
+                _ => return self.options_declined(name),
             },
-            Some(_) => return options(),
+            Some(_) => return self.options_declined(name),
         };
+        self.matched(&pattern, case_insensitive, name)?;
+        let mut args = vec![this, pattern];
+        args.extend(options);
+        // The source's call, as walked: nothing the walker never checks goes with it
+        // (see `Scope::function`).
+        predicate(Expression::Function(Box::new(Function {
+            args,
+            on_error: None,
+            source_dialect: None,
+            trailing_comments: Vec::new(),
+            use_bracket_syntax: false,
+            span: None,
+            inferred_type: None,
+            ..f
+        })))
+    }
+
+    fn options_declined<T>(&self, name: &str) -> Result<T> {
+        self.tr
+            .decline(format_args!("{name} options other than 'c' or 'i'"))
+    }
+
+    /// `s [NOT] name pattern [FLAG f]`, the source's regular expression match as a predicate
+    /// (`Translator::match_name`): checked ([`Self::matched`]), no flag or `'i'`, the only one
+    /// the source's predicate takes (any other flag declines), and kept with `s` as walked.
+    pub(super) fn regexp_like(
+        &self,
+        r: RegexpFunc,
+        clause: Clause,
+    ) -> Result<(Expression, Operand)> {
+        let name = r.options.as_ref().map_or("", |o| o.source_name.as_str());
+        let name = self.tr.key(name);
+        let RegexpFunc {
+            this,
+            pattern,
+            flags,
+            options,
+        } = r;
+        let this = self.text(this, clause, &name)?;
+        let case_insensitive = match &flags {
+            None => false,
+            Some(Expression::Literal(l)) if matches!(l.as_ref(), Literal::String(f) if f == "i") => {
+                true
+            }
+            Some(_) => return self.tr.decline(format_args!("{name} FLAG other than 'i'")),
+        };
+        self.matched(&pattern, case_insensitive, &name)?;
+        predicate(Expression::RegexpLike(Box::new(RegexpFunc {
+            this,
+            pattern,
+            flags,
+            options,
+        })))
+    }
+
+    /// Whether the match of `pattern` (with or without case-insensitivity) is the same on
+    /// both engines: a literal of the portable subset, as the pair's rule says
+    /// (`Pair::regex`), where the target has a regular expression match.
+    fn matched(&self, pattern: &Expression, case_insensitive: bool, name: &str) -> Result<()> {
         let pair = self.tr.pair;
-        let portable = matches!(&pattern, Expression::Literal(l)
+        let portable = matches!(pattern, Expression::Literal(l)
             if matches!(l.as_ref(), Literal::String(p)
                 if pair.regex(p, case_insensitive).agrees()));
-        let fact = pair.to.functions.iter().find(|f| f.id == FnId::RegexpMatch);
-        let target = fact.and_then(|f| f.names.first());
-        let (true, Some(fact), Some(target)) = (portable, fact, target) else {
+        let target = pair
+            .to
+            .functions
+            .iter()
+            .find(|f| f.id == FnId::RegexpMatch)
+            .and_then(|f| f.names.first());
+        if !portable || target.is_none() {
             return self.tr.decline(format_args!(
                 "{name} pattern other than a literal of the portable subset"
             ));
-        };
-        let flag = case_insensitive.then(|| Expression::string("i"));
-        if !fact.edges.contains(&Edge::Predicate) {
-            // The target's match is a call: `name(s, pattern[, 'i'])`.
-            let mut args = vec![this, pattern];
-            args.extend(flag);
-            return predicate(Expression::Function(Box::new(Function::new(
-                target.to_string(),
-                args,
-            ))));
         }
-        predicate(Expression::RegexpLike(Box::new(RegexpFunc {
-            options: Some(RegexOptions {
-                source_dialect: Some(self.tr.plan.to.base),
-                source_name: target.to_string(),
-                negated: false,
-                start: None,
-                occurrence: None,
-                flags: None,
-                position_after: None,
-            }),
-            this,
-            pattern,
-            flags: flag,
-        })))
+        // The node is kept as the source writes it, so the pair must have a spelling of it
+        // (`ExactTo::regex`): a pair that reads the same pattern alike but has none declines,
+        // where the source's call or predicate would reach a target that reads it otherwise.
+        // The same dialect writes its own.
+        let plan = self.tr.plan;
+        let spelled = plan.from.base == plan.to.base
+            || engines::source_side(plan.engines.0)
+                .and_then(|side| side.exact(plan.engines.1))
+                .is_some_and(|exact| exact.regex);
+        if !spelled {
+            return self.tr.decline(format_args!(
+                "{name} (no verified {} spelling of a regular expression match)",
+                self.tr.to_name()
+            ));
+        }
+        Ok(())
     }
 }
 

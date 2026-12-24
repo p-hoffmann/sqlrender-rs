@@ -3,6 +3,8 @@
 # trex's hana scan, attached as catalog `catalog_alias`). Expectations: expect/<from>-<to>.toml.
 # `[skip_tables]`: per engine (slug), the seeded tables its seed leaves out, as
 # `postgresql = ["types"]`; any other table missing on an engine fails `seeds_hold_the_same_rows`.
+# `types` mixes HANA's own types (unsigned TINYINT, SMALLDECIMAL, SECONDDATE) with SMALLINT, REAL,
+# TIME and VARCHAR(n) columns; where it is skipped, the engine's facts leave those unverified.
 
 [[pair]]
 from = "duckdb"

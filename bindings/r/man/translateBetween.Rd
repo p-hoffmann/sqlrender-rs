@@ -10,7 +10,8 @@ translateBetween(
   to,
   mode = "preserving",
   catalog = NULL,
-  paramTypes = NULL
+  paramTypes = NULL,
+  paramStyle = NULL
 )
 }
 \arguments{
@@ -29,11 +30,21 @@ or NULL}
 
 \item{paramTypes}{The neutral type of each positional parameter ("int32", "text",
 "decimal(10,2)", ...), or NULL}
+
+\item{paramStyle}{How parameters are written in the output: "question" (\code{?}) or
+"dollar" (\code{$n}), or NULL: "question", and in mode "exact" the style
+the target reads}
 }
 \value{
 The translated SQL as a character string, with the attributes \code{sqlDialect} (the target),
 \code{binds} (for each parameter marker of the output, the index, from 0, of the input parameter
-it binds; mode "exact" only) and \code{columns} (the number of result columns, or NA).
+it binds; mode "exact" only), \code{columns} (the number of result columns, or NA),
+\code{mode} (the mode that ran: "preserving" where mode "exact" had no catalog) and
+\code{admits}, what each parameter's value must be for an "exact" translation to hold: a data
+frame with one row per \code{paramTypes} entry, in order, and the columns \code{used} (the
+statement binds it), \code{ascii} (a text value must be ASCII) and \code{maxTextUnits} (the
+longest text value in UTF-16 code units, or NA). A used parameter's value must also be NA or of
+its type; where a value is not admitted, run the statement on the source engine.
 }
 \description{
 \code{translateBetween} translates SQL from one database engine to another in one of three
@@ -42,9 +53,11 @@ modes. It is new API: unlike \code{\link{translate}} it is not part of SqlRender
 \details{
 The modes are \code{"compatible"} (SqlRender's output, byte for byte: OHDSI SQL, so \code{from}
 is \code{"sql server"}), \code{"preserving"} (the verified mappings of the source engine, or
-polyglot's transpilation) and \code{"exact"} (results proven identical on both engines: DuckDB
-to HANA and HANA to DuckDB; it needs \code{catalog}, the target's tables). Errors never contain
-parameter values.
+polyglot's transpilation) and \code{"exact"} (results proven identical on both engines, for
+the pairs the probes prove: HANA to DuckDB and PostgreSQL, PostgreSQL to DuckDB and HANA,
+DuckDB to PostgreSQL, SQL Server and Oracle, SQL Server and Oracle to DuckDB; it needs
+\code{catalog}, the target's tables, each engine reading its own tables of the same names).
+Errors never contain parameter values.
 }
 \examples{
 translateBetween("USE my_schema;", from = "sql server", to = "oracle", mode = "compatible")

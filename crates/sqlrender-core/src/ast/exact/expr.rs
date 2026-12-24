@@ -7,12 +7,11 @@ use super::scope::{Clause, Col, Found, Mode, Scope, Source};
 use super::select::{plain_agg, plain_star};
 use super::text_guard::text_type;
 use super::Result;
-use crate::ast::spelling;
 use crate::engine::label::{class, Class, Width};
 use crate::engine::overrides::{Condition, OverrideConstruct, OverrideRule};
 use crate::engine::rules::{decimal_literal, AliasClause, ArithOp, LiteralKind, Pair};
 use crate::engine::semantics::{AliasRule, EngineSemantics, FnId, FnResult, IntDivision};
-use crate::engine::types::{NType, Operand, Typed};
+use crate::engine::types::{engine_type, NType, Operand, Typed};
 use crate::engine::{Rewrite, Verdict};
 use polyglot_sql::expressions::{
     AggFunc, Between, BinaryOp, Case, Cast, Column, CountFunc, DataType, Exists, GroupBy, In,
@@ -562,7 +561,7 @@ impl Scope<'_, '_> {
             v if v.agrees() => this,
             _ => match pair.checked_text_order(&op) {
                 // Text that orders alike where it is printable ASCII (see "Text order").
-                Some(check) => self.tr.ascii_order_key(&check, this),
+                Some(check) => self.tr.ascii_order_key(&check, this)?,
                 None => return self.tr.decline(format_args!("ORDER BY {:?}", class(&op))),
             },
         };
@@ -740,6 +739,11 @@ impl Scope<'_, '_> {
         }
         if self.tr.pair.arith_fails_on_target(&l) || self.tr.pair.arith_fails_on_target(&r) {
             return self.tr.declined(self.tr.pair.narrow_arith_message());
+        }
+        // Of integers whose overflow may differ, with the pair's own reason (`Pair::arithmetic`).
+        let pair = self.tr.pair;
+        if pair.declines_for_overflow(&pair.arithmetic(arith, &l, &r, true)) {
+            return self.tr.declined(pair.overflow_message());
         }
         let Some(result) = self.arithmetic_result(arith, &l, &r) else {
             return self.tr.decline(format_args!(
@@ -1048,10 +1052,23 @@ impl Scope<'_, '_> {
                     return self.divided(left, &l, right, &r, positive);
                 }
                 // A divisor that is not a literal: as written where the pair's rule agrees,
-                // else checked (see "Division").
-                let plain = self
-                    .arg(op.left.clone(), clause, "/", numeric)
-                    .and_then(|l| Ok((l, self.arg(op.right.clone(), clause, "/", numeric)?)));
+                // else checked (see "Division"). Each operand is walked once, for both: walked
+                // again for the checked division, a chain of n divisions would be walked 2^n
+                // times. The right one only where either needs it.
+                let numeric_arg =
+                    |walked: &Result<(Expression, Operand)>| -> Result<(Expression, Operand)> {
+                        let (e, op) = walked.clone()?;
+                        if !numeric(&op) {
+                            return self.tr.decline(format_args!("/ of {:?}", class(&op)));
+                        }
+                        Ok((e, op))
+                    };
+                let left_walked = self.operand(op.left.clone(), clause);
+                let mut right_walked = None;
+                let plain = numeric_arg(&left_walked).and_then(|l| {
+                    let r = right_walked.insert(self.operand(op.right.clone(), clause));
+                    Ok((l, numeric_arg(r)?))
+                });
                 let plain = match plain {
                     Ok(((left, l), (right, r))) => match quotient(self.tr.pair, &l, &r, false) {
                         Ok(_) => return self.divided(left, &l, right, &r, false),
@@ -1059,7 +1076,9 @@ impl Scope<'_, '_> {
                     },
                     Err(e) => Err(e),
                 };
-                if let Some(quotient) = self.checked_division(op.left, op.right, clause)? {
+                if let Some(quotient) =
+                    self.checked_division(op.left, left_walked, op.right, right_walked, clause)?
+                {
                     return Ok(quotient);
                 }
                 // Where a zero quotient's sign differs, that is why any such `/` declines;
@@ -1091,7 +1110,11 @@ impl Scope<'_, '_> {
                     return self.tr.declined(pair.negative_zero_message());
                 }
                 let int = source_is(&op, |n| matches!(n, NType::Int { .. }));
-                if (!int && !literal) || !pair.negate(&op, literal).agrees() {
+                let negated = pair.negate(&op, literal);
+                if int && pair.declines_for_overflow(&negated) {
+                    return self.tr.declined(pair.overflow_message());
+                }
+                if (!int && !literal) || !negated.agrees() {
                     return self.tr.decline(format_args!("unary - of {:?}", class(&op)));
                 }
                 Ok((
@@ -1169,14 +1192,39 @@ impl Scope<'_, '_> {
             E::Month(f) => self.date_part(f.this, clause, FnId::Month, "month", E::Month),
             E::Day(f) => self.date_part(f.this, clause, FnId::Day, "day", E::Day),
             E::Function(f) => self.function(*f, clause),
+            E::RegexpLike(r) if self.tr.match_name(&r).is_some() => self.regexp_like(*r, clause),
             E::Upper(_) => self.case_mapping(FnId::Upper),
             E::Lower(f) => {
                 // Checked: of printable ASCII text only (see "Case mapping").
                 let Some(check) = self.tr.pair.checked_lower() else {
                     return self.case_mapping(FnId::Lower);
                 };
+                // `lower` of a checked `lower` reads printable ASCII text (or the check has
+                // failed): written as it is, its operand once. Checked again, nested `lower`s
+                // would write their operand 4^n times; through other calls, at most one more
+                // checked `lower` (16 copies).
+                let inner = matches!(unparen(&f.this), E::Lower(_));
+                let twice_below = |x: &Expression| match x {
+                    E::Lower(l) => l.this.contains(|y| matches!(y, E::Lower(_))),
+                    _ => false,
+                };
+                if !inner && f.this.contains(twice_below) {
+                    return self
+                        .tr
+                        .decline("lower of a lower of a lower, other than each directly");
+                }
                 let s = self.text(f.this, clause, "lower")?;
-                Ok((self.tr.ascii_lower(&check, s), both(text())))
+                if inner {
+                    return Ok((
+                        E::Lower(Box::new(UnaryFunc {
+                            this: s,
+                            original_name: None,
+                            inferred_type: None,
+                        })),
+                        both(text()),
+                    ));
+                }
+                Ok((self.tr.ascii_lower(&check, s)?, both(text())))
             }
             E::Parameter(p) => self.tr.parameter(&p),
             E::Placeholder(_) => self.tr.decline(format_args!(
@@ -1307,8 +1355,7 @@ impl Scope<'_, '_> {
         }
         // A type in the source engine's own spelling is read by the source's facts and written
         // as the common type of what it is (`engine_cast_type`).
-        let own = spelling::engine_type(&c.to)
-            .map(|(name, sizes)| self.engine_cast_type(name, sizes, &from));
+        let own = engine_type(&c.to).map(|(name, sizes)| self.engine_cast_type(name, sizes, &from));
         let to = match &own {
             Some(t) => t.clone(),
             None => source_type(&c.to),
@@ -1336,7 +1383,7 @@ impl Scope<'_, '_> {
             {
                 if let Some(e) = self
                     .tr
-                    .text_to_integer(&check, this.clone(), int, int_written)
+                    .text_to_integer(&check, this.clone(), int, int_written)?
                 {
                     return Ok((e, both(int.clone())));
                 }
@@ -1346,6 +1393,16 @@ impl Scope<'_, '_> {
         // is not written: the target's own cast to text is (`Rewrite::CastDst`), which holds
         // the whole text, where a length may cut it on the target.
         let sized = matches!(text_length, Some(Some(_)));
+        // A narrowing cast of an integer whose overflow may differ, with the pair's own reason.
+        if let Some(to) = &to {
+            if self
+                .tr
+                .pair
+                .declines_for_overflow(&self.tr.pair.cast(&from, to))
+            {
+                return self.tr.declined(self.tr.pair.overflow_message());
+            }
+        }
         let written = to.and_then(|to| match (self.tr.pair.cast(&from, &to), &own) {
             (v, _) if !v.agrees() => None,
             (_, Some(_)) => written_type(&to).map(|t| (t, to)),
@@ -1365,7 +1422,7 @@ impl Scope<'_, '_> {
     }
 
     /// The neutral type of a `CAST` target the source names in its own spelling
-    /// (`spelling::engine_type`): one of the source's `types`, by its `column_type`, without a
+    /// (`engine_type`): one of the source's `types`, by its `column_type`, without a
     /// size; a text only with a size that holds the text of `from` whole (an integer's at most
     /// 20 characters, a date's 10), as an unsized or short text may cut it on the source.
     /// `None` for any other.
@@ -1590,7 +1647,7 @@ impl Scope<'_, '_> {
         let id = self.tr.function_id(&f.name);
         let count = f.args.len();
         if id == Some(FnId::RegexpMatch) && matches!(count, 2 | 3) {
-            return self.regexp_matches(f.args, clause, &name);
+            return self.regexp_matches(f, clause, &name);
         }
         if id == Some(FnId::Concat) && count >= 1 {
             return self.concat(f.args, clause, &name);
@@ -1624,10 +1681,22 @@ impl Scope<'_, '_> {
                 ))
             }
         };
+        // The source's call, kept with its arguments as walked (named by the source's case
+        // rule, as the walker reads it). What the walker never checks (comments, an `ON ERROR`
+        // behaviour, bracket syntax, the reader's tag, the span and inferred type) is dropped,
+        // as a call the walker builds anew has none of it.
         Ok((
-            Expression::Function(Box::new(polyglot_sql::expressions::Function::new(
-                name, args,
-            ))),
+            Expression::Function(Box::new(polyglot_sql::expressions::Function {
+                name,
+                args,
+                on_error: None,
+                source_dialect: None,
+                trailing_comments: Vec::new(),
+                use_bracket_syntax: false,
+                span: None,
+                inferred_type: None,
+                ..f
+            })),
             op,
         ))
     }
