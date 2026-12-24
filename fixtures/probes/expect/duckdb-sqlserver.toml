@@ -1,0 +1,489 @@
+# What the DuckDB to SQL Server pair does with each probe of probes.jsonl, where it does not
+# agree. A probe not listed here agrees. [unsupported]: the translation declines it with a
+# construct containing `declines`. [target-error]: SQL Server raises an error containing `error`.
+# [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
+# cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
+# differ is never listed: its fact or the translation is fixed.
+
+[unsupported]
+"select-star" = { declines = "DuckDB select-list item of Unknown" }
+"select-boolean-column" = { declines = "DuckDB select-list item of Unknown" }
+"where-double-vs-decimal-literal-eq" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and SQL Server convert differently)" }
+"where-double-vs-decimal-literal-lt" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and SQL Server convert differently)" }
+"where-double-vs-negative-decimal" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and SQL Server convert differently)" }
+"where-double-vs-decimal-col" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and SQL Server convert differently)" }
+"str-eq-literal" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-eq-is-case-sensitive" = { declines = "DuckDB comparison of Text and Text" }
+"str-eq-unicode" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-eq-cjk" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"str-eq-trailing-space" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-eq-with-trailing-space" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-eq-empty" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-neq-literal" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-lt-literal" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-gt-literal-unicode" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-gte-uppercase" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-col-vs-col" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-col-lt-col" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"order-nulls-asc" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"order-nulls-desc" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"order-nulls-last-desc-explicit" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"order-decimal" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"order-double-desc" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"order-text" = { declines = "DuckDB ORDER BY Text" }
+"order-text-desc" = { declines = "DuckDB ORDER BY Text" }
+"order-date" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"order-timestamp-desc" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"full-join-aggregates" = { declines = "DuckDB sum of Int(Narrow)" }
+"full-join-ordered" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"full-join-non-equi" = { declines = "DuckDB FULL JOIN without an = of the joined table and the tables to its left in its ON (SQL Server runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-text-key" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"full-join-double-key" = { declines = "DuckDB comparison of Decimal and Double (DuckDB and SQL Server convert differently)" }
+"full-join-using" = { declines = "DuckDB JOIN … USING" }
+"full-join-subquery-in-on" = { declines = "DuckDB FULL JOIN without an = of the joined table and the tables to its left in its ON (SQL Server runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"identifier-case" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"identifier-case-upper" = { declines = "DuckDB table outside the SQL Server catalog" }
+"str-vs-int-literal" = { declines = "DuckDB comparison of Text and Int(Narrow) (DuckDB and SQL Server convert differently)" }
+"int-vs-str-literal" = { declines = "DuckDB comparison of Int(Narrow) and Text (DuckDB and SQL Server convert differently)" }
+"date-vs-str-literal" = { declines = "DuckDB comparison of Date and Text (DuckDB and SQL Server convert differently)" }
+"timestamp-vs-str-literal" = { declines = "DuckDB comparison of Unknown and Text (DuckDB and SQL Server convert differently)" }
+"date-vs-int" = { declines = "DuckDB comparison of Date and Int(Narrow) (DuckDB and SQL Server convert differently)" }
+"bigint-literal" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"boolean-column-as-condition" = { declines = "DuckDB condition that is not a predicate" }
+"literal-select-item" = { declines = "DuckDB literal or NULL as a select-list item" }
+"order-by-position" = { declines = "DuckDB ORDER BY position" }
+"group-by-all" = { declines = "DuckDB GROUP BY ALL" }
+"table-function" = { declines = "DuckDB function in FROM" }
+"regexp" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"strftime" = { declines = "DuckDB function strftime (no verified SQL Server mapping)" }
+"qualify" = { declines = "DuckDB SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"using-sample" = { declines = "DuckDB SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "DuckDB array_func expression (no verified SQL Server mapping)" }
+"struct-value" = { declines = "DuckDB map_func expression (no verified SQL Server mapping)" }
+"other-catalog" = { declines = "DuckDB table outside the SQL Server catalog" }
+"insert" = { declines = "DuckDB insert statement (only SELECT)" }
+"limit-offset" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"sum-int-type" = { declines = "DuckDB sum of Int(Narrow)" }
+"sum-bigint" = { declines = "DuckDB sum of Int(Wide)" }
+"sum-decimal" = { declines = "DuckDB sum of Decimal" }
+"sum-empty" = { declines = "DuckDB sum of Int(Narrow)" }
+"avg-int" = { declines = "DuckDB avg of Int(Narrow)" }
+"avg-decimal" = { declines = "DuckDB avg of Decimal" }
+"min-max-text" = { declines = "DuckDB min of Text" }
+"cast-decimal-to-integer" = { declines = "DuckDB CAST of Decimal to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-double-to-integer" = { declines = "DuckDB CAST of Double to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-decimal-to-varchar" = { declines = "DuckDB CAST of Decimal to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-double-to-varchar" = { declines = "DuckDB CAST of Double to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-timestamp-to-varchar" = { declines = "DuckDB CAST of Unknown to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"concat" = { declines = "DuckDB concat expression (no verified SQL Server mapping)" }
+"like" = { declines = "DuckDB LIKE of text (DuckDB and SQL Server compare text differently)" }
+"ilike" = { declines = "DuckDB i_like expression (no verified SQL Server mapping)" }
+"ilike-unicode" = { declines = "DuckDB i_like expression (no verified SQL Server mapping)" }
+"ilike-unicode-accent" = { declines = "DuckDB i_like expression (no verified SQL Server mapping)" }
+"lower" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper" = { declines = "DuckDB function Upper of [] (unverified)" }
+"length" = { declines = "DuckDB length expression (no verified SQL Server mapping)" }
+"substring" = { declines = "DuckDB substring expression (no verified SQL Server mapping)" }
+"replace" = { declines = "DuckDB function replace (no verified SQL Server mapping)" }
+"date-trunc-year" = { declines = "DuckDB function DateTrunc of [Date] (no verified mapping)" }
+"date-trunc-month-timestamp" = { declines = "DuckDB CAST of Unknown to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"date-diff-day" = { declines = "DuckDB function DateDiff of [Date, Date] (no verified mapping)" }
+"current-date" = { declines = "DuckDB function current_date" }
+"date-literal" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"window-row-number" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-row-number-ties" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
+"window-row-number-grouped" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-row-number-grouped-desc-nulls-first" = { declines = "DuckDB ORDER BY with NULLs first (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-row-number-grouped-desc-null-key" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"limit-double-key" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-count-partition-null" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"window-count-running-ties" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-count-default-frame-explicit" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-whole-frame" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-sum-running" = { declines = "DuckDB PARTITION BY Unknown" }
+"window-avg" = { declines = "DuckDB PARTITION BY Unknown" }
+"window-min-max" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-min-max-temporal" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"window-max-decimal" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"window-rank" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-current-user" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"window-over-grouped" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"window-in-with" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"window-empty" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"window-rows-frame" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"window-rank-no-order" = { declines = "DuckDB rank() or dense_rank() without ORDER BY or with arguments" }
+"window-sum-decimal" = { declines = "DuckDB sum of Decimal" }
+"window-count-distinct" = { declines = "DuckDB count(DISTINCT …) OVER (…)" }
+"window-ntile" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"int-division-by-zero" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on SQL Server)" }
+"decimal-times-integer" = { declines = "DuckDB arithmetic on Decimal and Int(Narrow)" }
+"decimal-division" = { declines = "DuckDB / of Decimal" }
+"concat-over-5000" = { declines = "DuckDB concat expression (no verified SQL Server mapping)" }
+"replace-over-5000" = { declines = "DuckDB function replace (no verified SQL Server mapping)" }
+"upper-lower-non-ascii" = { declines = "DuckDB function Upper of [] (unverified)" }
+"ilike-sharp-s" = { declines = "DuckDB i_like expression (no verified SQL Server mapping)" }
+"ilike-umlaut" = { declines = "DuckDB i_like expression (no verified SQL Server mapping)" }
+"length-substring-non-bmp" = { declines = "DuckDB length expression (no verified SQL Server mapping)" }
+"like-underscore-non-bmp" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"like-percent" = { declines = "DuckDB LIKE of text (DuckDB and SQL Server compare text differently)" }
+"nonascii-literal" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"date-vs-string-literal-cast" = { declines = "DuckDB comparison of Date and Text (DuckDB and SQL Server convert differently)" }
+"date-trunc-output" = { declines = "DuckDB function DateTrunc of [Date] (no verified mapping)" }
+"date-trunc-where" = { declines = "DuckDB function DateTrunc of [Date] (no verified mapping)" }
+"order-text-non-bmp" = { declines = "DuckDB ORDER BY Text" }
+"derived-lateral" = { declines = "DuckDB column unknown to SQL Server" }
+"derived-no-alias" = { declines = "DuckDB subquery in FROM without an alias" }
+"limit-ties-cut" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"limit-no-order" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"with-order-no-limit" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"with-order-limit" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"with-limit-ties-cut" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"in-subquery-order" = { declines = "DuckDB ORDER BY or LIMIT in an IN or EXISTS subquery" }
+"timestamp-literal-cast" = { declines = "DuckDB CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"timestamp-literal-typed" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"timestamp-literal-as-date" = { declines = "DuckDB CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"like-backslash" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"text-group-by-non-bmp" = { declines = "DuckDB GROUP BY Text" }
+"text-distinct-non-bmp" = { declines = "DuckDB DISTINCT on Text" }
+"text-partition-non-bmp" = { declines = "DuckDB PARTITION BY Text" }
+"str-between-literals-non-bmp" = { declines = "DuckDB BETWEEN of Text, Text and Text" }
+"str-gt-literal-non-bmp" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"str-between-column" = { declines = "DuckDB BETWEEN of Text, Text and Text" }
+"text-rank-order" = { declines = "DuckDB ORDER BY Text" }
+"text-max-window" = { declines = "DuckDB max of Text" }
+"timestamp-cast-date-diff" = { declines = "DuckDB function DateDiff of [Date, Date] (no verified mapping)" }
+"boolean-order" = { declines = "DuckDB select-list item of Unknown" }
+"boolean-min-max" = { declines = "DuckDB operand of Unknown" }
+"boolean-count-distinct" = { declines = "DuckDB count of Unknown" }
+"boolean-distinct-group" = { declines = "DuckDB select-list item of Unknown" }
+"boolean-compare-columns" = { declines = "DuckDB comparison of Unknown and Unknown (DuckDB and SQL Server convert differently)" }
+"signed-zero-negate" = { declines = "DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, SQL Server to 0.0)" }
+"signed-zero-multiply" = { declines = "DuckDB * of a DOUBLE other than by a positive integer literal (a zero product may be -0.0 on DuckDB, 0.0 on SQL Server)" }
+"signed-zero-times-negative" = { declines = "DuckDB * of a DOUBLE other than by a positive integer literal (a zero product may be -0.0 on DuckDB, 0.0 on SQL Server)" }
+"signed-zero-divide" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on SQL Server)" }
+"signed-zero-integer-divide" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on SQL Server)" }
+"regexp-literal" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-literal-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-option-c" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-empty" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-empty-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-quotes-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-letter-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-anchor-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-anchor-newline" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-anchor-non-bmp" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-alternation-groups" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-class-bounds" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-class-plus" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-class-non-bmp" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-group-quantifiers" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-optional" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-open-bound" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-escaped-dot" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-kelvin-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-long-s-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-class-kelvin-long-s-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-upper-class-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-ascii-ks-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dotted-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dotless-i-lower" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dotless-i-upper" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dotless-i-word" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-sharp-s-i" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-not" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-case" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-integer-text" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-in-join" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-value" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dot" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-dollar" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-negated-class" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-perl-class" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-unicode-class" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-backreference" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-lookahead" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-inline-option" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-non-ascii-pattern" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-column-pattern" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"regexp-other-option" = { declines = "DuckDB regexp_matches options other than 'c' or 'i'" }
+"regexp-date" = { declines = "DuckDB regexp_matches of Date" }
+"alias-order-by-shadows-column" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"alias-order-by-expression-shadow" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"alias-order-by-expression-no-column" = { declines = "DuckDB GROUP BY or ORDER BY expression with a select-list alias" }
+"alias-order-by-aggregate" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"alias-group-by-aggregate" = { declines = "DuckDB GROUP BY or ORDER BY alias of an aggregate or window function" }
+"alias-having-shadows-column" = { declines = "DuckDB HAVING name of a select-list alias" }
+"alias-having-alias" = { declines = "DuckDB HAVING name of a select-list alias" }
+"alias-derived-limit" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"alias-derived-text-order" = { declines = "DuckDB GROUP BY Text" }
+"alias-distinct-order-by" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"alias-twice" = { declines = "DuckDB select-list alias used for more than one item" }
+"alias-window-order-by" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"regexp-two-unbounded" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"alias-order-by-parenthesised" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"alias-order-by-star" = { declines = "DuckDB select-list item of Unknown" }
+"inner-order-derived-where" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"inner-order-with" = { declines = "DuckDB ORDER BY with NULLs first (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"inner-order-d2e-shape" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"inner-order-nested" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"inner-order-text" = { declines = "DuckDB ORDER BY Text" }
+"inner-order-aggregate-reader" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"inner-order-join-reader" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"inner-order-where-in" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"inner-order-where-exists" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"inner-order-not-output" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"upper-map" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-map" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-dotless-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-dotless-i-word" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-ligatures" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-compatibility" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-dotted-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-dotted-i" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-kelvin" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-dotless-i-long-s" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-sharp-s" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-compatibility" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-non-bmp" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal-parens" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-empty" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-trailing-space" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-null-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-literal" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-non-ascii" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-cast-integer" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-coalesce" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-case-subject" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-corpus-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in-join" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-constant" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-two-columns" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-non-ascii-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-inequality" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-like" = { declines = "DuckDB LIKE of text (DuckDB and SQL Server compare text differently)" }
+"upper-in-subquery" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-group-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-order-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-date" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-timestamp" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-literal-only" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-cm-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-upper-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-left-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-having" = { declines = "DuckDB GROUP BY Text" }
+"upper-cm-case-order-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-case-group-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-aggregate" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-in-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-in-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-neq-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-reversed-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-upper-literal-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-join-on-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-left-join-on-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-having-row" = { declines = "DuckDB GROUP BY Text" }
+"upper-cm-case-order-by-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-case-group-by-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-aggregate-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-map-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-of-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-mixed-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-text-eq" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-text-eq-non-ascii" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-text-eq-non-bmp" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-text-null" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-text-is-null" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-text-is-null-value" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-text-repeated" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-text-numbering" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-text-in" = { declines = "DuckDB IN of Text and Text" }
+"param-text-not-in-null" = { declines = "DuckDB IN of Text and Text" }
+"param-text-trim" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-case" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-case-operand" = { declines = "DuckDB CASE of Text WHEN Text" }
+"param-join-on" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-in-subquery" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-avg" = { declines = "DuckDB avg of Int(Narrow)" }
+"param-avg-null" = { declines = "DuckDB avg of Int(Narrow)" }
+"param-order-by-alias" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"param-cast-varchar" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-window-partition" = { declines = "DuckDB window aggregate with the default frame (unverified on SQL Server)" }
+"param-upper-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ss" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-k" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ff" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-st" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-sugar" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ss-capital" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-i-capital" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-istanbul" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-strasse" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-empty" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-null" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-row-table" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-having" = { declines = "DuckDB GROUP BY Text" }
+"param-upper-corpus" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-both" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-dotted-capital-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-dotless-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-kelvin-sign" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ligature-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-question-mark" = { declines = "DuckDB ? parameter (DuckDB numbers it by its place in the text; use $n)" }
+"param-limit" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"param-offset" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"param-order-by" = { declines = "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read it as a position)" }
+"param-group-by" = { declines = "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read it as a position)" }
+"param-upper-bare" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-text-order" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-like" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"param-text-vs-int" = { declines = "DuckDB comparison of Int(Narrow) and Text (DuckDB and SQL Server convert differently)" }
+"param-bigint-vs-double" = { declines = "DuckDB comparison of Double and Int(Wide) (DuckDB and SQL Server convert differently)" }
+"param-other-type" = { declines = "DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-hugeint" = { declines = "DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-untyped" = { declines = "DuckDB parameter without a type" }
+"param-upper-of-value-ligature-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-dotted-capital-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-capital-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-fullwidth-a" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-ascii" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-text-5000-compare" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-full-join-on" = { declines = "DuckDB comparison of Text and Text (DuckDB and SQL Server convert differently)" }
+"param-regexp-subject-kelvin" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"param-regexp-subject-long-s" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"param-regexp-subject-null" = { declines = "DuckDB regexp_matches pattern other than a literal of the portable subset" }
+"param-hoisted-inner-order" = { declines = "DuckDB ORDER BY with NULLs last (SQL Server has no NULLS FIRST or NULLS LAST)" }
+"param-upper-derived-ascii" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-derived-ligature" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-with-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-vs-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-vs-lower-case-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-vs-bare-parameter" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-group-by-expression" = { declines = "DuckDB parameter in a GROUP BY item" }
+"param-group-by-alias" = { declines = "DuckDB parameter in a GROUP BY item" }
+"cast-bigint-to-integer-bounds" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"cast-integer-to-tinyint-range" = { declines = "DuckDB CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)" }
+"text-int-cast-canonical" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-bigint-cast-canonical" = { declines = "DuckDB CAST of Text to BigInt { length: None } (conversions differ)" }
+"text-smallint-cast-canonical" = { declines = "DuckDB CAST of Text to SmallInt { length: None } (conversions differ)" }
+"text-int-cast-case" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: false } (conversions differ)" }
+"text-int-cast-join" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: false } (conversions differ)" }
+"text-int-cast-space" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-plus" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-leading-zero" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-decimal" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-minus-zero" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"text-int-cast-exponent" = { declines = "DuckDB CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
+"concat-text-and-integers" = { declines = "DuckDB function concat (no verified SQL Server mapping)" }
+"concat-nested" = { declines = "DuckDB function concat (no verified SQL Server mapping)" }
+"concat-all-null-columns" = { declines = "DuckDB function concat (no verified SQL Server mapping)" }
+"comma-before-full-join" = { declines = "DuckDB FULL JOIN after a comma in FROM" }
+"comma-on-reads-earlier-group" = { declines = "DuckDB JOIN … ON reading a table before a comma in FROM" }
+"decimal-times-int-divide" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on SQL Server)" }
+"int-divide-by-column" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on SQL Server)" }
+"int-divide-by-negative-column" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on SQL Server)" }
+"decimal-output-round" = { declines = "DuckDB function round (no verified SQL Server mapping)" }
+"decimal-output-round-fewer-digits" = { declines = "DuckDB function round (no verified SQL Server mapping)" }
+"text-order-ascii" = { declines = "DuckDB ORDER BY Text" }
+"string-literal-item" = { declines = "DuckDB literal or NULL as a select-list item" }
+
+[target-error]
+
+[not-admitted]
+
+[skipped]
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-window" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-subtract" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-add-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-multiply" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-sum" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-avg" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smallint-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-cast-double" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"real-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-trim-like" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"varchar-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-cast-varchar" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"time-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-cast-date" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-date-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"lower-ascii" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"lower-ascii-where" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }

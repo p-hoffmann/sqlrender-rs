@@ -18,8 +18,8 @@ use super::label::class;
 use super::overrides::{for_pair, Condition, OverrideConstruct, OverrideRule, PairOverride};
 use super::regex;
 use super::semantics::{
-    AliasRule, AvgRule, CaseMap, CommaJoin, Edge, EngineSemantics, Escape, FnId, FunctionFact,
-    IntDivision, RegexCi, Rounding, TextEquality, TextOrder, TextToInt,
+    AliasRule, AvgRule, CaseMap, CommaJoin, DivByZero, Edge, EngineSemantics, Escape, FnId,
+    FnResult, FunctionFact, IntDivision, RegexCi, Rounding, TextEquality, TextOrder, TextToInt,
 };
 use super::types::{NType, Operand, Typed, View};
 use super::Engine;
@@ -384,30 +384,83 @@ impl Pair {
     }
 
     /// `ORDER BY` of `a` (and a window's): it [`groups`](Pair::groups) alike, and a text orders
-    /// alike; with an explicit `NULLS FIRST` or `NULLS LAST` where the engines' defaults differ.
+    /// alike, as written or in a collation of the target that orders as the source does
+    /// ([`Rewrite::Collate`]); where the engines' `NULL` defaults differ (in either direction),
+    /// [`Rewrite::NullsExplicit`]: each item's `NULL` order is the walker's
+    /// [`nulls`](Pair::nulls), written where the target reads `NULLS FIRST` and `NULLS LAST`
+    /// (`NullOrder::nulls_clause`), else as the target's default where it is the source's in
+    /// that item's direction, and declined where it is not.
     pub fn orders(&self, a: &Operand) -> Verdict {
         let no = || declines(format!("{} ORDER BY {:?}", self.from.display, class(a)));
         if !self.groups(a).agrees() {
             return no();
         }
+        let mut collate = None;
         if let Operand::Typed(t) = a {
             let Some(dst) = self.computed(t) else {
                 return no();
             };
             let text = is_text(&t.src) && is_text(&dst) && self.same_value(t, &dst);
             if text && !self.text_orders_alike() {
-                return no();
+                match self.collation_ordering_as_source() {
+                    Some(name) => collate = Some(name),
+                    None => return no(),
+                }
             }
         }
-        if self.from.nulls != self.to.nulls {
-            Verdict::Rewrite(Rewrite::NullsExplicit)
-        } else {
+        if let Some(name) = collate {
+            Verdict::Rewrite(Rewrite::Collate(name))
+        } else if self.from.nulls.same_defaults(&self.to.nulls) {
             Verdict::Agrees
+        } else {
+            Verdict::Rewrite(Rewrite::NullsExplicit)
         }
     }
 
-    /// `min` and `max` of `a`: it [`orders`](Pair::orders) alike, and neither engine's `min` or
-    /// `max` refuses its type ([`Edge::NoBoolean`]).
+    /// The target's collation that orders texts as the source does (its verified
+    /// `TextSemantics::collations`), where the source's order is a verified one other than a
+    /// named collation.
+    fn collation_ordering_as_source(&self) -> Option<&'static str> {
+        let order = self.from.text.order;
+        if matches!(order, TextOrder::Unverified | TextOrder::Collation(_)) {
+            return None;
+        }
+        self.to
+            .text
+            .collations
+            .iter()
+            .find(|(_, o)| *o == order)
+            .map(|(name, _)| *name)
+    }
+
+    /// Where the `NULL`s of an order item (`desc`, and `written`: the source's `NULLS FIRST`
+    /// (`Some(true)`) or `NULLS LAST`, if any) go on the target, as the target writes it: where
+    /// the engines' defaults differ (in either direction, [`Rewrite::NullsExplicit`]) or the
+    /// source wrote one, the source's order made explicit, `Some(first)`; else none (`None`, the
+    /// default both share). A target without `NULLS FIRST` and `NULLS LAST` takes none where
+    /// its default is the source's order; otherwise `Err` with the message declining it.
+    pub fn nulls(&self, desc: bool, written: Option<bool>) -> Result<Option<bool>, String> {
+        let first = written.unwrap_or(self.from.nulls.first(desc));
+        if written.is_none() && self.from.nulls.same_defaults(&self.to.nulls) {
+            return Ok(None);
+        }
+        if self.to.nulls.nulls_clause {
+            Ok(Some(first))
+        } else if first == self.to.nulls.first(desc) {
+            Ok(None)
+        } else {
+            Err(format!(
+                "{} ORDER BY with NULLs {} ({} has no NULLS FIRST or NULLS LAST)",
+                self.from.display,
+                if first { "first" } else { "last" },
+                self.to.display
+            ))
+        }
+    }
+
+    /// `min` and `max` of `a`: it [`orders`](Pair::orders) alike as written (not through a
+    /// collation: `min` and `max` take none), and neither engine's `min` or `max` refuses its
+    /// type ([`Edge::NoBoolean`]).
     pub fn extremum(&self, a: &Operand) -> Verdict {
         let no = || {
             declines(format!(
@@ -416,7 +469,10 @@ impl Pair {
                 class(a)
             ))
         };
-        if !self.orders(a).agrees() {
+        if !matches!(
+            self.orders(a),
+            Verdict::Agrees | Verdict::Rewrite(Rewrite::NullsExplicit)
+        ) {
             return no();
         }
         let boolean = match a {
@@ -568,6 +624,14 @@ impl Pair {
         };
         let zero_differs = self.from.numeric.signed_zero != self.to.numeric.signed_zero;
         match op {
+            ArithOp::Add | ArithOp::Sub | ArithOp::Mul
+                if is_int(&s) && self.source_unbounded_ints() =>
+            {
+                declines(format!(
+                    "{} arithmetic on integers ({} computes them as NUMBER, {} in fixed widths)",
+                    self.from.display, self.from.display, self.to.display
+                ))
+            }
             ArithOp::Add | ArithOp::Sub => Verdict::Agrees,
             ArithOp::Mul if is_float(&s) && zero_differs && !b_positive_int_literal => {
                 declines(format!(
@@ -585,14 +649,26 @@ impl Pair {
                         self.from.display
                     ));
                 }
+                if !b_positive_int_literal && !self.zero_divisor_alike() {
+                    return declines(self.zero_divisor_message());
+                }
                 if !is_int(&s) {
                     return Verdict::Agrees;
                 }
                 let (f, t) = (self.from.numeric.int_div, self.to.numeric.int_div);
                 if f == t && f != IntDivision::Unverified {
                     Verdict::Agrees
-                } else if f == IntDivision::ToDouble {
+                } else if f == IntDivision::ToDouble
+                    && self.target_writes(&NType::Float { bits: 64 })
+                {
                     Verdict::Rewrite(Rewrite::CastDst(NType::Float { bits: 64 }))
+                } else if f == IntDivision::ToDouble {
+                    // Oracle's `CAST(… AS DOUBLE)` is a `DOUBLE PRECISION`, a decimal.
+                    declines(format!(
+                        "{} / of integers (it divides them as {}s; {} has no such type a CAST \
+                         writes)",
+                        self.from.display, self.from.wording.float64, self.to.display
+                    ))
                 } else {
                     declines(format!(
                         "{} / of integers (the engines divide integers differently)",
@@ -601,6 +677,50 @@ impl Pair {
                 }
             }
         }
+    }
+
+    /// Whether the source computes integers without a fixed width (`Numeric::fixed_width_ints`)
+    /// and the target in fixed widths: a sum, product or negation the source returns may
+    /// overflow on the target.
+    fn source_unbounded_ints(&self) -> bool {
+        !self.from.numeric.fixed_width_ints && self.to.numeric.fixed_width_ints
+    }
+
+    /// A `CAST` to the common type `to` (`SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE PRECISION`):
+    /// where the source spells that type as another it knows (Oracle's `INTEGER` and `SMALLINT`
+    /// are `NUMBER(38)`, its `DOUBLE PRECISION` a decimal float), its cast gives that type,
+    /// which the target's does not; else `Ok`.
+    pub(crate) fn common_cast(&self, to: &NType) -> Result<(), String> {
+        let name = match to {
+            NType::Int {
+                bits: 16,
+                signed: true,
+            } => "SMALLINT",
+            NType::Int {
+                bits: 32,
+                signed: true,
+            } => "INTEGER",
+            NType::Int {
+                bits: 64,
+                signed: true,
+            } => "BIGINT",
+            NType::Float { bits: 64 } => "DOUBLE PRECISION",
+            _ => return Ok(()),
+        };
+        match (self.from.column_type)(name) {
+            NType::Opaque(_) => Ok(()),
+            own if own == *to => Ok(()),
+            own => Err(format!(
+                "{} CAST to {name} (a {:?} on {}, a {:?} on {})",
+                self.from.display, own, self.from.display, to, self.to.display
+            )),
+        }
+    }
+
+    /// Whether a `CAST` on the target can name a type that is `t` there (one of its
+    /// `EngineSemantics::types`).
+    fn target_writes(&self, t: &NType) -> bool {
+        self.to.types.iter().any(|n| (self.to.column_type)(n) == *t)
     }
 
     /// Unary `-` of `a` (`literal` when it is a numeric literal): a number that computes alike,
@@ -618,6 +738,7 @@ impl Pair {
         }
         let zero_differs = self.from.numeric.signed_zero != self.to.numeric.signed_zero;
         match (&t.src, &dst) {
+            (NType::Int { .. }, NType::Int { .. }) if self.source_unbounded_ints() => no(),
             (NType::Int { .. }, NType::Int { .. }) => Verdict::Agrees,
             (NType::Decimal { .. }, NType::Decimal { .. }) if literal => Verdict::Agrees,
             (NType::Float { .. }, NType::Float { .. }) if literal || !zero_differs => {
@@ -678,6 +799,9 @@ impl Pair {
             && self.view.text_orders_as_value;
         match to {
             NType::Int { bits, signed: true } if *bits >= 16 && same => match (&t.src, &dst) {
+                // A value beyond `to` fails on the source only where its integers are of fixed
+                // widths (`Numeric::fixed_width_ints`).
+                (NType::Int { .. }, NType::Int { .. }) if self.source_unbounded_ints() => no(),
                 (NType::Int { .. }, NType::Int { .. }) => Verdict::Agrees,
                 (NType::Float { .. }, NType::Float { .. })
                     if self.from.numeric.float_to_int == self.to.numeric.float_to_int
@@ -724,7 +848,9 @@ impl Pair {
     /// A call of `f` on `args` (`units`: its unit argument, lower case): an override decides
     /// first; then both engines have a fact for `f`, neither leaves it unverified, their edges
     /// agree, `units` are among both engines' units, the arguments are of the kinds the facts
-    /// take, and what the engines' numeric and temporal facts say about `f` holds.
+    /// take, and what the engines' numeric and temporal facts say about `f` holds; a date part
+    /// (`year`, `month`, `day`) an integer on both, or one the source gives as an integer and
+    /// the target as a decimal, cast to the source's ([`Rewrite::CastResult`]).
     pub fn function(&self, f: FnId, args: &[Operand], units: Option<&str>) -> Verdict {
         match self.override_rule(OverrideConstruct::Function(f)) {
             Some(OverrideRule::Decline(m)) => return declines(m),
@@ -786,12 +912,23 @@ impl Pair {
             {
                 no("the engines map case differently")
             }
-            FnId::Sum if numeric.0.sum_int != numeric.1.sum_int => {
+            FnId::Sum => {
+                // Each engine's sum of the argument's integers, by their width on it.
+                let sum = |n: &super::semantics::Numeric, t: &NType| match t {
+                    NType::Int { bits, .. } if *bits > 32 => n.sum_bigint.clone(),
+                    _ => n.sum_int.clone(),
+                };
+                let (s, t) = match args {
+                    [Operand::Typed(a)] => (sum(numeric.0, &a.src), sum(numeric.1, &a.dst)),
+                    _ => (numeric.0.sum_int.clone(), numeric.1.sum_int.clone()),
+                };
                 // Cast to the narrower of the two sums; neither within the other: declined.
-                if numeric.1.sum_int.range_within(&numeric.0.sum_int) {
-                    Verdict::Rewrite(Rewrite::CastResult(numeric.1.sum_int.clone()))
-                } else if numeric.0.sum_int.range_within(&numeric.1.sum_int) {
-                    Verdict::Rewrite(Rewrite::CastResult(numeric.0.sum_int.clone()))
+                if s == t {
+                    Verdict::Agrees
+                } else if t.range_within(&s) {
+                    Verdict::Rewrite(Rewrite::CastResult(t))
+                } else if s.range_within(&t) {
+                    Verdict::Rewrite(Rewrite::CastResult(s))
                 } else {
                     no("the engines sum integers in unrelated types")
                 }
@@ -819,7 +956,64 @@ impl Pair {
             {
                 no("the engines take the date in different time zones")
             }
+            FnId::Year | FnId::Month | FnId::Day => match (&sf.result, &tf.result) {
+                (FnResult::Type(NType::Int { .. }), FnResult::Type(NType::Int { .. })) => {
+                    Verdict::Agrees
+                }
+                // The same integral value as a decimal on the target: cast to the source's
+                // integer.
+                (FnResult::Type(s @ NType::Int { .. }), FnResult::Type(NType::Decimal { .. })) => {
+                    Verdict::Rewrite(Rewrite::CastResult(s.clone()))
+                }
+                _ => no("results of different types"),
+            },
             _ => Verdict::Agrees,
+        }
+    }
+
+    /// The result of `f` (`count`, a date part) on each engine, by their facts, where the
+    /// target's integer holds fewer values than the source's and the target computes integers
+    /// in their own type, failing past it (`narrow_arith_fails_bits` above 0: SQL Server's
+    /// `COUNT` and `YEAR` are `INT` where DuckDB's are `BIGINT`, and `count(*) * 1000` fails
+    /// there): a computation on it then declines ([`computes`](Pair::computes)). `None`
+    /// otherwise: the caller keeps its own type (HANA's `INTEGER` date parts are not known to
+    /// fail, `narrow_arith_fails_bits` 0).
+    pub fn narrower_result(&self, f: FnId) -> Option<Typed> {
+        let (Some(sf), Some(tf)) = (fact(self.from, f), fact(self.to, f)) else {
+            return None;
+        };
+        match (&sf.result, &tf.result) {
+            // An integral decimal on the source (Oracle's `COUNT` is a `NUMBER`) and an integer
+            // on the target: the same value where it fits the target's integer (a count does),
+            // held as that many digits on the source, so the target computes it in fewer
+            // values ([`computes`](Pair::computes) is false) and a computation on it declines.
+            (
+                FnResult::Type(NType::Decimal { scale: Some(0), .. }),
+                FnResult::Type(t @ NType::Int { bits, signed }),
+            ) => Some(Typed {
+                src: NType::Decimal {
+                    precision: Some(match (bits, signed) {
+                        (8, _) => 3,
+                        (16, _) => 5,
+                        (32, _) => 10,
+                        (_, true) => 19,
+                        (_, false) => 20,
+                    }),
+                    scale: Some(0),
+                },
+                dst: t.clone(),
+                cast_dst: None,
+            }),
+            (FnResult::Type(s @ NType::Int { .. }), FnResult::Type(t @ NType::Int { .. }))
+                if !s.range_within(t) && self.to.numeric.narrow_arith_fails_bits > 0 =>
+            {
+                Some(Typed {
+                    src: s.clone(),
+                    dst: t.clone(),
+                    cast_dst: None,
+                })
+            }
+            _ => None,
         }
     }
 
@@ -934,10 +1128,120 @@ impl Pair {
         }
     }
 
-    /// A `LIKE` pattern (a literal, no `ESCAPE`): no `_` where the engines' `_` matches
-    /// different units, no `\` where either engine's default escape is unverified or they
-    /// differ.
+    /// A `CAST` to `DATE`: both engines' `DATE` is a date (`column_type("DATE")`); else why
+    /// not. Oracle's holds a time of day: as the target, `CAST('yyyy-mm-dd' AS DATE)` reads the
+    /// text by the session's date format (and gives a timestamp); as the source, its
+    /// `CAST(x AS DATE)` keeps the time a date drops.
+    pub(crate) fn date_cast(&self) -> Result<(), String> {
+        for s in [self.from, self.to] {
+            let what = match (s.column_type)("DATE") {
+                NType::Date => continue,
+                NType::Timestamp { .. } => "holds a time of day",
+                _ => "is not a date",
+            };
+            return Err(format!(
+                "{} CAST to DATE ({}'s DATE {what})",
+                self.from.display, s.display
+            ));
+        }
+        Ok(())
+    }
+
+    /// A column a `*` or `t.*` returns, as a bare column of the select list is: under the
+    /// native view, one the target returns as the source's value ([`outputs`](Pair::outputs):
+    /// Oracle's `DATE` is no DuckDB `DATE`, nor a DuckDB `DECIMAL(10,2)` PostgreSQL's
+    /// `NUMERIC`), else why not. Under another view (trex's, whose caller casts each output
+    /// column to the source's type), of one kind of type on both engines: a boolean, a number,
+    /// a text or a date and time, a text the view shows for a target date or time too.
+    pub(crate) fn star_column(&self, op: &Operand) -> Result<(), String> {
+        if self.view.name == super::types::views::NATIVE.name {
+            if self.outputs(op) {
+                return Ok(());
+            }
+            return Err(format!(
+                "{} select-list item of {:?}",
+                self.from.display,
+                class(op)
+            ));
+        }
+        let Operand::Typed(t) = op else {
+            return Ok(());
+        };
+        let family = |n: &NType| match n {
+            NType::Bool => Some(0),
+            NType::Int { .. } | NType::Decimal { .. } | NType::Float { .. } => Some(1),
+            NType::Text { .. } => Some(2),
+            NType::Date | NType::Time | NType::Timestamp { .. } => Some(3),
+            NType::Opaque(_) => None,
+        };
+        let (Some(s), Some(d)) = (family(&t.src), family(&t.dst)) else {
+            return Ok(());
+        };
+        if s == d || (is_text(&t.src) && is_temporal(&t.dst)) {
+            return Ok(());
+        }
+        Err(format!(
+            "{} * column of {:?} that is {:?} on {}",
+            self.from.display, t.src, t.dst, self.to.display
+        ))
+    }
+
+    /// A text value (a column, a parameter, `''`): where one engine reads the empty text as
+    /// `NULL` and the other keeps it (`TextSemantics::empty_is_null`), a text that is `''` on
+    /// one engine is `NULL` on the other, so no text value translates; else `Ok`.
+    pub(crate) fn empty_text(&self, op: &Operand) -> Result<(), String> {
+        let text = matches!(op, Operand::Typed(t)
+            if is_text(&t.src) || is_text(&t.dst) || t.cast_dst.as_ref().is_some_and(is_text));
+        let (f, t) = (self.from.text.empty_is_null, self.to.text.empty_is_null);
+        if !text || f == t {
+            return Ok(());
+        }
+        let (null, kept) = if f {
+            (self.from.display, self.to.display)
+        } else {
+            (self.to.display, self.from.display)
+        };
+        Err(format!(
+            "{} text value ({null} reads '' as NULL, {kept} keeps it)",
+            self.from.display
+        ))
+    }
+
+    /// A source's `CAST` to a common text type, of `length` (`VARCHAR(n)`) or none (`VARCHAR`,
+    /// `TEXT`): read as unbounded text only where the source's cast gives the whole text
+    /// (`TextSemantics::cast`); else why not (SQL Server's `VARCHAR` is `VARCHAR(30)`).
+    pub fn source_text_cast(&self, length: Option<u32>) -> Result<(), String> {
+        use super::semantics::TextCast;
+        let whole = match self.from.text.cast {
+            TextCast::Whole => true,
+            TextCast::WholeWithoutLength => length.is_none(),
+            TextCast::Bounded | TextCast::Unverified => false,
+        };
+        if whole {
+            return Ok(());
+        }
+        let what = match length {
+            Some(n) => format!("VARCHAR({n})"),
+            None => "text without a length".to_string(),
+        };
+        Err(format!(
+            "{} CAST to {what} ({} may cut or convert the text)",
+            self.from.display, self.from.display
+        ))
+    }
+
+    /// A `LIKE` pattern (a literal, no `ESCAPE`): both engines compare text alike (the same
+    /// verified `TextEquality`: SQL Server's case-insensitive `LIKE 'a%'` also matches `'A…'`);
+    /// no `_` where the engines' `_` matches different units, no `\` where either engine's
+    /// default escape is unverified or they differ.
     pub fn like(&self, pattern: &str) -> Verdict {
+        let (f, t) = (self.from.text.equality, self.to.text.equality);
+        if f != t || f == TextEquality::Unverified {
+            return declines(format!(
+                "{} LIKE of text ({} and {} compare text differently)",
+                self.from.display, self.from.display, self.to.display
+            ));
+        }
         let (a, b) = (&self.from.text.like, &self.to.text.like);
         let underscore = !pattern.contains('_') || a.underscore == b.underscore;
         let backslash = !pattern.contains('\\')
@@ -1014,6 +1318,30 @@ impl Pair {
     /// ([`Rewrite::Hoist`]).
     pub fn keeps_inner_order(&self) -> bool {
         self.from.queries.keeps_inner_order && !self.to.queries.keeps_inner_order
+    }
+
+    /// A window aggregate written without a frame clause (the walker writes none: the default
+    /// frame, or the whole partition without an `ORDER BY`): both engines frame it alike, the
+    /// same verified `QueryRules::default_frame`; else why not (SQL Server's is unverified).
+    pub fn default_frame(&self) -> Result<(), String> {
+        use super::semantics::Frame;
+        let (f, t) = (
+            self.from.queries.default_frame,
+            self.to.queries.default_frame,
+        );
+        let why = if f == Frame::Unverified {
+            format!("unverified on {}", self.from.display)
+        } else if t == Frame::Unverified {
+            format!("unverified on {}", self.to.display)
+        } else if f != t {
+            "the engines' default frames differ".to_string()
+        } else {
+            return Ok(());
+        };
+        Err(format!(
+            "{} window aggregate with the default frame ({why})",
+            self.from.display
+        ))
     }
 
     /// Whether the target fails at run time on a value the translation builds (a cast of
@@ -1181,6 +1509,30 @@ impl Pair {
         )
     }
 
+    /// Whether `/` by zero gives what the source gives, or the source raises an error (the
+    /// error policy: then any target result is admitted): a target that raises where the
+    /// source returns a value (`NULL`) is not an equal result.
+    fn zero_divisor_alike(&self) -> bool {
+        let (f, t) = (self.from.numeric.div_by_zero, self.to.numeric.div_by_zero);
+        f == DivByZero::Error || (f == t && f != DivByZero::Unverified)
+    }
+
+    /// The message of `/` whose zero divisor the engines treat differently.
+    fn zero_divisor_message(&self) -> String {
+        let name = |d: DivByZero| match d {
+            DivByZero::Null => "NULL",
+            DivByZero::Error => "an error",
+            DivByZero::Unverified => "an unverified result",
+        };
+        let (f, t) = (self.from.display, self.to.display);
+        format!(
+            "{f} / by other than a positive integer literal (a zero divisor gives {} on {f}, {} \
+             on {t})",
+            name(self.from.numeric.div_by_zero),
+            name(self.to.numeric.div_by_zero)
+        )
+    }
+
     /// Whether `a` is an integer the target computes `+`, `-`, `*` and unary `-` of in its own
     /// type and fails past it (its `narrow_arith_fails_bits`), where the source may return a
     /// value: a target error on ordinary values is not an equal result.
@@ -1250,8 +1602,8 @@ mod tests {
 
     #[test]
     fn pairs_need_semantics_on_both_sides() {
-        assert!(pair(Engine::DuckDb, Engine::PostgreSql, &views::NATIVE).is_none());
-        assert!(pair(Engine::Oracle, Engine::Hana, &views::NATIVE).is_none());
+        assert!(pair(Engine::DuckDb, Engine::Snowflake, &views::NATIVE).is_none());
+        assert!(pair(Engine::Redshift, Engine::Hana, &views::NATIVE).is_none());
         let p = pair(Engine::TrexDb, Engine::Hana, &views::NATIVE).expect("TrexDB is DuckDB");
         assert_eq!(p.from.engine, Engine::DuckDb);
         assert_eq!(p.overrides.len(), 4);
@@ -1325,6 +1677,14 @@ mod tests {
         assert!(p.inequality(&text, true, &text, false).agrees());
         assert_eq!(
             p.function(FnId::Sum, std::slice::from_ref(&int), None),
+            Verdict::Rewrite(Rewrite::CastResult(NType::Int {
+                bits: 64,
+                signed: true
+            }))
+        );
+        // A BIGINT's sum: a HUGEINT on DuckDB, a BIGINT on HANA, as a narrower integer's.
+        assert_eq!(
+            p.function(FnId::Sum, std::slice::from_ref(&wide), None),
             Verdict::Rewrite(Rewrite::CastResult(NType::Int {
                 bits: 64,
                 signed: true

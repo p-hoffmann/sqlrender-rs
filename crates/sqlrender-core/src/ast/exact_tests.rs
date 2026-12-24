@@ -132,8 +132,9 @@ mod gaps {
 
     /// Schema `CDM` (DuckDB's `cdm`) with `PERSON(PERSON_ID BIGINT, YEAR_OF_BIRTH INTEGER)` and
     /// `EVENTS(ID INTEGER, S VARCHAR, D DATE)`, `SMALL(TI UTINYINT)` (HANA's `TINYINT`), the
-    /// source's types the same, and `CODES(CODE)`:
-    /// an `INTEGER` on the target that the source holds as text.
+    /// source's types the same, `CODES(CODE)`: an `INTEGER` on the target that the source
+    /// holds as text, and `DATED(D)`: a `TIMESTAMP` on the target that the source holds as a
+    /// `DATE`.
     struct Cdm;
 
     impl Catalog for Cdm {
@@ -184,6 +185,11 @@ mod gaps {
                         },
                     )],
                 })
+            } else if name.eq_ignore_ascii_case("dated") {
+                Some(Table {
+                    name: "dated".to_string(),
+                    columns: vec![column("d", "TIMESTAMP", NType::Date)],
+                })
             } else if name.eq_ignore_ascii_case("codes") {
                 Some(Table {
                     name: "codes".to_string(),
@@ -204,10 +210,15 @@ mod gaps {
 
     /// The Exact plan of HANA → DuckDB.
     fn plan() -> Plan {
+        plan_of(Engine::Hana, Engine::DuckDb)
+    }
+
+    /// The Exact plan of `from` → `to`.
+    fn plan_of(from: Engine, to: Engine) -> Plan {
         Plan {
-            from: engines::profile(Engine::Hana),
-            to: engines::profile(Engine::DuckDb),
-            engines: (Engine::Hana, Engine::DuckDb),
+            from: engines::profile(from),
+            to: engines::profile(to),
+            engines: (from, to),
             mode: Mode::Exact,
             stages: Stages::direct(),
         }
@@ -435,5 +446,645 @@ mod gaps {
         }
         let plain = r#"SELECT "TI" FROM "CDM"."SMALL" WHERE "TI" > 1"#;
         walked(plain, ParamStyle::Question).unwrap_or_else(|e| panic!("{plain}: {e:?}"));
+    }
+
+    /// The source's `NULL` order is written where the target would sort them otherwise: between
+    /// engines that sort `NULL`s alike by default (DuckDB → DuckDB) an order item says nothing
+    /// unless the source did; where the defaults differ (HANA → DuckDB) every item says it
+    /// (`Pair::nulls`).
+    #[test]
+    fn gap_nulls_clause() {
+        use crate::engine::rules::pair;
+        use crate::engine::types::views;
+        let same = plan_of(Engine::DuckDb, Engine::DuckDb);
+        let opts = options(ParamStyle::Dollar);
+        let walk = |sql: &str| {
+            super::super::translate(sql, &same, &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+                .statements
+                .remove(0)
+        };
+        let plain = walk("SELECT person_id FROM cdm.person ORDER BY person_id, year_of_birth DESC");
+        assert!(!plain.contains("NULLS"), "{plain}");
+        let written = walk("SELECT person_id FROM cdm.person ORDER BY person_id NULLS FIRST");
+        assert!(written.contains("NULLS FIRST"), "{written}");
+        let t = walked(BY_YEAR, ParamStyle::Dollar).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(
+            t.statements[0].contains("NULLS FIRST"),
+            "{:?}",
+            t.statements
+        );
+
+        let duckdb = pair(Engine::DuckDb, Engine::DuckDb, &views::NATIVE).expect("semantics");
+        assert_eq!(duckdb.nulls(true, None), Ok(None));
+        assert_eq!(duckdb.nulls(false, Some(true)), Ok(Some(true)));
+        let hana = pair(Engine::Hana, Engine::DuckDb, &views::NATIVE).expect("semantics");
+        assert_eq!(hana.nulls(false, None), Ok(Some(true)));
+        assert_eq!(hana.nulls(true, None), Ok(Some(false)));
+    }
+
+    /// A text ordered by code point on the source is ordered in the target's collation that
+    /// orders so (DuckDB → PostgreSQL: `COLLATE "C"`, `Rewrite::Collate`), in a query and in a
+    /// window (`rank()`, which numbers ties alike: `row_number()` needs a total order); `min`
+    /// and `max`, which take no collation, decline, as does an order the target has no
+    /// collation for (PostgreSQL → DuckDB: its default collation).
+    #[test]
+    fn gap_collate_order() {
+        let opts = options(ParamStyle::Dollar);
+        let walk = |plan: &Plan, sql: &str| super::super::translate(sql, plan, &opts);
+        let to_postgresql = plan_of(Engine::DuckDb, Engine::PostgreSql);
+        for sql in [
+            "SELECT s FROM cdm.events ORDER BY s",
+            "SELECT id, rank() OVER (ORDER BY s) AS n FROM cdm.events",
+        ] {
+            let t = walk(&to_postgresql, sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0].contains(r#"COLLATE "C""#),
+                "{:?}",
+                t.statements
+            );
+        }
+        for (plan, sql) in [
+            (&to_postgresql, "SELECT min(s) AS m FROM cdm.events"),
+            (
+                &plan_of(Engine::PostgreSql, Engine::DuckDb),
+                "SELECT s FROM cdm.events ORDER BY s",
+            ),
+        ] {
+            match walk(plan, sql) {
+                Err(TranslateError::Unsupported { .. }) => {}
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
+
+    /// Integers the source divides as `DOUBLE`s and the target truncates (DuckDB →
+    /// PostgreSQL, `Rewrite::CastDst`) are divided as `DOUBLE`s on the target: the walker casts
+    /// both operands (DuckDB → HANA had them cast by the pair's spelling). Between engines that
+    /// divide alike (DuckDB → DuckDB) nothing is cast. PostgreSQL's spelling of the type
+    /// (`DOUBLE PRECISION`) is its polyglot dialect's, built with the `sqlrender` feature only
+    /// (without it there is no PostgreSQL pair: `exact_to`).
+    #[test]
+    fn gap_division_casts() {
+        let opts = options(ParamStyle::Dollar);
+        let sql = "SELECT id / 2 AS q FROM cdm.events";
+        let walk = |from, to| {
+            super::super::translate(sql, &plan_of(from, to), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+                .statements
+                .remove(0)
+        };
+        #[cfg(feature = "sqlrender")]
+        {
+            let cast = walk(Engine::DuckDb, Engine::PostgreSql);
+            assert!(
+                cast.contains("CAST(")
+                    && cast.contains("AS DOUBLE PRECISION) / CAST(2 AS DOUBLE PRECISION)"),
+                "{cast}"
+            );
+        }
+        let plain = walk(Engine::DuckDb, Engine::DuckDb);
+        assert!(!plain.contains("CAST("), "{plain}");
+    }
+
+    /// `year`, `month` and `day` follow both engines' facts (`Pair::function`): PostgreSQL has
+    /// none of them and gives `EXTRACT` a `NUMERIC`, so DuckDB → PostgreSQL writes
+    /// `CAST(EXTRACT(YEAR FROM d) AS BIGINT)` (`Rewrite::CastResult`, DuckDB's `BIGINT`); a
+    /// source's `EXTRACT` is read as the part, and PostgreSQL → DuckDB, whose results differ
+    /// in type the other way, declines. HANA → DuckDB, integers on both, is as before.
+    #[test]
+    fn gap_date_parts() {
+        let opts = options(ParamStyle::Dollar);
+        let walk = |from, to, sql: &str| super::super::translate(sql, &plan_of(from, to), &opts);
+        let sql = "SELECT year(d) AS y, month(d) AS m, day(d) AS dd FROM cdm.events";
+        let t = walk(Engine::DuckDb, Engine::PostgreSql, sql)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        let out = &t.statements[0];
+        for part in ["YEAR", "MONTH", "DAY"] {
+            assert!(out.contains(&format!("CAST(EXTRACT({part} FROM ")), "{out}");
+        }
+        assert!(out.contains("AS BIGINT)"), "{out}");
+        let extract = "SELECT EXTRACT(YEAR FROM d) AS y FROM cdm.events";
+        match walk(Engine::PostgreSql, Engine::DuckDb, extract) {
+            Err(TranslateError::Unsupported { construct, .. }) => {
+                assert!(construct.contains("Year"), "{construct}")
+            }
+            other => panic!("{extract}: {other:?}"),
+        }
+        let hana = r#"SELECT "ID", YEAR("D") AS "Y" FROM "CDM"."EVENTS""#;
+        walked(hana, ParamStyle::Question).unwrap_or_else(|e| panic!("{hana}: {e:?}"));
+    }
+
+    /// PostgreSQL runs a `FULL JOIN` only on a merge- or hash-joinable condition
+    /// (`QueryRules::full_join_any_condition`): with it on either side, a `FULL JOIN` without
+    /// an `=` of the joined table and the tables to its left declines (PostgreSQL → DuckDB
+    /// would return rows where the source fails, DuckDB → PostgreSQL fail on the target); one
+    /// with such an `=` among its `AND` terms, or a constant condition, translates. Between
+    /// engines that run any condition (DuckDB → DuckDB) nothing changes.
+    #[test]
+    fn gap_full_join_conditions() {
+        let opts = options(ParamStyle::Dollar);
+        let walk = |from, to, sql: &str| super::super::translate(sql, &plan_of(from, to), &opts);
+        let non_equi = "SELECT e.id, p.person_id FROM cdm.events AS e FULL JOIN cdm.person AS p \
+                        ON e.id < p.person_id";
+        let joinable = [
+            "SELECT e.id, p.person_id FROM cdm.events AS e FULL JOIN cdm.person AS p \
+             ON e.id = p.person_id AND p.year_of_birth > 1",
+            "SELECT e.id, p.person_id FROM cdm.events AS e FULL JOIN cdm.person AS p ON 1 = 1",
+        ];
+        for (from, to) in [
+            (Engine::PostgreSql, Engine::DuckDb),
+            (Engine::DuckDb, Engine::PostgreSql),
+        ] {
+            match walk(from, to, non_equi) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(construct.contains("FULL JOIN without an ="), "{construct}")
+                }
+                other => panic!("{non_equi}: {other:?}"),
+            }
+            for sql in joinable {
+                walk(from, to, sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            }
+        }
+        walk(Engine::DuckDb, Engine::DuckDb, non_equi)
+            .unwrap_or_else(|e| panic!("{non_equi}: {e:?}"));
+    }
+
+    /// HANA's writer takes a `CAST` to an integer type only in HANA's own spelling, and writes
+    /// unbounded text as `TEXT` (a large object): from a source other than DuckDB (PostgreSQL
+    /// → HANA) the pair's spelling writes HANA's `INTEGER` (a typed parameter's too) and
+    /// `NVARCHAR(5000)`, as DuckDB → HANA does.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_hana_casts() {
+        let opts = options(ParamStyle::Question);
+        let sql = "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events WHERE id = $1";
+        let t = super::super::translate(sql, &plan_of(Engine::PostgreSql, Engine::Hana), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        assert_eq!(t.binds, [0]);
+        let out = &t.statements[0];
+        assert!(out.contains("AS NVARCHAR(5000))"), "{out}");
+        assert!(out.contains("CAST(? AS INTEGER)"), "{out}");
+        assert!(!out.contains("TEXT"), "{out}");
+    }
+
+    /// The unsupported construct `from` → `to` gives `sql`, which must contain `part`.
+    fn declined(from: Engine, to: Engine, sql: &str, part: &str) {
+        let opts = options(ParamStyle::Dollar);
+        match super::super::translate(sql, &plan_of(from, to), &opts) {
+            Err(TranslateError::Unsupported { construct, .. }) => {
+                assert!(construct.contains(part), "{sql}: {construct}")
+            }
+            other => panic!("{sql}: {other:?}"),
+        }
+    }
+
+    /// PostgreSQL sums a `BIGINT` into a `NUMERIC` (`Numeric::sum_bigint`) and narrower
+    /// integers into a `BIGINT`: against DuckDB's `HUGEINT`, `sum` of a `BIGINT` declines both
+    /// ways and `sum` of an `INTEGER` translates (cast to `BIGINT`); DuckDB → DuckDB sums a
+    /// `BIGINT` as written.
+    #[test]
+    fn gap_sum_bigint() {
+        let opts = options(ParamStyle::Dollar);
+        let wide = "SELECT sum(person_id) AS s FROM cdm.person";
+        let narrow = "SELECT sum(year_of_birth) AS s FROM cdm.person";
+        for (from, to) in [
+            (Engine::DuckDb, Engine::PostgreSql),
+            (Engine::PostgreSql, Engine::DuckDb),
+        ] {
+            declined(from, to, wide, "sum of Int(Wide)");
+            super::super::translate(narrow, &plan_of(from, to), &opts)
+                .unwrap_or_else(|e| panic!("{narrow}: {e:?}"));
+        }
+        super::super::translate(wide, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
+            .unwrap_or_else(|e| panic!("{wide}: {e:?}"));
+    }
+
+    /// `date_trunc` and `date_diff` follow both engines' function facts (`Pair::function`):
+    /// PostgreSQL has no `date_diff` fact (no such function), so DuckDB → PostgreSQL declines
+    /// it; a unit no fact gives a meaning (`'hour'`) declines between DuckDB and DuckDB too; a
+    /// verified unit translates.
+    #[test]
+    fn gap_date_function_facts() {
+        let opts = options(ParamStyle::Dollar);
+        let diff = "SELECT date_diff('day', d, d) AS n FROM cdm.events";
+        declined(Engine::DuckDb, Engine::PostgreSql, diff, "DateDiff");
+        for sql in [
+            "SELECT date_diff('hour', d, d) AS n FROM cdm.events",
+            "SELECT date_trunc('hour', d) AS t FROM cdm.events",
+        ] {
+            declined(
+                Engine::DuckDb,
+                Engine::DuckDb,
+                sql,
+                "unit without a verified meaning",
+            );
+        }
+        super::super::translate(diff, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
+            .unwrap_or_else(|e| panic!("{diff}: {e:?}"));
+    }
+
+    /// `/` by zero is `NULL` on DuckDB and an error on PostgreSQL (`Numeric::div_by_zero`):
+    /// DuckDB → PostgreSQL declines `/` by other than a positive integer literal (the target
+    /// would fail where the source returns a value); DuckDB → DuckDB translates it.
+    #[test]
+    fn gap_division_by_zero() {
+        let opts = options(ParamStyle::Dollar);
+        let sql = "SELECT year_of_birth / year_of_birth AS q FROM cdm.person";
+        declined(Engine::DuckDb, Engine::PostgreSql, sql, "zero divisor");
+        declined(
+            Engine::DuckDb,
+            Engine::PostgreSql,
+            "SELECT year_of_birth / 0 AS q FROM cdm.person",
+            "zero divisor",
+        );
+        super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::DuckDb), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
+    /// SQL Server sorts `NULL`s first ascending and last descending and reads no `NULLS FIRST`
+    /// or `NULLS LAST` (`NullOrder::nulls_clause`): from DuckDB, which sorts them last both
+    /// ways, an ascending item declines, naming the `NULL` order, and a descending one, sorted
+    /// alike, translates as written; `min`, which no `NULL` order changes, translates.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_nulls_per_direction() {
+        let opts = options(ParamStyle::Question);
+        let plan = plan_of(Engine::DuckDb, Engine::SqlServer);
+        let walk = |sql: &str| super::super::translate(sql, &plan, &opts);
+        match walk("SELECT year_of_birth FROM cdm.person ORDER BY year_of_birth") {
+            Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                construct.contains("NULLs last") && construct.contains("NULLS FIRST or NULLS LAST"),
+                "{construct}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        for sql in [
+            "SELECT year_of_birth FROM cdm.person ORDER BY year_of_birth DESC",
+            "SELECT min(year_of_birth) AS m FROM cdm.person",
+        ] {
+            let t = walk(sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(!t.statements[0].contains("NULLS"), "{:?}", t.statements);
+        }
+    }
+
+    /// `LIKE` compares text as `=` does: SQL Server's ignores case (its `TextEquality`;
+    /// `LIKE 'a%'` also matches `'Apple'`), so DuckDB → SQL Server declines a `LIKE`, naming
+    /// why, and SQL Server → DuckDB too; between engines that compare text by its bytes (DuckDB
+    /// → DuckDB, DuckDB → PostgreSQL) it translates as before.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_like_equality() {
+        let sql = "SELECT id FROM cdm.events WHERE s LIKE 'a%'";
+        for (from, to) in [
+            (Engine::DuckDb, Engine::SqlServer),
+            (Engine::SqlServer, Engine::DuckDb),
+        ] {
+            declined(from, to, sql, "compare text differently");
+        }
+        let opts = options(ParamStyle::Dollar);
+        for to in [Engine::DuckDb, Engine::PostgreSql] {
+            super::super::translate(sql, &plan_of(Engine::DuckDb, to), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+    }
+
+    /// T-SQL's `VARCHAR` without a length is `VARCHAR(30)` in a `CAST`, in the code page: to SQL
+    /// Server the pair's spelling writes unbounded text, a text parameter's and an integer's
+    /// cast to text, as `NVARCHAR(MAX)`.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_sqlserver_text_casts() {
+        let mut opts = options(ParamStyle::Question);
+        opts.params = vec![NType::Text {
+            max_units: None,
+            fixed: false,
+        }];
+        let sql = "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events WHERE $1 IS NOT NULL";
+        let t = super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::SqlServer), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        assert_eq!(t.binds, [0]);
+        let out = &t.statements[0];
+        assert!(out.contains("CAST(? AS NVARCHAR(MAX))"), "{out}");
+        assert!(out.contains("AS NVARCHAR(MAX)) AS"), "{out}");
+        assert!(!out.contains("AS VARCHAR)"), "{out}");
+    }
+
+    /// A source's `CAST` to a common text type is read as the whole text only where the source
+    /// keeps it (`TextSemantics::cast`): SQL Server's `VARCHAR` is `VARCHAR(30)` in its code
+    /// page, so SQL Server → DuckDB declines it, of text or of an integer (the translation would
+    /// drop the cut, or write unbounded text); PostgreSQL's `VARCHAR(n)` cuts to `n`, its
+    /// `VARCHAR` does not; DuckDB ignores a length.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_source_text_casts() {
+        let opts = options(ParamStyle::Dollar);
+        for sql in [
+            "SELECT id, CAST(s AS VARCHAR) AS v FROM cdm.events",
+            "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events",
+        ] {
+            declined(
+                Engine::SqlServer,
+                Engine::DuckDb,
+                sql,
+                "SQL Server CAST to text without a length",
+            );
+        }
+        declined(
+            Engine::PostgreSql,
+            Engine::DuckDb,
+            "SELECT id, CAST(s AS VARCHAR(3)) AS v FROM cdm.events",
+            "PostgreSQL CAST to VARCHAR(3)",
+        );
+        for (from, sql) in [
+            (
+                Engine::PostgreSql,
+                "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events",
+            ),
+            (
+                Engine::DuckDb,
+                "SELECT id, CAST(s AS VARCHAR(3)) AS v FROM cdm.events",
+            ),
+        ] {
+            super::super::translate(sql, &plan_of(from, Engine::DuckDb), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+    }
+
+    /// Oracle reads the empty text `''` as `NULL` (`TextSemantics::empty_is_null`): a text that
+    /// is `''` on DuckDB is `NULL` there, so Oracle → DuckDB declines a text column, and DuckDB
+    /// → Oracle a text parameter and the literal `''`, naming why; DuckDB → PostgreSQL, whose
+    /// engines both keep `''`, translates them as before.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_empty_is_null() {
+        declined(
+            Engine::Oracle,
+            Engine::DuckDb,
+            "SELECT s FROM cdm.events",
+            "Oracle reads '' as NULL, DuckDB keeps it",
+        );
+        let text = |style| {
+            let mut opts = options(style);
+            opts.params = vec![NType::Text {
+                max_units: None,
+                fixed: false,
+            }];
+            opts
+        };
+        for sql in [
+            "SELECT count(*) AS n FROM cdm.events WHERE $1 IS NOT NULL",
+            "SELECT count(*) AS n FROM cdm.events WHERE '' IS NULL",
+        ] {
+            let plan = plan_of(Engine::DuckDb, Engine::Oracle);
+            match super::super::translate(sql, &plan, &text(ParamStyle::Question)) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                    construct.contains("Oracle reads '' as NULL, DuckDB keeps it"),
+                    "{sql}: {construct}"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+            let plan = plan_of(Engine::DuckDb, Engine::PostgreSql);
+            super::super::translate(sql, &plan, &text(ParamStyle::Dollar))
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+    }
+
+    /// Oracle's `DATE` holds a time of day (`column_type("DATE")` is a timestamp), and reads
+    /// `CAST('2020-01-15' AS DATE)` by the session's date format: DuckDB → Oracle declines the
+    /// literal's cast, naming why; DuckDB → DuckDB and DuckDB → PostgreSQL read it as before.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_date_cast() {
+        let sql =
+            "SELECT count(*) AS n FROM cdm.events WHERE CAST('2020-01-15' AS DATE) IS NOT NULL";
+        declined(
+            Engine::DuckDb,
+            Engine::Oracle,
+            sql,
+            "DuckDB CAST to DATE (Oracle's DATE holds a time of day)",
+        );
+        let opts = options(ParamStyle::Dollar);
+        for to in [Engine::DuckDb, Engine::PostgreSql] {
+            super::super::translate(sql, &plan_of(Engine::DuckDb, to), &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+    }
+
+    /// DuckDB divides integers as `DOUBLE`s, cast so on a target that divides them otherwise
+    /// (`Rewrite::CastDst`); Oracle's `CAST(… AS DOUBLE)` is a `DOUBLE PRECISION`, a decimal, and
+    /// no type of Oracle's that a `CAST` writes is a `DOUBLE` (`EngineSemantics::types`): DuckDB
+    /// → Oracle declines `count(*) / 2`, naming why; DuckDB → SQL Server still casts to `FLOAT`.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_double_division() {
+        let sql = "SELECT count(*) / 2 AS h FROM cdm.events";
+        declined(
+            Engine::DuckDb,
+            Engine::Oracle,
+            sql,
+            "DuckDB / of integers (it divides them as DOUBLEs; Oracle has no such type",
+        );
+        let t = super::super::translate(
+            sql,
+            &plan_of(Engine::DuckDb, Engine::SqlServer),
+            &options(ParamStyle::Question),
+        )
+        .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        assert!(t.statements[0].contains("AS FLOAT)"), "{:?}", t.statements);
+    }
+
+    /// A `*` column is returned as a named one is (`Pair::outputs`): `cdm.codes.code` is a text
+    /// on the source and an `INTEGER` on the target, `cdm.dated.d` a `DATE` on the source and a
+    /// `TIMESTAMP` on the target, so `SELECT *` declines as `SELECT code` and `SELECT d` do,
+    /// naming why; `SELECT *` of `cdm.person` translates as before.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_star_type_family() {
+        // As a named item is (`Pair::outputs`): a text that is an integer, a date that is a
+        // timestamp (one kind of type, so a check of the kind alone admitted it).
+        for (sql, part) in [
+            (
+                "SELECT * FROM cdm.codes",
+                "DuckDB select-list item of Unknown",
+            ),
+            ("SELECT code FROM cdm.codes", "DuckDB"),
+            (
+                "SELECT * FROM cdm.dated",
+                "DuckDB select-list item of Unknown",
+            ),
+            (
+                "SELECT t.* FROM cdm.dated AS t",
+                "DuckDB select-list item of Unknown",
+            ),
+            ("SELECT d FROM cdm.dated", "DuckDB"),
+        ] {
+            declined(Engine::DuckDb, Engine::PostgreSql, sql, part);
+        }
+        let opts = options(ParamStyle::Dollar);
+        let sql = "SELECT * FROM cdm.person";
+        super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::PostgreSql), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
+    /// Oracle's integers are `NUMBER`s (`Numeric::fixed_width_ints` false, `COUNT` a `NUMBER`),
+    /// its `SMALLINT` and `INTEGER` are `NUMBER(38)` and its `DOUBLE PRECISION` a decimal float:
+    /// Oracle → DuckDB declines a cast to those, a computation on `count`, and integer
+    /// arithmetic on parameters, each of which DuckDB may fail or round where Oracle returns a
+    /// value; a bare `count(*)` still translates, and DuckDB → PostgreSQL is unchanged.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_source_number_types() {
+        let mut opts = options(ParamStyle::Dollar);
+        let big = NType::Int {
+            bits: 64,
+            signed: true,
+        };
+        opts.params = vec![big.clone(), big];
+        let plan = plan_of(Engine::Oracle, Engine::DuckDb);
+        for (sql, part) in [
+            (
+                "SELECT CAST(count(*) AS SMALLINT) AS n FROM cdm.person",
+                "Oracle CAST",
+            ),
+            (
+                "SELECT CAST(count(*) AS DOUBLE PRECISION) + 1.5 AS v FROM cdm.person",
+                "Oracle CAST",
+            ),
+            ("SELECT count(*) * 1000 AS n FROM cdm.person", "Oracle"),
+            (
+                "SELECT count(*) AS n FROM cdm.person WHERE $1 * $2 > 0",
+                "Oracle arithmetic on Int",
+            ),
+        ] {
+            match super::super::translate(sql, &plan, &opts) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(construct.contains(part), "{sql}: {construct}")
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        let sql = "SELECT count(*) AS n FROM cdm.person";
+        super::super::translate(sql, &plan, &opts).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        let sql = "SELECT count(*) * 1000 AS n FROM cdm.person";
+        let opts = options(ParamStyle::Dollar);
+        super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::PostgreSql), &opts)
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
+    /// SQL Server's `COUNT` and `YEAR` are `INT`, DuckDB's `BIGINT`, and SQL Server computes an
+    /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
+    /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them
+    /// alone; DuckDB → PostgreSQL (`BIGINT` counts) is unchanged.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_function_result_types() {
+        let to_sqlserver = |sql: &str| {
+            super::super::translate(
+                sql,
+                &plan_of(Engine::DuckDb, Engine::SqlServer),
+                &options(ParamStyle::Question),
+            )
+        };
+        for sql in [
+            "SELECT count(*) * 1000 AS m FROM cdm.person",
+            "SELECT count(DISTINCT person_id) + 1 AS m FROM cdm.person",
+            "SELECT year(d) * 1000 AS y FROM cdm.events",
+        ] {
+            match to_sqlserver(sql) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert!(
+                        construct.contains("holds fewer values"),
+                        "{sql}: {construct}"
+                    )
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        for sql in [
+            "SELECT count(*) AS n FROM cdm.person",
+            "SELECT year(d) AS y FROM cdm.events",
+            "SELECT year_of_birth, count(*) AS n FROM cdm.person GROUP BY year_of_birth \
+             HAVING count(*) >= 1",
+        ] {
+            to_sqlserver(sql).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+        let sql = "SELECT count(*) * 1000 AS m FROM cdm.person";
+        super::super::translate(
+            sql,
+            &plan_of(Engine::DuckDb, Engine::PostgreSql),
+            &options(ParamStyle::Dollar),
+        )
+        .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
+    /// A window aggregate is written without a frame clause, so it takes the target's default
+    /// frame: SQL Server's is unverified (`QueryRules::default_frame`), so DuckDB → SQL Server
+    /// and SQL Server → DuckDB decline it, with an `ORDER BY` or without; DuckDB → PostgreSQL
+    /// (the same default) is unchanged.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_default_frame() {
+        let sqlserver = |from, to, sql: &str| {
+            super::super::translate(sql, &plan_of(from, to), &options(ParamStyle::Question))
+        };
+        for (from, to) in [
+            (Engine::DuckDb, Engine::SqlServer),
+            (Engine::SqlServer, Engine::DuckDb),
+        ] {
+            for sql in [
+                "SELECT id, count(*) OVER (PARTITION BY d) AS n FROM cdm.events",
+                "SELECT id, max(d) OVER (PARTITION BY id ORDER BY d DESC) AS m FROM cdm.events",
+            ] {
+                match sqlserver(from, to, sql) {
+                    Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                        construct.contains("window aggregate with the default frame"),
+                        "{sql}: {construct}"
+                    ),
+                    other => panic!("{sql}: {other:?}"),
+                }
+            }
+        }
+        let sql = "SELECT id, count(*) OVER (PARTITION BY d) AS n FROM cdm.events";
+        super::super::translate(
+            sql,
+            &plan_of(Engine::DuckDb, Engine::PostgreSql),
+            &options(ParamStyle::Dollar),
+        )
+        .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
+    /// DuckDB ignores a `VARCHAR(n)` length in a `CAST` (its text is whole), where SQL Server
+    /// and PostgreSQL cut to `n`: the target's own cast to text is written (the rule's
+    /// `Rewrite::CastDst`), unbounded, as for `VARCHAR` without a length, not the length.
+    #[cfg(feature = "sqlrender")]
+    #[test]
+    fn gap_target_text_cast_length() {
+        let sized = "SELECT id, CAST(id AS VARCHAR(3)) AS v FROM cdm.events";
+        let unbounded = "SELECT id, CAST(id AS VARCHAR) AS v FROM cdm.events";
+        for (to, style) in [
+            (Engine::SqlServer, ParamStyle::Question),
+            (Engine::PostgreSql, ParamStyle::Dollar),
+        ] {
+            let out = |sql: &str| {
+                super::super::translate(sql, &plan_of(Engine::DuckDb, to), &options(style))
+                    .unwrap_or_else(|e| panic!("{sql}: {e:?}"))
+                    .statements
+            };
+            let written = out(sized);
+            assert!(!written[0].contains("(3)"), "{written:?}");
+            assert_eq!(written, out(unbounded));
+        }
+    }
+
+    /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
+    /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
+    /// no fact verifies (to DuckDB as to HANA).
+    #[test]
+    fn gap_extract_source() {
+        let sql = "SELECT EXTRACT(YEAR FROM d) AS y FROM cdm.events";
+        for to in [Engine::DuckDb, Engine::Hana] {
+            declined(Engine::DuckDb, to, sql, "xtract");
+        }
     }
 }

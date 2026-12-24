@@ -1,0 +1,520 @@
+# What the DuckDB to Oracle pair does with each probe of probes.jsonl, where it does not agree.
+# A probe not listed here agrees. [unsupported]: the translation declines it with a construct
+# containing `declines`. [target-error]: Oracle raises an error containing `error`.
+# [not-admitted]: translated, but the parameter values are not admitted. [skipped]: the probe
+# cannot run on this pair (a missing table or executor), with a `reason`. A probe whose values
+# differ is never listed: its fact or the translation is fixed.
+
+[unsupported]
+"select-star" = { declines = "DuckDB select-list item of Unknown" }
+"select-table-star" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"select-boolean-column" = { declines = "DuckDB select-list item of Unknown" }
+"select-date-column" = { declines = "DuckDB select-list item of Unknown" }
+"empty-result" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"where-double-vs-decimal-literal-eq" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and Oracle convert differently)" }
+"where-double-vs-decimal-literal-lt" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and Oracle convert differently)" }
+"where-double-vs-int-literal" = { declines = "DuckDB comparison of Double and Int(Narrow) (DuckDB and Oracle convert differently)" }
+"where-double-vs-negative-decimal" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and Oracle convert differently)" }
+"where-double-vs-decimal-col" = { declines = "DuckDB comparison of Double and Decimal (DuckDB and Oracle convert differently)" }
+"str-eq-literal" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-eq-is-case-sensitive" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-eq-unicode" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-eq-cjk" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-eq-trailing-space" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-eq-with-trailing-space" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-eq-empty" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-neq-literal" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-lt-literal" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-gt-literal-unicode" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-gte-uppercase" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-col-vs-col" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-col-lt-col" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"order-text" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"order-text-desc" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"order-date" = { declines = "DuckDB select-list item of Unknown" }
+"inner-join" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"left-join" = { declines = "DuckDB select-list item of Unknown" }
+"comma-join" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"full-join" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"full-join-empty-right" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"full-join-aggregates" = { declines = "DuckDB sum of Unknown" }
+"full-join-twice" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"full-join-non-equi" = { declines = "DuckDB FULL JOIN without an = of the joined table and the tables to its left in its ON (Oracle runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"full-join-text-key" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"full-join-double-key" = { declines = "DuckDB comparison of Decimal and Double (DuckDB and Oracle convert differently)" }
+"full-join-using" = { declines = "DuckDB JOIN … USING" }
+"full-join-subquery-in-on" = { declines = "DuckDB FULL JOIN without an = of the joined table and the tables to its left in its ON (Oracle runs a FULL JOIN only on a merge- or hash-joinable condition)" }
+"group-by-two" = { declines = "DuckDB select-list item of Unknown" }
+"identifier-case" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"identifier-case-upper" = { declines = "DuckDB table outside the Oracle catalog" }
+"str-vs-int-literal" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"int-vs-str-literal" = { declines = "DuckDB comparison of Unknown and Text (DuckDB and Oracle convert differently)" }
+"date-vs-str-literal" = { declines = "DuckDB comparison of Unknown and Text (DuckDB and Oracle convert differently)" }
+"timestamp-vs-str-literal" = { declines = "DuckDB comparison of Unknown and Text (DuckDB and Oracle convert differently)" }
+"date-vs-int" = { declines = "DuckDB comparison of Unknown and Unknown (DuckDB and Oracle convert differently)" }
+"bigint-literal" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"boolean-column-as-condition" = { declines = "DuckDB condition that is not a predicate" }
+"literal-select-item" = { declines = "DuckDB literal or NULL as a select-list item" }
+"order-by-position" = { declines = "DuckDB ORDER BY position" }
+"group-by-all" = { declines = "DuckDB GROUP BY ALL" }
+"table-function" = { declines = "DuckDB function in FROM" }
+"regexp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"strftime" = { declines = "DuckDB function strftime (no verified Oracle mapping)" }
+"qualify" = { declines = "DuckDB SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"using-sample" = { declines = "DuckDB SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
+"list-value" = { declines = "DuckDB array_func expression (no verified Oracle mapping)" }
+"struct-value" = { declines = "DuckDB map_func expression (no verified Oracle mapping)" }
+"other-catalog" = { declines = "DuckDB table outside the Oracle catalog" }
+"insert" = { declines = "DuckDB insert statement (only SELECT)" }
+"sum-int-type" = { declines = "DuckDB sum of Unknown" }
+"sum-bigint" = { declines = "DuckDB sum of Unknown" }
+"sum-decimal" = { declines = "DuckDB sum of Decimal" }
+"sum-empty" = { declines = "DuckDB sum of Unknown" }
+"avg-int" = { declines = "DuckDB avg of Unknown" }
+"avg-decimal" = { declines = "DuckDB avg of Decimal" }
+"min-max-text" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"min-max-date" = { declines = "DuckDB select-list item of Unknown" }
+"cast-int-to-varchar" = { declines = "DuckDB CAST of Unknown to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-decimal-to-integer" = { declines = "DuckDB CAST of Decimal to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-double-to-integer" = { declines = "DuckDB CAST of Double to Int { length: None, integer_spelling: true } (conversions differ)" }
+"cast-decimal-to-varchar" = { declines = "DuckDB CAST of Decimal to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-double-to-varchar" = { declines = "DuckDB CAST of Double to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-date-to-varchar" = { declines = "DuckDB CAST of Unknown to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"cast-timestamp-to-varchar" = { declines = "DuckDB CAST of Unknown to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"concat" = { declines = "DuckDB concat expression (no verified Oracle mapping)" }
+"like" = { declines = "DuckDB LIKE of text (DuckDB and Oracle compare text differently)" }
+"ilike" = { declines = "DuckDB i_like expression (no verified Oracle mapping)" }
+"ilike-unicode" = { declines = "DuckDB i_like expression (no verified Oracle mapping)" }
+"ilike-unicode-accent" = { declines = "DuckDB i_like expression (no verified Oracle mapping)" }
+"lower" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper" = { declines = "DuckDB function Upper of [] (unverified)" }
+"length" = { declines = "DuckDB length expression (no verified Oracle mapping)" }
+"substring" = { declines = "DuckDB substring expression (no verified Oracle mapping)" }
+"trim" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"replace" = { declines = "DuckDB function replace (no verified Oracle mapping)" }
+"date-trunc-year" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"date-trunc-month-timestamp" = { declines = "DuckDB CAST of Unknown to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"year" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"date-diff-day" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"current-date" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"date-literal" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"coalesce" = { declines = "DuckDB coalesce of [Unknown, Int(Narrow)]" }
+"window-row-number" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
+"window-row-number-ties" = { declines = "DuckDB row_number() whose order is not total (ties numbered in any order)" }
+"window-row-number-grouped" = { declines = "DuckDB select-list item of Unknown" }
+"window-row-number-grouped-desc-nulls-first" = { declines = "DuckDB select-list item of Unknown" }
+"limit-double-key" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"window-count-partition-null" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-count-running-ties" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-count-default-frame-explicit" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-whole-frame" = { declines = "DuckDB sum of Unknown" }
+"window-sum-running" = { declines = "DuckDB PARTITION BY Unknown" }
+"window-avg" = { declines = "DuckDB PARTITION BY Unknown" }
+"window-min-max" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"window-min-max-temporal" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-max-decimal" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-rank" = { declines = "DuckDB PARTITION BY Unknown" }
+"window-current-user" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-over-grouped" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-in-with" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-empty" = { declines = "DuckDB window aggregate with the default frame (unverified on Oracle)" }
+"window-rows-frame" = { declines = "DuckDB window frame other than the default or the whole partition" }
+"window-rank-no-order" = { declines = "DuckDB rank() or dense_rank() without ORDER BY or with arguments" }
+"window-sum-decimal" = { declines = "DuckDB sum of Decimal" }
+"window-count-distinct" = { declines = "DuckDB count(DISTINCT …) OVER (…)" }
+"window-ntile" = { declines = "DuckDB window function other than count, sum, avg, min, max, row_number, rank and dense_rank" }
+"int-division" = { declines = "DuckDB arithmetic on Unknown and Int(Narrow)" }
+"int-division-by-zero" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on Oracle)" }
+"decimal-times-integer" = { declines = "DuckDB arithmetic on Decimal and Int(Narrow)" }
+"decimal-division" = { declines = "DuckDB / of Decimal" }
+"integer-arithmetic" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"concat-over-5000" = { declines = "DuckDB concat expression (no verified Oracle mapping)" }
+"replace-over-5000" = { declines = "DuckDB function replace (no verified Oracle mapping)" }
+"upper-lower-non-ascii" = { declines = "DuckDB function Upper of [] (unverified)" }
+"ilike-sharp-s" = { declines = "DuckDB i_like expression (no verified Oracle mapping)" }
+"ilike-umlaut" = { declines = "DuckDB i_like expression (no verified Oracle mapping)" }
+"length-substring-non-bmp" = { declines = "DuckDB length expression (no verified Oracle mapping)" }
+"like-underscore-non-bmp" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"like-percent" = { declines = "DuckDB LIKE of text (DuckDB and Oracle compare text differently)" }
+"nonascii-literal" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"date-vs-string-literal-cast" = { declines = "DuckDB comparison of Unknown and Text (DuckDB and Oracle convert differently)" }
+"date-trunc-output" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"date-trunc-where" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"cast-varchar-int-date" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"order-text-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"derived-join" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"derived-lateral" = { declines = "DuckDB column unknown to Oracle" }
+"derived-no-alias" = { declines = "DuckDB subquery in FROM without an alias" }
+"limit-ties-cut" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"limit-no-order" = { declines = "DuckDB LIMIT or OFFSET without an ORDER BY that orders every row" }
+"derived-order-limit" = { declines = "DuckDB select-list item of Unknown" }
+"with-limit-ties-cut" = { declines = "DuckDB select-list item of Unknown" }
+"in-subquery-order" = { declines = "DuckDB ORDER BY or LIMIT in an IN or EXISTS subquery" }
+"timestamp-literal-cast" = { declines = "DuckDB CAST of Text to Timestamp { precision: None, timezone: false } (conversions differ)" }
+"timestamp-literal-typed" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"timestamp-literal-as-date" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"like-backslash" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"text-group-by-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-distinct-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-partition-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-between-literals-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-gt-literal-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"str-between-column" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-rank-order" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-max-window" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"timestamp-cast-date" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"timestamp-cast-date-compare" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"timestamp-cast-date-diff" = { declines = "DuckDB CAST to DATE (Oracle's DATE holds a time of day)" }
+"boolean-order" = { declines = "DuckDB select-list item of Unknown" }
+"boolean-min-max" = { declines = "DuckDB min of Unknown" }
+"boolean-count-distinct" = { declines = "DuckDB count of Unknown" }
+"boolean-distinct-group" = { declines = "DuckDB select-list item of Unknown" }
+"boolean-compare-columns" = { declines = "DuckDB comparison of Unknown and Unknown (DuckDB and Oracle convert differently)" }
+"signed-zero-negate" = { declines = "DuckDB unary - of a DOUBLE (DuckDB negates 0.0 to -0.0, Oracle to 0.0)" }
+"signed-zero-min-max" = { declines = "DuckDB comparison of Double and Int(Narrow) (DuckDB and Oracle convert differently)" }
+"signed-zero-times-integer" = { declines = "DuckDB arithmetic on Double and Int(Narrow)" }
+"signed-zero-multiply" = { declines = "DuckDB * of a DOUBLE other than by a positive integer literal (a zero product may be -0.0 on DuckDB, 0.0 on Oracle)" }
+"signed-zero-times-negative" = { declines = "DuckDB arithmetic on Double and Int(Narrow)" }
+"signed-zero-divide" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on Oracle)" }
+"signed-zero-integer-by-literal" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"signed-zero-integer-divide" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on Oracle)" }
+"regexp-literal" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-literal-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-option-c" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-empty" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-empty-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-quotes-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-letter-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-anchor-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-anchor-newline" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-anchor-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-alternation-groups" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-class-bounds" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-class-plus" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-class-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-group-quantifiers" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-optional" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-open-bound" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-escaped-dot" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-kelvin-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-long-s-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-class-kelvin-long-s-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-upper-class-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-ascii-ks-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-dotted-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-dotless-i-lower" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-dotless-i-upper" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-dotless-i-word" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-sharp-s-i" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-not" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-case" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-integer-text" = { declines = "DuckDB CAST of Unknown to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"regexp-in-join" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-value" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-dot" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-dollar" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-negated-class" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-perl-class" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-unicode-class" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-backreference" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-lookahead" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-inline-option" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-non-ascii-pattern" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-column-pattern" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-other-option" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"regexp-date" = { declines = "DuckDB regexp_matches of Unknown" }
+"alias-order-by-shadows-column" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"alias-order-by-expression-shadow" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"alias-order-by-expression-no-column" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"alias-group-by-shadows-column" = { declines = "DuckDB GROUP BY name of a select-list alias (the source may read the alias first)" }
+"alias-group-by-alias" = { declines = "DuckDB GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"alias-group-by-aggregate" = { declines = "DuckDB GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"alias-having-shadows-column" = { declines = "DuckDB GROUP BY name of a select-list alias (the source may read the alias first)" }
+"alias-having-alias" = { declines = "DuckDB HAVING name of a select-list alias" }
+"alias-derived-limit" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"alias-derived-text-order" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"alias-distinct-order-by" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"alias-twice" = { declines = "DuckDB select-list alias used for more than one item" }
+"alias-window-order-by" = { declines = "DuckDB GROUP BY or ORDER BY alias of an aggregate or window function" }
+"regexp-two-unbounded" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"alias-order-by-parenthesised" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"alias-order-by-star" = { declines = "DuckDB select-list item of Unknown" }
+"inner-order-derived-where" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"inner-order-nested" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"inner-order-text" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"inner-order-aggregate-reader" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-join-reader" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-in" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-where-exists" = { declines = "DuckDB ORDER BY of a WITH query or derived table whose order the query reading it does not keep" }
+"inner-order-not-output" = { declines = "DuckDB ORDER BY of a WITH query or derived table on other than its output columns" }
+"upper-map" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-map" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-dotless-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-dotless-i-word" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-ligatures" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-compatibility" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-dotted-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-dotted-i" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-kelvin" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-dotless-i-long-s" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-sharp-s" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-compatibility" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-non-bmp" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-literal-parens" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-empty" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-trailing-space" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-null-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-literal" = { declines = "DuckDB function Lower of [] (unverified)" }
+"lower-non-ascii" = { declines = "DuckDB function Lower of [] (unverified)" }
+"upper-cast-integer" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-coalesce" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-case-subject" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-corpus-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in-join" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-constant" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-two-columns" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-non-ascii-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-inequality" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-like" = { declines = "DuckDB LIKE of text (DuckDB and Oracle compare text differently)" }
+"upper-in-subquery" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-in-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-group-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-order-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-date" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-timestamp" = { declines = "DuckDB function Upper of [] (unverified)" }
+"lower-literal-only" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"upper-cm-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-upper-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-left-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-having" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"upper-cm-case-order-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-case-group-by" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-aggregate" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-in-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-in-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-neq-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-not-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-reversed-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-upper-literal-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-join-on-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-left-join-on-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-having-row" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"upper-cm-case-order-by-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-case-group-by-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-aggregate-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-map-row" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-case-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-lower-of-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"upper-cm-mixed-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-text-eq" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-eq-non-ascii" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-eq-non-bmp" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-null" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-is-null" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-is-null-value" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-coalesce" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-coalesce-null" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-repeated" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-numbering" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-in" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-not-in-null" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-select" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-select-null" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-trim" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-case" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-case-operand" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-join-on" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-left-join-on" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-in-subquery" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-exists" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-int-arithmetic" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"param-int-near-overflow" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"param-bigint-near-overflow" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"param-int-divide" = { declines = "DuckDB / of integers (it divides them as DOUBLEs; Oracle has no such type a CAST writes)" }
+"param-int-double" = { declines = "DuckDB comparison of Double and Int(Narrow) (DuckDB and Oracle convert differently)" }
+"param-avg" = { declines = "DuckDB avg of Int(Narrow)" }
+"param-avg-null" = { declines = "DuckDB avg of Int(Narrow)" }
+"param-order-by-alias" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"param-cast-varchar" = { declines = "DuckDB CAST of Int(Narrow) to VarChar { length: None, parenthesized_length: false } (conversions differ)" }
+"param-window-partition" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"param-upper-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ss" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-k" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ff" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-st" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-sugar" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ss-capital" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-i-capital" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-istanbul" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-strasse" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-empty" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-null" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-row-table" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-reversed" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-neq" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-not" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-not-in" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-case" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-join-on" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-having" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-upper-corpus" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-both" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-kelvin" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-dotted-capital-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-dotless-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-kelvin-sign" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-ligature-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-question-mark" = { declines = "DuckDB ? parameter (DuckDB numbers it by its place in the text; use $n)" }
+"param-limit" = { declines = "DuckDB LIMIT other than an INTEGER literal" }
+"param-offset" = { declines = "DuckDB OFFSET other than an INTEGER literal" }
+"param-order-by" = { declines = "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read it as a position)" }
+"param-group-by" = { declines = "DuckDB parameter as a GROUP BY or ORDER BY item (DuckDB may read it as a position)" }
+"param-upper-bare" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-text-order" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-like" = { declines = "DuckDB LIKE pattern other than a literal without _ or \\" }
+"param-text-vs-int" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-bigint-vs-double" = { declines = "DuckDB comparison of Double and Int(Wide) (DuckDB and Oracle convert differently)" }
+"param-other-type" = { declines = "DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-hugeint" = { declines = "DuckDB parameter of a type other than VARCHAR, TINYINT, SMALLINT, INTEGER or BIGINT" }
+"param-untyped" = { declines = "DuckDB parameter without a type" }
+"param-upper-of-value-ligature-fi" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-long-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-dotted-capital-i" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-capital-sharp-s" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-fullwidth-a" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-of-value-ascii" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-text-5000-ascii" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-5000-surrogates" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-5000-compare" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-5001-ascii" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-text-5001-surrogates" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-full-join-on" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-regexp-subject-kelvin" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-regexp-subject-long-s" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-regexp-subject-null" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-hoisted-inner-order" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"param-upper-derived-ascii" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-upper-derived-ligature" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-upper-with-long-s" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"param-upper-vs-column" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-vs-lower-case-literal" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-upper-vs-bare-parameter" = { declines = "DuckDB function Upper of [] (unverified)" }
+"param-group-by-expression" = { declines = "DuckDB parameter in a GROUP BY item" }
+"param-group-by-alias" = { declines = "DuckDB GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
+"cast-bigint-to-integer-bounds" = { declines = "DuckDB literal outside INTEGER, 18 decimal digits or a DATE" }
+"cast-integer-to-smallint-bounds" = { declines = "DuckDB CAST of Unknown to SmallInt { length: None } (conversions differ)" }
+"cast-integer-to-tinyint-range" = { declines = "DuckDB computation on an integer Oracle holds fewer values of" }
+"text-int-cast-canonical" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-bigint-cast-canonical" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-smallint-cast-canonical" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-case" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-join" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-space" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-plus" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-leading-zero" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-decimal" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-minus-zero" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"text-int-cast-exponent" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"concat-text-and-integers" = { declines = "DuckDB function concat (no verified Oracle mapping)" }
+"concat-nested" = { declines = "DuckDB function concat (no verified Oracle mapping)" }
+"concat-all-null-columns" = { declines = "DuckDB function concat (no verified Oracle mapping)" }
+"comma-before-full-join" = { declines = "DuckDB FULL JOIN after a comma in FROM" }
+"comma-on-reads-earlier-group" = { declines = "DuckDB JOIN … ON reading a table before a comma in FROM" }
+"decimal-times-int-divide" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on Oracle)" }
+"int-divide-by-column" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on Oracle)" }
+"int-divide-by-negative-column" = { declines = "DuckDB / other than of an integer by a positive integer literal (a zero quotient may be -0.0 on DuckDB, 0.0 on Oracle)" }
+"decimal-output-round" = { declines = "DuckDB function round (no verified Oracle mapping)" }
+"decimal-output-round-fewer-digits" = { declines = "DuckDB function round (no verified Oracle mapping)" }
+"text-order-ascii" = { declines = "DuckDB text value (Oracle reads '' as NULL, DuckDB keeps it)" }
+"string-literal-item" = { declines = "DuckDB literal or NULL as a select-list item" }
+
+[target-error]
+
+[not-admitted]
+
+[skipped]
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-cast" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-divide" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-window" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-negate" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-subtract" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-add-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-multiply" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-sum" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-avg" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smallint-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smallint-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smallint-compare" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"real-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"real-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"real-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"real-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"real-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"real-cast-double" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"real-vs-literal" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"real-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smalldecimal-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smalldecimal-compare" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smalldecimal-divide" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smalldecimal-negate" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smalldecimal-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"varchar-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"varchar-compare" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"varchar-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"varchar-trim-like" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"varchar-cast" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"varchar-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"time-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"time-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"time-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"time-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"time-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"time-cast-varchar" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"time-vs-literal" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"seconddate-select" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"seconddate-order" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"seconddate-aggregates" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"seconddate-group-by" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"seconddate-cast-date" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"seconddate-date-compare" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"lower-ascii" = { reason = "table types is not seeded on oracle ([skip_tables])" }
+"lower-ascii-where" = { reason = "table types is not seeded on oracle ([skip_tables])" }

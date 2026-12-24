@@ -18,6 +18,10 @@ pub(crate) struct EngineProfile {
     pub display: &'static str,
     /// The polyglot dialect the engine's SQL is read and written through.
     pub base: DialectType,
+    /// Whether `base` only stands in for the engine (Impala reads as Hive, Netezza as
+    /// PostgreSQL, IRIS as generic SQL): polyglot's transpilation cannot claim to preserve
+    /// the engine's semantics, so the pair has no polyglot `Preserving` route either way.
+    pub stand_in: bool,
     /// The engine as a SqlRender target: its OHDSI write dialect and transforms. `None` for an
     /// engine that is not a SqlRender dialect (HANA).
     #[cfg(feature = "sqlrender")]

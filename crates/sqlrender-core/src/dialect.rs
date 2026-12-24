@@ -73,9 +73,10 @@ impl SourceDialect {
 
     /// The targets this source translates to: every supported dialect for OHDSI SQL;
     /// PostgreSQL, DuckDB and TrexDB for HANA, the targets whose HANA mappings are verified
-    /// against HANA (every other target is [`crate::TranslateError::Unsupported`]); HANA alone
-    /// for DuckDB. Read from the engine table: the source side's Compatible targets, else its
-    /// Preserving ones, else its Exact ones.
+    /// against HANA (every other target is [`crate::TranslateError::Unsupported`]); HANA,
+    /// PostgreSQL, SQL Server and Oracle for DuckDB (`Exact` only, with the target's catalog).
+    /// Read from the engine table: the source side's Compatible targets, else its Preserving
+    /// ones, else its Exact ones.
     pub fn targets(&self) -> &'static [TargetDialect] {
         use crate::ast::engines::{exact_targets, source_named, Targets};
         let (from, side) =
@@ -160,7 +161,15 @@ mod tests {
             TargetDialect::from_name("hana"),
             Err(TranslateError::UnknownDialect(_))
         ));
-        assert_eq!(SourceDialect::DuckDb.targets(), &[TargetDialect::Hana]);
+        assert_eq!(
+            SourceDialect::DuckDb.targets(),
+            &[
+                TargetDialect::Hana,
+                TargetDialect::PostgreSql,
+                TargetDialect::SqlServer,
+                TargetDialect::Oracle
+            ]
+        );
         for source in [SourceDialect::SqlServer, SourceDialect::Hana] {
             assert!(!source.targets().contains(&TargetDialect::Hana));
         }

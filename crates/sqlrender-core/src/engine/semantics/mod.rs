@@ -1,5 +1,6 @@
 //! What each engine's SQL means, as data: one [`EngineSemantics`] per engine whose facts the
-//! probes pin ([`DUCKDB`], [`HANA`]). A pair's `Exact` rules are derived from the two entries;
+//! probes pin ([`DUCKDB`], [`HANA`], [`POSTGRESQL`], [`SQLSERVER`], [`ORACLE`]). A pair's `Exact`
+//! rules are derived from the two entries;
 //! a fact no probe confirms is `Unverified`, and a construct that depends on it declines.
 //!
 //! Each entry's documentation names, for every fact, the probes (in
@@ -9,9 +10,15 @@
 
 mod duckdb;
 mod hana;
+mod oracle;
+mod postgresql;
+mod sqlserver;
 
 pub(crate) use duckdb::DUCKDB;
 pub(crate) use hana::HANA;
+pub(crate) use oracle::ORACLE;
+pub(crate) use postgresql::POSTGRESQL;
+pub(crate) use sqlserver::SQLSERVER;
 
 use super::types::NType;
 use super::Engine;
@@ -138,6 +145,9 @@ pub struct TextSemantics {
     pub like: LikeRules,
     /// How `upper` and `lower` map.
     pub case_map: CaseMap,
+    /// The collations a `COLLATE` names on the engine, each with how it orders texts (verified):
+    /// a target orders as a source does through one of them (`Rewrite::Collate`).
+    pub collations: &'static [(&'static str, TextOrder)],
     /// The longest text parameter the engine takes as written, in [`TextSemantics::unit`]s
     /// (`None`: no limit).
     pub max_param_units: Option<u32>,
@@ -147,6 +157,27 @@ pub struct TextSemantics {
     /// The longest result of `||` whose value is verified, in [`TextSemantics::unit`]s
     /// (`None`: not verified).
     pub concat_units: Option<u32>,
+    /// What a `CAST` to the common text types (`VARCHAR`, `VARCHAR(n)`, `TEXT`) gives on the
+    /// engine as the source.
+    pub cast: TextCast,
+    /// Whether the empty text `''` is `NULL` (Oracle: a text that would be empty, a column
+    /// value, a parameter or `''` itself, is `NULL`). Against an engine that keeps `''`, a
+    /// text that is `''` on one engine is `NULL` on the other.
+    pub empty_is_null: bool,
+}
+
+/// What a `CAST` to the common text types gives on an engine as the source: where it may cut
+/// or convert the text, the translation, which writes unbounded text, declines it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextCast {
+    /// The whole text, with or without a length (a length is ignored).
+    Whole,
+    /// The whole text without a length (`VARCHAR`, `TEXT`); `VARCHAR(n)` cuts it to `n`.
+    WholeWithoutLength,
+    /// Cut or converted either way (SQL Server: `VARCHAR` is `VARCHAR(30)`, in the code page).
+    Bounded,
+    /// Not verified.
+    Unverified,
 }
 
 /// How texts order.
@@ -220,6 +251,27 @@ pub struct NullOrder {
     pub asc_first: bool,
     /// Whether `NULL`s come first in a descending order.
     pub desc_first: bool,
+    /// Whether the engine reads `NULLS FIRST` and `NULLS LAST` on an order item: as a target,
+    /// where the engines' defaults differ, each item says where its `NULL`s go.
+    pub nulls_clause: bool,
+}
+
+impl NullOrder {
+    /// Whether `NULL`s come first, without `NULLS FIRST` or `NULLS LAST`, in a descending
+    /// (`desc`) or ascending order.
+    pub fn first(&self, desc: bool) -> bool {
+        if desc {
+            self.desc_first
+        } else {
+            self.asc_first
+        }
+    }
+
+    /// Whether `self` and `other` sort `NULL`s alike without `NULLS FIRST` or `NULLS LAST`, in
+    /// both directions.
+    pub fn same_defaults(&self, other: &NullOrder) -> bool {
+        self.asc_first == other.asc_first && self.desc_first == other.desc_first
+    }
 }
 
 /// How an engine's numbers compute.
@@ -235,14 +287,22 @@ pub struct Numeric {
     /// the operands' own type, raising an error where the result leaves it, on values that are
     /// ordinary for the type (`0 - 1` of an unsigned one); 0 where none is known to.
     pub narrow_arith_fails_bits: u8,
+    /// Whether the engine's integers (a literal, an integer parameter, `count`) are of fixed
+    /// widths that `+`, `-`, `*` and unary `-` can leave; false for Oracle, whose integers are
+    /// `NUMBER`s of 38 digits.
+    pub fixed_width_ints: bool,
     /// A float cast to an integer.
     pub float_to_int: FloatToInt,
-    /// The type of `sum` of integers.
+    /// The type of `sum` of integers of at most 32 bits.
     pub sum_int: NType,
+    /// The type of `sum` of wider integers (a `BIGINT`).
+    pub sum_bigint: NType,
     /// How `avg` of integers is computed.
     pub avg_int: AvgRule,
     /// A decimal converted to a float.
     pub decimal_to_float: Rounding,
+    /// `/` by zero.
+    pub div_by_zero: DivByZero,
     /// `CAST` of text to an integer.
     pub text_to_int: TextToInt,
     /// Whether `DOUBLE` is IEEE 754 binary64: every integer within ±2^53 converts to it
@@ -283,6 +343,17 @@ pub enum SignedZero {
     Preserved,
     /// Every zero is 0.0.
     Normalized,
+}
+
+/// `/` by zero (of integers or floats).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DivByZero {
+    /// `NULL`.
+    Null,
+    /// An error.
+    Error,
+    /// Not verified.
+    Unverified,
 }
 
 /// An integer result past its type.
@@ -329,6 +400,8 @@ pub enum Rounding {
     Correct,
     /// Not always the nearest value.
     NotCorrect,
+    /// Not verified.
+    Unverified,
 }
 
 /// Dates and times.
@@ -411,6 +484,10 @@ pub struct QueryRules {
     pub default_frame: Frame,
     /// Whether `min` and `max` take a boolean.
     pub min_max_bool: bool,
+    /// Whether a `FULL JOIN` runs whatever its `ON` condition; else only where the condition
+    /// joins by merging or hashing: an `=` of a column of the joined table with one of the
+    /// tables to its left among the top-level `AND` terms, or no column at all (a constant).
+    pub full_join_any_condition: bool,
     /// How `FROM a, b JOIN c ON …` groups its tables.
     pub comma_join: CommaJoin,
 }
@@ -680,7 +757,7 @@ mod tests {
 
     #[test]
     fn entries_are_consistent() {
-        for s in [&DUCKDB, &HANA] {
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
             let mut ids = HashSet::new();
             let mut names = HashSet::new();
             for f in s.functions {
@@ -706,7 +783,7 @@ mod tests {
             }
         );
         assert_eq!(DUCKDB.engine, Engine::DuckDb);
-        for s in [&DUCKDB, &HANA] {
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
             assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
             assert_eq!(
                 s.numeric.float_to_int,
@@ -716,7 +793,10 @@ mod tests {
             );
         }
         assert_eq!(HANA.engine, Engine::Hana);
-        for s in [&DUCKDB, &HANA] {
+        assert_eq!(POSTGRESQL.engine, Engine::PostgreSql);
+        assert_eq!(SQLSERVER.engine, Engine::SqlServer);
+        assert_eq!(ORACLE.engine, Engine::Oracle);
+        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
             for name in s.types {
                 assert!(
                     !matches!((s.column_type)(name), NType::Opaque(_)),
@@ -821,5 +901,206 @@ mod tests {
         );
         assert_eq!(t("TIMESTAMP"), NType::Timestamp { frac_digits: 6 });
         assert_eq!(t("TIMESTAMPTZ"), NType::Opaque("TIMESTAMPTZ".into()));
+    }
+
+    #[test]
+    fn postgresql_column_types() {
+        let t = POSTGRESQL.column_type;
+        let int = |bits| NType::Int { bits, signed: true };
+        assert_eq!(t("integer"), int(32));
+        assert_eq!(t("smallint"), int(16));
+        assert_eq!(t("bigint"), int(64));
+        assert_eq!(t("double precision"), NType::Float { bits: 64 });
+        assert_eq!(t("real"), NType::Float { bits: 32 });
+        assert_eq!(
+            t("numeric"),
+            NType::Decimal {
+                precision: None,
+                scale: None
+            }
+        );
+        assert_eq!(
+            t("NUMERIC(10, 2)"),
+            NType::Decimal {
+                precision: Some(10),
+                scale: Some(2)
+            }
+        );
+        let text = NType::Text {
+            max_units: None,
+            fixed: false,
+        };
+        assert_eq!(t("character varying"), text);
+        assert_eq!(t("VARCHAR(20)"), text);
+        assert_eq!(t("text"), text);
+        assert_eq!(
+            t("character"),
+            NType::Text {
+                max_units: Some(1),
+                fixed: true
+            }
+        );
+        assert_eq!(t("boolean"), NType::Bool);
+        assert_eq!(t("date"), NType::Date);
+        assert_eq!(t("time without time zone"), NType::Time);
+        assert_eq!(
+            t("timestamp without time zone"),
+            NType::Timestamp { frac_digits: 6 }
+        );
+        assert_eq!(t("TIMESTAMP(3)"), NType::Timestamp { frac_digits: 3 });
+        assert_eq!(
+            t("timestamp with time zone"),
+            NType::Opaque("TIMESTAMP WITH TIME ZONE".into())
+        );
+        let pg = POSTGRESQL.coerce;
+        let ts = NType::Timestamp { frac_digits: 6 };
+        assert_eq!(pg(&NType::Date, &ts), Some(ts));
+        assert_eq!(
+            pg(&int(32), &NType::Float { bits: 64 }),
+            Some(NType::Float { bits: 64 })
+        );
+        assert_eq!(pg(&NType::Float { bits: 32 }, &int(32)), None);
+        // `REAL` is in no table the probes seed on PostgreSQL: unverified.
+        let real = NType::Float { bits: 32 };
+        assert_eq!(pg(&real, &real), None);
+        assert_eq!(
+            pg(&NType::Float { bits: 64 }, &NType::Float { bits: 64 }),
+            Some(NType::Float { bits: 64 })
+        );
+        assert_eq!(pg(&text, &NType::Date), None);
+    }
+
+    #[test]
+    fn sqlserver_column_types() {
+        let t = SQLSERVER.column_type;
+        let int = |bits| NType::Int { bits, signed: true };
+        assert_eq!(t("int"), int(32));
+        assert_eq!(t("smallint"), int(16));
+        assert_eq!(t("bigint"), int(64));
+        assert_eq!(
+            t("tinyint"),
+            NType::Int {
+                bits: 8,
+                signed: false
+            }
+        );
+        assert_eq!(t("float"), NType::Float { bits: 64 });
+        assert_eq!(t("FLOAT(24)"), NType::Float { bits: 32 });
+        assert_eq!(t("real"), NType::Float { bits: 32 });
+        assert_eq!(
+            t("decimal(10,2)"),
+            NType::Decimal {
+                precision: Some(10),
+                scale: Some(2)
+            }
+        );
+        assert_eq!(
+            t("DECIMAL"),
+            NType::Decimal {
+                precision: Some(18),
+                scale: Some(0)
+            }
+        );
+        let text = NType::Text {
+            max_units: None,
+            fixed: false,
+        };
+        assert_eq!(t("nvarchar(50)"), text);
+        assert_eq!(t("nvarchar(max)"), text);
+        assert_eq!(
+            t("nchar(3)"),
+            NType::Text {
+                max_units: Some(3),
+                fixed: true
+            }
+        );
+        // No BOOLEAN: a BIT is a number from 0 to 1, never compared or computed.
+        assert_eq!(t("BIT"), NType::Opaque("BIT".into()));
+        assert_eq!(t("date"), NType::Date);
+        assert_eq!(t("datetime2(6)"), NType::Timestamp { frac_digits: 6 });
+        assert_eq!(t("datetime2"), NType::Timestamp { frac_digits: 7 });
+        assert_eq!(t("datetime"), NType::Opaque("DATETIME".into()));
+        let ms = SQLSERVER.coerce;
+        let ts = NType::Timestamp { frac_digits: 6 };
+        assert_eq!(ms(&NType::Date, &ts), Some(ts));
+        assert_eq!(
+            ms(&int(32), &NType::Float { bits: 64 }),
+            Some(NType::Float { bits: 64 })
+        );
+        assert_eq!(ms(&int(64), &NType::Float { bits: 64 }), None);
+        let real = NType::Float { bits: 32 };
+        assert_eq!(ms(&real, &real), None);
+        assert_eq!(ms(&text, &NType::Date), None);
+        assert_eq!(SQLSERVER.text.equality, TextEquality::CaseInsensitive);
+        assert_eq!(SQLSERVER.numeric.int_div, IntDivision::Truncating);
+        assert!(SQLSERVER.nulls.asc_first && !SQLSERVER.nulls.desc_first);
+        assert!(!SQLSERVER.nulls.nulls_clause);
+    }
+
+    #[test]
+    fn oracle_column_types() {
+        let t = ORACLE.column_type;
+        let decimal = |p: Option<u8>, s: Option<u8>| NType::Decimal {
+            precision: p,
+            scale: s,
+        };
+        // Every number but a binary float is a NUMBER, a decimal.
+        assert_eq!(t("NUMBER(9,0)"), decimal(Some(9), Some(0)));
+        assert_eq!(t("number(10, 2)"), decimal(Some(10), Some(2)));
+        assert_eq!(t("NUMBER(18)"), decimal(Some(18), Some(0)));
+        assert_eq!(t("NUMBER(*,0)"), decimal(None, Some(0)));
+        assert_eq!(t("NUMBER"), decimal(None, None));
+        assert_eq!(t("INTEGER"), decimal(Some(38), Some(0)));
+        assert_eq!(t("NUMBER(39,0)"), NType::Opaque("NUMBER(39,0)".into()));
+        assert_eq!(t("NUMBER(2,-3)"), NType::Opaque("NUMBER(2,-3)".into()));
+        assert_eq!(t("BINARY_DOUBLE"), NType::Float { bits: 64 });
+        assert_eq!(t("BINARY_FLOAT"), NType::Float { bits: 32 });
+        // FLOAT, DOUBLE PRECISION and REAL are decimal floats (FLOAT(126), FLOAT(63)).
+        for name in ["FLOAT", "FLOAT(53)", "DOUBLE PRECISION", "REAL"] {
+            assert_eq!(t(name), decimal(None, None), "{name}");
+        }
+        let text = NType::Text {
+            max_units: None,
+            fixed: false,
+        };
+        assert_eq!(t("VARCHAR2(50)"), text);
+        assert_eq!(t("varchar2(50 char)"), text);
+        assert_eq!(t("NVARCHAR2(10)"), text);
+        assert_eq!(
+            t("CHAR(3 BYTE)"),
+            NType::Text {
+                max_units: Some(3),
+                fixed: true
+            }
+        );
+        // DATE holds a time of day.
+        assert_eq!(t("DATE"), NType::Timestamp { frac_digits: 0 });
+        assert_eq!(t("TIMESTAMP(6)"), NType::Timestamp { frac_digits: 6 });
+        assert_eq!(t("TIMESTAMP"), NType::Timestamp { frac_digits: 6 });
+        assert_eq!(
+            t("TIMESTAMP(6) WITH TIME ZONE"),
+            NType::Opaque("TIMESTAMP(6) WITH TIME ZONE".into())
+        );
+        assert_eq!(t("BOOLEAN"), NType::Opaque("BOOLEAN".into()));
+        assert!(ORACLE.types.is_empty());
+        let ora = ORACLE.coerce;
+        let int = |bits| NType::Int { bits, signed: true };
+        assert_eq!(ora(&int(32), &int(64)), Some(int(64)));
+        assert_eq!(
+            ora(&decimal(Some(9), Some(0)), &int(32)),
+            Some(decimal(Some(10), Some(0)))
+        );
+        assert_eq!(
+            ora(&decimal(Some(9), Some(0)), &NType::Float { bits: 64 }),
+            None
+        );
+        let ts = NType::Timestamp { frac_digits: 6 };
+        assert_eq!(ora(&NType::Timestamp { frac_digits: 0 }, &ts), Some(ts));
+        assert_eq!(ora(&NType::Date, &NType::Date), None);
+        assert_eq!(ORACLE.numeric.int_div, IntDivision::ToDecimal);
+        assert!(!ORACLE.nulls.asc_first && ORACLE.nulls.desc_first);
+        assert!(ORACLE.nulls.nulls_clause);
+        assert_eq!(ORACLE.identifiers.unquoted, Fold::Upper);
+        assert_eq!(ORACLE.identifiers.quoted, Match::Exact);
     }
 }

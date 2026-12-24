@@ -254,7 +254,7 @@ pub fn translator(pair: &PairConfig) -> Result<(), String> {
 /// The options of the pair's translation: under trex's topology the target's columns through
 /// trex's scan, named by position (as trex calls it); natively, each engine's own tables, the
 /// source's types in the catalog, names as written, `source_schema` the source session's. The
-/// parameters are written `$n` for a DuckDB target, `?` otherwise.
+/// parameters are written `$n` for a DuckDB or PostgreSQL target, `?` otherwise.
 fn options<'a>(
     pair: &PairConfig,
     catalog: &'a TargetCatalog,
@@ -279,8 +279,9 @@ fn options<'a>(
             },
         },
         params,
-        // The DuckDB executor types each parameter by its `$n` (`exec_duckdb::typed_nulls`).
-        param_style: if pair.to == Engine::DuckDb {
+        // The DuckDB executor types each parameter by its `$n` (`exec_duckdb::typed_nulls`);
+        // PostgreSQL has `$n` only.
+        param_style: if matches!(pair.to, Engine::DuckDb | Engine::PostgreSql) {
             ParamStyle::Dollar
         } else {
             ParamStyle::Question
@@ -1161,10 +1162,12 @@ fn word(pair: &PairConfig, outcome: &Outcome) -> String {
     }
 }
 
-/// The report's detail of an outcome (a decline's construct is not shown, as before).
+/// The report's detail of an outcome: a decline's construct too, so that a run's log gives
+/// each `declines` of its expectation file.
 fn detail(outcome: &Outcome) -> &str {
     match outcome {
-        Outcome::Agrees | Outcome::Declines(_) => "",
+        Outcome::Agrees => "",
+        Outcome::Declines(s) => s,
         Outcome::TargetError(s) | Outcome::NotAdmitted(s) | Outcome::Fails(s) => s,
         Outcome::Skipped(s) => s,
     }

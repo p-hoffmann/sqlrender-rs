@@ -147,6 +147,17 @@ mod format {
         }
     }
 
+    /// The pair `from`>`to` in `Exact` mode, each engine reading its own tables.
+    fn native(from: Engine, to: Engine) -> PairConfig {
+        PairConfig {
+            from,
+            to,
+            mode: Mode::Exact,
+            topology: Topology::Native,
+            catalog_alias: None,
+        }
+    }
+
     #[test]
     fn pairs_hold_the_old_duckdb_to_hana_setup() {
         assert_eq!(
@@ -166,10 +177,24 @@ mod format {
                     topology: Topology::Native,
                     catalog_alias: None,
                 },
+                native(Engine::DuckDb, Engine::PostgreSql),
+                native(Engine::PostgreSql, Engine::DuckDb),
+                native(Engine::Hana, Engine::PostgreSql),
+                native(Engine::PostgreSql, Engine::Hana),
+                native(Engine::DuckDb, Engine::SqlServer),
+                native(Engine::SqlServer, Engine::DuckDb),
+                native(Engine::DuckDb, Engine::Oracle),
+                native(Engine::Oracle, Engine::DuckDb),
             ]
         );
         assert_eq!(pairs()[0].name(), "duckdb>hana");
         assert_eq!(pairs()[1].name(), "hana>duckdb");
+        assert_eq!(pairs()[2].name(), "duckdb>postgresql");
+        assert_eq!(pairs()[5].name(), "postgresql>hana");
+        assert_eq!(pairs()[6].name(), "duckdb>sqlserver");
+        assert_eq!(pairs()[7].name(), "sqlserver>duckdb");
+        assert_eq!(pairs()[8].name(), "duckdb>oracle");
+        assert_eq!(pairs()[9].name(), "oracle>duckdb");
     }
 
     #[test]
@@ -363,6 +388,25 @@ mod seeds {
         ex.query(&sql, &[])
     }
 
+    /// `rows` with each empty text as `NULL`, as Oracle stores it.
+    fn empty_as_null(rows: &Rows) -> Rows {
+        Rows {
+            columns: rows.columns.clone(),
+            rows: rows
+                .rows
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|c| match c {
+                            Cell::Text(t) if t.is_empty() => Cell::Null,
+                            c => c.clone(),
+                        })
+                        .collect()
+                })
+                .collect(),
+        }
+    }
+
     /// Rows as trex's hana scan delivers them, by each column's type ([`trex_value`]).
     fn trex_rows(rows: &Rows) -> Rows {
         let types: Vec<&str> = rows.columns.iter().map(|(_, t)| t.as_str()).collect();
@@ -538,6 +582,10 @@ mod seeds {
                         let (own, viewed) = &references[t.as_str()];
                         let result = read_table(ex.as_mut(), t).and_then(|rows| match topology {
                             Topology::TrexHanaScan => same_rows(viewed, &trex_rows(&rows)),
+                            // Oracle stores the empty text as NULL (`empty_is_null`).
+                            Topology::Native if engine == Engine::Oracle => {
+                                same_rows(&empty_as_null(own), &rows)
+                            }
                             Topology::Native => same_rows(own, &rows),
                         });
                         if let Err(e) = result {
@@ -626,6 +674,167 @@ mod cells {
             hana_timestamp("2020-01-01T10:30:00"),
             "2020-01-01 10:30:00.000000"
         );
+    }
+
+    /// The SQL Server executor's forms, without a server: each `?` outside literals, quoted
+    /// names and comments bound as `@Pk`; a decimal with its scale's digits; a `DATETIME2` with
+    /// its seventh digit where it is not zero; a `DATE` from SQL Server's epoch.
+    #[test]
+    fn sqlserver_forms() {
+        use super::common::probe::exec_mssql::{
+            decimal_text, hundred_nanos, mssql_cell, numbered, timestamp_text,
+        };
+        use tiberius::time::Date;
+        use tiberius::ColumnData;
+        assert_eq!(
+            numbered("SELECT ?, '?', [a?], \"b?\" -- ?\n, ? /* ? */ FROM t WHERE x = 'it''s ?'"),
+            "SELECT @P1, '?', [a?], \"b?\" -- ?\n, @P2 /* ? */ FROM t WHERE x = 'it''s ?'"
+        );
+        assert_eq!(decimal_text(12345, 2), "123.45");
+        assert_eq!(decimal_text(-5, 3), "-0.005");
+        assert_eq!(decimal_text(7, 0), "7");
+        assert_eq!(hundred_nanos(5, 6), Some(50));
+        assert_eq!(timestamp_text(1, 10_000_001), "1970-01-02 00:00:01.0000001");
+        assert_eq!(timestamp_text(0, 5_000_000), "1970-01-01 00:00:00.500000");
+        // 2020-02-14: 737_468 days after 0001-01-01.
+        assert_eq!(
+            mssql_cell(&ColumnData::Date(Some(Date::new(737_468)))),
+            Cell::Date(s("2020-02-14"))
+        );
+        assert_eq!(mssql_cell(&ColumnData::I32(None)), Cell::Null);
+        assert_eq!(mssql_cell(&ColumnData::Bit(Some(true))), Cell::Bool(true));
+    }
+
+    /// The Oracle executor's forms, without a server: each `?`, `:n` or `$n` outside literals,
+    /// quoted names and comments bound as `:k` in order (a repeated parameter bound again); a
+    /// `DATE` as the timestamp it is; a `NUMBER` with its digits; the names a seed creates.
+    #[test]
+    fn oracle_forms() {
+        use super::common::probe::exec_oracle::{
+            catalog_type, created_table, exact_floats, markers, ora_message, oracle_cell,
+            oracle_config, spelled,
+        };
+        use oracle_rs::types::{OracleDate, OracleNumber};
+        use oracle_rs::{OracleType, Value};
+        assert_eq!(
+            markers(
+                "SELECT ?, '?', \"b?\" -- ?\n, ? /* ? */ FROM t WHERE x = 'it''s ?'",
+                2
+            ),
+            Ok((
+                s("SELECT :1, '?', \"b?\" -- ?\n, :2 /* ? */ FROM t WHERE x = 'it''s ?'"),
+                vec![0, 1]
+            ))
+        );
+        assert_eq!(
+            markers("SELECT :2, $1, :2 FROM t", 2),
+            Ok((s("SELECT :1, :2, :3 FROM t"), vec![1, 0, 1]))
+        );
+        assert!(markers("SELECT ?, :1 FROM t", 1).is_err());
+        assert!(markers("SELECT :3 FROM t", 2).is_err());
+        assert!(markers("SELECT ?, ? FROM t", 1).is_err());
+        let date = Value::Date(OracleDate {
+            year: 2020,
+            month: 2,
+            day: 14,
+            hour: 0,
+            minute: 0,
+            second: 0,
+        });
+        assert_eq!(
+            oracle_cell(&date, OracleType::Date),
+            Cell::Timestamp(s("2020-02-14 00:00:00.000000"))
+        );
+        // oracle-rs's query path: a NUMBER as its decimal text.
+        let n = |v: &str| oracle_cell(&Value::String(s(v)), OracleType::Number);
+        assert_eq!(n("7"), Cell::Exact(s("7")));
+        assert_eq!(n("-0.25"), Cell::Exact(s("-0.25")));
+        assert!(matches!(n(""), Cell::Other(_)));
+        assert_eq!(
+            oracle_cell(&Value::String(s("7")), OracleType::Varchar),
+            Cell::Text(s("7"))
+        );
+        assert_eq!(
+            oracle_cell(&Value::Integer(7), OracleType::Number),
+            Cell::Exact(s("7"))
+        );
+        assert_eq!(
+            oracle_cell(&Value::Number(OracleNumber::new("1.5")), OracleType::Number),
+            Cell::Exact(s("1.5"))
+        );
+        // A BINARY_DOUBLE as UTL_RAW.CAST_FROM_BINARY_DOUBLE's big-endian bits.
+        let bits = |x: f64| Value::Bytes(x.to_be_bytes().to_vec());
+        assert_eq!(
+            oracle_cell(&bits(0.1), OracleType::BinaryDouble),
+            Cell::Approx(s("0.1"))
+        );
+        assert_eq!(
+            oracle_cell(&bits(-0.0), OracleType::BinaryDouble),
+            Cell::Approx(s("-0.0"))
+        );
+        assert!(matches!(
+            oracle_cell(&Value::String(s("?")), OracleType::BinaryDouble),
+            Cell::Other(_)
+        ));
+        assert_eq!(
+            oracle_cell(
+                &Value::Bytes(2.5f32.to_be_bytes().to_vec()),
+                OracleType::BinaryFloat
+            ),
+            Cell::Approx(s("2.5"))
+        );
+        assert_eq!(
+            oracle_cell(&Value::String(s("\u{1}")), OracleType::Boolean),
+            Cell::Bool(true)
+        );
+        assert_eq!(oracle_cell(&Value::Null, OracleType::Number), Cell::Null);
+        assert_eq!(
+            exact_floats(
+                "SELECT id, f FROM t ORDER BY f",
+                &[OracleType::Number, OracleType::BinaryDouble]
+            ),
+            Some(s(
+                "WITH Q_ (C1, C2) AS (SELECT id, f FROM t ORDER BY f) SELECT C1, \
+                 UTL_RAW.CAST_FROM_BINARY_DOUBLE(C2) FROM (SELECT ROWNUM AS RN_, Q_.* FROM Q_) \
+                 ORDER BY RN_"
+            ))
+        );
+        assert_eq!(
+            exact_floats("SELECT id FROM t", &[OracleType::Number]),
+            None
+        );
+        assert_eq!(
+            ora_message("ORA-00904: \"B\".\"V\": invalid identifier\n").as_deref(),
+            Some("[ORA-00904] \"B\".\"V\": invalid identifier")
+        );
+        assert_eq!(ora_message("no error"), None);
+        assert_eq!(
+            catalog_type("NUMBER", Some(10), Some(0), None),
+            "NUMBER(10,0)"
+        );
+        assert_eq!(catalog_type("NUMBER", None, Some(0), None), "NUMBER(*,0)");
+        assert_eq!(catalog_type("NUMBER", None, None, None), "NUMBER");
+        assert_eq!(
+            catalog_type("VARCHAR2", None, None, Some(50)),
+            "VARCHAR2(50)"
+        );
+        assert_eq!(
+            catalog_type("TIMESTAMP(6)", None, Some(6), None),
+            "TIMESTAMP(6)"
+        );
+        assert_eq!(
+            created_table("CREATE TABLE nums (id NUMBER(10))"),
+            Some(s("NUMS"))
+        );
+        assert_eq!(
+            created_table("CREATE TABLE \"Mixed\" (\"Id\" NUMBER(10))"),
+            Some(s("Mixed"))
+        );
+        assert_eq!(created_table("INSERT INTO nums VALUES (1)"), None);
+        assert_eq!(spelled("probe"), "PROBE");
+        assert_eq!(spelled("Mixed"), "Mixed");
+        assert!(oracle_config("oracle://probe:pw@localhost:1521/FREEPDB1").is_some());
+        assert!(oracle_config("postgres://a:b@c:1/d").is_none());
     }
 
     fn s(v: &str) -> String {
@@ -847,15 +1056,17 @@ mod matrix {
         expectations, pairs, parse_expectations, parse_probe, probes, Probe, Topology,
     };
     use super::common::probe::runner::{
-        gate, gate_as, report, report_as, report_text, run_pair, selected_pairs, Outcome,
+        gate, gate_as, offline_catalog, report, report_as, report_text, run_pair, selected_pairs,
+        Outcome,
     };
     use super::common::probe::{connect, seed_for, Bound, Executor, Rows, Table};
     use serde_json::json;
     use sqlrender_core::engine::Engine;
 
-    /// Every pair whose source is DuckDB, translation only: each probe is translated against
-    /// the catalog derived from DuckDB's seed, and DuckDB runs every translated one (it returns
-    /// its rows, as many columns as the translation). No target engine.
+    /// Every pair whose source is DuckDB and whose target's catalog derives from DuckDB's seed
+    /// ([`offline_catalog`]), translation only: each probe is translated against that catalog,
+    /// and DuckDB runs every translated one (it returns its rows, as many columns as the
+    /// translation). No target engine.
     #[test]
     fn probe_matrix_offline() {
         let probes = probes();
@@ -866,6 +1077,10 @@ mod matrix {
                     "skipped pair {} (translation only): its source is not DuckDB",
                     pair.name()
                 );
+                continue;
+            }
+            if let Err(e) = offline_catalog(&pair, Vec::new()) {
+                println!("skipped pair {} (translation only): {e}", pair.name());
                 continue;
             }
             let mut duck = connect(Engine::DuckDb).expect("DuckDB always connects");

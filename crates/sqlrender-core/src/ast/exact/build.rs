@@ -2,7 +2,8 @@ use super::scope::Col;
 use super::Result;
 use crate::engine::types::{NType, Operand, Typed};
 use polyglot_sql::expressions::{
-    AggFunc, Cast, Column, CountFunc, DataType, Identifier, Literal, Null, Paren, UnaryFunc,
+    AggFunc, Cast, CollationExpr, Column, CountFunc, DataType, Identifier, Literal, Null, Paren,
+    UnaryFunc,
 };
 use polyglot_sql::Expression;
 
@@ -31,6 +32,16 @@ pub(super) fn double_type() -> DataType {
         precision: None,
         scale: None,
     }
+}
+
+/// `this COLLATE "name"`.
+pub(super) fn collated(this: Expression, name: &str) -> Expression {
+    Expression::Collation(Box::new(CollationExpr {
+        this,
+        collation: name.to_string(),
+        quoted: false,
+        double_quoted: true,
+    }))
 }
 
 pub(super) fn cast(this: Expression, to: DataType) -> Expression {
