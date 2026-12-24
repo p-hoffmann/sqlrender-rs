@@ -148,7 +148,8 @@ pub fn spark_handle_insert<S: AsRef<str>>(
 /// [`neutral_type`]. The result is the statements followed by five elements:
 /// `binds=<comma list>`, `columns=<n or empty>`, `terminated=<true|false>`, `mode=<name>` (the
 /// mode that ran: `preserving` where `exact` had no catalog rows) and `admits=<rules>`, what
-/// the parameters' values must be for an `exact` translation to hold ([`admits_element`]).
+/// the parameters' values must be for an `exact` translation to hold (one `used:ascii:max`
+/// rule per parameter type).
 ///
 /// `exact` takes the parameter types as [`Options::params`] and resolves a one-part table name
 /// in the catalog's schema when it has one. It reads the catalog through
