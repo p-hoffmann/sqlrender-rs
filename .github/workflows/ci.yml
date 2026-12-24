@@ -56,6 +56,31 @@ jobs:
       - run: cargo clippy --locked -p sqlrender-core --no-default-features --features duckdb-to-hana -- -D warnings
       - run: cargo test --locked -p sqlrender-core --no-default-features --features duckdb-to-hana --lib --test duckdb_to_hana
 
+  # sqlrender-core with some engines only (the `engine-*` features) and Exact mode, without
+  # SqlRender's translation: each set builds without warnings and its unit tests pass.
+  engine-features:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - engine-duckdb,engine-postgresql,exact
+          - engine-hana,engine-duckdb,exact
+          - duckdb-to-hana
+    env:
+      F: ${{ matrix.features }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.93.0
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.features }}
+      - run: cargo clippy --locked -p sqlrender-core --no-default-features --features "$F" -- -D warnings
+      - run: cargo test --locked -p sqlrender-core --no-default-features --features "$F" --lib
+
   # The stack tests in release too: frames and inlining differ from debug, and only the Java
   # tests would otherwise see a release build.
   deep-nesting-release:

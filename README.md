@@ -103,11 +103,13 @@ carries fixes not yet released upstream.
 
 ## HANA input
 
-`translate_from(sql, source, target, &opts)` reads `source`, a `SourceDialect` name:
-`"sql server"` is OHDSI SQL, exactly as `translate` reads it; `"hana"` is SAP HANA SQL as
-Data2Evidence writes it, parsed by polyglot's HANA dialect and written for the target without
-SqlRender's rules. `SourceDialect::Hana.targets()` lists the targets HANA is read for:
-`postgresql`, `duckdb` and `trexdb`, whose mappings are checked against HANA Express. Every other
+`translate_from(sql, source, target, &opts)` reads `source`, the name of an engine with a source
+side (`"sql server"`, `"hana"`, `"duckdb"`, `"postgresql"` or `"oracle"`): `"sql server"` is
+OHDSI SQL, exactly as `translate` reads it; `"hana"` is SAP HANA SQL as Data2Evidence writes it,
+parsed by polyglot's HANA dialect and written for the target without SqlRender's rules; the
+others translate in `Exact` mode only (`translate_between`, with the target's catalog). HANA is
+read for `postgresql`, `duckdb` and `trexdb` (where `capabilities(Engine::Hana, t).preserving`
+is `Support::Verified`), whose mappings are checked against HANA Express. Every other
 target, and every HANA construct without a verified mapping (also `MERGE` and `UPDATE … FROM`),
 is `TranslateError::Unsupported { construct, target }`, never passed through.
 `transpile(sql, "hana", write)` reads HANA the same way; HANA as `write` is unsupported.
@@ -137,6 +139,11 @@ A consumer that needs only this can build without the OHDSI translation and its 
 ```toml
 sqlrender-core = { git = "https://github.com/p-hoffmann/sqlrender-rs", default-features = false, features = ["duckdb-to-hana"] }
 ```
+
+`duckdb-to-hana` is `engine-duckdb`, `engine-hana` and `exact`. Each engine has a feature
+(`engine-duckdb`, `engine-hana`, `engine-postgresql`, `engine-tsql`, `engine-oracle`) that builds
+its polyglot dialect, its semantics and its `Exact` pairs with the other engines built; `exact`
+builds `Exact` mode, and `sqlrender` turns every engine on.
 
 ## WebAssembly
 

@@ -185,6 +185,116 @@ translate <- function(sql,
 }
 
 #' @title
+#' Translates SQL from any engine to any other
+#'
+#' @description
+#' \code{translateBetween} translates SQL from one database engine to another in one of three
+#' modes. It is new API: unlike \code{\link{translate}} it is not part of SqlRender.
+#'
+#' @details
+#' The modes are \code{"compatible"} (SqlRender's output, byte for byte: OHDSI SQL, so \code{from}
+#' is \code{"sql server"}), \code{"preserving"} (the verified mappings of the source engine, or
+#' polyglot's transpilation) and \code{"exact"} (results proven identical on both engines, for
+#' the pairs the probes prove: HANA to DuckDB and PostgreSQL, PostgreSQL to DuckDB and HANA,
+#' DuckDB to PostgreSQL, SQL Server and Oracle, SQL Server and Oracle to DuckDB; it needs
+#' \code{catalog}, the target's tables, each engine reading its own tables of the same names).
+#' Errors never contain parameter values.
+#'
+#' @param sql          The SQL to be translated
+#' @param from         The source engine, for example "sql server", "duckdb" or "hana"
+#' @param to           The target engine
+#' @param mode         "compatible", "preserving" (the default) or "exact"
+#' @param catalog      The target's catalog for mode "exact": a data frame with the character
+#'                     columns \code{schema}, \code{table}, \code{column} and \code{type} (the
+#'                     target's type name) and optionally \code{source_type} (a neutral type name),
+#'                     or NULL
+#' @param paramTypes   The neutral type of each positional parameter ("int32", "text",
+#'                     "decimal(10,2)", ...), or NULL
+#' @param paramStyle   How parameters are written in the output: "question" (\code{?}) or
+#'                     "dollar" (\code{$n}), or NULL: "question", and in mode "exact" the style
+#'                     the target reads
+#'
+#' @return
+#' The translated SQL as a character string, with the attributes \code{sqlDialect} (the target),
+#' \code{binds} (for each parameter marker of the output, the index, from 0, of the input parameter
+#' it binds; mode "exact" only), \code{columns} (the number of result columns, or NA),
+#' \code{mode} (the mode that ran: "preserving" where mode "exact" had no catalog) and
+#' \code{admits}, what each parameter's value must be for an "exact" translation to hold: a data
+#' frame with one row per \code{paramTypes} entry, in order, and the columns \code{used} (the
+#' statement binds it), \code{ascii} (a text value must be ASCII) and \code{maxTextUnits} (the
+#' longest text value in UTF-16 code units, or NA). A used parameter's value must also be NA or of
+#' its type; where a value is not admitted, run the statement on the source engine.
+#'
+#' @examples
+#' translateBetween("USE my_schema;", from = "sql server", to = "oracle", mode = "compatible")
+#' @export
+translateBetween <- function(sql,
+                             from,
+                             to,
+                             mode = "preserving",
+                             catalog = NULL,
+                             paramTypes = NULL,
+                             paramStyle = NULL) {
+  errorMessages <- checkmate::makeAssertCollection()
+  checkmate::assertCharacter(sql, len = 1, add = errorMessages)
+  checkmate::assertCharacter(from, len = 1, add = errorMessages)
+  checkmate::assertCharacter(to, len = 1, add = errorMessages)
+  checkmate::assertChoice(mode, c("compatible", "preserving", "exact"), add = errorMessages)
+  checkmate::assertDataFrame(catalog, null.ok = TRUE, add = errorMessages)
+  checkmate::assertCharacter(paramTypes, null.ok = TRUE, any.missing = FALSE, add = errorMessages)
+  checkmate::assertChoice(paramStyle, c("question", "dollar"), null.ok = TRUE, add = errorMessages)
+  checkmate::reportAssertions(collection = errorMessages)
+
+  rows <- character(0)
+  if (!is.null(catalog) && nrow(catalog) > 0) {
+    required <- c("schema", "table", "column", "type")
+    if (!all(required %in% names(catalog))) {
+      abort("catalog must have the columns schema, table, column and type")
+    }
+    fields <- lapply(c(required, intersect("source_type", names(catalog))), function(name) {
+      value <- .utf8(catalog[[name]])
+      if (anyNA(value) || any(grepl("[\t\n]", value))) {
+        abort(paste0("catalog column '", name, "' must not contain NA, tabs or line breaks"))
+      }
+      value
+    })
+    rows <- do.call(paste, c(fields, sep = "\t"))
+  }
+  paramTypes <- if (is.null(paramTypes)) character(0) else .utf8(paramTypes)
+  # Blank: the core's default, the target's own style in mode "exact".
+  paramStyle <- if (is.null(paramStyle)) "" else paramStyle
+
+  out <- .unwrap(rs_translate_between(
+    .utf8(sql), .utf8(from), .utf8(to), mode, rows, paramTypes, paramStyle
+  ))
+  n <- length(out) - 5
+  trailer <- function(element, prefix) {
+    substring(element, nchar(prefix) + 1)
+  }
+  binds <- trailer(out[n + 1], "binds=")
+  columns <- trailer(out[n + 2], "columns=")
+  result <- paste(out[seq_len(n)], collapse = ";\n")
+  if (trailer(out[n + 3], "terminated=") == "true") {
+    result <- paste0(result, ";")
+  }
+  rules <- trailer(out[n + 5], "admits=")
+  rules <- if (nzchar(rules)) strsplit(strsplit(rules, ",")[[1]], ":") else list()
+  field <- function(i) vapply(rules, function(r) if (length(r) >= i) r[[i]] else "", "")
+  maxUnits <- field(3)
+  attr(result, "sqlDialect") <- to
+  attr(result, "binds") <- if (nzchar(binds)) as.integer(strsplit(binds, ",")[[1]]) else integer(0)
+  attr(result, "columns") <- if (nzchar(columns)) as.integer(columns) else NA_integer_
+  attr(result, "mode") <- trailer(out[n + 4], "mode=")
+  attr(result, "admits") <- data.frame(
+    used = field(1) == "true",
+    ascii = field(2) == "true",
+    maxTextUnits = ifelse(nzchar(maxUnits), suppressWarnings(as.integer(maxUnits)), NA_integer_),
+    stringsAsFactors = FALSE
+  )
+  result
+}
+
+#' @title
 #' Deprecated: Translates SQL from one dialect to another
 #'
 #' @description

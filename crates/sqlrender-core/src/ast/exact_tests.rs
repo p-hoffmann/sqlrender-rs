@@ -1,8 +1,10 @@
 //! Tests of the Exact walker (`ast::exact`) against pair rules. Outside the walker's
 //! directory: they name the engines, which the walker never does (`tests/structure.rs`).
 //! The probes' decline messages are pinned by the probe snapshot
-//! (`fixtures/duckdb_to_hana/snapshot.txt`) and the probe runner's expectations.
+//! (`fixtures/duckdb_to_hana/snapshot.txt`) and the probe runner's expectations. Each test
+//! runs where the engines it names are built (their `engine-*` features).
 
+#[cfg(all(feature = "engine-duckdb", feature = "engine-hana"))]
 mod pair_rules {
     use super::super::build::{both, int, FLOAT64};
     use super::super::expr::{average, quotient, Average};
@@ -74,6 +76,57 @@ mod pair_rules {
         assert_eq!(average(&of(Engine::DuckDb, Engine::Hana), &tinyint()), None);
     }
 
+    /// The walker keeps a regular expression match as the source writes it, which only a pair
+    /// polyglot spells (`ExactTo::regex`) may: every proven pair whose rules agree on a
+    /// portable pattern has the flag (so a pair given a flavour that agrees cannot reach a
+    /// target that reads the call otherwise), and the pairs that have it are the ones
+    /// polyglot's `normalize_pair` rewrites.
+    #[test]
+    fn regex_pairs_follow_the_table() {
+        use crate::ast::engines;
+        let mut spelled = Vec::new();
+        for from in [
+            Engine::DuckDb,
+            Engine::PostgreSql,
+            Engine::SqlServer,
+            Engine::Oracle,
+            Engine::Hana,
+        ] {
+            let Some(side) = engines::source_side(from) else {
+                continue;
+            };
+            for exact in side.exact_to {
+                let view = if exact.view == views::NATIVE.name {
+                    &views::NATIVE
+                } else {
+                    &views::TREX_HANA_SCAN
+                };
+                let Some(rules) = pair(from, exact.to, view) else {
+                    continue;
+                };
+                let agrees = [false, true]
+                    .into_iter()
+                    .any(|ci| rules.regex("diab", ci).agrees());
+                assert!(
+                    !agrees || exact.regex,
+                    "{from:?} to {:?}: the rules agree on a pattern, but the pair has no spelling",
+                    exact.to
+                );
+                if exact.regex {
+                    spelled.push((from, exact.to));
+                }
+            }
+        }
+        assert_eq!(
+            spelled,
+            [
+                (Engine::DuckDb, Engine::Hana),
+                (Engine::Hana, Engine::DuckDb),
+                (Engine::Hana, Engine::TrexDb),
+            ]
+        );
+    }
+
     /// The checked constructs follow the facts: DuckDB → HANA checks on HANA (`\z`,
     /// `LIKE_REGEXPR`, a cast of `'x…'` that fails); HANA → DuckDB has no such failure on
     /// record for DuckDB, so none is checked there.
@@ -87,7 +140,7 @@ mod pair_rules {
         };
         let duckdb_hana = of(Engine::DuckDb, Engine::Hana);
         let check = duckdb_hana.text_check().expect("HANA checks text");
-        assert_eq!((check.regex, check.end), ("LIKE_REGEXPR", "\\z"));
+        assert_eq!(check.end, "\\z");
         assert_eq!(
             duckdb_hana.checked_text_to_int(&text(), &int(32)),
             Some(check)
@@ -114,19 +167,27 @@ mod pair_rules {
         assert_eq!(hana_duckdb.checked_concat(), None);
         assert_eq!(hana_duckdb.checked_division(), None);
         assert!(!hana_duckdb.comma_groups_joins());
+        // Read natively, a target error is the caller's error: nothing is checked.
         let native = pair(Engine::DuckDb, Engine::Hana, &views::NATIVE).expect("semantics");
         assert!(!native.caller_casts_output());
+        assert_eq!(native.text_check(), None);
+        assert_eq!(native.checked_text_to_int(&text(), &int(32)), None);
+        assert_eq!(native.checked_text_order(&text()), None);
+        assert_eq!(native.checked_lower(), None);
+        assert_eq!(native.checked_concat(), None);
+        assert_eq!(native.checked_division(), None);
     }
 }
 
 /// The gaps HANA → DuckDB found in the walker and its stages (each test named after its gap),
 /// run on the walker directly with a plan of the pair, the target's catalog holding the
-/// source's types.
+/// source's types. Every gap names DuckDB.
+#[cfg(feature = "engine-duckdb")]
 mod gaps {
     use crate::ast::engines;
     use crate::ast::pipeline::{Plan, Stages};
     use crate::engine::{
-        Catalog, Column, Engine, Mode, NType, NameScope, Options, ParamStyle, Table, Translated,
+        Catalog, Column, Engine, Mode, NType, NameScope, Options, ParamStyle, Table,
     };
     use crate::error::TranslateError;
 
@@ -209,6 +270,7 @@ mod gaps {
     }
 
     /// The Exact plan of HANA → DuckDB.
+    #[cfg(feature = "engine-hana")]
     fn plan() -> Plan {
         plan_of(Engine::Hana, Engine::DuckDb)
     }
@@ -242,15 +304,18 @@ mod gaps {
         }
     }
 
+    #[cfg(feature = "engine-hana")]
     const BY_YEAR: &str =
         r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" > ? ORDER BY "PERSON_ID""#;
 
-    fn walked(sql: &str, style: ParamStyle) -> Result<Translated, TranslateError> {
+    #[cfg(feature = "engine-hana")]
+    fn walked(sql: &str, style: ParamStyle) -> Result<crate::engine::Translated, TranslateError> {
         super::super::translate(sql, &plan(), &options(style))
     }
 
     /// HANA numbers its `?` in the order they appear: each is protected as `$n` before the
     /// reader, and bound to its parameter.
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_question_parameters() {
         let t = walked(BY_YEAR, ParamStyle::Question).unwrap_or_else(|e| panic!("{e:?}"));
@@ -259,6 +324,7 @@ mod gaps {
     }
 
     /// A target that reads `$n` gets each parameter written `$k`, numbered in order.
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_dollar_output() {
         let t = walked(BY_YEAR, ParamStyle::Dollar).unwrap_or_else(|e| panic!("{e:?}"));
@@ -270,6 +336,7 @@ mod gaps {
     /// The source's own type of a column (the catalog's `source_type`) is the one the rules
     /// read: text compared with an integer declines, though the target's column is an integer
     /// (the column is not selected: returned, it declines first as a select-list item).
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_catalog_source_types() {
         let compared = walked(
@@ -285,6 +352,7 @@ mod gaps {
 
     /// The engine API runs the Exact stages for HANA → DuckDB (no longer DuckDB → HANA only),
     /// under the native view, with the source types the catalog gives.
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_exact_pairs() {
         let t = crate::engine::translate(
@@ -303,12 +371,13 @@ mod gaps {
     /// where a column of `*` has its name too (`alias-order-by-star`), and none in `GROUP BY`
     /// (`alias-group-by-alias`). The walker writes DuckDB's readings only: the others decline;
     /// a bare `ORDER BY` alias, read alike, translates.
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_alias_readings() {
         for sql in [
-            r#"SELECT "PERSON_ID", -"YEAR_OF_BIRTH" AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH" + 0"#,
-            r#"SELECT *, -"YEAR_OF_BIRTH" AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH""#,
-            r#"SELECT "YEAR_OF_BIRTH" * 0 AS "Z", COUNT(*) FROM "CDM"."PERSON" GROUP BY "Z""#,
+            r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS BIGINT) AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH" + 0"#,
+            r#"SELECT *, CAST("YEAR_OF_BIRTH" AS BIGINT) AS "YEAR_OF_BIRTH" FROM "CDM"."PERSON" ORDER BY "YEAR_OF_BIRTH""#,
+            r#"SELECT CAST("YEAR_OF_BIRTH" AS BIGINT) AS "Z", COUNT(*) FROM "CDM"."PERSON" GROUP BY "Z""#,
         ] {
             match walked(sql, ParamStyle::Question) {
                 Err(TranslateError::Unsupported { construct, .. }) => {
@@ -324,12 +393,14 @@ mod gaps {
         walked(bare, ParamStyle::Question).unwrap_or_else(|e| panic!("{bare}: {e:?}"));
     }
 
-    /// HANA's reader keeps a `CAST` to `INTEGER` (`param-int-edges`), `SMALLINT`, `TINYINT`
+    /// HANA's reader keeps a `CAST` to `INTEGER` (`param-int-edges`), `BIGINT`, `TINYINT`
     /// or `NVARCHAR(n)` in HANA's own spelling: read by HANA's type facts and written as the
-    /// common type, a text only with a size that holds the operand's text whole.
+    /// common type, a text only with a size that holds the operand's text whole (a narrowing
+    /// one, such as to `SMALLINT`, declines: `gap_integer_overflow`).
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_cast_types() {
-        let cast = r#"SELECT "PERSON_ID", CAST(? AS INTEGER) AS "MN", CAST("YEAR_OF_BIRTH" AS SMALLINT) AS "S" FROM "CDM"."PERSON""#;
+        let cast = r#"SELECT "PERSON_ID", CAST(? AS INTEGER) AS "MN", CAST("YEAR_OF_BIRTH" AS BIGINT) AS "S" FROM "CDM"."PERSON""#;
         let t = walked(cast, ParamStyle::Question).unwrap_or_else(|e| panic!("{cast}: {e:?}"));
         assert_eq!(t.binds, [0]);
         let text = r#"SELECT "PERSON_ID", CAST("YEAR_OF_BIRTH" AS NVARCHAR(5000)) AS "Y" FROM "CDM"."PERSON""#;
@@ -359,6 +430,7 @@ mod gaps {
     /// where DuckDB's gives typed nodes (`coalesce`, `year`, …): found by HANA's names for
     /// them, they translate as DuckDB's do (`coalesce`, `year`). A function the walker has no
     /// mapping for still declines (`LENGTH`).
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_function_shapes() {
         let sql = r#"SELECT "ID", COALESCE("S", 'x') AS "C", YEAR("D") AS "Y", MONTH("D") AS "M", DAYOFMONTH("D") AS "DD" FROM "CDM"."EVENTS""#;
@@ -375,6 +447,7 @@ mod gaps {
     /// `UPPER(s)` compared with upper-case ASCII constants (`upper-in`, `upper-literal`)
     /// translates as DuckDB's `upper` does to HANA, by the pair's own case-mapping override;
     /// `UPPER` as a value and `LOWER` decline with HANA's message.
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_case_mapping_overrides() {
         let sql =
@@ -398,6 +471,7 @@ mod gaps {
     /// `regexp-not`) as a predicate node, not as a call of HANA's name for the match: read as
     /// that call, it translates as DuckDB's `regexp_matches` does to HANA; a pattern outside
     /// the portable subset still declines (`regexp-dot`).
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_regex_predicate() {
         for sql in [
@@ -423,10 +497,32 @@ mod gaps {
         }
     }
 
+    /// HANA's `LIKE_REGEXPR` takes no flag or `FLAG 'i'` only: HANA has no `'c'` (DuckDB's
+    /// `regexp_matches` option, which writes no flag), so a predicate with `FLAG 'c'` (or any
+    /// other flag) declines, where it was read as DuckDB's call and its flag dropped.
+    #[cfg(feature = "engine-hana")]
+    #[test]
+    fn gap_hana_regex_flags() {
+        for sql in [
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" LIKE_REGEXPR 'diab' FLAG 'c'"#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE "S" NOT LIKE_REGEXPR 'diab' FLAG 'c'"#,
+            r#"SELECT "ID" FROM "CDM"."EVENTS" WHERE NOT "S" LIKE_REGEXPR 'diab' FLAG 'm'"#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert!(
+                    construct.contains("LIKE_REGEXPR FLAG other than 'i'"),
+                    "{sql}: {construct}"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
+
     /// DuckDB computes `+`, `-`, `*` and unary `-` of a `UTINYINT` in 8 bits and fails past
     /// them (`tinyint-negate`, `tinyint-subtract`, `tinyint-add-columns`, `tinyint-multiply`),
     /// where HANA returns a value: a target error is not an equal result, so the pair declines
     /// (as duckdb>hana does on HANA's `TINYINT`). Compared or returned, it still translates.
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_narrow_arith_on_target() {
         for sql in [
@@ -448,10 +544,172 @@ mod gaps {
         walked(plain, ParamStyle::Question).unwrap_or_else(|e| panic!("{plain}: {e:?}"));
     }
 
+    /// A catalog that finds names exactly as given (a target whose tables were created both
+    /// with and without quotes): schemas `schemas`, each with the tables `tables`, of one
+    /// column `ID INTEGER`.
+    #[cfg(feature = "engine-hana")]
+    struct Cased {
+        schemas: &'static [&'static str],
+        tables: &'static [&'static str],
+    }
+
+    #[cfg(feature = "engine-hana")]
+    impl Catalog for Cased {
+        fn schema(&self, name: &str) -> Option<String> {
+            self.schemas
+                .iter()
+                .find(|s| **s == name)
+                .map(|s| s.to_string())
+        }
+
+        fn table(&self, schema: &str, name: &str) -> Option<Table> {
+            let t = self.tables.iter().find(|t| **t == name)?;
+            self.schemas.contains(&schema).then(|| Table {
+                name: t.to_string(),
+                columns: vec![Column {
+                    name: "id".to_string(),
+                    target_type: "INTEGER".to_string(),
+                    source_type: None,
+                }],
+            })
+        }
+    }
+
+    /// Exact `from` → `to` of `sql` over `catalog`, the default schema `cdm`.
+    #[cfg(feature = "engine-hana")]
+    fn over(
+        from: Engine,
+        to: Engine,
+        catalog: &Cased,
+        sql: &str,
+    ) -> Result<crate::engine::Translated, TranslateError> {
+        let opts = Options {
+            mode: Mode::Exact,
+            catalog: Some(catalog),
+            names: NameScope {
+                catalog_alias: None,
+                default_schema: Some("cdm".to_string()),
+            },
+            param_style: ParamStyle::Question,
+            ..Options::default()
+        };
+        super::super::translate(sql, &plan_of(from, to), &opts)
+    }
+
+    /// A schema or table name is found as the source reads it: HANA folds an unquoted name to
+    /// upper case and reads a quoted one as written. Over a catalog that matches exactly,
+    /// HANA's unquoted `CDM.PERSON` finds DuckDB's `cdm.person` (both created without quotes)
+    /// and a quoted `"person"` finds `person`; DuckDB matches every name ignoring case, so a
+    /// quoted `"Person"` finds its one `person` too (the Eunomia corpus's quoted lower-case
+    /// names over DuckDB's tables), and only a name the catalog has in two cases declines.
+    /// PostgreSQL folds to lower case: its `cdm.person` finds HANA's `CDM.PERSON`, and its
+    /// quoted `"Person"`, which HANA (matching quoted names exactly) has only as `PERSON`,
+    /// declines.
+    #[cfg(feature = "engine-hana")]
+    #[test]
+    fn gap_catalog_name_folding() {
+        let duckdb = Cased {
+            schemas: &["cdm"],
+            tables: &["person"],
+        };
+        for sql in [
+            r#"SELECT COUNT(*) AS "N" FROM CDM.PERSON"#,
+            r#"SELECT COUNT(*) AS "N" FROM cdm.person"#,
+            r#"SELECT COUNT(*) AS "N" FROM CDM."person""#,
+            r#"SELECT COUNT(*) AS "N" FROM "CDM"."PERSON""#,
+            r#"SELECT COUNT(*) AS "N" FROM CDM."Person""#,
+            r#"SELECT COUNT(*) AS "N" FROM "Cdm".PERSON"#,
+        ] {
+            let t = over(Engine::Hana, Engine::DuckDb, &duckdb, sql)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0].contains(r#""cdm"."person""#),
+                "{sql}: {:?}",
+                t.statements
+            );
+        }
+        let two = Cased {
+            schemas: &["cdm"],
+            tables: &["person", "PERSON"],
+        };
+        let sql = r#"SELECT COUNT(*) AS "N" FROM CDM.PERSON"#;
+        match over(Engine::Hana, Engine::DuckDb, &two, sql) {
+            Err(TranslateError::Unsupported { construct, .. }) => assert_eq!(
+                construct,
+                "HANA table name DuckDB has in more than one case"
+            ),
+            other => panic!("{sql}: {other:?}"),
+        }
+        #[cfg(feature = "engine-postgresql")]
+        {
+            let hana = Cased {
+                schemas: &["CDM"],
+                tables: &["PERSON"],
+            };
+            let sql = "SELECT count(*) AS n FROM cdm.person";
+            let t = over(Engine::PostgreSql, Engine::Hana, &hana, sql)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0].contains(r#""CDM"."PERSON""#),
+                "{:?}",
+                t.statements
+            );
+            let sql = r#"SELECT count(*) AS n FROM cdm."Person""#;
+            match over(Engine::PostgreSql, Engine::Hana, &hana, sql) {
+                Err(TranslateError::Unsupported { construct, .. }) => assert_eq!(
+                    construct,
+                    "PostgreSQL table name HANA has only in another case"
+                ),
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+    }
+
+    /// HANA's integer overflow is unverified ("may widen"), DuckDB's an error: an integer `+`,
+    /// `-`, `*`, unary `-` (but of a literal) or narrowing `CAST` that HANA computes past its
+    /// type may return a value where DuckDB fails (`Numeric::overflow`, read through
+    /// `Pair::overflows_alike`), so HANA → DuckDB declines it; a widening `CAST`, a negated
+    /// literal and DuckDB → DuckDB (an error on the source either way) still translate.
+    #[cfg(feature = "engine-hana")]
+    #[test]
+    fn gap_integer_overflow() {
+        let message = "HANA integer arithmetic or narrowing CAST (an integer past its type is \
+                       unverified on HANA, an error on DuckDB)";
+        for sql in [
+            r#"SELECT "PERSON_ID" + 1 AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT "YEAR_OF_BIRTH" - "YEAR_OF_BIRTH" AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT "PERSON_ID" * 2 AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT -"YEAR_OF_BIRTH" AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT CAST("PERSON_ID" AS INTEGER) AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT CAST("YEAR_OF_BIRTH" AS SMALLINT) AS "P" FROM "CDM"."PERSON""#,
+            r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" + 1 > 2000"#,
+        ] {
+            match walked(sql, ParamStyle::Question) {
+                Err(TranslateError::Unsupported { construct, .. }) => {
+                    assert_eq!(construct, message, "{sql}")
+                }
+                other => panic!("{sql}: {other:?}"),
+            }
+        }
+        for sql in [
+            r#"SELECT CAST("YEAR_OF_BIRTH" AS BIGINT) AS "W" FROM "CDM"."PERSON""#,
+            r#"SELECT "PERSON_ID" FROM "CDM"."PERSON" WHERE "YEAR_OF_BIRTH" > -1"#,
+        ] {
+            walked(sql, ParamStyle::Question).unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+        }
+        let same = plan_of(Engine::DuckDb, Engine::DuckDb);
+        let sql =
+            "SELECT person_id + 1 AS p, -year_of_birth AS y, CAST(person_id AS INTEGER) AS i \
+                   FROM cdm.person";
+        super::super::translate(sql, &same, &options(ParamStyle::Dollar))
+            .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+    }
+
     /// The source's `NULL` order is written where the target would sort them otherwise: between
     /// engines that sort `NULL`s alike by default (DuckDB → DuckDB) an order item says nothing
     /// unless the source did; where the defaults differ (HANA → DuckDB) every item says it
     /// (`Pair::nulls`).
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_nulls_clause() {
         use crate::engine::rules::pair;
@@ -488,6 +746,7 @@ mod gaps {
     /// window (`rank()`, which numbers ties alike: `row_number()` needs a total order); `min`
     /// and `max`, which take no collation, decline, as does an order the target has no
     /// collation for (PostgreSQL → DuckDB: its default collation).
+    #[cfg(feature = "engine-postgresql")]
     #[test]
     fn gap_collate_order() {
         let opts = options(ParamStyle::Dollar);
@@ -522,7 +781,7 @@ mod gaps {
     /// PostgreSQL, `Rewrite::CastDst`) are divided as `DOUBLE`s on the target: the walker casts
     /// both operands (DuckDB → HANA had them cast by the pair's spelling). Between engines that
     /// divide alike (DuckDB → DuckDB) nothing is cast. PostgreSQL's spelling of the type
-    /// (`DOUBLE PRECISION`) is its polyglot dialect's, built with the `sqlrender` feature only
+    /// (`DOUBLE PRECISION`) is its polyglot dialect's, built with the `engine-postgresql` feature
     /// (without it there is no PostgreSQL pair: `exact_to`).
     #[test]
     fn gap_division_casts() {
@@ -534,7 +793,7 @@ mod gaps {
                 .statements
                 .remove(0)
         };
-        #[cfg(feature = "sqlrender")]
+        #[cfg(feature = "engine-postgresql")]
         {
             let cast = walk(Engine::DuckDb, Engine::PostgreSql);
             assert!(
@@ -552,6 +811,7 @@ mod gaps {
     /// `CAST(EXTRACT(YEAR FROM d) AS BIGINT)` (`Rewrite::CastResult`, DuckDB's `BIGINT`); a
     /// source's `EXTRACT` is read as the part, and PostgreSQL → DuckDB, whose results differ
     /// in type the other way, declines. HANA → DuckDB, integers on both, is as before.
+    #[cfg(all(feature = "engine-postgresql", feature = "engine-hana"))]
     #[test]
     fn gap_date_parts() {
         let opts = options(ParamStyle::Dollar);
@@ -581,6 +841,7 @@ mod gaps {
     /// would return rows where the source fails, DuckDB → PostgreSQL fail on the target); one
     /// with such an `=` among its `AND` terms, or a constant condition, translates. Between
     /// engines that run any condition (DuckDB → DuckDB) nothing changes.
+    #[cfg(feature = "engine-postgresql")]
     #[test]
     fn gap_full_join_conditions() {
         let opts = options(ParamStyle::Dollar);
@@ -614,7 +875,7 @@ mod gaps {
     /// unbounded text as `TEXT` (a large object): from a source other than DuckDB (PostgreSQL
     /// → HANA) the pair's spelling writes HANA's `INTEGER` (a typed parameter's too) and
     /// `NVARCHAR(5000)`, as DuckDB → HANA does.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-postgresql", feature = "engine-hana"))]
     #[test]
     fn gap_hana_casts() {
         let opts = options(ParamStyle::Question);
@@ -639,10 +900,45 @@ mod gaps {
         }
     }
 
+    /// A checked construct (non-ASCII text order, `lower`, `/` by a column, text to integer,
+    /// `concat`) fails on the target where its check does not hold, so that the caller runs the
+    /// statement on the source: trex does (its scan falls back to DuckDB); a caller reading
+    /// natively does not, so DuckDB → HANA over the native view declines each, as over trex's
+    /// view it checks it.
+    #[cfg(feature = "engine-hana")]
+    #[test]
+    fn gap_checked_constructs_need_fallback() {
+        let sqls = [
+            "SELECT id FROM cdm.events ORDER BY s, id",
+            "SELECT lower(s) AS l FROM cdm.events",
+            "SELECT id / id AS q FROM cdm.events",
+            "SELECT CAST(s AS INTEGER) AS i FROM cdm.events",
+            "SELECT concat(s, 'a') AS c FROM cdm.events",
+        ];
+        for sql in sqls {
+            declined(Engine::DuckDb, Engine::Hana, sql, "DuckDB ");
+        }
+        let trex = Options {
+            view: &crate::engine::views::TREX_HANA_SCAN,
+            output: crate::engine::OutputNames::Positional,
+            ..options(ParamStyle::Question)
+        };
+        for sql in sqls {
+            let t = super::super::translate(sql, &plan_of(Engine::DuckDb, Engine::Hana), &trex)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(
+                t.statements[0].contains("CASE WHEN"),
+                "{sql}: {:?}",
+                t.statements
+            );
+        }
+    }
+
     /// PostgreSQL sums a `BIGINT` into a `NUMERIC` (`Numeric::sum_bigint`) and narrower
     /// integers into a `BIGINT`: against DuckDB's `HUGEINT`, `sum` of a `BIGINT` declines both
     /// ways and `sum` of an `INTEGER` translates (cast to `BIGINT`); DuckDB → DuckDB sums a
     /// `BIGINT` as written.
+    #[cfg(feature = "engine-postgresql")]
     #[test]
     fn gap_sum_bigint() {
         let opts = options(ParamStyle::Dollar);
@@ -664,6 +960,7 @@ mod gaps {
     /// PostgreSQL has no `date_diff` fact (no such function), so DuckDB → PostgreSQL declines
     /// it; a unit no fact gives a meaning (`'hour'`) declines between DuckDB and DuckDB too; a
     /// verified unit translates.
+    #[cfg(feature = "engine-postgresql")]
     #[test]
     fn gap_date_function_facts() {
         let opts = options(ParamStyle::Dollar);
@@ -684,9 +981,28 @@ mod gaps {
             .unwrap_or_else(|e| panic!("{diff}: {e:?}"));
     }
 
+    /// A call the walker keeps (`date_trunc`, `date_diff`, `regexp_matches`) is written with the
+    /// arguments it walked and nothing else of the source's node: a comment after it does not
+    /// reach the output, as when the walker built the call anew.
+    #[test]
+    fn a_comment_after_a_kept_call_is_dropped() {
+        let opts = options(ParamStyle::Dollar);
+        let plan = plan_of(Engine::DuckDb, Engine::DuckDb);
+        for sql in [
+            "SELECT date_trunc('day', d) /* note */ AS t FROM cdm.events",
+            "SELECT date_diff('day', d, d) /* note */ AS n FROM cdm.events",
+            "SELECT id FROM cdm.events WHERE regexp_matches(s, 'diab') /* note */",
+        ] {
+            let t = super::super::translate(sql, &plan, &opts)
+                .unwrap_or_else(|e| panic!("{sql}: {e:?}"));
+            assert!(!t.statements[0].contains("note"), "{:?}", t.statements);
+        }
+    }
+
     /// `/` by zero is `NULL` on DuckDB and an error on PostgreSQL (`Numeric::div_by_zero`):
     /// DuckDB → PostgreSQL declines `/` by other than a positive integer literal (the target
     /// would fail where the source returns a value); DuckDB → DuckDB translates it.
+    #[cfg(feature = "engine-postgresql")]
     #[test]
     fn gap_division_by_zero() {
         let opts = options(ParamStyle::Dollar);
@@ -706,7 +1022,7 @@ mod gaps {
     /// or `NULLS LAST` (`NullOrder::nulls_clause`): from DuckDB, which sorts them last both
     /// ways, an ascending item declines, naming the `NULL` order, and a descending one, sorted
     /// alike, translates as written; `min`, which no `NULL` order changes, translates.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(feature = "engine-tsql")]
     #[test]
     fn gap_nulls_per_direction() {
         let opts = options(ParamStyle::Question);
@@ -732,7 +1048,7 @@ mod gaps {
     /// `LIKE 'a%'` also matches `'Apple'`), so DuckDB → SQL Server declines a `LIKE`, naming
     /// why, and SQL Server → DuckDB too; between engines that compare text by its bytes (DuckDB
     /// → DuckDB, DuckDB → PostgreSQL) it translates as before.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-tsql", feature = "engine-postgresql"))]
     #[test]
     fn gap_like_equality() {
         let sql = "SELECT id FROM cdm.events WHERE s LIKE 'a%'";
@@ -752,7 +1068,7 @@ mod gaps {
     /// T-SQL's `VARCHAR` without a length is `VARCHAR(30)` in a `CAST`, in the code page: to SQL
     /// Server the pair's spelling writes unbounded text, a text parameter's and an integer's
     /// cast to text, as `NVARCHAR(MAX)`.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(feature = "engine-tsql")]
     #[test]
     fn gap_sqlserver_text_casts() {
         let mut opts = options(ParamStyle::Question);
@@ -775,7 +1091,7 @@ mod gaps {
     /// page, so SQL Server → DuckDB declines it, of text or of an integer (the translation would
     /// drop the cut, or write unbounded text); PostgreSQL's `VARCHAR(n)` cuts to `n`, its
     /// `VARCHAR` does not; DuckDB ignores a length.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-tsql", feature = "engine-postgresql"))]
     #[test]
     fn gap_source_text_casts() {
         let opts = options(ParamStyle::Dollar);
@@ -815,7 +1131,7 @@ mod gaps {
     /// is `''` on DuckDB is `NULL` there, so Oracle → DuckDB declines a text column, and DuckDB
     /// → Oracle a text parameter and the literal `''`, naming why; DuckDB → PostgreSQL, whose
     /// engines both keep `''`, translates them as before.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-oracle", feature = "engine-postgresql"))]
     #[test]
     fn gap_empty_is_null() {
         declined(
@@ -853,7 +1169,7 @@ mod gaps {
     /// Oracle's `DATE` holds a time of day (`column_type("DATE")` is a timestamp), and reads
     /// `CAST('2020-01-15' AS DATE)` by the session's date format: DuckDB → Oracle declines the
     /// literal's cast, naming why; DuckDB → DuckDB and DuckDB → PostgreSQL read it as before.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-oracle", feature = "engine-postgresql"))]
     #[test]
     fn gap_date_cast() {
         let sql =
@@ -875,7 +1191,7 @@ mod gaps {
     /// (`Rewrite::CastDst`); Oracle's `CAST(… AS DOUBLE)` is a `DOUBLE PRECISION`, a decimal, and
     /// no type of Oracle's that a `CAST` writes is a `DOUBLE` (`EngineSemantics::types`): DuckDB
     /// → Oracle declines `count(*) / 2`, naming why; DuckDB → SQL Server still casts to `FLOAT`.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-oracle", feature = "engine-tsql"))]
     #[test]
     fn gap_double_division() {
         let sql = "SELECT count(*) / 2 AS h FROM cdm.events";
@@ -898,7 +1214,7 @@ mod gaps {
     /// on the source and an `INTEGER` on the target, `cdm.dated.d` a `DATE` on the source and a
     /// `TIMESTAMP` on the target, so `SELECT *` declines as `SELECT code` and `SELECT d` do,
     /// naming why; `SELECT *` of `cdm.person` translates as before.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(feature = "engine-postgresql")]
     #[test]
     fn gap_star_type_family() {
         // As a named item is (`Pair::outputs`): a text that is an integer, a date that is a
@@ -932,7 +1248,7 @@ mod gaps {
     /// Oracle → DuckDB declines a cast to those, a computation on `count`, and integer
     /// arithmetic on parameters, each of which DuckDB may fail or round where Oracle returns a
     /// value; a bare `count(*)` still translates, and DuckDB → PostgreSQL is unchanged.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-oracle", feature = "engine-postgresql"))]
     #[test]
     fn gap_source_number_types() {
         let mut opts = options(ParamStyle::Dollar);
@@ -976,7 +1292,7 @@ mod gaps {
     /// `INT` in its own type, failing past it: DuckDB → SQL Server declines a computation on
     /// either (`count(*) * 1000` fails there on 2,147,484 rows) and still translates them
     /// alone; DuckDB → PostgreSQL (`BIGINT` counts) is unchanged.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-tsql", feature = "engine-postgresql"))]
     #[test]
     fn gap_function_result_types() {
         let to_sqlserver = |sql: &str| {
@@ -1022,7 +1338,7 @@ mod gaps {
     /// frame: SQL Server's is unverified (`QueryRules::default_frame`), so DuckDB → SQL Server
     /// and SQL Server → DuckDB decline it, with an `ORDER BY` or without; DuckDB → PostgreSQL
     /// (the same default) is unchanged.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-tsql", feature = "engine-postgresql"))]
     #[test]
     fn gap_default_frame() {
         let sqlserver = |from, to, sql: &str| {
@@ -1057,7 +1373,7 @@ mod gaps {
     /// DuckDB ignores a `VARCHAR(n)` length in a `CAST` (its text is whole), where SQL Server
     /// and PostgreSQL cut to `n`: the target's own cast to text is written (the rule's
     /// `Rewrite::CastDst`), unbounded, as for `VARCHAR` without a length, not the length.
-    #[cfg(feature = "sqlrender")]
+    #[cfg(all(feature = "engine-tsql", feature = "engine-postgresql"))]
     #[test]
     fn gap_target_text_cast_length() {
         let sized = "SELECT id, CAST(id AS VARCHAR(3)) AS v FROM cdm.events";
@@ -1080,6 +1396,7 @@ mod gaps {
     /// `EXTRACT(YEAR FROM d)` is read as `year(d)` only from a source that writes the part so
     /// (its fact has no name); from DuckDB, which names it `year`, it stays an `EXTRACT`, which
     /// no fact verifies (to DuckDB as to HANA).
+    #[cfg(feature = "engine-hana")]
     #[test]
     fn gap_extract_source() {
         let sql = "SELECT EXTRACT(YEAR FROM d) AS y FROM cdm.events";

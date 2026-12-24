@@ -38,7 +38,12 @@
 //!   them ([`trex_value`]); its columns must be `c1` … `cN` (trex reads a pushed-down result by
 //!   position) and each column's type must be the source's up to what trex's outer `CAST`
 //!   removes ([`cast_removes`], on the driver's result types); a target `DOUBLE` the source
-//!   types `DECIMAL(p,s)` is cast so by the source first ([`outer_decimal_cast`]).
+//!   types `DECIMAL(p,s)` is cast so by the source first ([`outer_decimal_cast`]). Only there
+//!   is a value of another kind converted into its column's (a `DOUBLE` for a decimal, a text
+//!   for a date or timestamp).
+//! - Natively the result is the target's own type: each column must be of the source's family
+//!   ([`kinds`]: exact number, float, boolean, text, date, timestamp), and a value of another
+//!   kind equals nothing.
 //! - An `ORDER BY` at the top level of the translation needs `ordered`, or `ties` with the reason
 //!   in `note` ([`order_check`]), so that no written order goes unchecked.
 //!
@@ -574,7 +579,7 @@ fn prepare(
                 .is_some_and(|tables| tables.contains(table))
             {
                 return Err(Outcome::Skipped(format!(
-                    "table {table} is not seeded on {} ([skip_tables])",
+                    "table {table} is not seeded on {} ([skip_tables]): no probe evidence there",
                     engine.slug()
                 )));
             }
@@ -748,6 +753,33 @@ fn compare(
             ));
         }
     }
+    if !trex {
+        // A native pair's result is the target's own type: each column of the same family
+        // (`Kind`) as the source's, by its first value that is not `NULL`; a value converted
+        // into another family would hide a translation of another type.
+        let (want, have) = (
+            kinds(truth.columns.len(), &truth.rows),
+            kinds(result.columns.len(), &result.rows),
+        );
+        let families: Vec<String> = truth
+            .columns
+            .iter()
+            .zip(&result.columns)
+            .zip(want.iter().zip(&have))
+            .filter_map(|(((n, d), (_, h)), found)| match found {
+                (Some(w), Some(g)) if w != g => {
+                    Some(format!("{n}: {source} {d} ({w:?}), {target} {h} ({g:?})"))
+                }
+                _ => None,
+            })
+            .collect();
+        if !families.is_empty() {
+            return Outcome::Fails(format!(
+                "column type families: {}\n    {target} SQL: {sql}",
+                families.join("; ")
+            ));
+        }
+    }
     if trex {
         if let Err(e) = outer_decimal_cast(from, truth, &mut result) {
             return Outcome::Fails(e);
@@ -768,11 +800,13 @@ fn compare(
     } else {
         result.rows.clone()
     };
+    // Values of another kind are converted under trex's topology only (its scan's types);
+    // natively a value of another kind equals nothing (see `conform`).
     let kinds = kinds(truth.columns.len(), &truth.rows);
     let cells = |approximate: bool| {
         (
-            conform_rows(&truth.rows, &kinds, approximate, probe.ordered),
-            conform_rows(&target_rows, &kinds, approximate, probe.ordered),
+            conform_rows(&truth.rows, &kinds, approximate, probe.ordered, trex),
+            conform_rows(&target_rows, &kinds, approximate, probe.ordered, trex),
         )
     };
     let (want, have) = cells(probe.approx);
@@ -814,7 +848,8 @@ fn compare(
 /// and is DuckDB's own conversion of the same `DOUBLE` (the translator's "Decimal output
 /// columns"). The result is kept as the `DOUBLE` of its decimal text, which [`conform`]
 /// compares as an exact number (the probes' decimals have fewer than 16 significant digits,
-/// which a `DOUBLE`'s shortest text keeps).
+/// which a `DOUBLE`'s shortest text keeps). An error names the column and the type, never a
+/// value of a row.
 ///
 /// [`conform`]: super::cells::conform
 fn outer_decimal_cast(
@@ -828,19 +863,26 @@ fn outer_decimal_cast(
             continue;
         }
         let sql = format!("SELECT CAST(CAST($1 AS DOUBLE) AS {ty})::VARCHAR");
+        let failed = |why: &str| format!("outer CAST of column {} to {ty}: {why}", i + 1);
         for row in &mut target.rows {
             let Some(Cell::Approx(x)) = row.get(i) else {
                 continue;
             };
-            let x: f64 = x.parse().map_err(|e| format!("{x}: {e}"))?;
+            let x: f64 = x
+                .parse()
+                .map_err(|_| failed("a value that is not a float"))?;
+            let binds = [Bound::Float(x)];
             let cast = from
-                .query(&sql, &[Bound::Float(x)])
-                .map_err(|e| format!("outer CAST to {ty}: {e}"))?;
+                .query(&sql, &binds)
+                .map_err(|e| failed(&withheld(e, &binds)))?;
             let text = match cast.rows.first().and_then(|r| r.first()) {
                 Some(Cell::Text(text)) => text.clone(),
-                other => return Err(format!("outer CAST to {ty}: {other:?}")),
+                Some(_) => return Err(failed("a value that is not text")),
+                None => return Err(failed("no row")),
             };
-            let value: f64 = text.parse().map_err(|e| format!("{text}: {e}"))?;
+            let value: f64 = text
+                .parse()
+                .map_err(|_| failed("a text that is not a float"))?;
             row[i] = Cell::Approx(float(value, false));
         }
     }
@@ -997,6 +1039,10 @@ pub fn gate(
 /// [`gate`]; with `translation_only` (outcomes of [`run_pair`] without a target), a probe listed
 /// under `[target-error]` that agrees is accepted: its target error shows only on the target,
 /// which did not run (as the old offline check accepted `hana-error` probes).
+///
+/// `[target-error]` is accepted under trex's topology only, where the target's error is the
+/// value check Exact writes for trex's fallback; on a native pair an error of the target where
+/// the source returns rows is a wrong translation, so it fails and no entry may list one.
 pub fn gate_as(
     pair: &PairConfig,
     outcomes: &[(String, Outcome)],
@@ -1006,7 +1052,23 @@ pub fn gate_as(
     let file = expect_file(pair);
     let mut problems: Vec<String> = Vec::new();
     let listed: BTreeMap<&str, &str> = exp.listed().into_iter().collect();
+    let native = pair.topology == Topology::Native;
+    if native {
+        for id in exp.target_error.keys() {
+            problems.push(format!(
+                "{id}: {file} lists it under [target-error], which a native pair never accepts"
+            ));
+        }
+    }
     for (id, outcome) in outcomes {
+        if let (true, Outcome::TargetError(e)) = (native, outcome) {
+            problems.push(format!(
+                "FAILED {id}: {} raises an error the source does not: {}",
+                display(pair.to),
+                e.lines().next().unwrap_or_default()
+            ));
+            continue;
+        }
         if let Outcome::Fails(why) = outcome {
             problems.push(format!(
                 "FAILED {id}: {}",

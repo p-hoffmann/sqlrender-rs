@@ -2,7 +2,7 @@
 //! (`fixtures/probes/expect/<from>-<to>.toml`) fit its rule: a `Decline` override's probes are
 //! all declined, an `AllowOnly` one's agree and are declined in part, an `AcceptedDifference`
 //! one's all agree.
-#![cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+#![cfg(any(feature = "sqlrender", feature = "exact"))]
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

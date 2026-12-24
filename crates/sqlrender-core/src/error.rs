@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 /// Why [`crate::translate()`] or [`crate::translate_from()`] failed. New variants may be added in minor releases.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Debug, Clone, Error, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TranslateError {
     #[error("unknown target dialect: {0}")]

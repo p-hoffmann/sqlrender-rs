@@ -40,9 +40,11 @@ use crate::engine::Engine;
 ///   (`NUMBER(9,0)`, `NUMBER`, `VARCHAR2(50)`, `BINARY_DOUBLE`, `DATE`, `TIMESTAMP(6)`, …) and
 ///   as a `CAST` writes them: `NUMBER(p,s)` a decimal (`NUMBER(p)` of scale 0, `NUMBER(*,s)`
 ///   of unknown precision, `NUMBER` of neither), `INTEGER`, `INT` and `SMALLINT` a
-///   `NUMBER(38)`; `BINARY_DOUBLE` and `BINARY_FLOAT` floats; `FLOAT`, `REAL` and `DOUBLE
-///   PRECISION` opaque (decimal floats); `VARCHAR2`, `NVARCHAR2` text, `CHAR(n)`, `NCHAR(n)`
-///   padded text; `DATE` a timestamp of 0 fractional digits (`oracle_date_is_a_timestamp`);
+///   `NUMBER(38)` (Oracle's definition: a `CAST` to `SMALLINT` declines, `Pair::common_cast`);
+///   `BINARY_DOUBLE` and `BINARY_FLOAT` floats; `FLOAT` and `DOUBLE PRECISION` unbounded
+///   decimals (decimal floats); `VARCHAR2(n)`, `NVARCHAR2(n)` text, `CHAR(n)`, `NCHAR(n)`
+///   padded text; `REAL`, `TIME` and `VARCHAR(n)` opaque (no probe reads one on Oracle: the
+///   table `types` is not seeded there); `DATE` a timestamp of 0 fractional digits (`oracle_date_is_a_timestamp`);
 ///   `TIMESTAMP(p)` a timestamp (6 digits bare); `BOOLEAN` and every other type opaque.
 ///   `types`: none. polyglot's Oracle writer spells a `DOUBLE` (and a `BINARY_DOUBLE`) in a
 ///   `CAST` as `DOUBLE PRECISION`, a decimal, and an `INTEGER` as `NUMBER(38)`; a `VARCHAR2`
@@ -332,14 +334,17 @@ pub(crate) fn column_type(name: &str) -> NType {
             precision: Some(38),
             scale: Some(0),
         },
-        // Decimal floats: `FLOAT(126)`, `FLOAT(63)`, `FLOAT(n)` binary digits of a decimal.
-        ("FLOAT" | "DOUBLE PRECISION" | "REAL", None) | ("FLOAT", Some(_)) => NType::Decimal {
+        // Decimal floats: `FLOAT(126)`, `FLOAT(n)` binary digits of a decimal. `REAL`
+        // (`FLOAT(63)`) unverified: no probe reads one on Oracle.
+        ("FLOAT" | "DOUBLE PRECISION", None) | ("FLOAT", Some(_)) => NType::Decimal {
             precision: None,
             scale: None,
         },
         ("BINARY_DOUBLE", None) => NType::Float { bits: 64 },
         ("BINARY_FLOAT", None) => NType::Float { bits: 32 },
-        ("VARCHAR2" | "NVARCHAR2" | "VARCHAR", Some(_)) => text(),
+        // `VARCHAR(n)` (a `VARCHAR2` of the session's length semantics) unverified: the seed's
+        // text is `VARCHAR2(n CHAR)`.
+        ("VARCHAR2" | "NVARCHAR2", Some(_)) => text(),
         ("CHAR" | "NCHAR", None) => NType::Text {
             max_units: Some(1),
             fixed: true,

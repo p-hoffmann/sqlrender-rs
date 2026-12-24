@@ -247,12 +247,14 @@ mod tests {
     #[test]
     fn constructs_of_a_pair_without_semantics_are_empty() {
         assert!(constructs(Engine::Snowflake, Engine::Hana).is_empty());
+        #[cfg(all(feature = "engine-postgresql", feature = "engine-hana"))]
         assert!(!constructs(Engine::PostgreSql, Engine::Hana).is_empty());
         assert!(constructs(Engine::DuckDb, Engine::Snowflake).is_empty());
+        #[cfg(all(feature = "engine-duckdb", feature = "engine-hana"))]
         assert!(!constructs(Engine::DuckDb, Engine::Hana).is_empty());
     }
 
-    #[cfg(feature = "duckdb-to-hana")]
+    #[cfg(all(feature = "exact", feature = "engine-duckdb", feature = "engine-hana"))]
     #[test]
     fn capabilities_duckdb_hana() {
         let caps = super::super::capabilities(Engine::DuckDb, Engine::Hana);

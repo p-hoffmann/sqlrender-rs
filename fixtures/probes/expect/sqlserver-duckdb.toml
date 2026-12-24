@@ -129,7 +129,7 @@
 "date-vs-string-literal-cast" = { declines = "SQL Server comparison of Date and Text (SQL Server and DuckDB convert differently)" }
 "date-trunc-output" = { declines = "SQL Server function datetrunc (no verified DuckDB mapping)" }
 "date-trunc-where" = { declines = "SQL Server function datetrunc (no verified DuckDB mapping)" }
-"cast-varchar-int-date" = { declines = "SQL Server CAST of Int(Narrow) to Custom { name: \"VARCHAR(MAX)\" } (conversions differ)" }
+"cast-varchar-int-date" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 "decimal-min-max" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
 "decimal-case-coalesce" = { declines = "SQL Server function isnull (no verified DuckDB mapping)" }
 "order-text-non-bmp" = { declines = "SQL Server ORDER BY Text" }
@@ -173,25 +173,25 @@
 "signed-zero-divide" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
 "signed-zero-integer-by-literal" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
 "signed-zero-integer-divide" = { declines = "SQL Server / other than of an integer by a positive integer literal (a zero quotient may be 0.0 on SQL Server, -0.0 on DuckDB)" }
-"alias-order-by-shadows-column" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
-"alias-order-by-expression-shadow" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
-"alias-order-by-expression-no-column" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-shadows-column" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
+"alias-order-by-expression-shadow" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
+"alias-order-by-expression-no-column" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 "alias-order-by-aggregate" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
-"alias-group-by-shadows-column" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"alias-group-by-shadows-column" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 "alias-group-by-alias" = { declines = "SQL Server GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "alias-group-by-aggregate" = { declines = "SQL Server GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
-"alias-having-shadows-column" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
+"alias-having-shadows-column" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 "alias-having-alias" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
 "alias-derived-limit" = { declines = "SQL Server SELECT clause other than FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT and OFFSET" }
 "alias-derived-text-order" = { declines = "SQL Server GROUP BY Text" }
 "alias-twice" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
 "alias-window-order-by" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
-"alias-order-by-parenthesised" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"alias-order-by-parenthesised" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 "alias-order-by-star" = { declines = "SQL Server select-list item of Unknown" }
-"inner-order-derived-where" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"inner-order-derived-where" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 "inner-order-with" = { declines = "SQL Server OFFSET without LIMIT" }
 "inner-order-d2e-shape" = { declines = "SQL Server function count_big (no verified DuckDB mapping)" }
-"inner-order-nested" = { declines = "SQL Server ORDER BY expression with a select-list alias (the source reads it other than as the column, or how is unverified)" }
+"inner-order-nested" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 "inner-order-text" = { declines = "SQL Server ORDER BY Text" }
 "inner-order-aggregate-reader" = { declines = "SQL Server OFFSET without LIMIT" }
 "inner-order-join-reader" = { declines = "SQL Server OFFSET without LIMIT" }
@@ -390,7 +390,7 @@
 "param-group-by-expression" = { declines = "SQL Server column unknown to DuckDB" }
 "param-group-by-alias" = { declines = "SQL Server GROUP BY name that is only a select-list alias (the source reads no alias there, or how is unverified)" }
 "cast-bigint-to-integer-bounds" = { declines = "SQL Server literal outside INTEGER, 18 decimal digits or a DATE" }
-"cast-integer-to-tinyint-range" = { declines = "SQL Server CAST of Int(Narrow) to TinyInt { length: None } (conversions differ)" }
+"cast-integer-to-tinyint-range" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 "text-int-cast-canonical" = { declines = "SQL Server CAST of Text to Int { length: None, integer_spelling: true } (conversions differ)" }
 "text-bigint-cast-canonical" = { declines = "SQL Server CAST of Text to BigInt { length: None } (conversions differ)" }
 "text-smallint-cast-canonical" = { declines = "SQL Server CAST of Text to SmallInt { length: None } (conversions differ)" }
@@ -417,72 +417,76 @@
 "decimal-output-round-fewer-digits" = { declines = "SQL Server function round (no verified DuckDB mapping)" }
 "text-order-ascii" = { declines = "SQL Server ORDER BY Text" }
 "string-literal-item" = { declines = "SQL Server literal or NULL as a select-list item" }
+"full-join-twice" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
+"integer-arithmetic" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
+"alias-distinct-order-by" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
+"cast-integer-to-smallint-bounds" = { declines = "SQL Server integer arithmetic or narrowing CAST (an integer past its type is unverified on SQL Server, an error on DuckDB)" }
 
 [target-error]
 
 [not-admitted]
 
 [skipped]
-"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"full-outer-join-unmatched-both-sides" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
 "full-join-using" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: JOIN USING clauses is not supported in tsql" }
 "regexp" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
-"tinyint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-compare-literals" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-divide-by-column" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-window" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-subtract" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-add-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-multiply" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-sum" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-avg" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"tinyint-coalesce-int" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smallint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smallint-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smallint-order-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smallint-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"real-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"real-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"real-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"real-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"real-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"real-cast-double" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"real-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"real-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smalldecimal-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smalldecimal-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smalldecimal-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smalldecimal-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smalldecimal-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smalldecimal-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"smalldecimal-min-max" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"varchar-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"varchar-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"varchar-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"varchar-trim-like" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"varchar-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"varchar-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"time-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"time-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"time-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"time-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"time-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"time-cast-varchar" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"time-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"seconddate-select" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"seconddate-order" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"seconddate-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"seconddate-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"seconddate-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"seconddate-cast-date" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"seconddate-date-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"seconddate-vs-timestamp" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"tinyint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-compare-literals" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-order" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-divide-by-column" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-window" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-subtract" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-add-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-multiply" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-sum" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-avg" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"tinyint-coalesce-int" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smallint-select" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smallint-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smallint-order-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smallint-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"real-select" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"real-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"real-order" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"real-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"real-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"real-cast-double" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"real-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"real-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smalldecimal-select" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smalldecimal-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smalldecimal-arithmetic" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smalldecimal-divide" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smalldecimal-negate" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smalldecimal-order" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"smalldecimal-min-max" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"varchar-select" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"varchar-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"varchar-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"varchar-trim-like" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"varchar-cast" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"varchar-order" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"time-select" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"time-order" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"time-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"time-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"time-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"time-cast-varchar" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"time-vs-literal" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"seconddate-select" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"seconddate-order" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"seconddate-aggregates" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"seconddate-compare-columns" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"seconddate-group-by" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"seconddate-cast-date" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"seconddate-date-compare" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"seconddate-vs-timestamp" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
 "regexp-literal" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
 "regexp-literal-i" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
 "regexp-option-c" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
@@ -532,5 +536,5 @@
 "param-regexp-subject-kelvin" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
 "param-regexp-subject-long-s" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
 "param-regexp-subject-null" = { reason = "no sqlserver text: duckdb to sqlserver: Unsupported: regular expression predicates is not supported in tsql" }
-"lower-ascii" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
-"lower-ascii-where" = { reason = "table types is not seeded on sqlserver ([skip_tables])" }
+"lower-ascii" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }
+"lower-ascii-where" = { reason = "table types is not seeded on sqlserver ([skip_tables]): no probe evidence there" }

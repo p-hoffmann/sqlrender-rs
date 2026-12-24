@@ -168,6 +168,124 @@ impl NType {
     }
 }
 
+impl std::str::FromStr for NType {
+    type Err = super::ParseNameError;
+
+    /// The type named `s`, as [`NType`]'s `Display` writes it: `bool`, `int8` … `int128`,
+    /// `uint8` … `uint128`, `decimal`, `decimal(p)` (scale 0), `decimal(p,s)`, `float32`,
+    /// `float64`, `text`, `text(n)`, `char(n)`, `date`, `time`, `timestamp` (6 digits),
+    /// `timestamp(n)` and `opaque(NAME)`. Names ignore case and surrounding whitespace; an
+    /// opaque type's name is kept as written.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        use NType::*;
+        let bad = || {
+            super::ParseNameError::new(format!(
+                "unknown type `{s}` (expected bool, int8..int128, uint8..uint128, \
+                 decimal[(p[,s])], float32, float64, text[(n)], char(n), date, time, \
+                 timestamp[(n)] or opaque(NAME))"
+            ))
+        };
+        let t = s.trim();
+        let (name, args) = match t.split_once('(') {
+            Some((n, rest)) => (n.trim(), Some(rest.strip_suffix(')').ok_or_else(bad)?)),
+            None => (t, None),
+        };
+        let name = name.to_ascii_lowercase();
+        if name == "opaque" {
+            return match args.map(str::trim) {
+                Some(a) if !a.is_empty() => Ok(Opaque(a.to_string())),
+                _ => Err(bad()),
+            };
+        }
+        // The numbers in parentheses; none without them.
+        let nums = match args {
+            None => Vec::new(),
+            Some(a) => a
+                .split(',')
+                .map(|n| n.trim().parse::<u32>().map_err(|_| bad()))
+                .collect::<Result<Vec<u32>, _>>()?,
+        };
+        let byte = |n: u32| u8::try_from(n).map_err(|_| bad());
+        Ok(match (name.as_str(), nums.as_slice()) {
+            ("bool", []) => Bool,
+            ("date", []) => Date,
+            ("time", []) => Time,
+            ("float32", []) => Float { bits: 32 },
+            ("float64", []) => Float { bits: 64 },
+            ("timestamp", []) => Timestamp { frac_digits: 6 },
+            ("timestamp", [n]) => Timestamp {
+                frac_digits: byte(*n)?,
+            },
+            ("decimal", []) => Decimal {
+                precision: None,
+                scale: None,
+            },
+            ("decimal", [p]) => Decimal {
+                precision: Some(byte(*p)?),
+                scale: Some(0),
+            },
+            ("decimal", [p, sc]) => Decimal {
+                precision: Some(byte(*p)?),
+                scale: Some(byte(*sc)?),
+            },
+            ("text", []) => Text {
+                max_units: None,
+                fixed: false,
+            },
+            ("text", [n]) => Text {
+                max_units: Some(*n),
+                fixed: false,
+            },
+            ("char", [n]) => Text {
+                max_units: Some(*n),
+                fixed: true,
+            },
+            (n, []) => {
+                let (signed, bits) = match n.strip_prefix("uint") {
+                    Some(b) => (false, b),
+                    None => (true, n.strip_prefix("int").ok_or_else(bad)?),
+                };
+                match bits.parse::<u8>() {
+                    Ok(bits @ (8 | 16 | 32 | 64 | 128)) => Int { bits, signed },
+                    _ => return Err(bad()),
+                }
+            }
+            _ => return Err(bad()),
+        })
+    }
+}
+
+impl std::fmt::Display for NType {
+    /// The type's name, as [`NType`]'s `FromStr` reads it; a decimal with an unknown precision
+    /// or scale is `decimal`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NType::Bool => f.write_str("bool"),
+            NType::Int { bits, signed } => {
+                write!(f, "{}int{bits}", if *signed { "" } else { "u" })
+            }
+            NType::Decimal {
+                precision: Some(p),
+                scale: Some(s),
+            } => write!(f, "decimal({p},{s})"),
+            NType::Decimal { .. } => f.write_str("decimal"),
+            NType::Float { bits } => write!(f, "float{bits}"),
+            NType::Text {
+                max_units: Some(n),
+                fixed: true,
+            } => write!(f, "char({n})"),
+            NType::Text {
+                max_units: Some(n), ..
+            } => write!(f, "text({n})"),
+            NType::Text { .. } => f.write_str("text"),
+            NType::Date => f.write_str("date"),
+            NType::Time => f.write_str("time"),
+            NType::Timestamp { frac_digits } => write!(f, "timestamp({frac_digits})"),
+            NType::Opaque(name) => write!(f, "opaque({name})"),
+        }
+    }
+}
+
 /// The bits of an integer's greatest magnitude: `bits - 1` when signed.
 fn magnitude_bits(bits: u8, signed: bool) -> u16 {
     u16::from(bits).saturating_sub(u16::from(signed))
@@ -247,6 +365,7 @@ pub(crate) enum Operand {
 /// The [`NType`] of a HANA column of `DATA_TYPE_NAME` `name` (case and surrounding spaces
 /// ignored): `CHAR` and `NCHAR` are fixed (padded) texts; `ALPHANUM`, `SHORTTEXT`, the LOBs,
 /// `VARBINARY` and every other unlisted type are [`NType::Opaque`].
+#[cfg(feature = "engine-hana")]
 pub(crate) fn hana_column_type(name: &str) -> NType {
     let name = name.trim().to_ascii_uppercase();
     let text = |fixed| NType::Text {
@@ -287,6 +406,19 @@ pub(crate) fn hana_column_type(name: &str) -> NType {
         "TIMESTAMP" => NType::Timestamp { frac_digits: 7 },
         "BOOLEAN" => NType::Bool,
         _ => NType::Opaque(name),
+    }
+}
+
+/// A type polyglot keeps in an engine's own spelling, having no common type for it (a HANA
+/// `INT`, `TINYINT` or `NVARCHAR(5000)` as HANA's reader gives them): its name and its
+/// parameters (sizes). `None` for a common type (`DataType::Int`, `VarChar`, …).
+#[cfg(feature = "exact")]
+pub(crate) fn engine_type(t: &polyglot_sql::expressions::DataType) -> Option<(&str, &[u32])> {
+    match t {
+        polyglot_sql::expressions::DataType::Hana { hana_type } => {
+            Some((hana_type.name.as_str(), hana_type.parameters.as_slice()))
+        }
+        _ => None,
     }
 }
 
@@ -440,8 +572,11 @@ mod tests {
             precision,
             scale: None,
         };
-        assert_eq!(hana_column_type("SMALLDECIMAL"), floating(None));
-        assert!(!hana_column_type("SMALLDECIMAL").range_within(&int(64, true)));
+        #[cfg(feature = "engine-hana")]
+        {
+            assert_eq!(hana_column_type("SMALLDECIMAL"), floating(None));
+            assert!(!hana_column_type("SMALLDECIMAL").range_within(&int(64, true)));
+        }
         assert!(!floating(Some(16)).range_within(&int(64, true)));
         assert!(!floating(Some(16)).range_within(&decimal(38, 0)));
         assert!(!floating(None).range_within(&NType::Float { bits: 64 }));
@@ -470,5 +605,64 @@ mod tests {
         assert!(NType::Float { bits: 32 }.exactly_into(&NType::Float { bits: 64 }));
         assert!(!NType::Float { bits: 64 }.exactly_into(&NType::Float { bits: 32 }));
         assert!(!NType::Bool.exactly_into(&int(8, false)));
+    }
+
+    #[test]
+    fn names_round_trip() {
+        for name in [
+            "bool",
+            "int8",
+            "int32",
+            "uint16",
+            "int128",
+            "decimal",
+            "decimal(10,2)",
+            "float32",
+            "float64",
+            "text",
+            "text(30)",
+            "char(8)",
+            "date",
+            "time",
+            "timestamp(6)",
+            "opaque(OTHER)",
+        ] {
+            let t: NType = name.parse().unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(t.to_string(), name);
+        }
+        assert_eq!("INT32".parse::<NType>(), Ok(int(32, true)));
+        assert_eq!(" decimal ( 10 , 2 ) ".parse::<NType>(), Ok(decimal(10, 2)));
+        assert_eq!(
+            "decimal(10)".parse::<NType>(),
+            Ok(NType::Decimal {
+                precision: Some(10),
+                scale: Some(0)
+            })
+        );
+        assert_eq!(
+            "timestamp".parse::<NType>(),
+            Ok(NType::Timestamp { frac_digits: 6 })
+        );
+        for bad in [
+            "",
+            "int7",
+            "integer",
+            "boolean",
+            "decimal(1,2,3)",
+            "decimal(300)",
+            "decimal()",
+            "char",
+            "text(x)",
+            "text(1",
+            "opaque()",
+            "bool(1)",
+        ] {
+            assert!(bad.parse::<NType>().is_err(), "{bad}");
+        }
+        assert_eq!(
+            "int7".parse::<NType>().unwrap_err().to_string(),
+            "unknown type `int7` (expected bool, int8..int128, uint8..uint128, decimal[(p[,s])], \
+             float32, float64, text[(n)], char(n), date, time, timestamp[(n)] or opaque(NAME))"
+        );
     }
 }

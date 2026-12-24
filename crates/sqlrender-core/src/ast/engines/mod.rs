@@ -8,8 +8,8 @@ mod table;
 #[cfg(feature = "sqlrender")]
 pub(crate) use profile::TargetSide;
 pub(crate) use profile::{EngineProfile, ExactTo, Protect, SourceSide, Split, Targets};
-#[cfg(feature = "sqlrender")]
-pub(crate) use table::{exact_targets, target_side, target_sides};
 pub(crate) use table::{
     no_route, profile, route, source_named, source_side, transpile_source, Route, ENGINES,
 };
+#[cfg(feature = "sqlrender")]
+pub(crate) use table::{target_side, target_sides};

@@ -1,6 +1,3 @@
-use crate::error::TranslateError;
-use std::str::FromStr;
-
 pub use crate::engine::Engine;
 
 /// A SqlRender target dialect: the name [`Engine`] had before it covered every engine.
@@ -35,83 +32,6 @@ pub fn supported_dialects() -> &'static [TargetDialect] {
     &SUPPORTED
 }
 
-/// The dialect [`crate::translate_from()`] reads, by [`SourceDialect::name`]; it parses from
-/// that name (`"hana".parse::<SourceDialect>()`). DuckDB input translates to HANA only, through
-/// [`crate::translate_duckdb_to_hana()`], which needs the HANA catalog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SourceDialect {
-    /// OHDSI SQL: T-SQL with SqlRender's `@parameters`, as [`crate::translate()`] reads it.
-    SqlServer,
-    /// SAP HANA SQL.
-    Hana,
-    /// DuckDB SQL, pushed down to SAP HANA (see [`crate::translate_duckdb_to_hana()`]).
-    DuckDb,
-}
-
-/// A fixed list: the engine table may give more engines a source side without changing the
-/// names `translate_from` accepts or its error text.
-const SOURCES: [SourceDialect; 3] = [
-    SourceDialect::SqlServer,
-    SourceDialect::Hana,
-    SourceDialect::DuckDb,
-];
-
-impl SourceDialect {
-    /// The dialect's name: `"sql server"`, `"hana"` or `"duckdb"`.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Self::SqlServer => "sql server",
-            Self::Hana => "hana",
-            Self::DuckDb => "duckdb",
-        }
-    }
-
-    /// Every source dialect, in the order of the enum.
-    pub fn all() -> &'static [SourceDialect] {
-        &SOURCES
-    }
-
-    /// The targets this source translates to: every supported dialect for OHDSI SQL;
-    /// PostgreSQL, DuckDB and TrexDB for HANA, the targets whose HANA mappings are verified
-    /// against HANA (every other target is [`crate::TranslateError::Unsupported`]); HANA,
-    /// PostgreSQL, SQL Server and Oracle for DuckDB (`Exact` only, with the target's catalog).
-    /// Read from the engine table: the source side's Compatible targets, else its Preserving
-    /// ones, else its Exact ones.
-    pub fn targets(&self) -> &'static [TargetDialect] {
-        use crate::ast::engines::{exact_targets, source_named, Targets};
-        let (from, side) =
-            source_named(self.name()).expect("every source dialect has a source side");
-        if side.compatible_reader.is_some() {
-            return supported_dialects();
-        }
-        match side.preserving_to {
-            Targets::AllSqlRender => supported_dialects(),
-            Targets::Only(targets) => targets,
-            Targets::None => exact_targets(from),
-        }
-    }
-}
-
-impl FromStr for SourceDialect {
-    type Err = TranslateError;
-
-    /// Case-insensitive lookup by [`SourceDialect::name`].
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let wanted = s.trim().to_ascii_lowercase();
-        SOURCES
-            .iter()
-            .copied()
-            .find(|d| d.name() == wanted)
-            .ok_or_else(|| {
-                let valid: Vec<&str> = SOURCES.iter().map(|d| d.name()).collect();
-                TranslateError::UnknownDialect(format!(
-                    "{s} (valid source dialects: {})",
-                    valid.join(", ")
-                ))
-            })
-    }
-}
-
 /// What [`crate::translate()`] with the global session id puts in front of a temp table's
 /// name (without its `#`) on `target` when it prefixes temp tables, as the targets that
 /// emulate them and Snowflake do: `<schema>.<session id>`, or the session id alone without a
@@ -143,6 +63,7 @@ pub fn temp_table_prefix(target: TargetDialect, temp_emulation_schema: Option<&s
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::TranslateError;
 
     #[test]
     fn dialect_names_roundtrip() {
@@ -161,21 +82,19 @@ mod tests {
             TargetDialect::from_name("hana"),
             Err(TranslateError::UnknownDialect(_))
         ));
-        assert_eq!(
-            SourceDialect::DuckDb.targets(),
-            &[
-                TargetDialect::Hana,
-                TargetDialect::PostgreSql,
-                TargetDialect::SqlServer,
-                TargetDialect::Oracle
-            ]
-        );
-        for source in [SourceDialect::SqlServer, SourceDialect::Hana] {
-            assert!(!source.targets().contains(&TargetDialect::Hana));
+        // DuckDB input reaches HANA (Exact only); OHDSI SQL and HANA input never do.
+        use crate::ast::engines::{route, source_named};
+        assert!(route(Engine::DuckDb, Engine::Hana, None).is_ok());
+        for source in [Engine::SqlServer, Engine::Hana] {
+            assert!(
+                route(source, Engine::Hana, None).is_err(),
+                "{}",
+                source.name()
+            );
         }
         assert_eq!(
-            "DuckDB".parse::<SourceDialect>().unwrap(),
-            SourceDialect::DuckDb
+            source_named("DuckDB").map(|(source, _)| source),
+            Ok(Engine::DuckDb)
         );
         assert_eq!(temp_table_prefix(TargetDialect::Hana, Some("scratch")), "");
     }

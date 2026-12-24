@@ -8,16 +8,27 @@
 
 #![allow(dead_code)] // read by the derived pair rules
 
+// One module per engine, built with the engine's feature.
+#[cfg(feature = "engine-duckdb")]
 mod duckdb;
+#[cfg(feature = "engine-hana")]
 mod hana;
+#[cfg(feature = "engine-oracle")]
 mod oracle;
+#[cfg(feature = "engine-postgresql")]
 mod postgresql;
+#[cfg(feature = "engine-tsql")]
 mod sqlserver;
 
+#[cfg(feature = "engine-duckdb")]
 pub(crate) use duckdb::DUCKDB;
+#[cfg(feature = "engine-hana")]
 pub(crate) use hana::HANA;
+#[cfg(feature = "engine-oracle")]
 pub(crate) use oracle::ORACLE;
+#[cfg(feature = "engine-postgresql")]
 pub(crate) use postgresql::POSTGRESQL;
+#[cfg(feature = "engine-tsql")]
 pub(crate) use sqlserver::SQLSERVER;
 
 use super::types::NType;
@@ -281,7 +292,9 @@ pub struct Numeric {
     pub int_div: IntDivision,
     /// Whether a computation keeps -0.0.
     pub signed_zero: SignedZero,
-    /// An integer result past its type.
+    /// An integer result past its type (`+`, `-`, `*`, unary `-`, a narrowing `CAST`): where
+    /// the source's is not an error and differs from the target's or is unverified, the walker
+    /// declines those (`Pair::overflows_alike`).
     pub overflow: Overflow,
     /// The widest integers (in bits) whose `+`, `-`, `*` and unary `-` the engine computes in
     /// the operands' own type, raising an error where the result leaves it, on values that are
@@ -752,12 +765,25 @@ fn longer(a: Option<u32>, b: Option<u32>) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::types::hana_column_type;
     use std::collections::HashSet;
+
+    /// The entries of the engines built.
+    static ENTRIES: &[&EngineSemantics] = &[
+        #[cfg(feature = "engine-duckdb")]
+        &DUCKDB,
+        #[cfg(feature = "engine-hana")]
+        &HANA,
+        #[cfg(feature = "engine-postgresql")]
+        &POSTGRESQL,
+        #[cfg(feature = "engine-tsql")]
+        &SQLSERVER,
+        #[cfg(feature = "engine-oracle")]
+        &ORACLE,
+    ];
 
     #[test]
     fn entries_are_consistent() {
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
+        for s in ENTRIES {
             let mut ids = HashSet::new();
             let mut names = HashSet::new();
             for f in s.functions {
@@ -771,20 +797,34 @@ mod tests {
                 }
             }
         }
-        assert!(std::ptr::fn_addr_eq(
-            HANA.column_type,
-            hana_column_type as fn(&str) -> NType
-        ));
-        assert_eq!(
-            (DUCKDB.column_type)("UTINYINT"),
-            NType::Int {
-                bits: 8,
-                signed: false
-            }
-        );
-        assert_eq!(DUCKDB.engine, Engine::DuckDb);
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
-            assert_eq!(s.numeric.overflow, Overflow::Unverified, "{}", s.display);
+        #[cfg(feature = "engine-hana")]
+        {
+            assert!(std::ptr::fn_addr_eq(
+                HANA.column_type,
+                crate::engine::types::hana_column_type as fn(&str) -> NType
+            ));
+            assert_eq!(HANA.engine, Engine::Hana);
+        }
+        #[cfg(feature = "engine-duckdb")]
+        {
+            assert_eq!(
+                (DUCKDB.column_type)("UTINYINT"),
+                NType::Int {
+                    bits: 8,
+                    signed: false
+                }
+            );
+            assert_eq!(DUCKDB.engine, Engine::DuckDb);
+        }
+        for s in ENTRIES {
+            // DuckDB's integer overflow is an error (the error policy rests on it); every other
+            // engine's is unverified, so their integer arithmetic declines (`overflows_alike`).
+            let overflow = if s.engine == Engine::DuckDb {
+                Overflow::Error
+            } else {
+                Overflow::Unverified
+            };
+            assert_eq!(s.numeric.overflow, overflow, "{}", s.display);
             assert_eq!(
                 s.numeric.float_to_int,
                 FloatToInt::Unverified,
@@ -792,11 +832,13 @@ mod tests {
                 s.display
             );
         }
-        assert_eq!(HANA.engine, Engine::Hana);
+        #[cfg(feature = "engine-postgresql")]
         assert_eq!(POSTGRESQL.engine, Engine::PostgreSql);
+        #[cfg(feature = "engine-tsql")]
         assert_eq!(SQLSERVER.engine, Engine::SqlServer);
+        #[cfg(feature = "engine-oracle")]
         assert_eq!(ORACLE.engine, Engine::Oracle);
-        for s in [&DUCKDB, &HANA, &POSTGRESQL, &SQLSERVER, &ORACLE] {
+        for s in ENTRIES {
             for name in s.types {
                 assert!(
                     !matches!((s.column_type)(name), NType::Opaque(_)),
@@ -807,6 +849,7 @@ mod tests {
         }
     }
 
+    #[cfg(all(feature = "engine-duckdb", feature = "engine-hana"))]
     #[test]
     fn coercions() {
         let int = |bits, signed| NType::Int { bits, signed };
@@ -867,6 +910,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "engine-duckdb")]
     #[test]
     fn duckdb_column_types() {
         let t = DUCKDB.column_type;
@@ -903,6 +947,7 @@ mod tests {
         assert_eq!(t("TIMESTAMPTZ"), NType::Opaque("TIMESTAMPTZ".into()));
     }
 
+    #[cfg(feature = "engine-postgresql")]
     #[test]
     fn postgresql_column_types() {
         let t = POSTGRESQL.column_type;
@@ -911,7 +956,10 @@ mod tests {
         assert_eq!(t("smallint"), int(16));
         assert_eq!(t("bigint"), int(64));
         assert_eq!(t("double precision"), NType::Float { bits: 64 });
-        assert_eq!(t("real"), NType::Float { bits: 32 });
+        // REAL and TIME: no probe evidence on PostgreSQL (the table `types` is not seeded).
+        assert_eq!(t("real"), NType::Opaque("REAL".into()));
+        assert_eq!(t("time"), NType::Opaque("TIME".into()));
+        assert!(!POSTGRESQL.types.contains(&"REAL") && !POSTGRESQL.types.contains(&"TIME"));
         assert_eq!(
             t("numeric"),
             NType::Decimal {
@@ -942,7 +990,10 @@ mod tests {
         );
         assert_eq!(t("boolean"), NType::Bool);
         assert_eq!(t("date"), NType::Date);
-        assert_eq!(t("time without time zone"), NType::Time);
+        assert_eq!(
+            t("time without time zone"),
+            NType::Opaque("TIME WITHOUT TIME ZONE".into())
+        );
         assert_eq!(
             t("timestamp without time zone"),
             NType::Timestamp { frac_digits: 6 }
@@ -970,6 +1021,7 @@ mod tests {
         assert_eq!(pg(&text, &NType::Date), None);
     }
 
+    #[cfg(feature = "engine-tsql")]
     #[test]
     fn sqlserver_column_types() {
         let t = SQLSERVER.column_type;
@@ -985,8 +1037,15 @@ mod tests {
             }
         );
         assert_eq!(t("float"), NType::Float { bits: 64 });
-        assert_eq!(t("FLOAT(24)"), NType::Float { bits: 32 });
-        assert_eq!(t("real"), NType::Float { bits: 32 });
+        // REAL (FLOAT(1) to FLOAT(24)), TIME and code-page VARCHAR: no probe evidence on SQL
+        // Server (the table `types` is not seeded, the seed's text is NVARCHAR).
+        assert_eq!(t("FLOAT(24)"), NType::Opaque("FLOAT(24)".into()));
+        assert_eq!(t("real"), NType::Opaque("REAL".into()));
+        assert_eq!(t("time(7)"), NType::Opaque("TIME(7)".into()));
+        assert_eq!(t("varchar(20)"), NType::Opaque("VARCHAR(20)".into()));
+        for name in ["REAL", "TIME", "VARCHAR"] {
+            assert!(!SQLSERVER.types.contains(&name), "{name}");
+        }
         assert_eq!(
             t("decimal(10,2)"),
             NType::Decimal {
@@ -1037,6 +1096,7 @@ mod tests {
         assert!(!SQLSERVER.nulls.nulls_clause);
     }
 
+    #[cfg(feature = "engine-oracle")]
     #[test]
     fn oracle_column_types() {
         let t = ORACLE.column_type;
@@ -1055,9 +1115,15 @@ mod tests {
         assert_eq!(t("NUMBER(2,-3)"), NType::Opaque("NUMBER(2,-3)".into()));
         assert_eq!(t("BINARY_DOUBLE"), NType::Float { bits: 64 });
         assert_eq!(t("BINARY_FLOAT"), NType::Float { bits: 32 });
-        // FLOAT, DOUBLE PRECISION and REAL are decimal floats (FLOAT(126), FLOAT(63)).
-        for name in ["FLOAT", "FLOAT(53)", "DOUBLE PRECISION", "REAL"] {
+        // FLOAT and DOUBLE PRECISION are decimal floats (FLOAT(126)); SMALLINT a NUMBER(38).
+        for name in ["FLOAT", "FLOAT(53)", "DOUBLE PRECISION"] {
             assert_eq!(t(name), decimal(None, None), "{name}");
+        }
+        assert_eq!(t("SMALLINT"), decimal(Some(38), Some(0)));
+        // REAL, TIME and VARCHAR(n): no probe evidence on Oracle (the table `types` is not
+        // seeded).
+        for name in ["REAL", "TIME", "VARCHAR(20)"] {
+            assert_eq!(t(name), NType::Opaque(name.into()), "{name}");
         }
         let text = NType::Text {
             max_units: None,

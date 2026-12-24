@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [features]
-default = ["sqlrender", "duckdb-to-hana"]
+default = ["sqlrender", "duckdb-to-hana", "exact"]
 # SqlRender's translation (every target), rendering and splitting, and HANA input.
 sqlrender = [
     "polyglot-sql/dialect-tsql",
@@ -19,14 +19,28 @@ sqlrender = [
     "polyglot-sql/dialect-hive",
     "polyglot-sql/dialect-snowflake",
     "polyglot-sql/dialect-fabric",
+    "engine-duckdb",
+    "engine-hana",
+    "engine-postgresql",
+    "engine-tsql",
+    "engine-oracle",
 ]
 # translate_duckdb_to_hana. Alone (`default-features = false`) it builds only the DuckDB reader,
 # the DuckDB → HANA rewrites and the HANA writer.
-duckdb-to-hana = []
+duckdb-to-hana = ["engine-duckdb", "engine-hana", "exact"]
+# One per engine: its polyglot dialect, its semantics, its source side and the Exact pairs whose
+# engines are both built.
+engine-duckdb = ["polyglot-sql/dialect-duckdb"]
+engine-hana = ["polyglot-sql/dialect-hana"]
+engine-postgresql = ["polyglot-sql/dialect-postgresql"]
+engine-tsql = ["polyglot-sql/dialect-tsql"]
+engine-oracle = ["polyglot-sql/dialect-oracle"]
+# Exact mode: the walker that proves a pair's translation (`translate_between` with Mode::Exact).
+exact = []
 
 [dependencies]
-# What both features use; `sqlrender` adds the other dialects.
-polyglot-sql = { version = "=0.14.4", default-features = false, features = ["transpile", "stacker", "dialect-duckdb", "dialect-hana"] }
+# What every feature uses; the dialects come with the engine features and `sqlrender`.
+polyglot-sql = { version = "=0.14.4", default-features = false, features = ["transpile", "stacker"] }
 thiserror = "2"
 # Stack growth for deeply nested SQL (src/stack.rs); the version polyglot-sql already uses.
 stacker = "0.1.25"

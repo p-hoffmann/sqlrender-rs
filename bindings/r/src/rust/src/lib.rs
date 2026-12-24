@@ -120,6 +120,34 @@ fn rs_temp_prefix() -> Robj {
     }))
 }
 
+/// `bindings::translate_between(sql, from, to, mode, catalog, param_types, param_style)`: the
+/// statements, then `binds=<comma list>`, `columns=<n or empty>`, `terminated=<true|false>`,
+/// `mode=<name>` and `admits=<used:ascii:max,…>`.
+/// `catalog` holds one `"schema\ttable\tcolumn\ttype[\tsource_type]"` per column,
+/// `param_types` the neutral type names; all may be empty. A blank `param_style` is the core's
+/// default (the target's own style in `exact`).
+/// @noRd
+#[extendr]
+fn rs_translate_between(
+    sql: &str,
+    from: &str,
+    to: &str,
+    mode: &str,
+    catalog: Vec<String>,
+    param_types: Vec<String>,
+    param_style: &str,
+) -> Robj {
+    to_robj(bindings::translate_between(
+        sql,
+        from,
+        to,
+        mode,
+        &catalog,
+        &param_types,
+        Some(param_style),
+    ))
+}
+
 /// Test hook: panics inside the core's guard, so the tests can check that a panic becomes an R
 /// error and does not abort the R session.
 /// @noRd
@@ -132,6 +160,7 @@ extendr_module! {
     mod SqlRenderRs;
     fn rs_translate;
     fn rs_translate_single;
+    fn rs_translate_between;
     fn rs_render;
     fn rs_render_check;
     fn rs_split;

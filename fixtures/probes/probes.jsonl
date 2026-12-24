@@ -350,7 +350,7 @@
 {"id": "regexp-inline-option", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, '(?i)diab')"}
 {"id": "regexp-non-ascii-pattern", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'è')"}
 {"id": "regexp-column-pattern", "sql": "SELECT a.id FROM probe.rx AS a, probe.texts AS b WHERE a.id = b.id AND regexp_matches(a.s, b.s)"}
-{"id": "regexp-other-option", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab', 's')"}
+{"id": "regexp-other-option", "sql": "SELECT id FROM probe.rx WHERE regexp_matches(s, 'diab', 's')", "sql_by": {"hana": "SELECT id FROM probe.rx WHERE s LIKE_REGEXPR 'diab' FLAG 's'"}}
 {"id": "regexp-date", "sql": "SELECT id FROM probe.events WHERE regexp_matches(d, '2020')", "note": "HANA would match its DATE's text, trex the scan's"}
 {"id": "alias-order-by-shadows-column", "sql": "SELECT id, -i AS i FROM probe.nums ORDER BY i, id", "ordered": true, "note": "DuckDB orders by the alias (-i), not the column i"}
 {"id": "alias-order-by-expression-shadow", "sql": "SELECT id, -i AS i FROM probe.nums ORDER BY i + 0, id", "ordered": true, "note": "inside an expression DuckDB reads the column i"}

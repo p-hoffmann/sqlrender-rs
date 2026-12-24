@@ -1,9 +1,10 @@
 mod common;
 
 use serde::Deserialize;
+use sqlrender_core::engine::Support;
 use sqlrender_core::{
-    guarded, supported_dialects, translate, translate_from, translate_single_statement,
-    SourceDialect, TargetDialect, TranslateError, TranslateOptions,
+    capabilities, guarded, supported_dialects, translate, translate_from,
+    translate_single_statement, Engine, TargetDialect, TranslateError, TranslateOptions,
 };
 use std::collections::HashSet;
 
@@ -531,21 +532,58 @@ fn translate_equals_translate_from_sql_server() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// A source whose pairs are Exact only says so, not that the pair has no route.
+#[cfg(all(
+    feature = "engine-duckdb",
+    feature = "engine-postgresql",
+    feature = "engine-oracle"
+))]
+#[test]
+fn translate_from_exact_only_sources_name_the_route() {
+    let d = TranslateOptions::default();
+    for (source, display, target) in [
+        ("postgresql", "PostgreSQL", "duckdb"),
+        ("oracle", "Oracle", "duckdb"),
+    ] {
+        assert_eq!(
+            translate_from("select 1", source, target, &d),
+            Err(TranslateError::Unsupported {
+                construct: format!(
+                    "{display} input (Exact only: translate_between with the target's catalog)"
+                ),
+                target: target.to_string(),
+            }),
+            "{source} -> {target}"
+        );
+    }
+}
+
+/// `translate_from` reads the engines with a source side, by their names in any case: an
+/// unknown target is then the error, not the source.
 #[test]
 fn source_dialect_names() {
-    assert_eq!(
-        "sql server".parse::<SourceDialect>().unwrap(),
-        SourceDialect::SqlServer
-    );
-    assert_eq!(
-        "HANA".parse::<SourceDialect>().unwrap(),
-        SourceDialect::Hana
-    );
-    assert_eq!(SourceDialect::SqlServer.name(), "sql server");
-    assert_eq!(SourceDialect::Hana.name(), "hana");
-    let err = "mysql".parse::<SourceDialect>().unwrap_err();
-    assert!(matches!(err, TranslateError::UnknownDialect(_)), "{err:?}");
-    assert!(err.to_string().contains("sql server, hana"), "{err}");
+    let opts = TranslateOptions::default();
+    for source in ["sql server", "HANA", " DuckDB ", "postgresql", "Oracle"] {
+        match translate_from("SELECT 1", source, "nosuchdb", &opts) {
+            Err(TranslateError::UnknownDialect(msg)) => {
+                assert!(
+                    msg.starts_with("nosuchdb (valid dialects: "),
+                    "{source}: {msg}"
+                )
+            }
+            other => panic!("{source}: {other:?}"),
+        }
+    }
+    // PDW, Synapse and TrexDB share another engine's profile: they are no source.
+    for source in ["mysql", "pdw", "synapse", "trexdb"] {
+        let err = translate_from("SELECT 1", source, "duckdb", &opts).unwrap_err();
+        assert!(matches!(err, TranslateError::UnknownDialect(_)), "{err:?}");
+        assert!(
+            err.to_string()
+                .contains("sql server, hana, duckdb, postgresql, oracle"),
+            "{err}"
+        );
+    }
 }
 
 #[test]
@@ -606,7 +644,8 @@ fn translate_from_routes_by_profile_table() {
     assert_eq!(
         translate_from("select 1", "mysql", "duckdb", &d),
         Err(TranslateError::UnknownDialect(
-            "mysql (valid source dialects: sql server, hana, duckdb)".to_string()
+            "mysql (valid source dialects: sql server, hana, duckdb, postgresql, oracle)"
+                .to_string()
         ))
     );
     // As `hana_read::unverified_targets_reject_hana_input` pins it, statement by statement:
@@ -619,22 +658,34 @@ fn translate_from_routes_by_profile_table() {
         )
     );
     assert_eq!(translate_from("", "hana", "oracle", &d), Ok(String::new()));
+    // The targets each source reaches: HANA's verified Preserving ones, DuckDB's Exact ones
+    // (with the target's catalog), every SqlRender dialect from OHDSI SQL.
+    let targets = |from: Engine, reaches: fn(Engine, Engine) -> bool| -> Vec<Engine> {
+        Engine::ALL
+            .into_iter()
+            .filter(|&to| reaches(from, to))
+            .collect()
+    };
     assert_eq!(
-        SourceDialect::Hana.targets(),
+        targets(Engine::Hana, |from, to| capabilities(from, to).preserving
+            == Support::Verified),
+        [Engine::PostgreSql, Engine::DuckDb, Engine::TrexDb]
+    );
+    #[cfg(feature = "exact")]
+    assert_eq!(
+        targets(Engine::DuckDb, |from, to| capabilities(from, to).exact),
         [
-            TargetDialect::PostgreSql,
-            TargetDialect::DuckDb,
-            TargetDialect::TrexDb
+            Engine::SqlServer,
+            Engine::Oracle,
+            Engine::PostgreSql,
+            Engine::Hana
         ]
     );
-    assert_eq!(
-        SourceDialect::DuckDb.targets(),
-        [
-            TargetDialect::Hana,
-            TargetDialect::PostgreSql,
-            TargetDialect::SqlServer,
-            TargetDialect::Oracle
-        ]
-    );
-    assert_eq!(SourceDialect::SqlServer.targets(), supported_dialects());
+    for &to in supported_dialects() {
+        assert!(
+            capabilities(Engine::SqlServer, to).compatible,
+            "{}",
+            to.name()
+        );
+    }
 }

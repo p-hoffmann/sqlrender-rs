@@ -58,10 +58,13 @@ use crate::engine::Engine;
 ///   `order-nulls-desc`); `NULLS FIRST` and `NULLS LAST` read (pair hana>duckdb writes one on
 ///   every order item: `order-nulls-asc`, `order-nulls-desc`).
 /// - `numeric`: `/` of integers is a `DOUBLE` (`int-division`; polyglot's
-///   `normalization/duckdb_to_hana.rs`); -0.0 kept (`signed-zero-*`); integer overflow
-///   unverified (`mod.rs` "Errors" says it fails; no probe runs one, `smallint-arithmetic`
-///   only notes it; the `Exact` error policy, source error ⇒ any target result, does not
-///   read this fact); `+`, `-`, `*`, unary `-` of 8-bit integers computed in their type, failing
+///   `normalization/duckdb_to_hana.rs`); -0.0 kept (`signed-zero-*`); integer overflow an
+///   error (`mod.rs` "Errors"; DuckDB computes `+`, `-`, `*`, unary `-` of an integer column
+///   in its type and raises "Out of Range Error: Overflow …" past it, which the probes show for
+///   8 bits on pair hana>duckdb below; a narrowing `CAST` raises a conversion error; a source
+///   error fails a probe run, so none runs one from DuckDB: the `Exact` error policy, source
+///   error ⇒ any target result, rests on it, `Pair::overflows_alike`); `+`, `-`, `*`, unary `-`
+///   of 8-bit integers computed in their type, failing
 ///   past it (DuckDB as the target, probes run 51179945098: `tinyint-negate`, `tinyint-subtract`,
 ///   `tinyint-add-columns`, `tinyint-multiply` raise "Out of Range Error: Overflow … UINT8"
 ///   where HANA returns a value); a float cast to an integer unverified (polyglot's
@@ -176,7 +179,7 @@ pub(crate) static DUCKDB: EngineSemantics = EngineSemantics {
     numeric: Numeric {
         int_div: IntDivision::ToDouble,
         signed_zero: SignedZero::Preserved,
-        overflow: Overflow::Unverified,
+        overflow: Overflow::Error,
         narrow_arith_fails_bits: 8,
         fixed_width_ints: true,
         float_to_int: FloatToInt::Unverified,

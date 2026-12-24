@@ -7,9 +7,11 @@
 -- of a database with MAX_STRING_SIZE STANDARD; every value fits), DATE as DATE (midnight),
 -- TIMESTAMP as TIMESTAMP(6). Unquoted names are stored in upper case. Oracle stores the empty
 -- text '' as NULL: the rows written with '' hold NULL (`seeds_hold_the_same_rows` reads
--- DuckDB's '' as NULL for Oracle; `TextSemantics::empty_is_null`). The table of HANA-only types
--- (types: unsigned TINYINT, SMALLDECIMAL, SECONDDATE) is left out and listed under
--- [skip_tables] oracle in pairs.toml. One statement per line group, each ending in `;`.
+-- DuckDB's '' as NULL for Oracle; `TextSemantics::empty_is_null`).
+-- The table types (HANA's unsigned TINYINT, SMALLDECIMAL and SECONDDATE beside SMALLINT, REAL,
+-- TIME and VARCHAR(n) columns) is left out and listed under [skip_tables] oracle in pairs.toml:
+-- the facts leave its column types unverified on Oracle (they decline).
+-- One statement per line group, each ending in `;`.
 -- Synthetic values only.
 
 CREATE TABLE nums (id NUMBER(9), i NUMBER(9), b NUMBER(18), d NUMBER(10,2), f BINARY_DOUBLE, flag NUMBER(1));

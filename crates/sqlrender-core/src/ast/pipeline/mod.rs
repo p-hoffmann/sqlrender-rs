@@ -13,9 +13,9 @@
 //! - [`EnginePath::Plain`] (`Preserving` without verified mappings): polyglot's own
 //!   transpilation of the whole input, with no hook.
 //! - [`EnginePath::Direct`] (`Exact`): calls, one per stage: the source's parser, the semantic
-//!   pass (`exact`'s translator), the pair's spelling
-//!   ([`crate::ast::spelling::normalise_pair`]) and the generator that places each `?`
-//!   (`params::place`).
+//!   pass (`exact`'s translator), the pair's spelling (polyglot's
+//!   [`normalize_pair`](polyglot_sql::dialects::normalize_pair)) and the generator that places
+//!   each `?` (`params::place`).
 //!
 //! Every option a route cannot honour is declined ([`TranslateError::Unsupported`] naming the
 //! option), never ignored.
@@ -512,11 +512,10 @@ fn run_plain(
 
 /// [`EnginePath::Direct`] for a pair with a proven translation (the source side's `exact_to`),
 /// under the conditions it is proven under (its [`engines::ExactTo`]).
-#[cfg(feature = "duckdb-to-hana")]
+#[cfg(feature = "exact")]
 fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, TranslateError> {
     use crate::engine::semantics::Question;
-    use crate::engine::{views, NType};
-    use crate::pushdown::DuckDbParamType;
+    use crate::engine::views;
     let (from, to) = plan.engines;
     let Some(catalog) = opts.catalog else {
         return Err(engines::no_route(from, to));
@@ -589,12 +588,7 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
     record(Stage::Split);
     record(Stage::Protect);
     // Each parameter type as the translation takes it: one it does not is `OTHER`.
-    let params: Vec<NType> = opts
-        .params
-        .iter()
-        .cloned()
-        .map(|t| NType::from(DuckDbParamType::from(t)))
-        .collect();
+    let params = opts.params.iter().cloned().map(taken_param_type).collect();
     // A column's own source type replaces the view's only where the view converts nothing.
     let scan = ScanCatalog {
         catalog,
@@ -618,9 +612,32 @@ fn run_direct(sql: &str, plan: &Plan, opts: &Options<'_>) -> Result<Translated, 
     result
 }
 
+/// A parameter type as the Exact translation takes it: an unbounded text, or a signed integer of
+/// 8, 16, 32 or 64 bits (DuckDB's `VARCHAR`, `TINYINT`, `SMALLINT`, `INTEGER` and `BIGINT`, as
+/// `crate::DuckDbParamType` names them); any other type is `OTHER`, which admits no value.
+#[cfg(feature = "exact")]
+fn taken_param_type(t: crate::engine::NType) -> crate::engine::NType {
+    use crate::engine::NType;
+    let taken = matches!(
+        t,
+        NType::Text {
+            max_units: None,
+            fixed: false,
+        } | NType::Int {
+            bits: 8 | 16 | 32 | 64,
+            signed: true,
+        }
+    );
+    if taken {
+        t
+    } else {
+        NType::Opaque("OTHER".to_string())
+    }
+}
+
 /// Whether `opts` sets any of SqlRender's options (its `param_style` aside, which is never
 /// read: [`Options::param_style`] is).
-#[cfg(all(feature = "duckdb-to-hana", feature = "sqlrender"))]
+#[cfg(all(feature = "exact", feature = "sqlrender"))]
 fn sqlrender_options_set(opts: &Options<'_>) -> bool {
     let unset = TranslateOptions {
         param_style: opts.sqlrender.param_style,
@@ -630,13 +647,13 @@ fn sqlrender_options_set(opts: &Options<'_>) -> bool {
 }
 
 /// Without the `sqlrender` feature there are no SqlRender options.
-#[cfg(all(feature = "duckdb-to-hana", not(feature = "sqlrender")))]
+#[cfg(all(feature = "exact", not(feature = "sqlrender")))]
 fn sqlrender_options_set(_opts: &Options<'_>) -> bool {
     false
 }
 
-/// Without the `duckdb-to-hana` feature no pair has a proven translation.
-#[cfg(not(feature = "duckdb-to-hana"))]
+/// Without the `exact` feature no pair has a proven translation.
+#[cfg(not(feature = "exact"))]
 fn run_direct(_sql: &str, plan: &Plan, _opts: &Options<'_>) -> Result<Translated, TranslateError> {
     Err(engines::no_route(plan.engines.0, plan.engines.1))
 }
@@ -645,7 +662,7 @@ fn run_direct(_sql: &str, plan: &Plan, _opts: &Options<'_>) -> Result<Translated
 /// the target type the catalog gives, seen through the view or, under the native view, of its
 /// own source type where the catalog gives one. Under another view a table with a column of
 /// its own source type is not found, and `typed` is set.
-#[cfg(feature = "duckdb-to-hana")]
+#[cfg(feature = "exact")]
 struct ScanCatalog<'a> {
     catalog: &'a dyn crate::engine::Catalog,
     /// Whether a column may have its own source type (the native view).
@@ -653,7 +670,7 @@ struct ScanCatalog<'a> {
     typed: std::cell::Cell<bool>,
 }
 
-#[cfg(feature = "duckdb-to-hana")]
+#[cfg(feature = "exact")]
 impl crate::engine::Catalog for ScanCatalog<'_> {
     fn schema(&self, name: &str) -> Option<String> {
         self.catalog.schema(name)
@@ -677,7 +694,7 @@ pub(crate) fn unsupported(construct: impl Into<String>, to: Engine) -> Translate
     }
 }
 
-#[cfg(all(test, feature = "sqlrender", feature = "duckdb-to-hana"))]
+#[cfg(all(test, feature = "sqlrender", feature = "exact"))]
 mod tests {
     use super::Stage::*;
     use super::*;
@@ -888,5 +905,85 @@ mod tests {
         assert_eq!(count(&t, Parse), 2, "{t:?}");
         assert_eq!(count(&t, Generate), 2, "{t:?}");
         assert_eq!((t.first(), t.last()), (Some(&Split), Some(&Bind)), "{t:?}");
+    }
+}
+
+/// `taken_param_type` and the pushdown's `DuckDbParamType` conversions take the same types.
+#[cfg(all(test, feature = "duckdb-to-hana"))]
+mod param_type_tests {
+    use super::taken_param_type;
+    use crate::engine::NType;
+    use crate::DuckDbParamType;
+
+    /// Every `DuckDbParamType`; the match has no wildcard, so a new variant fails to build here.
+    fn variants() -> Vec<DuckDbParamType> {
+        let all = vec![
+            DuckDbParamType::Varchar,
+            DuckDbParamType::TinyInt,
+            DuckDbParamType::SmallInt,
+            DuckDbParamType::Integer,
+            DuckDbParamType::BigInt,
+            DuckDbParamType::Other,
+        ];
+        for t in &all {
+            match t {
+                DuckDbParamType::Varchar
+                | DuckDbParamType::TinyInt
+                | DuckDbParamType::SmallInt
+                | DuckDbParamType::Integer
+                | DuckDbParamType::BigInt
+                | DuckDbParamType::Other => {}
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn taken_param_type_matches_duckdb_param_type() {
+        // Each DuckDB type's neutral type is taken as it is.
+        for v in variants() {
+            let n = NType::from(v);
+            assert_eq!(taken_param_type(n.clone()), n, "{v:?}");
+            assert_eq!(DuckDbParamType::from(n), v, "{v:?}");
+        }
+        // Any neutral type is taken as the round trip through `DuckDbParamType` gives.
+        let mut samples = vec![
+            NType::Bool,
+            NType::Decimal {
+                precision: Some(10),
+                scale: Some(2),
+            },
+            NType::Decimal {
+                precision: None,
+                scale: None,
+            },
+            NType::Float { bits: 32 },
+            NType::Float { bits: 64 },
+            NType::Date,
+            NType::Time,
+            NType::Timestamp { frac_digits: 6 },
+            NType::Opaque("OTHER".to_string()),
+            NType::Opaque("UUID".to_string()),
+        ];
+        for (max_units, fixed) in [
+            (None, false),
+            (None, true),
+            (Some(10), false),
+            (Some(10), true),
+        ] {
+            samples.push(NType::Text { max_units, fixed });
+        }
+        for bits in [8, 16, 32, 64, 128] {
+            for signed in [true, false] {
+                samples.push(NType::Int { bits, signed });
+            }
+        }
+        for t in samples {
+            assert_eq!(
+                taken_param_type(t.clone()),
+                NType::from(DuckDbParamType::from(t.clone())),
+                "{t:?}"
+            );
+        }
     }
 }

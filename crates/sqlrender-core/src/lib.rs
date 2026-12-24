@@ -38,9 +38,15 @@
 //! - `sqlrender` (default): everything above: [`translate()`], [`render()`], [`split_sql`],
 //!   [`transpile()`] and the rest of the API.
 //! - `duckdb-to-hana` (default): [`translate_duckdb_to_hana()`] and
-//!   [`translate_duckdb_to_hana_with_params()`]. With `default-features = false`
-//!   and this feature alone, only DuckDB → HANA is built (polyglot's DuckDB reader, its
-//!   DuckDB → HANA rewrites and its HANA writer), for consumers that need nothing else.
+//!   [`translate_duckdb_to_hana_with_params()`]; it is `engine-duckdb`, `engine-hana` and
+//!   `exact`. With `default-features = false` and this feature alone, only DuckDB → HANA is
+//!   built (polyglot's DuckDB reader, its DuckDB → HANA rewrites and its HANA writer), for
+//!   consumers that need nothing else.
+//! - `exact` (default): [`Mode::Exact`] in [`translate_between()`], for the pairs whose
+//!   engines are both built.
+//! - `engine-duckdb`, `engine-hana`, `engine-postgresql`, `engine-tsql` (SQL Server) and
+//!   `engine-oracle`: one engine each, with its polyglot dialect, its semantics, its source side
+//!   and its `Exact` pairs with the other engines built. `sqlrender` turns them all on.
 
 pub(crate) mod ast;
 #[cfg(feature = "sqlrender")]
@@ -73,8 +79,8 @@ mod transpile;
 #[cfg(feature = "sqlrender")]
 pub use check::translate_check;
 #[cfg(feature = "sqlrender")]
-pub use dialect::{supported_dialects, temp_table_prefix, Engine, SourceDialect, TargetDialect};
-#[cfg(any(feature = "sqlrender", feature = "duckdb-to-hana"))]
+pub use dialect::{supported_dialects, temp_table_prefix, Engine, TargetDialect};
+#[cfg(any(feature = "sqlrender", feature = "exact"))]
 pub use engine::{capabilities, translate as translate_between, Mode, Options, Translated};
 pub use error::{RenderError, TranslateError};
 #[cfg(feature = "sqlrender")]

@@ -22,8 +22,8 @@ pub enum Engine {
     Synapse,
     Iris,
     TrexDb,
-    /// SAP HANA: a target only for DuckDB input (`SourceDialect::DuckDb`, through
-    /// `translate_duckdb_to_hana`). It is not a SqlRender dialect: it is not in
+    /// SAP HANA: a target in `Exact` mode only (DuckDB input through
+    /// `translate_duckdb_to_hana`, PostgreSQL input). It is not a SqlRender dialect: it is not in
     /// [`Engine::all()`], [`Engine::from_name`] does not know it, and OHDSI SQL and HANA input
     /// do not translate to it.
     Hana,

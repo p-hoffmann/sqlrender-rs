@@ -5,6 +5,7 @@ import {
   SqlRenderError,
   supportedDialects,
   translate,
+  translateBetween,
   translateFrom,
   translateUncheckedForTests,
 } from "../pkg/index.js";
@@ -284,7 +285,7 @@ Deno.test("invalid options and sources are rejected", () => {
     // deno-lint-ignore no-explicit-any
     expectError(() => translateFrom("SELECT 1", "hana", "postgresql", options as any), "InvalidOption");
   }
-  const e = expectError(() => translateFrom("SELECT 1", "oracle" as never, "postgresql"), "UnknownDialect");
+  const e = expectError(() => translateFrom("SELECT 1", "mysql" as never, "postgresql"), "UnknownDialect");
   assert(e.message.length > 0, "message");
 });
 
@@ -292,4 +293,82 @@ Deno.test("the nesting limits apply to translateFrom", () => {
   expectError(() => translateFrom(parenNest(201), "hana", "postgresql"), "TooDeep");
   expectError(() => translateFrom(unionChain(150), "hana", "duckdb"), "TooDeep");
   assert(!isPoisonedForTests(), "no host overflow");
+});
+
+Deno.test("translateBetween compatible equals translate", () => {
+  for (const target of supportedDialects()) {
+    const r = translateBetween(SQL, "sql server", target);
+    assert(r.mode === "compatible", `${target}: mode ${r.mode}`);
+    const joined = r.statements.join(";\n") + (r.terminated ? ";" : "");
+    assert(joined === translate(SQL, target), `${target}: ${joined}`);
+    assert(r.binds.length === 0 && r.admits.length === 0, `${target}: binds or admits`);
+  }
+});
+
+Deno.test("translateBetween exact postgresql to hana with a catalog", () => {
+  const r = translateBetween("select person_id from person", "postgresql", "hana", {
+    mode: "exact",
+    defaultSchema: "CDM",
+    catalog: [{ schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "INTEGER" }],
+  });
+  assert(r.mode === "exact", `mode ${r.mode}`);
+  const sql = r.statements.join(";");
+  assert(sql.includes('"CDM"."PERSON"') && !sql.includes('"c1"'), sql);
+  assert(r.columns === 1, `columns ${r.columns}`);
+  assert(r.binds.length === 0 && r.admits.length === 0, "binds or admits");
+});
+
+Deno.test("translateBetween exact duckdb to hana declines (proven through trex's scan only)", () => {
+  const e = expectError(
+    () =>
+      translateBetween("select person_id from person", "duckdb", "hana", {
+        mode: "exact",
+        defaultSchema: "cdm",
+        catalog: [{ schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "BIGINT" }],
+      }),
+    "Unsupported",
+  );
+  assert(e.message.includes("through the native view"), e.message);
+});
+
+Deno.test("translateBetween exact hana to duckdb with a catalog", () => {
+  const sql = 'SELECT "PERSON_ID" FROM "CDM"."PERSON" ORDER BY "PERSON_ID"';
+  const r = translateBetween(sql, "hana", "duckdb", {
+    mode: "exact",
+    defaultSchema: "CDM",
+    catalog: [
+      { schema: "CDM", table: "PERSON", column: "PERSON_ID", type: "INTEGER", sourceType: "int32" },
+    ],
+  });
+  assert(r.mode === "exact", `mode ${r.mode}`);
+  assert(r.statements.length === 1 && r.statements[0].includes("NULLS FIRST"), r.statements.join(";"));
+  assert(r.columns === 1, `columns ${r.columns}`);
+  assert(r.binds.length === 0 && r.admits.length === 0, "binds or admits");
+});
+
+Deno.test("errors never show parameter values", () => {
+  let error: SqlRenderError | undefined;
+  try {
+    // A statement with a parameter and no way to translate it in compatible mode from HANA.
+    translateBetween("SELECT a FROM t WHERE a = ?", "hana", "duckdb", { params: ["int32"] });
+  } catch (e) {
+    error = e as SqlRenderError;
+  }
+  assert(error instanceof SqlRenderError, "expected a SqlRenderError");
+  assert(!("value" in error), "the error has a value field");
+  assert(!JSON.stringify(error).includes('"value"'), "the error JSON has a value");
+  for (const [options, kind] of [
+    [{ mode: "fast" }, "InvalidOption"],
+    [{ catalog: [{ schema: "S" }] }, "InvalidOption"],
+    [{ params: ["int7"] }, "InvalidOption"],
+    [{ unknown: 1 }, "InvalidOption"],
+  ] as const) {
+    try {
+      translateBetween("SELECT 1", "sql server", "duckdb", options as never);
+      throw new Error(`expected ${kind}`);
+    } catch (e) {
+      assert(e instanceof SqlRenderError && e.kind === kind, `${JSON.stringify(options)}: ${e}`);
+      assert(!("value" in (e as object)), "the error has a value field");
+    }
+  }
 });

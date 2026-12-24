@@ -184,7 +184,7 @@ fn bound(b: &[u8]) -> Option<(usize, Option<u32>)> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "engine-duckdb", feature = "engine-hana"))]
 mod tests {
     use super::*;
     use crate::engine::semantics::{DUCKDB, HANA};

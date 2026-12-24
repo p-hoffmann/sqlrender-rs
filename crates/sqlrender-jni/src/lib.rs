@@ -15,6 +15,8 @@
 //!     static native String   globalSessionId();
 //!     static native String[] sparkInsertTargets(String sql);
 //!     static native String   sparkHandleInsert(String sql, String[] tables, String[][] columns);
+//!     static native String[] translateBetween(String sql, String from, String to, String mode,
+//!             String[] catalogRows, String[] paramTypes, String paramStyle);
 //! }
 //! ```
 //!
@@ -31,6 +33,18 @@
 //!   (`sqlrender_core::spark_insert_targets` / `spark_handle_insert`): Java looks up the columns
 //!   of each target over JDBC and passes them back as parallel arrays; a `null` `columns[i]`
 //!   means the lookup of `tables[i]` failed, and `null` arrays are empty.
+//!
+//! - `translateBetween` is `sqlrender_core::translate_between`: `from` and `to` are engine names
+//!   (`Engine::lookup`), `mode` is `compatible`, `preserving` or `exact`. `catalogRows` (a `null`
+//!   array is empty) are the target's catalog, `"schema\ttable\tcolumn\ttype"` with an optional
+//!   fifth field, the source type; `paramTypes` are the neutral parameter types (`int32`, `text`,
+//!   `decimal(10,2)`, ...); `paramStyle` is `question` or `dollar` (`null`: `question`, and in
+//!   `exact` the style the target reads). The result is the statements followed by five
+//!   elements: `binds=<comma list>`, `columns=<n or empty>`, `terminated=<true|false>`,
+//!   `mode=<name>` (the mode that ran) and `admits=<used:ascii:max,…>` (one rule per parameter
+//!   type; `sqlrender_core::bindings::translate_between`). `exact` resolves one-part names in the
+//!   catalog's only schema and reads each engine's own tables natively, the result named as
+//!   written.
 //!
 //! None of these adds translation behaviour: each converts its arguments and calls
 //! `sqlrender_core::bindings`, which the R package uses too. Strings cross the boundary through
@@ -374,4 +388,39 @@ fn column_lists(
         env.delete_local_ref(list);
     }
     Ok(out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_ohdsi_sql_Native_translateBetween<'caller>(
+    mut unowned_env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    sql: JString<'caller>,
+    from: JString<'caller>,
+    to: JString<'caller>,
+    mode: JString<'caller>,
+    catalog_rows: JObjectArray<'caller, JString<'caller>>,
+    param_types: JObjectArray<'caller, JString<'caller>>,
+    param_style: JString<'caller>,
+) -> JObjectArray<'caller, JString<'caller>> {
+    unowned_env
+        .with_env(|env| -> Result<_, Failure> {
+            let sql = required(env, &sql, "sql")?;
+            let from = required(env, &from, "from")?;
+            let to = required(env, &to, "to")?;
+            let mode = required(env, &mode, "mode")?;
+            let rows = strings(env, &catalog_rows, "catalogRows")?;
+            let types = strings(env, &param_types, "paramTypes")?;
+            let style = optional(env, &param_style)?;
+            let out = bindings::translate_between(
+                &sql,
+                &from,
+                &to,
+                &mode,
+                &rows,
+                &types,
+                style.as_deref(),
+            )?;
+            string_array(env, &out)
+        })
+        .resolve::<ThrowRuntimeException>()
 }

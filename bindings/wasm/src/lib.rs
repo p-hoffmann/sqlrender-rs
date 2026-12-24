@@ -1,11 +1,18 @@
-//! WebAssembly binding of `sqlrender-core`: `translate(sql, target, options?)` and
-//! `translateFrom(sql, source, target, options?)` for JavaScript.
+//! WebAssembly binding of `sqlrender-core`: `translate(sql, target, options?)`,
+//! `translateFrom(sql, source, target, options?)` and
+//! `translateBetween(sql, from, to, options?)` for JavaScript.
 //!
 //! Errors are plain objects `{ kind, message, construct? }` (the JS wrapper in `js/index.js`
 //! turns them into `SqlRenderError`). The conversions are in ordinary Rust functions so they
 //! are unit tested natively; only the exports need a JS host.
 
-use sqlrender_core::{ParamStyle, ParamType, TranslateError, TranslateOptions};
+use sqlrender_core::engine::{
+    Catalog, CatalogRow, Fallback, NType, NameScope, OutputNames, RowCatalog,
+};
+use sqlrender_core::{
+    Engine, Mode, Options as CoreOptions, ParamStyle, ParamType, TranslateError, TranslateOptions,
+    Translated,
+};
 use std::collections::BTreeMap;
 use wasm_bindgen::prelude::*;
 
@@ -81,6 +88,11 @@ pub struct Options {
 
 impl Options {
     fn from_js(value: &JsValue) -> Result<Self, Failure> {
+        Self::from_js_with(value, &[])
+    }
+
+    /// [`Options::from_js`] where the names `extra` are allowed too (the caller reads them).
+    fn from_js_with(value: &JsValue, extra: &[&str]) -> Result<Self, Failure> {
         if value.is_undefined() || value.is_null() {
             return Ok(Self::default());
         }
@@ -90,10 +102,11 @@ impl Options {
         // A mistyped or unsupported name (`paramstyle`, `upsertKeys`) would be ignored silently.
         for key in js_sys::Object::keys(&js_sys::Object::from(value.clone())).iter() {
             let key = key.as_string().unwrap_or_default();
-            if !OPTION_NAMES.contains(&key.as_str()) {
+            if !OPTION_NAMES.contains(&key.as_str()) && !extra.contains(&key.as_str()) {
+                let names: Vec<&str> = OPTION_NAMES.iter().chain(extra).copied().collect();
                 return Err(invalid(format!(
                     "unknown option {key} (options are {})",
-                    OPTION_NAMES.join(", ")
+                    names.join(", ")
                 )));
             }
         }
@@ -165,13 +178,19 @@ fn placeholders_field(obj: &JsValue) -> Result<BTreeMap<String, String>, Failure
     Ok(map)
 }
 
+/// The `FromStr` value `s` names, spelled exactly as its `Display` writes it.
+fn canonical<T: std::str::FromStr + std::fmt::Display>(s: &str) -> Option<T> {
+    s.parse::<T>().ok().filter(|v| v.to_string() == s)
+}
+
 fn param_style_field(obj: &JsValue) -> Result<ParamStyle, Failure> {
     match string_field(obj, "paramStyle")?.as_deref() {
-        None | Some("question") => Ok(ParamStyle::Question),
-        Some("dollar") => Ok(ParamStyle::Dollar),
-        Some(other) => Err(invalid(format!(
-            "option paramStyle must be \"question\" or \"dollar\", not \"{other}\""
-        ))),
+        None => Ok(ParamStyle::Question),
+        Some(s) => canonical(s).ok_or_else(|| {
+            invalid(format!(
+                "option paramStyle must be \"question\" or \"dollar\", not \"{s}\""
+            ))
+        }),
     }
 }
 
@@ -368,6 +387,180 @@ fn translate_impl(
     Ok(sqlrender_core::translate_from(sql, source, target, &opts)?)
 }
 
+/// The option names [`translate_between_raw`] reads besides [`OPTION_NAMES`].
+const BETWEEN_OPTION_NAMES: [&str; 7] = [
+    "mode",
+    "catalog",
+    "params",
+    "output",
+    "fallback",
+    "catalogAlias",
+    "defaultSchema",
+];
+
+fn ntype_value(v: &JsValue, what: &str) -> Result<NType, Failure> {
+    v.as_string()
+        .and_then(|s| s.parse::<NType>().ok())
+        .ok_or_else(|| invalid(format!("{what} must be a neutral type name such as \"int32\", \"decimal(10,2)\" or \"text(30)\"")))
+}
+
+/// The target's catalog an `Exact` translation reads: the `catalog` option's rows.
+fn catalog_field(obj: &JsValue) -> Result<Option<RowCatalog>, Failure> {
+    let Some(v) = field(obj, "catalog")? else {
+        return Ok(None);
+    };
+    if !js_sys::Array::is_array(&v) {
+        return Err(invalid(
+            "option catalog must be an array of { schema, table, column, type, sourceType? }",
+        ));
+    }
+    let mut rows = Vec::new();
+    for (i, row) in js_sys::Array::from(&v).iter().enumerate() {
+        if !row.is_object() {
+            return Err(invalid(format!("catalog[{i}] must be an object")));
+        }
+        let text = |name: &str| -> Result<String, Failure> {
+            field(&row, name)?
+                .and_then(|x| x.as_string())
+                .filter(|x| !x.is_empty())
+                .ok_or_else(|| invalid(format!("catalog[{i}].{name} must be a non-empty string")))
+        };
+        let source = match field(&row, "sourceType")? {
+            None => None,
+            Some(t) => Some(ntype_value(&t, &format!("catalog[{i}].sourceType"))?),
+        };
+        rows.push(CatalogRow {
+            schema: text("schema")?,
+            table: text("table")?,
+            column: text("column")?,
+            target_type: text("type")?,
+            source_type: source,
+        });
+    }
+    Ok(Some(RowCatalog::new(rows)))
+}
+
+fn mode_field(obj: &JsValue) -> Result<Mode, Failure> {
+    match string_field(obj, "mode")?.as_deref() {
+        None => Ok(Mode::Compatible),
+        Some(s) => canonical(s).ok_or_else(|| {
+            invalid(format!(
+                "option mode must be \"compatible\", \"preserving\" or \"exact\", not \"{s}\""
+            ))
+        }),
+    }
+}
+
+fn between_impl(
+    sql: &str,
+    from: &str,
+    to: &str,
+    options: &JsValue,
+    session_id: impl FnOnce() -> String,
+) -> Result<Translated, Failure> {
+    let nullish = options.is_undefined() || options.is_null();
+    let base = Options::from_js_with(options, &BETWEEN_OPTION_NAMES)?;
+    let obj: JsValue = if nullish {
+        js_sys::Object::new().into()
+    } else {
+        options.clone()
+    };
+    let mode = mode_field(&obj)?;
+    let catalog = catalog_field(&obj)?;
+    let params = match field(&obj, "params")? {
+        None => Vec::new(),
+        Some(v) if js_sys::Array::is_array(&v) => js_sys::Array::from(&v)
+            .iter()
+            .map(|t| ntype_value(&t, "option params entries"))
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err(invalid("option params must be an array")),
+    };
+    let output = match string_field(&obj, "output")?.as_deref() {
+        None => None,
+        Some("positional") => Some(OutputNames::Positional),
+        Some("asWritten") => Some(OutputNames::AsWritten),
+        Some(other) => {
+            return Err(invalid(format!(
+                "option output must be \"positional\" or \"asWritten\", not \"{other}\""
+            )))
+        }
+    };
+    let fallback = match string_field(&obj, "fallback")?.as_deref() {
+        None | Some("decline") => Fallback::Decline,
+        Some("preserving") => Fallback::Preserving,
+        Some(other) => {
+            return Err(invalid(format!(
+                "option fallback must be \"decline\" or \"preserving\", not \"{other}\""
+            )))
+        }
+    };
+    let from = Engine::lookup(from)?;
+    let to = Engine::lookup(to)?;
+    check_depth(sql)?;
+    let mut core = base.to_core(session_id);
+    if mode == Mode::Exact && base.session_id.is_none() {
+        // Exact reads no SqlRender option and declines one that is set: no generated session id.
+        core.session_id = None;
+    }
+    let mut opts = CoreOptions::compatible(core);
+    opts.mode = mode;
+    opts.params = params;
+    opts.fallback = fallback;
+    opts.names = NameScope {
+        catalog_alias: string_field(&obj, "catalogAlias")?,
+        default_schema: string_field(&obj, "defaultSchema")?,
+    };
+    // Exact reads each engine's own tables natively and names the result as written, unless
+    // `output` says otherwise: trex's HANA scan is its pushdown API's alone.
+    opts.catalog = catalog.as_ref().map(|c| c as &dyn Catalog);
+    if let Some(output) = output {
+        opts.output = output;
+    }
+    Ok(sqlrender_core::translate_between(sql, from, to, &opts)?)
+}
+
+/// The result object: `{ statements, terminated, binds, columns, mode, admits }`.
+fn translated_to_js(t: &Translated) -> JsValue {
+    let obj = js_sys::Object::new();
+    let set = |o: &js_sys::Object, k: &str, v: JsValue| {
+        let _ = js_sys::Reflect::set(o, &JsValue::from_str(k), &v);
+    };
+    let statements = js_sys::Array::new();
+    for s in &t.statements {
+        statements.push(&JsValue::from_str(s));
+    }
+    let binds = js_sys::Array::new();
+    for b in &t.binds {
+        binds.push(&JsValue::from_f64(*b as f64));
+    }
+    let admits = js_sys::Array::new();
+    for rule in &t.admits.rules {
+        let r = js_sys::Object::new();
+        set(&r, "type", JsValue::from_str(&rule.ty.to_string()));
+        set(&r, "used", JsValue::from_bool(rule.used));
+        set(&r, "ascii", JsValue::from_bool(rule.ascii));
+        set(
+            &r,
+            "maxTextUnits",
+            rule.max_text_units
+                .map_or(JsValue::NULL, |n| JsValue::from_f64(f64::from(n))),
+        );
+        admits.push(&r);
+    }
+    set(&obj, "statements", statements.into());
+    set(&obj, "terminated", JsValue::from_bool(t.terminated));
+    set(&obj, "binds", binds.into());
+    set(
+        &obj,
+        "columns",
+        t.columns
+            .map_or(JsValue::NULL, |n| JsValue::from_f64(n as f64)),
+    );
+    set(&obj, "mode", JsValue::from_str(t.mode.name()));
+    set(&obj, "admits", admits.into());
+    obj.into()
+}
+
 /// A random session id for a call that gives none: the core's source of randomness needs the
 /// clock, which WebAssembly has no access to.
 fn random_session_id() -> String {
@@ -408,9 +601,10 @@ pub fn translate_raw(sql: &str, target: &str, options: JsValue) -> Result<String
     translate_with(sql, "sql server", target, &options, true)
 }
 
-/// Translates `sql` written in `source` (`"sql server"`, `"hana"` or `"duckdb"`) into `target`.
-/// `"duckdb"` input throws `Unsupported` for every known target: it translates to HANA only,
-/// through the Rust API's `translate_duckdb_to_hana`, which needs a HANA catalog.
+/// Translates `sql` written in `source` (`"sql server"`, `"hana"`, `"duckdb"`, `"postgresql"` or
+/// `"oracle"`) into `target`. `"duckdb"`, `"postgresql"` and `"oracle"` input throws
+/// `Unsupported` for every known target: their translations are Exact, which needs the target's
+/// catalog (the Rust API's `translate_duckdb_to_hana`, `translate_between`).
 #[wasm_bindgen(js_name = translateFromRaw)]
 pub fn translate_from_raw(
     sql: &str,
@@ -419,6 +613,25 @@ pub fn translate_from_raw(
     options: JsValue,
 ) -> Result<String, JsValue> {
     translate_with(sql, source, target, &options, true)
+}
+
+/// Translates `sql` from engine `from` into engine `to` (`options.mode`: `"compatible"` by
+/// default, `"preserving"` or `"exact"`); throws `{ kind, message, construct? }`. Returns
+/// `{ statements, terminated, binds, columns, mode, admits }`; no parameter value is ever read
+/// or returned.
+#[wasm_bindgen(js_name = translateBetweenRaw)]
+pub fn translate_between_raw(
+    sql: &str,
+    from: &str,
+    to: &str,
+    options: JsValue,
+) -> Result<JsValue, JsValue> {
+    thread_local! {
+        static SESSION: String = random_session_id();
+    }
+    between_impl(sql, from, to, &options, || SESSION.with(Clone::clone))
+        .map(|t| translated_to_js(&t))
+        .map_err(Failure::into_js)
 }
 
 /// [`translate_raw`] without the nesting check, so a test can force a host stack overflow.

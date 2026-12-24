@@ -101,7 +101,12 @@ fn typed(t: &Typed) -> Class {
     }
 }
 
-#[cfg(all(test, feature = "duckdb-to-hana"))]
+#[cfg(all(
+    test,
+    feature = "exact",
+    feature = "engine-duckdb",
+    feature = "engine-hana"
+))]
 mod tests {
     use super::*;
     use crate::engine::types::{hana_column_type, views};

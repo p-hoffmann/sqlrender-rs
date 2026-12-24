@@ -11,7 +11,8 @@ translate("SELECT TOP 10 * FROM t;", "postgresql"); // "SELECT * FROM t LIMIT 10
 
 `translate(sql, target, options?)` takes `{ tempEmulationSchema?, sessionId? }`.
 `translateFrom(sql, source, target, options?)` reads `"sql server"` (OHDSI, as `translate`) or
-`"hana"` and also takes `schemaPlaceholders` (`{ SCHEMA: "cdm" }` for `$$SCHEMA$$`),
+`"hana"` (`"duckdb"`, `"postgresql"` and `"oracle"` are valid sources too, but throw `Unsupported`:
+their translations are Exact, through `translateBetween`) and also takes `schemaPlaceholders` (`{ SCHEMA: "cdm" }` for `$$SCHEMA$$`),
 `paramStyle` (`"question"` | `"dollar"`) and `paramTypes` (`"text"` | `"number"` | `"date"` |
 `"timestamp"` | `"binary"`, per `?` in order; a `"binary"` value such as a Node `Buffer` is
 never cast); a wrong value, an unknown option name or a `Map` for `schemaPlaceholders` throws
@@ -20,6 +21,17 @@ verified translation throws kind `Unsupported` with `construct`. Both throw
 `SqlRenderError` with `kind` (the core error kind, or `TooDeep` / `InvalidOption` /
 `InstanceUnusable` / `Unsupported`) and, when the core names one, `construct`. `supportedDialects()` lists the
 targets.
+
+`translateBetween(sql, from, to, options?)` is the any-to-any call: `from` and `to` are engine names
+(`"sql server"`, `"hana"`, `"duckdb"`, `"postgresql"`, ...). It takes the options above and
+`mode` (`"compatible"` by default, which is `translate` for OHDSI SQL input; `"preserving"`;
+`"exact"`, which needs `catalog`: `[{ schema, table, column, type, sourceType? }]`, with
+`sourceType` a neutral type name such as `"int32"` or `"decimal(10,2)"`), `catalogAlias` / `defaultSchema` (how the source's table names reach the catalog), `params` (neutral
+types of the positional parameters), `output` (`"positional"` | `"asWritten"`) and `fallback`
+(`"decline"` | `"preserving"`). It returns `{ statements, terminated, binds, columns, mode,
+admits }` (`admits`: `[{ type, used, ascii, maxTextUnits }]`, what the parameters' values must
+be for an `"exact"` translation to hold). No parameter value is ever passed in or returned, and
+errors are the same `SqlRenderError`s.
 
 HANA is read for `postgresql`, `duckdb` and `trexdb`, the targets whose mappings are verified
 against HANA; every other target throws `Unsupported` (construct `HANA input …`), as do `MERGE`

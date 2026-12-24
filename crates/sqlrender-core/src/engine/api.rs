@@ -282,8 +282,7 @@ pub fn capabilities(from: Engine, to: Engine) -> Capabilities {
             Some(PreservingRoute::Polyglot { .. }) => Support::Polyglot,
             None => Support::No,
         },
-        exact: cfg!(feature = "duckdb-to-hana")
-            && engines::route(from, to, Some(Mode::Exact)).is_ok(),
+        exact: cfg!(feature = "exact") && engines::route(from, to, Some(Mode::Exact)).is_ok(),
         constructs: constructs(from, to),
     }
 }

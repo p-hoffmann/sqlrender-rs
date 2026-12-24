@@ -3,8 +3,10 @@
 -- DECIMAL(p,s), DOUBLE as FLOAT, BOOLEAN as BIT, TIMESTAMP as DATETIME2(6)), every string literal
 -- N'…' (an NVARCHAR: a literal without N is code-page text), dates and timestamps as CASTs of
 -- text (T-SQL has no DATE '…' literal). The database's collation is SQL_Latin1_General_CP1_CI_AS
--- (the executor creates it so). The table of HANA-only types (types: unsigned TINYINT,
--- SMALLDECIMAL, SECONDDATE) is left out and listed under [skip_tables] sqlserver in pairs.toml.
+-- (the executor creates it so).
+-- The table types (HANA's unsigned TINYINT, SMALLDECIMAL and SECONDDATE beside SMALLINT, REAL,
+-- TIME and VARCHAR(n) columns) is left out and listed under [skip_tables] sqlserver in pairs.toml:
+-- the facts leave its column types unverified on SQL Server (they decline).
 -- One statement per line group, each ending in `;`. Synthetic values only.
 
 CREATE TABLE probe.nums (id INT, i INT, b BIGINT, d DECIMAL(10,2), f FLOAT, flag BIT);

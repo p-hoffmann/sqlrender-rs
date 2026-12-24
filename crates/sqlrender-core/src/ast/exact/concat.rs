@@ -3,7 +3,7 @@
 use super::build::{both, cast, text, unary, unparen};
 use super::expr::is_text;
 use super::scope::{Clause, Scope};
-use super::text_guard::{fail_as_text, text_type};
+use super::text_guard::text_type;
 use super::Result;
 use crate::engine::label::class;
 use crate::engine::semantics::FnId;
@@ -85,7 +85,7 @@ impl Scope<'_, '_> {
             Expression::Case(Box::new(Case {
                 operand: None,
                 whens: vec![(fits, joined)],
-                else_: Some(fail_as_text(&first)),
+                else_: Some(self.tr.fail_as_text(&first)?),
                 comments: Vec::new(),
                 inferred_type: None,
             })),
