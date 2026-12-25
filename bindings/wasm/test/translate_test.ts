@@ -193,6 +193,18 @@ Deno.test("a trap is reported as Engine and the instance is replaced", async () 
   assert(translate(SQL, "postgresql") === LIMIT_10, "after reinitialize()");
 });
 
+Deno.test("concurrent reinitialize() calls install one replacement", async () => {
+  try {
+    panicForTests();
+    throw new Error("expected a trap");
+  } catch (e) {
+    assert(e instanceof SqlRenderError && e.kind === "Engine", `${e}`);
+  }
+  await Promise.all([reinitialize(), reinitialize(), reinitialize()]);
+  assert(!isPoisonedForTests(), "replaced");
+  assert(translate(SQL, "postgresql") === LIMIT_10, "after concurrent reinitialize()");
+});
+
 Deno.test("the module is still usable after the errors", () => {
   assert(translate(SQL, "postgresql") === LIMIT_10, "usable");
 });

@@ -55,7 +55,9 @@ function swapIn() {
 export async function reinitialize() {
   if (!poisoned) return;
   await prepareSpare();
-  swapIn();
+  // Concurrent callers await the same spare, and a call may install it meanwhile: only the first
+  // installs it (another swapIn() would install null and break every later call).
+  if (poisoned && spareReady) swapIn();
 }
 
 export class SqlRenderError extends Error {
