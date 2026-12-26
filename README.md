@@ -154,9 +154,8 @@ the host's call stack; see `bindings/wasm/README.md`.
 
 ## R and Java bindings
 
-Both bindings translate through `sqlrender-core`, so their output is the core's. Each `v*` tag
-attaches the R source tarball and the jar to its GitHub Release (`.github/workflows/release.yml`);
-nothing is published to CRAN, R-universe or Maven Central.
+Both bindings translate through `sqlrender-core`. Download the jar and R source tarball
+from [GitHub Releases](https://github.com/p-hoffmann/sqlrender-rs/releases). See [Releases](#releases) for versioning and checksums.
 
 **R.** The package `SqlRenderRs` exports SqlRender's functions with the same names, arguments
 and defaults. Building it needs a Rust toolchain (rustc 1.93 or newer, and cargo). Install the
@@ -389,6 +388,27 @@ permanent, or the target's documented grammar settles the fix.
 | `sparkHandleInsert` leaves an `INSERT … VALUES` whose table it cannot read as written | adds a second `;` | `;;` is an empty statement |
 | `sparkHandleInsert` reads the columns of a table named in several statements once, and closes its statements and result sets (and, given a connection string, the connection) | queries each time, closes nothing | fewer round trips, no leaked JDBC objects |
 | `StringUtils.tokenizeSql` on SQL ending in `-` or `/` returns that character as a token; `StringUtils.replaceAll` with an empty search string returns the string; the copy constructor of `StringUtils.Token` copies `inQuotes` | throws `StringIndexOutOfBoundsException`; loops forever; leaves `inQuotes` false | SqlRender fails |
+
+## Releases
+
+Push a version tag on the reviewed commit to run [the release workflow](.github/workflows/release.yml).
+Use `v1.2.0` for a regular release or `v1.2.0-alpha.1`, `v1.2.0-beta.1` or `v1.2.0-rc.1`
+for a GitHub prerelease. Use increasing versions and keep published tags immutable.
+The workflow stamps the build checkouts from the tag. No version bump commit is needed.
+
+GitHub Releases is the only publication destination. Each release includes generated notes,
+the Java jar with native libraries, the vendored R source package, the WASM package for
+Node and Deno, and `SHA256SUMS`. Download all four files and run `sha256sum -c SHA256SUMS`.
+Install the WASM archive locally with e.g. `npm install ./sqlrender-rs-wasm-1.2.0.tgz`.
+
+R requires numeric versions. Stable releases use the tag without its leading `v`.
+Prereleases append `.1.N` for alpha, `.2.N` for beta or `.3.N` for rc. For example,
+`v1.2.0-rc.1` produces `SqlRenderRs_1.2.0.3.1.tar.gz`. R sorts this above `1.2.0`,
+so explicitly install the stable tarball when switching from a prerelease.
+
+Run `python3 -m unittest discover -s tools/release` with Python 3.11+ to check the tag
+rules and package versions locally. If a build fails, rerun the failed jobs on the original
+tag. The workflow will not overwrite an existing release.
 
 ## Development
 
