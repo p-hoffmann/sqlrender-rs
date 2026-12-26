@@ -1,6 +1,7 @@
 name: wasm
 on:
   push:
+    branches: ['**']  # Tag builds run through release.yml.
     paths:
       - bindings/wasm/**
       - crates/sqlrender-core/**
@@ -15,6 +16,11 @@ on:
       - rust-toolchain.toml
       - .github/workflows/wasm.yml
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 # The WebAssembly binding (bindings/wasm): builds the package, runs the Deno tests and a Node
 # smoke test against it and uploads it as the `sqlrender-wasm-package` artifact. Nothing is
@@ -27,6 +33,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply release tag
+        if: inputs.release
+        run: python3 tools/release/version.py --stamp
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.93.0

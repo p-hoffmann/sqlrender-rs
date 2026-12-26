@@ -1,63 +1,67 @@
-name: release
+name: Release sqlrender-rs
 on:
   push:
-    tags: ["v*"]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/workflows/java.yml'
+      - '.github/workflows/wasm.yml'
+      - 'tools/release/**'
+      - '**/Cargo.toml'
+      - '**/Cargo.lock'
+      - 'bindings/java/pom.xml'
+      - 'bindings/r/DESCRIPTION'
+      - 'bindings/r/tools/vendor.R'
+      - 'bindings/wasm/package.json'
 
 permissions:
   contents: read
 
-# On a v* tag: builds the R source tarball (crates vendored, so it builds offline) and the Java jar,
-# and attaches both to the GitHub Release of the tag. Nothing is published anywhere else.
-#   version:   the tag (without its v) must equal every crate, pom and DESCRIPTION version
-#   java:      java.yml itself (native libraries, jar, tests on each platform), as a reusable workflow
-#   r-tarball: tools/vendor.R and R CMD build, as in r-package.yml
-#   publish:   creates the release, or adds the assets to one that exists
+concurrency:
+  group: sqlrender-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  version:
-    runs-on: ubuntu-latest
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.config.outputs.version }}
+      r_version: ${{ steps.config.outputs.r_version }}
+      channel: ${{ steps.config.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
-      - name: The tag version equals the crate, pom and DESCRIPTION versions
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          python3 - <<'PY'
-          import os, sys, tomllib, xml.etree.ElementTree as ET
-          tag = os.environ["TAG"].removeprefix("v")
-          with open("Cargo.toml", "rb") as f:
-              workspace = tomllib.load(f).get("workspace", {})
-          ws_version = workspace.get("package", {}).get("version")
-          files = [f"{m}/Cargo.toml" for m in workspace["members"]] + ["bindings/r/src/rust/Cargo.toml"]
-          versions = {}
-          for path in files:
-              with open(path, "rb") as f:
-                  v = tomllib.load(f)["package"]["version"]
-              versions[path] = ws_version if isinstance(v, dict) else v
-          ns = {"m": "http://maven.apache.org/POM/4.0.0"}
-          versions["bindings/java/pom.xml"] = (
-              ET.parse("bindings/java/pom.xml").getroot().find("m:version", ns).text.strip())
-          with open("bindings/r/DESCRIPTION") as f:
-              versions["bindings/r/DESCRIPTION"] = next(
-                  l.split(":", 1)[1].strip() for l in f if l.startswith("Version:"))
-          bad = False
-          for path, v in versions.items():
-              print(f"{path}: {v}")
-              if v != tag:
-                  print(f"::error file={path}::version {v} differs from the tag version {tag}")
-                  bad = True
-          sys.exit(1 if bad else 0)
-          PY
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tools/release
+      - id: config
+        if: github.event_name == 'push'
+        run: python3 tools/release/version.py >> "$GITHUB_OUTPUT"
 
   java:
-    needs: version
+    needs: check
+    if: github.event_name == 'push'
     uses: ./.github/workflows/java.yml
+    with:
+      release: true
+
+  wasm:
+    needs: check
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/wasm.yml
+    with:
+      release: true
 
   r-tarball:
-    needs: version
-    runs-on: ubuntu-latest
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/release/version.py --stamp
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: 1.93.0
@@ -65,11 +69,12 @@ jobs:
         with:
           use-public-rspm: true
       - name: Vendor the crates and build the tarball
+        env:
+          R_VERSION: ${{ needs.check.outputs.r_version }}
         run: |
           Rscript bindings/r/tools/vendor.R "$GITHUB_WORKSPACE/target/r-package"
           cd target/r-package && R CMD build --no-manual SqlRenderRs
-          tarball="SqlRenderRs_${GITHUB_REF_NAME#v}.tar.gz"
-          tar -tzf "$tarball" | grep -x 'SqlRenderRs/src/rust/vendor.tar.xz'
+          tar -tzf "SqlRenderRs_${R_VERSION}.tar.gz" | grep -x 'SqlRenderRs/src/rust/vendor.tar.xz'
       - uses: actions/upload-artifact@v4
         with:
           name: r-tarball
@@ -77,8 +82,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [java, r-tarball]
-    runs-on: ubuntu-latest
+    needs: [check, java, wasm, r-tarball]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -90,15 +95,32 @@ jobs:
         with:
           name: r-tarball
           path: assets
-      - name: Attach the assets to the GitHub Release
+      - uses: actions/download-artifact@v4
+        with:
+          name: sqlrender-wasm-package
+          path: wasm
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pack WASM and verify release assets
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          R_VERSION: ${{ needs.check.outputs.r_version }}
+        run: |
+          npm pack ./wasm --ignore-scripts --offline --pack-destination assets
+          cd assets
+          package="sqlrender-rs-wasm-$VERSION.tgz"
+          tar -tzf "$package" > ../files
+          for file in index.js index.d.ts sqlrender_wasm.js sqlrender_wasm_bg.wasm package.json README.md; do
+            grep -Fx "package/$file" ../files
+          done
+          sha256sum "sqlrender-rs-$VERSION.jar" "SqlRenderRs_${R_VERSION}.tar.gz" "$package" > SHA256SUMS
+      - name: Publish to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          CHANNEL: ${{ needs.check.outputs.channel }}
         run: |
-          ls -l assets
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" assets/* --clobber
-          else
-            gh release create "$TAG" assets/* --verify-tag --title "$TAG" --generate-notes
-          fi
+          args=()
+          if [[ "$CHANNEL" == next ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${args[@]}" assets/*
